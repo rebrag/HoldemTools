@@ -78,6 +78,8 @@ import {
   resizeSeats,
   straddlesOf,
   thirdBlindSizeOf,
+  autoThirdBlindSeat,
+  type AutoThirdBlind,
   usedCards,
   utgStraddleAmountOf,
   utgStraddleSeat,
@@ -100,6 +102,7 @@ function applyDefaults(base: AdvancedHandState, d: HandDefaults): AdvancedHandSt
   if (d.bigBlind != null) next.bigBlind = d.bigBlind;
   if (d.ante != null) next.ante = d.ante;
   if (d.thirdBlind != null) next.thirdBlind = d.thirdBlind;
+  if (d.autoThirdBlind != null) next.autoThirdBlind = d.autoThirdBlind;
   // Legacy defaults: the old setup-form straddle becomes the 3rd-blind size
   // and stops posting by itself.
   if (d.utgStraddle != null) {
@@ -509,16 +512,26 @@ const CreateHandHistory: React.FC<Props> = ({
     // Straddles keep their posting order: an existing straddle updates its
     // amount in place; a new one joins the end of the chain (as the double or
     // triple straddle); unchecking removes it and lets the later ones move up.
-    // The setup form's UTG straddle is derived (it follows the seat after the
-    // BB), so edits to that seat route to the utgStraddle field instead of
-    // pinning a straddle to the seat — pinning it would stop it moving with
-    // the button.
+    // A derived straddle (a legacy UTG straddle, or the auto 3rd blind) follows
+    // its position as the button moves, so edits to that seat route to the
+    // setup fields instead of pinning a straddle to the seat — pinning it would
+    // stop it moving with the button.
     const utgSeat = utgStraddleAmountOf(state) != null ? utgStraddleSeat(state) : null;
-    const priorStraddles = explicitStraddlesOf(state).filter((s) => s.seat !== utgSeat);
+    const autoSeat = utgSeat == null ? autoThirdBlindSeat(state) : null;
+    const derivedSeat = utgSeat ?? autoSeat;
+    const priorStraddles = explicitStraddlesOf(state).filter((s) => s.seat !== derivedSeat);
     let utgStraddle = state.utgStraddle;
+    let thirdBlind = state.thirdBlind;
+    let autoThirdBlindSkipped = state.autoThirdBlindSkipped;
     let straddles: StraddlePost[];
     if (utgSeat === index) {
       utgStraddle = makeStraddle ? straddleAmount : "";
+      straddles = priorStraddles;
+    } else if (autoSeat === index) {
+      // Unticking skips the auto 3rd blind for this hand only; a new amount
+      // becomes the game's 3rd-blind size (the setup box).
+      autoThirdBlindSkipped = !makeStraddle;
+      if (makeStraddle && straddleAmount !== thirdBlindSizeOf(state)) thirdBlind = straddleAmount;
       straddles = priorStraddles;
     } else {
       straddles = makeStraddle
@@ -536,6 +549,8 @@ const CreateHandHistory: React.FC<Props> = ({
       heroSeat: makeHero ? index : reassign(state.heroSeat),
       straddles,
       utgStraddle,
+      thirdBlind,
+      autoThirdBlindSkipped,
     };
     setState(nextState);
     // Mid-hand edits (stack, revealed hole cards, name, straddle) are applied by
@@ -742,6 +757,7 @@ const CreateHandHistory: React.FC<Props> = ({
         bigBlind: "1",
         ante: "0",
         thirdBlind: "",
+        autoThirdBlind: "",
         game: "Holdem",
         tableSize: DEFAULT_TABLE_SIZE,
         seats: Array.from({ length: DEFAULT_TABLE_SIZE }, () => ({ name: "", stack: "" })),
@@ -1669,7 +1685,7 @@ const CreateHandHistory: React.FC<Props> = ({
             </button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <Field label="Table size">
               <select
                 className={inputCls}
@@ -1689,6 +1705,24 @@ const CreateHandHistory: React.FC<Props> = ({
                 <option>PLO</option>
                 <option>PLO5</option>
                 <option>Other</option>
+              </select>
+            </Field>
+            {/* Straddle games: post the 3rd blind from this position every
+                hand (it follows the button), sized by the 3rd blind box. */}
+            <Field label="Auto 3rd blind">
+              <select
+                className={inputCls}
+                value={state.autoThirdBlind ?? ""}
+                onChange={(e) =>
+                  update({
+                    autoThirdBlind: e.target.value as AutoThirdBlind,
+                    autoThirdBlindSkipped: false,
+                  })
+                }
+              >
+                <option value="">Off</option>
+                <option value="utg">UTG</option>
+                <option value="btn">BTN</option>
               </select>
             </Field>
           </div>
@@ -1736,7 +1770,8 @@ const CreateHandHistory: React.FC<Props> = ({
             Tap each seat to set its name, stack, and hole cards. Mark the dealer
             button, your own seat (hero), or the optional 3rd blind (sized from
             the 3rd blind box; a double and triple straddle after it each
-            default to double the last). Use the “+ 2nd board” chip
+            default to double the last). Set “Auto 3rd blind” to UTG or BTN in
+            a straddle game and it is posted every hand. Use the “+ 2nd board” chip
             on the table to play a double board. “Rotate seats” spins everyone one
             seat clockwise when the drawn table doesn't line up with where you
             actually sat. Then press Start to record the action.

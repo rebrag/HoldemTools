@@ -54,6 +54,8 @@ export interface StraddlePost {
   amount: string;
 }
 
+export type AutoThirdBlind = "" | "utg" | "btn";
+
 // Straddle, double straddle, triple straddle.
 export const MAX_STRADDLES = 3;
 
@@ -74,6 +76,14 @@ export interface AdvancedHandState {
    *  defaultThirdBlind(bigBlind); see thirdBlindSizeOf. Optional so states
    *  that predate the field deserialize unchanged. */
   thirdBlind?: string;
+  /** Post the 3rd blind automatically every hand from a fixed position: "utg"
+   *  (the first seat after the big blind) or "btn" (the dealer button).
+   *  Resolved at read time (see autoThirdBlindSeat), so it follows the button
+   *  as it moves; carried hand to hand like the ante. "" / unset = off. */
+  autoThirdBlind?: AutoThirdBlind;
+  /** This hand only: the auto 3rd blind is skipped (its seat was unticked in
+   *  the seat editor). Never carried to the next hand. */
+  autoThirdBlindSkipped?: boolean;
   /** @deprecated The old setup-form straddle: when set (> 0), a straddle was
    *  posted by whoever sits directly after the big blind, resolved at read
    *  time (see straddlesOf) so it followed that position when the button
@@ -172,19 +182,43 @@ export function utgStraddleSeat(state: AdvancedHandState): number | null {
   return nextActiveSeat(state.seats, bbSeat);
 }
 
-// The state's straddles in posting order, fully resolved: the setup form's
-// UTG straddle (when set) posts first, then the seat-pinned chain. A pinned
-// straddle on the same seat is superseded rather than doubled up. This is
-// the list the engine, the table preview, and the seat editor read.
+// The seat the auto 3rd blind posts from this hand (whether or not it was
+// skipped), or null when auto is off or the position doesn't exist. UTG is
+// the first active seat after the BB (heads-up that is the button).
+export function autoThirdBlindSeat(state: AdvancedHandState): number | null {
+  if (state.autoThirdBlind === "utg") return utgStraddleSeat(state);
+  if (state.autoThirdBlind === "btn") {
+    if (state.seats.filter((s) => isActiveSeat(s)).length < 2) return null;
+    return isActiveSeat(state.seats[state.buttonSeat]) ? state.buttonSeat : null;
+  }
+  return null;
+}
+
+// The straddle derived from the setup form rather than pinned to a seat: a
+// legacy UTG straddle (old payloads) or, failing that, this hand's auto 3rd
+// blind. Null when neither posts.
+export function derivedStraddleOf(state: AdvancedHandState): StraddlePost | null {
+  if (utgStraddleAmountOf(state) != null) {
+    const seat = utgStraddleSeat(state);
+    return seat == null ? null : { seat, amount: state.utgStraddle! };
+  }
+  if (state.autoThirdBlindSkipped) return null;
+  const seat = autoThirdBlindSeat(state);
+  return seat == null ? null : { seat, amount: thirdBlindSizeOf(state) };
+}
+
+// The state's straddles in posting order, fully resolved: the derived one
+// (legacy UTG straddle or auto 3rd blind) posts first, then the seat-pinned
+// chain. A pinned straddle on the same seat is superseded rather than doubled
+// up. This is the list the engine, the table preview, and the seat editor read.
 export function straddlesOf(state: AdvancedHandState): StraddlePost[] {
   const explicit = explicitStraddlesOf(state);
-  if (utgStraddleAmountOf(state) == null) return explicit;
-  const seat = utgStraddleSeat(state);
-  if (seat == null) return explicit;
-  return [
-    { seat, amount: state.utgStraddle! },
-    ...explicit.filter((s) => s.seat !== seat),
-  ].slice(0, MAX_STRADDLES);
+  const derived = derivedStraddleOf(state);
+  if (derived == null) return explicit;
+  return [derived, ...explicit.filter((s) => s.seat !== derived.seat)].slice(
+    0,
+    MAX_STRADDLES
+  );
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -233,7 +267,7 @@ export function resizeHoleCards(hole: HoleCards, cards: number): HoleCards {
 // Optional overrides let callers seed the setup (e.g. from a bankroll session's
 // game/blinds). The game determines each seat's hole-card count.
 export type InitialStateOverrides = Partial<
-  Pick<AdvancedHandState, "game" | "smallBlind" | "bigBlind" | "ante" | "thirdBlind">
+  Pick<AdvancedHandState, "game" | "smallBlind" | "bigBlind" | "ante" | "thirdBlind" | "autoThirdBlind">
 >;
 
 // Table size a fresh form starts with, and what "clear all" resets to. The
@@ -254,6 +288,7 @@ export function createInitialState(
     ante: overrides?.ante ?? "0",
     straddles: [],
     thirdBlind: overrides?.thirdBlind ?? "",
+    autoThirdBlind: overrides?.autoThirdBlind ?? "",
     numBoards: 1,
     comment: "",
     buttonSeat: 0,

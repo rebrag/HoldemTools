@@ -59,6 +59,9 @@ export function defaultsFromState(state: AdvancedHandState): HandDefaults {
         : state.utgStraddle != null
           ? cleanNum(state.utgStraddle)
           : undefined,
+    // The "every hand" setting is the point of the option: carry it. The
+    // per-hand skip deliberately is not.
+    autoThirdBlind: state.autoThirdBlind,
     tableSize: state.seats.length,
     seats: state.seats.map((s) => ({
       name: s.name,
