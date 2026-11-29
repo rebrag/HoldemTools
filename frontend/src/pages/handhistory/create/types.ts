@@ -68,11 +68,17 @@ export interface AdvancedHandState {
    *  These are seat-pinned (placed via the seat editor); the setup form's
    *  UTG straddle lives in `utgStraddle` instead. */
   straddles: StraddlePost[];
-  /** The setup form's straddle amount. When set (> 0), a straddle is posted
-   *  by whoever sits directly after the big blind — resolved at read time
-   *  (see straddlesOf), so it follows that position when the button moves.
-   *  Optional so old replay payloads, which predate the field, deserialize
-   *  unchanged. Empty string / unparseable = no straddle. */
+  /** The setup form's "3rd blind" box: the default size offered when a seat
+   *  opts into the 3rd blind (the first straddle) in the seat editor. It never
+   *  posts anything by itself. Empty string / unparseable = auto, i.e.
+   *  defaultThirdBlind(bigBlind); see thirdBlindSizeOf. Optional so states
+   *  that predate the field deserialize unchanged. */
+  thirdBlind?: string;
+  /** @deprecated The old setup-form straddle: when set (> 0), a straddle was
+   *  posted by whoever sits directly after the big blind, resolved at read
+   *  time (see straddlesOf) so it followed that position when the button
+   *  moved. The form no longer writes it, but old replay payloads and drafts
+   *  carry it and must still replay with that straddle posted. */
   utgStraddle?: string;
   /** @deprecated Legacy single-straddle fields. Old saved replay payloads
    *  embed them; straddlesOf() folds them into `straddles` on read. */
@@ -181,21 +187,41 @@ export function straddlesOf(state: AdvancedHandState): StraddlePost[] {
   ].slice(0, MAX_STRADDLES);
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// The automatic 3rd-blind size for a big blind: the customary 5 at a BB of 2
+// (1/2/5) and 10 at a BB of 3 (1/3/10), otherwise double the big blind.
+export function defaultThirdBlind(bigBlind: string): string {
+  const bb = parseFloat(bigBlind);
+  if (!Number.isFinite(bb) || bb <= 0) return "2";
+  if (bb === 2) return "5";
+  if (bb === 3) return "10";
+  return String(round2(bb * 2));
+}
+
+// The 3rd-blind size a seat is offered: the setup form's override when it
+// holds a positive number, otherwise the automatic size for the big blind.
+export function thirdBlindSizeOf(state: AdvancedHandState): string {
+  const n = parseFloat(state.thirdBlind ?? "");
+  return Number.isFinite(n) && n > 0 ? String(n) : defaultThirdBlind(state.bigBlind);
+}
+
 // Default size for the straddle at `order` (0-based) given the straddles posted
-// before it: double the previous straddle, or double the big blind for the
-// first. Unparseable prior amounts fall back to doubling the level below them.
+// before it: `firstSize` (the 3rd blind) for the first, then double the
+// previous straddle. Unparseable prior amounts fall back to doubling the
+// default for that slot.
 export function defaultStraddleAmount(
   prior: StraddlePost[],
   order: number,
-  bigBlind: string
+  firstSize: string
 ): string {
-  const bb = parseFloat(bigBlind);
-  let level = Number.isFinite(bb) && bb > 0 ? bb : 1;
+  const f = parseFloat(firstSize);
+  let level = Number.isFinite(f) && f > 0 ? f : 2;
   for (let k = 0; k < order; k++) {
     const a = parseFloat(prior[k]?.amount ?? "");
-    level = Number.isFinite(a) && a > 0 ? a : level * 2;
+    level = (Number.isFinite(a) && a > 0 ? a : level) * 2;
   }
-  return String(Math.round(level * 2 * 100) / 100);
+  return String(round2(level));
 }
 
 // Grow/shrink a seat's hole cards to a new hand size, keeping assigned cards.
@@ -207,7 +233,7 @@ export function resizeHoleCards(hole: HoleCards, cards: number): HoleCards {
 // Optional overrides let callers seed the setup (e.g. from a bankroll session's
 // game/blinds). The game determines each seat's hole-card count.
 export type InitialStateOverrides = Partial<
-  Pick<AdvancedHandState, "game" | "smallBlind" | "bigBlind" | "ante" | "utgStraddle">
+  Pick<AdvancedHandState, "game" | "smallBlind" | "bigBlind" | "ante" | "thirdBlind">
 >;
 
 // Table size a fresh form starts with, and what "clear all" resets to. The
@@ -227,7 +253,7 @@ export function createInitialState(
     bigBlind: overrides?.bigBlind ?? "1",
     ante: overrides?.ante ?? "0",
     straddles: [],
-    utgStraddle: "",
+    thirdBlind: overrides?.thirdBlind ?? "",
     numBoards: 1,
     comment: "",
     buttonSeat: 0,

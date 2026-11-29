@@ -24,6 +24,10 @@ export interface HandDefaults extends InitialStateOverrides {
    *  (defaultsFromResult) supplies it — one seat clockwise from the previous
    *  hand's button. Saved layouts and plain setup defaults leave it alone. */
   buttonSeat?: number;
+  /** @deprecated Defaults saved before the 3rd-blind box (remembered hands,
+   *  saved table layouts) carry the old setup-form straddle here. applyDefaults
+   *  reads it as the 3rd-blind size; it no longer posts a straddle. */
+  utgStraddle?: string;
   seats?: {
     name: string;
     /** Durable player link, carried hand-to-hand like the name it snapshots.
@@ -46,9 +50,15 @@ export function defaultsFromState(state: AdvancedHandState): HandDefaults {
     smallBlind: cleanNum(state.smallBlind),
     bigBlind: cleanNum(state.bigBlind),
     ante: cleanNum(state.ante),
-    // Carried like the ante: in a straddle game it is on every hand. Old
-    // states predate the field; leave it undefined so it stays untouched.
-    utgStraddle: state.utgStraddle != null ? cleanNum(state.utgStraddle) : undefined,
+    // Carried like the ante: a game's 3rd-blind size is the same every hand.
+    // "" (auto) is carried as-is so the next hand follows its own big blind.
+    // An old state's straddle amount stands in as the size.
+    thirdBlind:
+      state.thirdBlind != null
+        ? cleanNum(state.thirdBlind)
+        : state.utgStraddle != null
+          ? cleanNum(state.utgStraddle)
+          : undefined,
     tableSize: state.seats.length,
     seats: state.seats.map((s) => ({
       name: s.name,

@@ -33,10 +33,10 @@ interface Props {
   isHero: boolean;
   isStraddle: boolean;
   /** 0-based order of this seat's straddle (existing, or the slot a fresh one
-   *  would take): 0 = straddle, 1 = double straddle, 2 = triple straddle. */
+   *  would take): 0 = 3rd blind, 1 = double straddle, 2 = triple straddle. */
   straddleOrder: number;
   /** Initial amount for the input: the seat's posted amount when it already
-   *  straddles, otherwise double the previous straddle (or 2× BB for the first). */
+   *  straddles, otherwise double the previous straddle (or the 3rd-blind size for the first). */
   straddleAmount: string;
   canStraddle: boolean; // false once all straddle slots are taken by other seats
   capacity: number; // hole cards for this game (2 / 4 / 5)
@@ -261,9 +261,9 @@ const SeatEditorModal: React.FC<Props> = ({
               <>
                 <ToggleRow
                   label={
-                    ["Posts a straddle", "Posts the double straddle", "Posts the triple straddle"][
+                    ["Posts a 3rd blind", "Posts the double straddle", "Posts the triple straddle"][
                       straddleOrder
-                    ] ?? "Posts a straddle"
+                    ] ?? "Posts a 3rd blind"
                   }
                   checked={!sittingOut && makeStraddle}
                   disabled={sittingOut}
@@ -272,8 +272,8 @@ const SeatEditorModal: React.FC<Props> = ({
                 {!sittingOut && makeStraddle && (
                   <div className="flex items-center justify-between gap-3 px-3 pb-1.5 pt-0.5">
                     <span className="text-xs text-slate-400">
-                      {["Straddle", "Double straddle", "Triple straddle"][straddleOrder] ??
-                        "Straddle"}{" "}
+                      {["3rd blind", "Double straddle", "Triple straddle"][straddleOrder] ??
+                        "3rd blind"}{" "}
                       amount
                     </span>
                     <input

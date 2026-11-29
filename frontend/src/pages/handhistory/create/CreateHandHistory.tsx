@@ -67,6 +67,7 @@ import {
   createInitialState,
   DEFAULT_TABLE_SIZE,
   defaultStraddleAmount,
+  defaultThirdBlind,
   evalGameId,
   explicitStraddlesOf,
   handSize,
@@ -76,6 +77,7 @@ import {
   resizeHoleCards,
   resizeSeats,
   straddlesOf,
+  thirdBlindSizeOf,
   usedCards,
   utgStraddleAmountOf,
   utgStraddleSeat,
@@ -97,7 +99,13 @@ function applyDefaults(base: AdvancedHandState, d: HandDefaults): AdvancedHandSt
   if (d.smallBlind != null) next.smallBlind = d.smallBlind;
   if (d.bigBlind != null) next.bigBlind = d.bigBlind;
   if (d.ante != null) next.ante = d.ante;
-  if (d.utgStraddle != null) next.utgStraddle = d.utgStraddle;
+  if (d.thirdBlind != null) next.thirdBlind = d.thirdBlind;
+  // Legacy defaults: the old setup-form straddle becomes the 3rd-blind size
+  // and stops posting by itself.
+  if (d.utgStraddle != null) {
+    if (d.thirdBlind == null) next.thirdBlind = d.utgStraddle;
+    next.utgStraddle = "";
+  }
   const size =
     d.tableSize && d.tableSize >= 2 && d.tableSize <= 9 ? d.tableSize : next.tableSize;
   next.tableSize = size;
@@ -733,7 +741,7 @@ const CreateHandHistory: React.FC<Props> = ({
         smallBlind: "0.5",
         bigBlind: "1",
         ante: "0",
-        utgStraddle: "",
+        thirdBlind: "",
         game: "Holdem",
         tableSize: DEFAULT_TABLE_SIZE,
         seats: Array.from({ length: DEFAULT_TABLE_SIZE }, () => ({ name: "", stack: "" })),
@@ -1691,16 +1699,17 @@ const CreateHandHistory: React.FC<Props> = ({
             <Field label="Big blind">
               <input type="tel" inputMode="decimal" className={inputCls} value={state.bigBlind} onChange={(e) => update({ bigBlind: e.target.value })} />
             </Field>
-            {/* The straddle is posted by whoever sits after the BB — it follows
-                that position when the button moves (see utgStraddleSeat). */}
-            <Field label="Straddle">
+            {/* Only the default size for a seat that opts into the 3rd blind
+                in the seat editor; nothing is posted from here. Left blank it
+                follows the big blind (placeholder = defaultThirdBlind). */}
+            <Field label="3rd blind">
               <input
                 type="tel"
                 inputMode="decimal"
                 className={inputCls}
-                value={state.utgStraddle ?? ""}
-                placeholder="None"
-                onChange={(e) => update({ utgStraddle: e.target.value })}
+                value={state.thirdBlind ?? ""}
+                placeholder={defaultThirdBlind(state.bigBlind)}
+                onChange={(e) => update({ thirdBlind: e.target.value })}
               />
             </Field>
             <Field label="Ante (total)">
@@ -1725,8 +1734,9 @@ const CreateHandHistory: React.FC<Props> = ({
               spare, so it shows there even when narrow. */}
           <p className="mt-3 hidden text-[11px] text-gray-500 sm:block [@media(min-height:900px)]:block">
             Tap each seat to set its name, stack, and hole cards. Mark the dealer
-            button, your own seat (hero), or straddles (up to a triple straddle —
-            each defaults to double the last). Use the “+ 2nd board” chip
+            button, your own seat (hero), or the optional 3rd blind (sized from
+            the 3rd blind box; a double and triple straddle after it each
+            default to double the last). Use the “+ 2nd board” chip
             on the table to play a double board. “Rotate seats” spins everyone one
             seat clockwise when the drawn table doesn't line up with where you
             actually sat. Then press Start to record the action.
@@ -1760,15 +1770,16 @@ const CreateHandHistory: React.FC<Props> = ({
         // edited, clamped in case the table shrank since.
         const seatIdx = Math.min(editingSeat ?? lastEditedSeatRef.current, state.seats.length - 1);
         // This seat's slot in the straddle chain: its existing position, or the
-        // next open one (straddle → double → triple). The amount handed to the
-        // modal is the posted amount, or the doubled default for a fresh one.
+        // next open one (3rd blind → double → triple). The amount handed to the
+        // modal is the posted amount, or for a fresh one the 3rd-blind size
+        // (first slot) or double the previous straddle.
         const straddles = straddlesOf(state);
         const existingIdx = straddles.findIndex((s) => s.seat === seatIdx);
         const straddleOrder = existingIdx >= 0 ? existingIdx : straddles.length;
         const straddleAmount =
           existingIdx >= 0
             ? straddles[existingIdx].amount
-            : defaultStraddleAmount(straddles, straddleOrder, state.bigBlind);
+            : defaultStraddleAmount(straddles, straddleOrder, thirdBlindSizeOf(state));
         return (
         <SeatEditorModal
           open={editingSeat !== null}
