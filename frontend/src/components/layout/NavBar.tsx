@@ -1,9 +1,9 @@
 // src/components/NavBar.tsx
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Grid3x3, History, Wallet, type LucideIcon } from "lucide-react";
+import { Cpu, Grid3x3, History, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { preloadRoute } from "@/lib/routePreload";
 import AccountMenu from "@/components/layout/AccountMenu";
@@ -66,11 +66,18 @@ const TierPill: React.FC<{ tier: "free" | "plus" | "pro"; loading?: boolean }> =
 const NavBar: React.FC<NavBarProps> = () => {
   const navigate = useAppNavigate();
   const { pathname } = useLocation();
+  // Each tool is its own section. The legacy /hand-history/players path is a
+  // redirect to /players, so it is matched first and never flashes the Hand
+  // Histories pill; /solver and /solutions are different tools.
   const section = pathname.startsWith("/bankroll")
     ? "bankroll"
+    : pathname.startsWith("/players") || pathname.startsWith("/hand-history/players")
+    ? "players"
     : pathname.startsWith("/hand-history")
     ? "handHistory"
-    : pathname.startsWith("/solutions") || pathname.startsWith("/solver")
+    : pathname.startsWith("/solutions")
+    ? "solutions"
+    : pathname.startsWith("/solver")
     ? "solver"
     : "";
 
@@ -82,55 +89,6 @@ const NavBar: React.FC<NavBarProps> = () => {
   // so scope it to this bar.
   const reduceMotion = useReducedMotion();
   const pillGroupId = useId();
-
-  // Desktop brand placement: keep the logo at the toolbar's true center, but slide
-  // it left just enough to never overlap the right-aligned tool buttons.
-  const navRowRef = useRef<HTMLDivElement>(null);
-  const brandRef = useRef<HTMLAnchorElement>(null);
-  const toolsRowRef = useRef<HTMLDivElement>(null);
-  const [brandLeft, setBrandLeft] = useState<number | null>(null);
-
-  useLayoutEffect(() => {
-    const compute = () => {
-      const row = navRowRef.current;
-      const brand = brandRef.current;
-      const tools = toolsRowRef.current;
-      if (!row || !brand || !tools) return;
-      // Only clamp when the desktop brand is the one on screen; below `lg` it is
-      // display:none and the separate centered mobile brand is showing instead.
-      if (getComputedStyle(brand).display === "none") {
-        setBrandLeft(null);
-        return;
-      }
-      const rowRect = row.getBoundingClientRect();
-      const toolsLeft = tools.getBoundingClientRect().left - rowRect.left;
-      const brandW = brand.offsetWidth;
-      const gap = 16; // breathing room between brand and tools
-      const trueCenter = rowRect.width / 2;
-      const maxCenter = toolsLeft - gap - brandW / 2;
-      const center = Math.min(trueCenter, maxCenter);
-      setBrandLeft(Math.max(0, center - brandW / 2));
-    };
-    // compute() forces layout (getComputedStyle + getBoundingClientRect), so
-    // coalesce bursts of resize/observer callbacks into one run per frame.
-    let frame = 0;
-    const scheduleCompute = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        compute();
-      });
-    };
-    compute();
-    const ro = new ResizeObserver(scheduleCompute);
-    if (navRowRef.current) ro.observe(navRowRef.current);
-    window.addEventListener("resize", scheduleCompute);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      ro.disconnect();
-      window.removeEventListener("resize", scheduleCompute);
-    };
-  }, []);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
@@ -211,7 +169,9 @@ const NavBar: React.FC<NavBarProps> = () => {
   const tools: { label: string; path: string; section: string; Icon: LucideIcon }[] = [
     { label: "Bankroll Tracker", path: "/bankroll", section: "bankroll", Icon: Wallet },
     { label: "Hand Histories", path: "/hand-history", section: "handHistory", Icon: History },
-    { label: "Solutions", path: "/solutions", section: "solver", Icon: Grid3x3 },
+    { label: "Players", path: "/players", section: "players", Icon: Users },
+    { label: "Solutions", path: "/solutions", section: "solutions", Icon: Grid3x3 },
+    { label: "Solver", path: "/solver", section: "solver", Icon: Cpu },
   ];
 
   return (
@@ -219,42 +179,24 @@ const NavBar: React.FC<NavBarProps> = () => {
       className="fixed top-0 left-0 right-0 z-80 border-b border-white/10 bg-slate-950/75 backdrop-blur-xl"
       aria-busy={loading || undefined}
     >
-      <div
-        ref={navRowRef}
-        className="relative w-full px-2 sm:px-6 lg:px-4 flex items-center justify-between h-12"
-      >
-        {/* left: hamburger */}
-        <button
-          onPointerDown={(e) => {
-            e.preventDefault();
-            openMenu();
-          }}
-          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          aria-label="Open menu"
-        >
-          <svg className="w-6 h-6" viewBox="0 0 24 24" stroke="currentColor" fill="none">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M4 6h16M4 12h16M4 18h16"
-            />
-          </svg>
-        </button>
-
-        {/* brand (desktop): absolutely centered, but nudged left by JS when the
-            tools would otherwise overlap it (see the layout effect above) */}
+      {/* Brand left, tools right, menu last - the same order at every width. */}
+      <div className="flex h-12 w-full items-center gap-2 px-2 sm:px-6 lg:px-4">
+        {/* The one brand element. It takes whatever width the tools leave, and
+            the wordmark drops out on its own when that is not enough: the row
+            wraps, and the wrapped line is clipped by the fixed height. So the
+            logo never shares a line with half a word, nothing overlaps or
+            scrolls, and there is no breakpoint to keep in step with the number
+            of tools. */}
         <a
-          ref={brandRef}
           href="/"
-          className="hidden lg:flex absolute top-1/2 -translate-y-1/2 items-center gap-2 select-none whitespace-nowrap"
-          style={{ left: brandLeft ?? undefined }}
+          className="flex h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden select-none"
           aria-label="HoldemTools Home"
+          data-testid="nav-brand"
         >
           <img
             src="/logo-icon.png"
             alt=""
-            className="h-[24px] w-[24px] block select-none"
+            className="block h-6 w-6 shrink-0 select-none"
             draggable="false"
             style={{
               WebkitTransform: "translateZ(0)",
@@ -263,43 +205,20 @@ const NavBar: React.FC<NavBarProps> = () => {
               WebkitMaskImage: "-webkit-radial-gradient(white, black)",
             }}
           />
-          <span className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap">
+          <span
+            className="whitespace-nowrap text-sm font-semibold leading-6 tracking-tight text-slate-100 sm:text-base sm:leading-6"
+            data-testid="nav-wordmark"
+          >
             HoldemTools
           </span>
         </a>
 
-        {/* center brand (mobile / tablet) */}
-        <div className="lg:hidden absolute inset-0 flex items-center justify-center pointer-events-none">
-          <a
-            href="/"
-            className="pointer-events-auto inline-flex items-center gap-2 select-none"
-            aria-label="HoldemTools Home"
-          >
-            <img
-              src="/logo-icon.png"
-              alt=""
-              className="h-[24px] w-[24px] block select-none"
-              draggable="false"
-              style={{
-                WebkitTransform: "translateZ(0)",
-                backfaceVisibility: "hidden",
-                WebkitBackfaceVisibility: "hidden",
-                WebkitMaskImage: "-webkit-radial-gradient(white, black)",
-              }}
-            />
-            <span className="text-sm sm:text-base font-semibold tracking-tight text-slate-100">
-              HoldemTools
-            </span>
-          </a>
-        </div>
-
-        {/* right: the tool switcher — one segmented pill group at every width,
+        {/* the tool switcher — one segmented pill group at every width,
             so a tool is always one tap away and the current one is legible
             without hovering. Labels collapse to icons on narrow screens; the
             aria-label carries the name either way. */}
         <div
-          ref={toolsRowRef}
-          className="relative z-10 inline-flex items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.07] p-[3px]"
+          className="relative z-10 inline-flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.07] p-[3px]"
           role="group"
           aria-label="Tools"
         >
@@ -340,10 +259,8 @@ const NavBar: React.FC<NavBarProps> = () => {
                   className="relative z-10 shrink-0"
                   aria-hidden="true"
                 />
-                {/* Labels appear only at `lg`, the same breakpoint where the
-                    brand stops being absolutely centered. Showing them earlier
-                    widens this group into the centered brand, which has no JS
-                    clamp to get out of the way (the desktop brand does). */}
+                {/* Icon-only below `lg`: five labelled pills do not fit a
+                    tablet beside the brand and the menu. */}
                 <span className="relative z-10 hidden whitespace-nowrap lg:inline">
                   {t.label}
                 </span>
@@ -351,6 +268,27 @@ const NavBar: React.FC<NavBarProps> = () => {
             );
           })}
         </div>
+
+        {/* far right: the menu, after the tools */}
+        <button
+          onPointerDown={(e) => {
+            e.preventDefault();
+            openMenu();
+          }}
+          className="shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          aria-label="Open menu"
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+        >
+          <svg className="w-6 h-6" viewBox="0 0 24 24" stroke="currentColor" fill="none">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M4 6h16M4 12h16M4 18h16"
+            />
+          </svg>
+        </button>
       </div>
 
       {/* Modal */}
@@ -369,7 +307,7 @@ const NavBar: React.FC<NavBarProps> = () => {
               aria-labelledby="navbar-modal-title"
               ref={modalRef}
               tabIndex={-1}
-              className="absolute top-14 left-2 sm:left-4 w-64 sm:w-72 max-w-[90vw] rounded-2xl border border-white/10 bg-slate-900/95 shadow-2xl backdrop-blur-xl outline-none z-[1210]"
+              className="absolute top-14 right-2 sm:right-6 lg:right-4 w-64 sm:w-72 max-w-[90vw] rounded-2xl border border-white/10 bg-slate-900/95 shadow-2xl backdrop-blur-xl outline-none z-[1210]"
               onPointerDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
