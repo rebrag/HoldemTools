@@ -33,6 +33,20 @@ namespace PokerRangeAPI2.Models
         // their manifests are personalized (names, stacks, hole cards).
         public bool HasSeatMeta { get; set; }
 
+        // Where the solve came from (SolveJobKind): a preflop-sim line, a
+        // recorded hand, or a tree built by hand on /solver. It decides the
+        // routing switch, whether an identical submission may be shared, who
+        // may see the board, which limits apply and which history the
+        // solve-time figure is taken over. HasSeatMeta above is a different
+        // fact (the manifest is personalized), true for the last two.
+        public string Kind { get; set; } = SolveJobKind.Sim;
+
+        // The name the user typed for a standalone solve; the library and the
+        // /solver job list show it. Null for the other kinds. Kept on the row
+        // and never written to the shared index or the manifest, so it is
+        // only ever sent to its owner.
+        public string? Label { get; set; }
+
         // The recorded hand this solve came from, when it came from one. Set
         // only after the uploader is confirmed to own that hand, so it is safe
         // to hand back to the library as a replay link. Null for solver-page
@@ -85,6 +99,31 @@ namespace PokerRangeAPI2.Models
     public static class SolveJobType
     {
         public const string GameTree = "gametree";
+    }
+
+    public static class SolveJobKind
+    {
+        /// <summary>Solved from a preflop-sim line on /solutions. Shared: an
+        /// identical submission dedupes, and the board lists for everyone.</summary>
+        public const string Sim = "sim";
+
+        /// <summary>Solved from a recorded hand. Owner-only, never deduped.</summary>
+        public const string HandHistory = "handHistory";
+
+        /// <summary>A tree built by hand on /solver. Owner-only, never
+        /// deduped, rate-limited per user.</summary>
+        public const string Standalone = "standalone";
+
+        public static readonly IReadOnlyList<string> All = new[] { Sim, HandHistory, Standalone };
+
+        /// <summary>The canonical name for a kind string, or null when it names none.</summary>
+        public static string? Normalize(string? value)
+        {
+            var v = value?.Trim();
+            foreach (var kind in All)
+                if (string.Equals(v, kind, StringComparison.OrdinalIgnoreCase)) return kind;
+            return null;
+        }
     }
 
     public static class SolveJobSolver

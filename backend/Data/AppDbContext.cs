@@ -103,6 +103,14 @@ namespace PokerRangeAPI2.Data
                     .HasMaxLength(16)
                     .HasDefaultValue(SolveJobSolver.Pio);
 
+                // Default 'sim' in the database too, so rows inserted by an API
+                // build that predates the column are the shared kind they
+                // always were. The migration back-fills hand-history rows.
+                entity.Property(e => e.Kind)
+                    .HasMaxLength(16)
+                    .HasDefaultValue(SolveJobKind.Sim);
+                entity.Property(e => e.Label).HasMaxLength(80);
+
                 entity.HasIndex(e => e.UserId);
 
                 // The stale-claim sweep (Status only).

@@ -44,6 +44,10 @@ export type SolveJobDto = {
   solver?: SolverKind;
   /** The saved hand the solve came from, when it came from one. */
   handHistoryId?: number | null;
+  /** Where the solve came from. Absent from an API older than kinds. */
+  kind?: "sim" | "handHistory" | "standalone";
+  /** The name its author gave a standalone solve. */
+  label?: string | null;
   /** Median claim-to-Done seconds of recent solves of this solver and kind,
    *  measured by the API from the queue's own history. Null when there is no
    *  history yet or the job is finished; absent from an older API. */

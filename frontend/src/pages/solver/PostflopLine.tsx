@@ -65,6 +65,13 @@ export interface PostflopLineProps {
    * card. Leaving the session happens by opening another board or sim.
    */
   handSolve?: boolean;
+  /**
+   * The name of a tree built on /solver, shown ahead of the FLOP card. Such a
+   * board has no preflop line at all - nothing was raised or called to get
+   * here, the pot and ranges were typed in - so the name its author gave it is
+   * the only thing that says which spot this is.
+   */
+  solveLabel?: string | null;
   /** Seat to act at the current node (the active card). */
   actorSeat?: string;
   actorStackMoney?: number | null;
@@ -205,6 +212,7 @@ const PostflopLine: React.FC<PostflopLineProps> = ({
   onPreflopJump,
   onExit,
   handSolve,
+  solveLabel,
   actorSeat,
   actorStackMoney,
   actions,
@@ -293,6 +301,16 @@ const PostflopLine: React.FC<PostflopLineProps> = ({
                 {preflopSummary}
               </span>
             )
+          )}
+
+          {solveLabel && (
+            <span
+              className="flex-shrink-0 self-center max-w-[11rem] truncate rounded-md border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-emerald-200"
+              title={solveLabel}
+              data-testid="solve-label"
+            >
+              {solveLabel}
+            </span>
           )}
 
           {/* FLOP card: pot + board; clicking returns to the flop decision */}

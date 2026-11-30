@@ -29,6 +29,15 @@
          the shape the worker sends is the shape SolverCapabilities reads. -->
     <None Include="..\..\watcher\tests\fixtures\capabilities_report.json"
           Link="Fixtures\watcher\capabilities_report.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And the response built from it, which the frontend's /solver specs
+         are driven by (frontend/e2e/solver-page.spec.ts). -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-capabilities.json"
+          Link="Fixtures\frontend\solver-capabilities.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The upload /solver emits for its default spot, pinned by
+         frontend/e2e/solver-standalone.spec.ts. StandaloneSolveTests posts
+         these very bytes, so the API is tested against what the page sends. -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-default-upload.json"
+          Link="Fixtures\frontend\solver-default-upload.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

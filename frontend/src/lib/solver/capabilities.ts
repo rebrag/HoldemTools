@@ -1,0 +1,214 @@
+// src/lib/solver/capabilities.ts
+//
+// What a solve submitted from /solver right now could be, as the API reports
+// it (GET /api/solver/capabilities): the intersection of what the engine build
+// on the worker can solve, what the worker's pipeline can carry and what the
+// upload endpoint accepts, with the restricting layers named for every value
+// that is ruled out.
+//
+// The page builds its game and player controls from this and from nothing
+// else. This site deploys on merge; the worker's engine changes only when
+// someone updates it. A list of supported games in this file would be true on
+// the day it was written and for no longer.
+//
+// Everything here is defensive on purpose. The response is read field by
+// field with a fallback for each, so a value this build has never heard of - a
+// new game, a new layer, a new street - becomes a disabled, labelled option
+// instead of a crash, and a shape it cannot read at all becomes "unavailable".
+//
+// React-free and import-free, so the pure-logic specs load the reader without
+// the API client (and Firebase) behind it. The fetcher is in solverApi.ts.
+
+/** The response schema this build reads. A higher one is a breaking change by
+ *  definition (the API bumps it for nothing else), so it is not guessed at. */
+export const CAPABILITIES_SCHEMA = 1;
+
+export interface CapabilityReason {
+  /** "engine" | "worker" | "api" today; shown as given if it is something else. */
+  layer: string;
+  reason: string;
+}
+
+export interface CapabilityOption {
+  id: string;
+  label: string;
+  enabled: boolean;
+  /** The layers that rule this value out. Empty when enabled. */
+  restrictedBy: string[];
+  reasons: CapabilityReason[];
+  /** One sentence for a tooltip or a line under the control. */
+  reason: string | null;
+}
+
+export interface GameCapability extends CapabilityOption {
+  /** Seat counts; `id` is the count as text ("2"). */
+  players: CapabilityOption[];
+  startingStreets: CapabilityOption[];
+}
+
+export interface SolverCapabilities {
+  /** False when a job submitted now would have nobody to solve it. */
+  available: boolean;
+  unavailableReason: string | null;
+  /** The solver a standalone job is routed to. */
+  solver: string;
+  engine: { version: string | null; build: string | null } | null;
+  /** How the worker solves a job. It owns these; the page only prints them. */
+  solve: { targetExploitablePct: number | null; timeoutSeconds: number | null } | null;
+  lastSeenUtc: string | null;
+  games: GameCapability[];
+}
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+const num = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+const LAYER_NAMES: Record<string, string> = {
+  engine: "the solver engine",
+  worker: "the solver worker",
+  api: "the site",
+};
+
+/** "the solver engine and the site" - who still has to change for a value to
+ *  become available. An unknown layer is named as the API named it. */
+export const layerList = (layers: string[]): string => {
+  const names = layers.map((l) => LAYER_NAMES[l] ?? l);
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
+
+function readOption(raw: unknown): CapabilityOption | null {
+  const o = obj(raw);
+  const id = str(o?.id);
+  if (!o || !id) return null;
+  const reasons: CapabilityReason[] = [];
+  for (const r of list(o.reasons)) {
+    const layer = str(obj(r)?.layer);
+    const reason = str(obj(r)?.reason);
+    if (layer && reason) reasons.push({ layer, reason });
+  }
+  const restrictedBy = list(o.restrictedBy).filter((l): l is string => typeof l === "string");
+  return {
+    id,
+    label: str(o.label) ?? id,
+    // Enabled only on an explicit true: a value whose verdict is missing or
+    // malformed is not something to offer.
+    enabled: o.enabled === true,
+    restrictedBy,
+    reasons,
+    reason: str(o.reason) ?? reasons[0]?.reason ?? null,
+  };
+}
+
+const readOptions = (raw: unknown): CapabilityOption[] =>
+  list(raw)
+    .map(readOption)
+    .filter((o): o is CapabilityOption => o !== null);
+
+/** The state shown when nothing usable came back. */
+export const unavailableCapabilities = (reason: string): SolverCapabilities => ({
+  available: false,
+  unavailableReason: reason,
+  solver: "htsolver",
+  engine: null,
+  solve: null,
+  lastSeenUtc: null,
+  games: [],
+});
+
+/**
+ * Read a capabilities response. Never throws: anything that cannot be read is
+ * reported as an unavailable solver, which is the one state that is always
+ * safe to show.
+ */
+export function readCapabilities(raw: unknown): SolverCapabilities {
+  const o = obj(raw);
+  if (!o) return unavailableCapabilities("The solver's status could not be read.");
+
+  const schema = num(o.schema);
+  if (schema !== null && schema > CAPABILITIES_SCHEMA) {
+    return unavailableCapabilities(
+      "This page is older than the solver it is talking to. Reload to get the current version."
+    );
+  }
+
+  const games: GameCapability[] = [];
+  for (const g of list(o.games)) {
+    const base = readOption(g);
+    if (!base) continue;
+    games.push({
+      ...base,
+      players: readOptions(obj(g)?.players),
+      startingStreets: readOptions(obj(g)?.startingStreets),
+    });
+  }
+
+  const available = o.available === true;
+  const engine = obj(o.engine);
+  const solve = obj(o.solve);
+  return {
+    available,
+    unavailableReason: available
+      ? null
+      : (str(o.unavailableReason) ?? "The solver is not available right now."),
+    solver: str(o.solver) ?? "htsolver",
+    engine: engine ? { version: str(engine.version), build: str(engine.build) } : null,
+    solve: solve
+      ? {
+          targetExploitablePct: num(solve.targetExploitablePct),
+          timeoutSeconds: num(solve.timeoutSeconds),
+        }
+      : null,
+    lastSeenUtc: str(o.lastSeenUtc),
+    games,
+  };
+}
+
+/**
+ * What THIS BUILD of the page can put into a tree. The API's answer is what
+ * the system can solve; the builder below it is one more layer, with a limit
+ * of its own: it draws two range cards and a three-card board. If the API one
+ * day enables a third seat before this page learns to build one, the option
+ * has to stay off here rather than queue a tree the page cannot describe.
+ */
+export const PAGE_BUILDS = {
+  games: ["nlhe"],
+  players: ["2"],
+  startingStreets: ["flop"],
+} as const;
+
+const PAGE_REASON = "This version of the page cannot build it yet.";
+
+/** An option as the page offers it: the API's verdict, narrowed by PAGE_BUILDS. */
+export function forPage(option: CapabilityOption, buildable: readonly string[]): CapabilityOption {
+  if (!option.enabled || buildable.includes(option.id)) return option;
+  return {
+    ...option,
+    enabled: false,
+    restrictedBy: [...option.restrictedBy, "page"],
+    reasons: [...option.reasons, { layer: "page", reason: PAGE_REASON }],
+    reason: PAGE_REASON,
+  };
+}
+
+/** Why an option is off, in one line: its reason, and who has to move. */
+export function whyDisabled(option: CapabilityOption): string {
+  const layers = option.restrictedBy.filter((l) => l !== "page");
+  const who = layers.length > 1 ? ` Still to change: ${layerList(layers)}.` : "";
+  return `${option.reason ?? "Not available yet."}${who}`;
+}
+
+/** "Solves stop at 0.2% of the pot or after 30 min." - the worker's own
+ *  settings, or null when it reported none. Never a promise about one solve. */
+export function solveSettingsText(caps: SolverCapabilities): string | null {
+  const target = caps.solve?.targetExploitablePct;
+  const timeout = caps.solve?.timeoutSeconds;
+  if (target == null && timeout == null) return null;
+  const parts: string[] = [];
+  if (target != null) parts.push(`at ${Number(target.toFixed(3))}% of the pot`);
+  if (timeout != null) parts.push(`after ${Math.max(1, Math.round(timeout / 60))} min`);
+  return `A solve stops ${parts.join(" or ")}, whichever comes first.`;
+}

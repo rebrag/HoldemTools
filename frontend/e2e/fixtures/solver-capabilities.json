@@ -1,0 +1,284 @@
+{
+  "schema": 1,
+  "available": true,
+  "unavailableReason": null,
+  "solver": "htsolver",
+  "workers": 1,
+  "lastSeenUtc": "2026-11-30T11:59:55+00:00",
+  "staleAfterSeconds": 300,
+  "engine": {
+    "version": "0.1.0",
+    "build": "fixture"
+  },
+  "solve": {
+    "targetExploitablePct": 0.2,
+    "timeoutSeconds": 1800
+  },
+  "games": [
+    {
+      "players": [
+        {
+          "id": "2",
+          "label": "Heads-up",
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
+        },
+        {
+          "id": "3",
+          "label": "3 players",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+        },
+        {
+          "id": "4",
+          "label": "4 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 4-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 4-player No-Limit Hold\u0027em only on a core this queue does not run."
+        },
+        {
+          "id": "5",
+          "label": "5 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 5-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 5-player No-Limit Hold\u0027em only on a core this queue does not run."
+        },
+        {
+          "id": "6",
+          "label": "6 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 6-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 6-player No-Limit Hold\u0027em only on a core this queue does not run."
+        },
+        {
+          "id": "7",
+          "label": "7 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 7-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 7-player No-Limit Hold\u0027em only on a core this queue does not run."
+        },
+        {
+          "id": "8",
+          "label": "8 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 8-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 8-player No-Limit Hold\u0027em only on a core this queue does not run."
+        },
+        {
+          "id": "9",
+          "label": "9 players",
+          "enabled": false,
+          "restrictedBy": [
+            "engine",
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "engine",
+              "reason": "The solver engine (0.1.0) solves 9-player No-Limit Hold\u0027em only on a core this queue does not run."
+            },
+            {
+              "layer": "worker",
+              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players."
+            }
+          ],
+          "reason": "The solver engine (0.1.0) solves 9-player No-Limit Hold\u0027em only on a core this queue does not run."
+        }
+      ],
+      "startingStreets": [
+        {
+          "id": "flop",
+          "label": "Flop",
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
+        },
+        {
+          "id": "turn",
+          "label": "Turn",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts a three-card (flop) board only."
+            }
+          ],
+          "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+        },
+        {
+          "id": "river",
+          "label": "River",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts a three-card (flop) board only."
+            }
+          ],
+          "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+        }
+      ],
+      "id": "nlhe",
+      "label": "No-Limit Hold\u0027em",
+      "enabled": true,
+      "restrictedBy": [],
+      "reasons": [],
+      "reason": null
+    },
+    {
+      "players": [],
+      "startingStreets": [],
+      "id": "plo",
+      "label": "Pot-Limit Omaha",
+      "enabled": false,
+      "restrictedBy": [
+        "engine",
+        "worker",
+        "api"
+      ],
+      "reasons": [
+        {
+          "layer": "engine",
+          "reason": "The solver engine (0.1.0) has no Pot-Limit Omaha game."
+        },
+        {
+          "layer": "worker",
+          "reason": "This queue\u0027s worker builds and publishes No-Limit Hold\u0027em trees only."
+        },
+        {
+          "layer": "api",
+          "reason": "The site\u0027s upload accepts No-Limit Hold\u0027em trees only."
+        }
+      ],
+      "reason": "The solver engine (0.1.0) has no Pot-Limit Omaha game."
+    }
+  ]
+}

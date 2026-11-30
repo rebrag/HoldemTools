@@ -16,6 +16,7 @@ import { routeImports } from "@/lib/routePreload";
 
 const Homepage = lazy(routeImports["/"]);
 const Solver = lazy(routeImports["/solutions"]);
+const SolverPage = lazy(routeImports["/solver"]);
 const EquityCalc = lazy(routeImports["/equity"]);
 const BankrollTracker = lazy(routeImports["/bankroll"]);
 const HandHistoryTool = lazy(routeImports["/hand-history"]);
@@ -123,7 +124,6 @@ function App() {
     <div className="min-h-dvh flex flex-col">
       <div className="flex-grow">
         <Routes>
-          <Route path="/solver" element={<Navigate to="/solutions" replace />} />
           <Route
             element={
               <AppProvider>
@@ -133,6 +133,7 @@ function App() {
           >
             <Route path="/" element={<Homepage />} />
             <Route path="/solutions" element={<Solver user={effectiveUser} />} />
+            <Route path="/solver" element={<SolverPage user={effectiveUser} />} />
             <Route path="/equity" element={<EquityCalc />} />
             <Route path="/bankroll" element={<BankrollTracker user={effectiveUser} />} />
             <Route path="/hand-history" element={<HandHistoryTool user={effectiveUser} />} />

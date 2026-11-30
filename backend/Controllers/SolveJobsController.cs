@@ -34,11 +34,12 @@ namespace PokerRangeAPI2.Controllers
         // GET api/solvejobs/{id}
         // Polled by the frontend (~2s) while a solve is pending.
         //
-        // Visibility: sim-path jobs (no seat meta) are readable by any signed-in
-        // user, because identical submissions dedupe across users and the solved
-        // result lands in the shared library anyway. Hand-history jobs carry
-        // personal seat metadata, so those are owner-only and answer 404 (not
-        // 403) to everyone else to avoid leaking their existence.
+        // Visibility: sim jobs are readable by any signed-in user, because
+        // identical submissions dedupe across users and the solved result lands
+        // in the shared library anyway. Hand-history jobs carry personal seat
+        // metadata and a standalone job is its author's own tree, so those are
+        // owner-only and answer 404 (not 403) to everyone else to avoid
+        // leaking their existence.
         // --------------------------------------------------------------------
         [HttpGet("{id:guid}")]
         public async Task<IActionResult> GetJob(Guid id)
@@ -48,7 +49,7 @@ namespace PokerRangeAPI2.Controllers
                 return Unauthorized();
 
             var job = await _db.SolveJobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id);
-            if (job == null || (job.HasSeatMeta && job.UserId != uid))
+            if (job == null || ((job.HasSeatMeta || job.Kind != SolveJobKind.Sim) && job.UserId != uid))
                 return NotFound();
 
             // Both counts are per solver: each solver has its own watcher, so
@@ -71,7 +72,7 @@ namespace PokerRangeAPI2.Controllers
             var dto = ToDto(job, queuePosition, activeAhead);
             // Only worth a query while someone is waiting on the answer.
             if (!SolveJobStatus.Terminal.Contains(job.Status))
-                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.HasSeatMeta);
+                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(dto);
@@ -95,6 +96,58 @@ namespace PokerRangeAPI2.Controllers
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(jobs.Select(j => ToDto(j, queuePosition: null, activeAhead: null)));
+        }
+
+        // --------------------------------------------------------------------
+        // GET api/solvejobs/standalone
+        // The caller's own /solver jobs, newest first, with where they stand
+        // against the standalone limits. One request, because the page needs
+        // both to decide whether Solve is offered. Queue position and the
+        // typical time are filled in for jobs still open (a user has at most a
+        // few), so the list can say "#3 in line" without a request per row.
+        // --------------------------------------------------------------------
+        [HttpGet("standalone")]
+        public async Task<IActionResult> GetMyStandaloneJobs()
+        {
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid))
+                return Unauthorized();
+
+            var jobs = await _db.SolveJobs.AsNoTracking()
+                .Where(j => j.UserId == uid && j.Kind == SolveJobKind.Standalone)
+                .OrderByDescending(j => j.CreatedAtUtc)
+                .Take(30)
+                .ToListAsync();
+
+            var dtos = new System.Collections.Generic.List<SolveJobStatusResponse>(jobs.Count);
+            foreach (var job in jobs)
+            {
+                int? queuePosition = null;
+                if (job.Status == SolveJobStatus.Queued)
+                {
+                    queuePosition = 1 + await _db.SolveJobs.CountAsync(j =>
+                        j.Solver == job.Solver &&
+                        j.Status == SolveJobStatus.Queued &&
+                        (j.Priority > job.Priority ||
+                         (j.Priority == job.Priority && j.CreatedAtUtc < job.CreatedAtUtc)));
+                }
+                var dto = ToDto(job, queuePosition, activeAhead: null);
+                if (!SolveJobStatus.Terminal.Contains(job.Status))
+                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
+                dtos.Add(dto);
+            }
+
+            var limits = await StandaloneLimits.ForUserAsync(
+                _db, _config, uid, this.IsAdmin(_config), DateTimeOffset.UtcNow);
+
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(new StandaloneJobsResponse { Jobs = dtos, Limits = limits });
+        }
+
+        public class StandaloneJobsResponse
+        {
+            public System.Collections.Generic.List<SolveJobStatusResponse> Jobs { get; set; } = new();
+            public StandaloneLimits.Usage Limits { get; set; } = new();
         }
 
         // --------------------------------------------------------------------
@@ -172,6 +225,8 @@ namespace PokerRangeAPI2.Controllers
             ActingPos = job.ActingPos,
             IsIcm = job.IsIcm,
             Solver = job.Solver,
+            Kind = job.Kind,
+            Label = job.Label,
             QueuePosition = queuePosition,
             ActiveAhead = activeAhead,
             Error = job.Error,
@@ -214,6 +269,9 @@ namespace PokerRangeAPI2.Controllers
             public string ActingPos { get; set; } = "";
             public bool IsIcm { get; set; }
             public string Solver { get; set; } = SolveJobSolver.Pio;
+            // SolveJobKind, and for a standalone job the name its author gave it.
+            public string Kind { get; set; } = SolveJobKind.Sim;
+            public string? Label { get; set; }
             public int? QueuePosition { get; set; }
             public int? ActiveAhead { get; set; }
             // Median claim-to-Done seconds of recent solves of this solver and

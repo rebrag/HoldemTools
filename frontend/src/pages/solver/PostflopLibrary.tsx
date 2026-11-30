@@ -1,6 +1,7 @@
 // Library of previously solved postflop boards, split by where the solve came
-// from: hands the viewer recorded (previewed and linked back to the hand) and
-// boards solved off a preflop sim line. Click a board to reopen it; remove one
+// from: hands the viewer recorded (previewed and linked back to the hand),
+// trees the viewer built on /solver (listed under the name they gave them),
+// and boards solved off a preflop sim line. Click a board to reopen it; remove one
 // to take it out of this viewer's library (reversible - see SolutionsController).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -168,11 +169,19 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
     return [...byKey.values()].sort((a, b) => b.newest.localeCompare(a.newest));
   }, [entries]);
 
+  /* Trees built on /solver: one row each, newest first, under the name the
+     viewer typed. They have no preflop sim or line to group by - the name is
+     the whole identity. */
+  const customSolves = useMemo(
+    () => entries.filter((e) => e.source === "standalone").sort(newestFirst),
+    [entries]
+  );
+
   /* Sim solves keep the original grouping: sim folder + preflop line. */
   const lineGroups: LineGroup[] = useMemo(() => {
     const byKey = new Map<string, LineGroup>();
     for (const e of entries) {
-      if (e.source === "handHistory") continue;
+      if (e.source === "handHistory" || e.source === "standalone") continue;
       const lineLabel =
         Array.isArray(e.preflop_line) && e.preflop_line.length > 1
           ? e.preflop_line.slice(1).join(" · ")
@@ -189,7 +198,8 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
     return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
   }, [entries]);
 
-  const isEmpty = handGroups.length === 0 && lineGroups.length === 0;
+  const isEmpty =
+    handGroups.length === 0 && customSolves.length === 0 && lineGroups.length === 0;
 
   /* The component stays mounted across open/close now, so an undo pill from a
      previous visit would otherwise greet the next open. */
@@ -318,9 +328,52 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
                 </section>
               )}
 
+              {customSolves.length > 0 && (
+                <section data-testid="library-custom-section">
+                  <h3 className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-emerald-300">
+                    From the solver
+                  </h3>
+                  <div className="overflow-hidden rounded-xl border border-white/10 divide-y divide-white/10">
+                    {customSolves.map((entry) => (
+                      <div
+                        key={solutionKey(entry)}
+                        className="flex items-center gap-3 bg-white/[0.03] p-2"
+                        data-testid="library-custom-solve"
+                      >
+                        <BoardTile
+                          entry={entry}
+                          busy={busy}
+                          onOpen={() => onOpen(entry)}
+                          onRemove={
+                            onRemove
+                              ? () =>
+                                  void remove([entry], `${entry.label || entry.board} removed`)
+                              : undefined
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onOpen(entry)}
+                          disabled={busy}
+                          className="min-w-0 flex-1 text-left"
+                          title={entry.label ?? undefined}
+                        >
+                          <span className="block truncate text-sm font-semibold text-gray-100">
+                            {entry.label || "Custom solve"}
+                          </span>
+                          <span className="block truncate text-[0.65rem] text-gray-400">
+                            {(entry.alive_positions ?? []).join(" vs ") || entry.stacks}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {lineGroups.length > 0 && (
                 <section data-testid="library-sim-section">
-                  {handGroups.length > 0 && (
+                  {(handGroups.length > 0 || customSolves.length > 0) && (
                     <h3 className="mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-gray-400">
                       From preflop sims
                     </h3>

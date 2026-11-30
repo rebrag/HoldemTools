@@ -1083,6 +1083,12 @@ const Solver = ({ user }: SolverProps) => {
      when the library already loaded it, otherwise one by-id fetch. */
   const [actualLine, setActualLine] = useState<ActualHandLine | null>(null);
 
+  /* The name of the open board when it is a tree built on /solver, keyed by
+     the board it belongs to so it can never label a different one. The
+     manifest does not carry it (a name is its author's, and manifests are
+     shared storage); the library entry the viewer opened does. */
+  const [openSolveLabel, setOpenSolveLabel] = useState<{ key: string; label: string } | null>(null);
+
   const loadActualHandLine = useCallback(async (entry: PostflopIndexEntry) => {
     const id = entry.source === "handHistory" ? entry.hand_history_id : null;
     if (typeof id !== "number") {
@@ -1173,6 +1179,11 @@ const Solver = ({ user }: SolverProps) => {
         return;
       }
       setCurrentBoard(boardToCards(entry.board));
+      setOpenSolveLabel(
+        entry.source === "standalone"
+          ? { key: solutionKey(entry), label: entry.label || "Custom solve" }
+          : null
+      );
       await pf.open(manifest);
       void loadActualHandLine(entry);
     },
@@ -1651,6 +1662,13 @@ const Solver = ({ user }: SolverProps) => {
       onPreflopJump={jumpToPreflopNode}
       onExit={exitPostflop}
       handSolve={!!pf.view.seatMeta?.length}
+      solveLabel={
+        openSolveLabel &&
+        openSolveLabel.key ===
+          `${pf.view.manifest.stacks}|${pf.view.manifest.node_name}|${pf.view.manifest.board}`
+          ? openSolveLabel.label
+          : null
+      }
       actorSeat={pf.view.actorSeat}
       actorStackMoney={pf.view.actorStackMoney}
       actions={pf.view.actions}

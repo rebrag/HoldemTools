@@ -68,6 +68,22 @@ export type ApiStub = {
   /** The roster as it stands after the page's writes (PUT renames, DELETE
    *  removes), so a spec can assert what an edit actually sent. */
   players: PlayerRow[];
+  /** Bodies POSTed to /api/gametrees (a solve being queued). */
+  gameTrees: unknown[];
+};
+
+/**
+ * /solver's three routes. Absent, they answer the way an API from before the
+ * page does - 404 - which the page has to survive (it deploys first).
+ */
+export type SolverFixture = {
+  /** GET /api/solver/capabilities. */
+  capabilities?: unknown;
+  /** GET /api/solvejobs/standalone. A function is re-evaluated per request,
+   *  so a spec can move a job through its stages between polls. */
+  standalone?: unknown | (() => unknown);
+  /** POST /api/gametrees: the response, or a status and body to refuse with. */
+  upload?: { status?: number; body: unknown };
 };
 
 /** A roster row for /api/players. Only identity is required; the rest takes
@@ -136,11 +152,14 @@ export async function stubSolverApi(
     /** HTTP status for POST /api/noderequests. Default 200; the API answers
      *  503 when it cannot enqueue the request. */
     nodeRequestStatus?: number;
+    /** The /solver page's routes. */
+    solver?: SolverFixture;
   } = {}
 ): Promise<ApiStub> {
   const unhandled: string[] = [];
   const hidden: SolutionRefFixture[] = [];
   const nodeRequests: unknown[] = [];
+  const gameTrees: unknown[] = [];
   const players: PlayerRow[] = (opts.players ?? []).map((p) => ({
     id: p.id,
     name: p.name,
@@ -199,6 +218,26 @@ export async function stubSolverApi(
       if (at >= 0 && method === "DELETE") {
         players.splice(at, 1);
         return route.fulfill({ status: 204, body: "" });
+      }
+    }
+
+    /* /solver. Served only when a spec opts in; otherwise these fall through
+       to the catch-all 404, which is exactly what an older API answers. */
+    if (opts.solver) {
+      const method = route.request().method();
+      if (pathname.endsWith("/api/solver/capabilities") && opts.solver.capabilities !== undefined) {
+        return json(opts.solver.capabilities);
+      }
+      if (pathname.endsWith("/api/solvejobs/standalone") && opts.solver.standalone !== undefined) {
+        const body = opts.solver.standalone;
+        return json(typeof body === "function" ? (body as () => unknown)() : body);
+      }
+      if (pathname.endsWith("/api/gametrees") && method === "POST" && opts.solver.upload) {
+        gameTrees.push(route.request().postDataJSON());
+        const { status = 200, body } = opts.solver.upload;
+        return typeof body === "string"
+          ? route.fulfill({ status, body, contentType: "text/plain" })
+          : route.fulfill({ status, json: body });
       }
     }
 
@@ -278,5 +317,5 @@ export async function stubSolverApi(
     return route.fulfill({ status: 404, json: { error: "unstubbed" } });
   });
 
-  return { unhandled, hidden, nodeRequests, players };
+  return { unhandled, hidden, nodeRequests, players, gameTrees };
 }

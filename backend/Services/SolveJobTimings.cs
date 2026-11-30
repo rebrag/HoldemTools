@@ -28,19 +28,26 @@ namespace PokerRangeAPI2.Services
 
         /// <summary>
         /// Median seconds from claim to Done over the last <see cref="SampleSize"/>
-        /// completed jobs of this solver and kind (hand-history jobs carry seat
-        /// meta and solve the hand's own stacks; sim jobs solve the sim's), or
-        /// null when there are too few to say. Claim to Done is what a user
+        /// completed jobs of this solver and kind (SolveJobKind: a sim solves
+        /// the sim's stacks and ranges, a recorded hand its own, and a
+        /// standalone tree whatever its author typed, so each is its own
+        /// population), or null when there are too few to say. Claim to Done is what a user
         /// waits once their job is at the head of the queue: solve, extraction
         /// and upload, not time spent queued behind others. The median rather
         /// than the mean, so one deep-stacked outlier does not move the promise.
         /// DB-only, so tests drive it directly.
         /// </summary>
-        public static async Task<int?> TypicalSecondsAsync(AppDbContext db, string solver, bool hasSeatMeta)
+        public static async Task<int?> TypicalSecondsAsync(AppDbContext db, string solver, string kind)
         {
+            // A row from an API build that predates the Kind column says 'sim'
+            // whatever it was; seat metadata is what told a recorded hand from
+            // a sim then, so it still decides between those two.
+            var wantsSeatMeta = kind != SolveJobKind.Sim;
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
-                            j.HasSeatMeta == hasSeatMeta &&
+                            (j.Kind == kind ||
+                             (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&
+                            j.HasSeatMeta == wantsSeatMeta &&
                             j.Status == SolveJobStatus.Done &&
                             j.ClaimedAtUtc != null &&
                             j.CompletedAtUtc != null)

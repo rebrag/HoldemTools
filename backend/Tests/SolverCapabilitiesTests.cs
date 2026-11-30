@@ -130,6 +130,43 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "nlhe", "plo" }, r.Games.Select(g => g.Id));
         }
 
+        // ----------------------------------------- the response, as the page gets it
+
+        /// <summary>
+        /// The response for today's report, byte for byte, is
+        /// frontend/e2e/fixtures/solver-capabilities.json - the file the
+        /// frontend's /solver specs are driven by. So the chain is pinned end
+        /// to end with real output at every link: `engine capabilities` ->
+        /// the worker's report -> this response -> the page. To regenerate
+        /// after a deliberate change: UPDATE_FIXTURES=1 dotnet test.
+        /// </summary>
+        [Fact]
+        public void TheResponse_IsTheFixtureTheFrontendIsTestedAgainst()
+        {
+            var json = JsonSerializer.Serialize(
+                Build(Row(Report())),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true })
+                .Replace("\r\n", "\n") + "\n";
+
+            if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
+            {
+                File.WriteAllText(SourcePath("frontend", "e2e", "fixtures", "solver-capabilities.json"), json);
+                return;
+            }
+            var expected = File.ReadAllText("Fixtures/frontend/solver-capabilities.json")
+                .Replace("\r\n", "\n");
+            Assert.Equal(expected, json);
+        }
+
+        /// <summary>A path in the source tree, from this file's own location.</summary>
+        private static string SourcePath(
+            string a, string b, string c, string d,
+            [System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+        {
+            var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", ".."));
+            return Path.Combine(root, a, b, c, d);
+        }
+
         // ------------------------------------- what still blocks it, tomorrow
 
         [Fact]

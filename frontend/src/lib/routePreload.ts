@@ -13,6 +13,9 @@
 export const routeImports = {
   "/": () => import("@/pages/home/Homepage"),
   "/solutions": () => import("@/pages/solver/Solver"),
+  // The tree builder. pages/solver/ is the Solutions viewer (it predates the
+  // split), so the builder lives in pages/treeSolver/.
+  "/solver": () => import("@/pages/treeSolver/SolverPage"),
   "/equity": () => import("@/pages/equity/EquityCalc"),
   "/bankroll": () => import("@/pages/bankroll/BankrollTracker"),
   "/hand-history": () => import("@/pages/handhistory/HandHistoryTool"),

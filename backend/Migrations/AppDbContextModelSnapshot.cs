@@ -537,6 +537,17 @@ namespace GTOLiteAPI.Migrations
                     b.Property<bool>("IsIcm")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("sim");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<DateTimeOffset?>("LastHeartbeatUtc")
                         .HasColumnType("datetimeoffset");
 

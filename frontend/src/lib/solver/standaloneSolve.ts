@@ -1,0 +1,229 @@
+// src/lib/solver/standaloneSolve.ts
+//
+// A standalone solve: a tree built by hand on /solver, rather than inherited
+// from a preflop sim line or a recorded hand. This module is everything about
+// one that is not React - the default spot, the upload body, the job list -
+// so the pure-logic specs (and the real-engine check that feeds this page's
+// own output to engine.exe) import it directly. For the same reason it imports
+// no API client: the two fetchers live in solverApi.ts.
+//
+// The upload goes down the same path as every other solve: POST
+// /api/gametrees, with the PioSOLVER text and the engine tree serialized from
+// ONE TreeParams object, so the two cannot describe different spots. What
+// makes it standalone is `kind`, and the API takes it from there: it derives
+// the board's place in the library from the validated tree, never dedupes it,
+// lists it for its author only and applies the per-user limits. Which solver
+// runs it is the API's switch (Solve:Solver:Standalone), never this page's.
+import { getDefaultRange } from "./defaultRanges";
+import { engineTreeFromParams, type EngineTree } from "./engineTree";
+import type { SolveJobDto } from "./solveJobs";
+import {
+  DEFAULT_TREE_SIZES,
+  POSTFLOP_ORDER,
+  buildTreeConfigText,
+  cloneTreeSizes,
+  type TreeParams,
+} from "./treeConfig";
+import type { UploadGameTreeBody } from "./uploadGameTree";
+
+/** Chips per big blind. A standalone tree is typed in big blinds, the same
+ *  convention as a preflop sim, so the solved board reads in bb everywhere. */
+export const STANDALONE_CHIP_SCALE = 100;
+
+export const MAX_LABEL_CHARS = 60;
+
+export type Position = (typeof POSTFLOP_ORDER)[number];
+
+export interface StandaloneSeats {
+  oop: Position;
+  ip: Position;
+}
+
+export const DEFAULT_SEATS: StandaloneSeats = { oop: "BB", ip: "BTN" };
+
+/** Positions that can sit IN position to `oop`: everything after it in
+ *  postflop acting order. The watchers and the API both assign OOP and IP
+ *  from the two labels by that order, so a pair out of it is not a spot. */
+export const ipChoicesFor = (oop: Position): Position[] =>
+  POSTFLOP_ORDER.slice(POSTFLOP_ORDER.indexOf(oop) + 1);
+
+/** Positions that can be OOP: all but the last, which has nobody behind it. */
+export const OOP_CHOICES: Position[] = POSTFLOP_ORDER.slice(0, -1);
+
+export const seatsValid = (seats: StandaloneSeats): boolean =>
+  POSTFLOP_ORDER.indexOf(seats.oop) >= 0 &&
+  POSTFLOP_ORDER.indexOf(seats.oop) < POSTFLOP_ORDER.indexOf(seats.ip);
+
+/** A starting range for a seat, so the two range cards are never empty: the
+ *  big blind defends, the small blind flats, everyone else opened. These are
+ *  the same canned charts the hand-history solve offer starts from. */
+export const defaultRangeFor = (pos: Position, role: "oop" | "ip"): Record<string, number> => {
+  if (pos === "BB") return getDefaultRange(pos, "bbDefend");
+  if (role === "oop" && pos === "SB") return getDefaultRange(pos, "flatCall");
+  return getDefaultRange(pos, "open");
+};
+
+/**
+ * The spot the page opens on: a single-raised pot, button against the big
+ * blind, 100bb deep. 2.5bb open, called, with the small blind's half a big
+ * blind dead - 5.5bb in the middle and 97.5bb behind.
+ *
+ * Everything in it is editable; it exists so the first thing a new user sees
+ * is a tree that would solve, not an empty form.
+ */
+export const defaultStandaloneParams = (seats: StandaloneSeats = DEFAULT_SEATS): TreeParams => ({
+  rangeOOP: defaultRangeFor(seats.oop, "oop"),
+  rangeIP: defaultRangeFor(seats.ip, "ip"),
+  potChips: 550,
+  effectiveStackChips: 9750,
+  chipScale: STANDALONE_CHIP_SCALE,
+  allinThreshold: 60,
+  addAllinOnlyIfLessThanThisTimesThePot: 250,
+  mergeSimilarBets: true,
+  mergeSimilarBetsThreshold: 12,
+  oop: cloneTreeSizes(DEFAULT_TREE_SIZES.oop),
+  ip: cloneTreeSizes(DEFAULT_TREE_SIZES.ip),
+  // No ICM on this page; the literals are the inert ones a non-ICM sim sends
+  // (stacks: OOP then IP, which is how Pio matches them to Range0 / Range1).
+  icm: { enabled: false, payoutsLiteral: "0\\n0\\n0", stacksLiteral: "9750\\n9750" },
+});
+
+/** The name as it will be stored: whitespace collapsed, capped. The API
+ *  applies the same rule; doing it here keeps the field and the list agreeing. */
+export const cleanLabel = (label: string): string =>
+  label.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_CHARS);
+
+export interface StandaloneUpload {
+  /** The body for uploadGameTree. */
+  body: UploadGameTreeBody;
+  /** The same tree again, for callers that want to look at it. */
+  engineTree: EngineTree;
+}
+
+/**
+ * The upload for a tree. Throws a readable Error when the spot cannot be
+ * built (a seat pair out of order, a non-integer pot); the page shows the
+ * message and submits nothing.
+ *
+ * `folder`, `line`, `actingPos` and `alivePositions` are empty on purpose: for
+ * a standalone upload the API ignores whatever is sent and derives them from
+ * the engine tree.
+ */
+export function buildStandaloneUpload(args: {
+  params: TreeParams;
+  flopCards: string[];
+  seats: StandaloneSeats;
+  label: string;
+}): StandaloneUpload {
+  const { params, flopCards, seats } = args;
+  if (!seatsValid(seats)) {
+    throw new Error(`${seats.oop} does not act before ${seats.ip} after the flop.`);
+  }
+  if (flopCards.length !== 3 || new Set(flopCards).size !== 3) {
+    throw new Error("Pick three different flop cards.");
+  }
+  // Pio matches the stacks literal positionally against Range0 / Range1.
+  const withStacks: TreeParams = {
+    ...params,
+    icm: {
+      enabled: false,
+      payoutsLiteral: "0\\n0\\n0",
+      stacksLiteral: `${params.effectiveStackChips}\\n${params.effectiveStackChips}`,
+    },
+  };
+  const engineTree = engineTreeFromParams(withStacks, flopCards, seats);
+  return {
+    engineTree,
+    body: {
+      kind: "standalone",
+      label: cleanLabel(args.label),
+      folder: "",
+      line: [],
+      actingPos: "",
+      isICM: false,
+      text: buildTreeConfigText(withStacks, flopCards),
+      alivePositions: [],
+      engineTree,
+    },
+  };
+}
+
+/* ───────────────────────────── the job list ───────────────────────────── */
+
+export interface StandaloneLimits {
+  /** Admins: no limits apply. */
+  unlimited: boolean;
+  maxOpenJobs: number;
+  dailyCap: number;
+  openJobs: number;
+  usedToday: number;
+  /** When the daily cap frees a slot, if that is what is in the way. */
+  nextSlotUtc: string | null;
+  /** Why a new solve would be refused now, in the API's words, or null. */
+  refusal: string | null;
+  refusalCode: string | null;
+}
+
+export interface StandaloneJobs {
+  jobs: SolveJobDto[];
+  limits: StandaloneLimits | null;
+}
+
+const OPEN_STATUSES: ReadonlySet<string> = new Set([
+  "Queued",
+  "Claimed",
+  "Solving",
+  "Extracting",
+  "Uploading",
+]);
+
+export const isOpenJob = (job: Pick<SolveJobDto, "status">): boolean =>
+  OPEN_STATUSES.has(job.status);
+
+/** The board is published flop first: once the job is past extraction its
+ *  manifest and library entry exist, minutes before the turns finish. */
+export const isViewable = (job: Pick<SolveJobDto, "status" | "resultStacks" | "resultNodeName" | "board">): boolean =>
+  (job.status === "Uploading" || job.status === "Done") &&
+  !!job.resultStacks &&
+  !!job.resultNodeName &&
+  !!job.board;
+
+/** The /solutions deep link for a job's board (same key as solutionOpenUrl). */
+export const jobSolutionUrl = (
+  job: Pick<SolveJobDto, "resultStacks" | "resultNodeName" | "board">
+): string =>
+  `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
+
+/** What a job row says about where the job is. */
+export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition">): string {
+  switch (job.status) {
+    case "Queued":
+      return job.queuePosition && job.queuePosition > 1
+        ? `Queued, #${job.queuePosition} in line`
+        : "Queued";
+    case "Claimed":
+      return "Starting";
+    case "Solving":
+      return "Solving";
+    case "Extracting":
+      return "Preparing turns";
+    case "Uploading":
+      return "Publishing";
+    case "Done":
+      return "Solved";
+    case "Failed":
+      return "Failed";
+    default:
+      // A stage this build has not heard of: say what the API said.
+      return String(job.status);
+  }
+}
+
+/** "4:07" from a start time, or null when there is no start yet. */
+export function elapsedText(fromUtc: string | null | undefined, now: number): string | null {
+  if (!fromUtc) return null;
+  const start = Date.parse(fromUtc);
+  if (!Number.isFinite(start)) return null;
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}

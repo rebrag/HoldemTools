@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -34,9 +35,14 @@ namespace PokerRangeAPI2.Controllers
         // POST api/gametrees
         // Body: { folder, line[], actingPos, isICM, text, uid?, alivePositions[],
         //         seats?, bigBlind?, chipScale?, handHistoryId?,
-        //         engineTree?, solver? }
+        //         engineTree?, solver?, kind?, label? }
         // Writes JSON payload to /gametrees/yyyy/MM/dd/uid_or_anon/... and
         // queues a SolveJob routed to one solver (see ChooseSolver).
+        //
+        // kind "standalone" is a tree built by hand on /solver (see
+        // StandaloneUpload below): everything that places the board in the
+        // library is then derived here from the validated engine tree, not
+        // taken from the body.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -52,25 +58,20 @@ namespace PokerRangeAPI2.Controllers
                 return BadRequest("Missing game tree text.");
 
             var now = DateTimeOffset.UtcNow;
-            var safeFolder = Sanitize(req.Folder);
-            var safePos = Sanitize(req.ActingPos);
-            var safeLine = string.Join("-", (req.Line ?? Array.Empty<string>()).Select(Sanitize));
             var board = ParseBoard(req.Text);
             var chipScale = SanitizeChipScale(req.ChipScale);
+            var isAdmin = this.IsAdmin(_config);
+            var standalone = SolveJobKind.Normalize(req.Kind) == SolveJobKind.Standalone;
 
-            // Optional per-seat metadata (hand-history uploads): free-text
-            // names are length-capped and sanitized before storage, and hole
-            // cards are filtered to valid card codes.
-            var seats = req.Seats?.Select(s => new
+            // Checked before anything is written or validated at length: a
+            // caller over a limit gets the limit, not a tree error.
+            if (standalone)
             {
-                Pos = Sanitize(s.Pos),
-                Name = TruncateName(s.Name),
-                s.StackChips,
-                s.Folded,
-                s.Hero,
-                Cards = SanitizeCards(s.Cards)
-            }).ToArray();
-            var hasSeatMeta = seats is { Length: > 0 };
+                var usage = await StandaloneLimits.ForUserAsync(_db, _config, uid, isAdmin, now);
+                if (usage.Refusal is { } refusal)
+                    return StatusCode(StatusCodes.Status429TooManyRequests,
+                        new { error = refusal, code = usage.RefusalCode, limits = usage });
+            }
 
             // The engine tree is rebuilt from a whitelist, never stored as sent.
             // It is validated whatever the route, so a valid tree is kept for a
@@ -84,27 +85,90 @@ namespace PokerRangeAPI2.Controllers
                     rawTree, board, chipScale ?? DefaultChipScale, out engineTreeError);
             }
 
+            // Where the board goes in the library. A sim or hand-history
+            // upload says so itself; a standalone one has no preflop sim to
+            // name, so its identity is built here from the tree it carries.
+            string safeFolder, safePos, safeLine, kind;
+            string[] line, alivePositions;
+            string actingPos, folder;
+            object[]? seats;
+            string? label = null;
+            string nameSuffix = "";
+            if (standalone)
+            {
+                if (req.IsICM)
+                    return BadRequest("A standalone solve cannot use ICM.");
+                if (engineTree == null)
+                    return BadRequest(engineTreeError == null
+                        ? "A standalone solve needs an engineTree."
+                        : $"Invalid engineTree: {engineTreeError}");
+                if (!StandaloneUpload.TryDescribe(engineTree, out var spot, out var spotError))
+                    return BadRequest($"Invalid engineTree: {spotError}");
+
+                kind = SolveJobKind.Standalone;
+                label = StandaloneUpload.CleanLabel(req.Label);
+                folder = spot.Folder;
+                line = new[] { "Root" };
+                actingPos = spot.IpSeat;
+                alivePositions = new[] { spot.OopSeat, spot.IpSeat };
+                // Two seats, as the viewer draws a table from: no names (the
+                // seat is the name), no hole cards, exact stacks at the flop.
+                seats = new object[]
+                {
+                    new { Pos = spot.OopSeat, Name = spot.OopSeat, StackChips = spot.OopStackChips, Folded = false, Hero = false, Cards = (string[]?)null },
+                    new { Pos = spot.IpSeat, Name = spot.IpSeat, StackChips = spot.IpStackChips, Folded = false, Hero = false, Cards = (string[]?)null },
+                };
+                // Unguessable and unique: two trees on one board, from one user
+                // or two, can never publish to the same path, and nobody can
+                // open a board they were not handed the coordinates of.
+                nameSuffix = $"_sa={Guid.NewGuid():N}"[..(4 + 16)];
+            }
+            else
+            {
+                folder = req.Folder;
+                line = req.Line ?? Array.Empty<string>();
+                actingPos = req.ActingPos;
+                alivePositions = req.AlivePositions;
+                // Optional per-seat metadata (hand-history uploads): free-text
+                // names are length-capped and sanitized before storage, and
+                // hole cards are filtered to valid card codes.
+                seats = req.Seats?.Select(s => (object)new
+                {
+                    Pos = Sanitize(s.Pos),
+                    Name = TruncateName(s.Name),
+                    s.StackChips,
+                    s.Folded,
+                    s.Hero,
+                    Cards = SanitizeCards(s.Cards)
+                }).ToArray();
+                kind = seats is { Length: > 0 } ? SolveJobKind.HandHistory : SolveJobKind.Sim;
+            }
+            safeFolder = Sanitize(folder);
+            safePos = Sanitize(actingPos);
+            safeLine = string.Join("-", line.Select(Sanitize));
+            var hasSeatMeta = seats is { Length: > 0 };
+
             var routing = ChooseSolver(
-                _config, hasSeatMeta, req.IsICM,
+                _config, kind, req.IsICM,
                 engineTreePresent: engineTree != null || engineTreeError != null,
                 engineTreeValid: engineTree != null,
                 requestedSolver: req.Solver,
-                isAdmin: this.IsAdmin(_config));
+                isAdmin: isAdmin);
             if (routing.RejectInvalidTree)
                 return BadRequest($"Invalid engineTree: {engineTreeError}");
             var solver = routing.Solver;
 
             string dirPath = $"gametrees/{now:yyyy/MM/dd}/{Sanitize(uid)}/folder={safeFolder}";
-            string fileName = $"{now:HHmmss}_line={safeLine}_pos={safePos}_icm={(req.IsICM ? 1 : 0)}.json";
+            string fileName = $"{now:HHmmss}{nameSuffix}_line={safeLine}_pos={safePos}_icm={(req.IsICM ? 1 : 0)}.json";
 
             var payload = new
             {
-                req.Folder,
-                req.Line,
-                req.ActingPos,
+                Folder = folder,
+                Line = line,
+                ActingPos = actingPos,
                 req.IsICM,
                 req.Text,
-                req.AlivePositions,
+                AlivePositions = alivePositions,
                 Seats = seats,
                 req.BigBlind,
                 ChipScale = chipScale,
@@ -124,7 +188,7 @@ namespace PokerRangeAPI2.Controllers
             // hand can be linked, so the id is verified against the caller
             // rather than trusted from the body. Anything else is dropped.
             int? handHistoryId = null;
-            if (req.HandHistoryId is int hhId && hhId > 0)
+            if (!standalone && req.HandHistoryId is int hhId && hhId > 0)
             {
                 bool owned = await _db.HandHistories
                     .AnyAsync(h => h.Id == hhId && h.UserId == uid);
@@ -137,13 +201,20 @@ namespace PokerRangeAPI2.Controllers
                 board, hasSeatMeta: hasSeatMeta,
                 handHistoryId: handHistoryId,
                 solver: solver,
-                hasEngineTree: engineTree != null);
+                hasEngineTree: engineTree != null,
+                kind: kind,
+                label: label);
 
             // What recent solves of this kind actually took on this solver, so
             // the "it will be ready in about..." notice is a measurement.
-            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.HasSeatMeta);
+            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
 
-            return Ok(new { ok = true, path, jobId = job.Id, deduped, solver = job.Solver, typicalSeconds });
+            return Ok(new
+            {
+                ok = true, path, jobId = job.Id, deduped, solver = job.Solver, typicalSeconds,
+                kind = job.Kind, label = job.Label,
+                resultStacks = job.ResultStacks, resultNodeName = job.ResultNodeName, board = job.Board,
+            });
         }
 
         /// <summary>Chips per bb when an upload carries no chip scale (Pio's bb * 100 convention).</summary>
@@ -151,10 +222,21 @@ namespace PokerRangeAPI2.Controllers
 
         public readonly record struct SolverRouting(string Solver, bool RejectInvalidTree);
 
+        /// <summary>The config key holding one kind's solver, and what it is when unset.</summary>
+        public static (string Key, string Default) SolverSwitch(string kind) => kind switch
+        {
+            SolveJobKind.HandHistory => ("Solve:Solver:HandHistory", SolveJobSolver.Pio),
+            // A standalone tree has no PioSOLVER history to stay compatible
+            // with: it is new work, and htsolver is where it is meant to run.
+            SolveJobKind.Standalone => (SolverCapabilities.StandaloneSolverKey, SolveJobSolver.HtSolver),
+            _ => ("Solve:Solver:Sim", SolveJobSolver.Pio),
+        };
+
         /// <summary>
-        /// Which solver an upload goes to. Config Solve:Solver:HandHistory
-        /// (uploads with seat meta) or Solve:Solver:Sim (the rest), both
-        /// defaulting to pio, picks the route; an admin may override it per
+        /// Which solver an upload goes to. One config switch per kind picks
+        /// the route - Solve:Solver:HandHistory and Solve:Solver:Sim, both
+        /// defaulting to pio, and Solve:Solver:Standalone, defaulting to
+        /// htsolver; an admin may override it per
         /// request (a non-admin's solver field is ignored). htsolver is only
         /// ever chosen for a non-ICM upload with an engine tree, so ICM and old
         /// clients always land on Pio. An engine tree that is present but
@@ -163,15 +245,15 @@ namespace PokerRangeAPI2.Controllers
         /// </summary>
         public static SolverRouting ChooseSolver(
             IConfiguration config,
-            bool hasSeatMeta,
+            string kind,
             bool isIcm,
             bool engineTreePresent,
             bool engineTreeValid,
             string? requestedSolver,
             bool isAdmin)
         {
-            var configured = SolveJobSolver.Normalize(
-                config[hasSeatMeta ? "Solve:Solver:HandHistory" : "Solve:Solver:Sim"]) ?? SolveJobSolver.Pio;
+            var (key, fallback) = SolverSwitch(kind);
+            var configured = SolveJobSolver.Normalize(config[key]) ?? fallback;
             var wanted = (isAdmin ? SolveJobSolver.Normalize(requestedSolver) : null) ?? configured;
 
             if (wanted != SolveJobSolver.HtSolver || isIcm || !engineTreePresent)
@@ -186,8 +268,11 @@ namespace PokerRangeAPI2.Controllers
         /// sim-path job for the SAME solver is already queued or being
         /// solved, in which case the caller is handed that job. A duplicate
         /// would cost minutes of a single solver machine to produce a
-        /// byte-identical manifest at the same path. Hand-history uploads
-        /// (seat meta) are personalized and never dedupe.
+        /// byte-identical manifest at the same path. Only sim jobs are ever
+        /// shared this way: a hand-history upload is personalized, and two
+        /// standalone uploads on one board are two different trees - same
+        /// folder, line, position and board, the whole dedupe key, and nothing
+        /// in common. Collapsing them would hand one user another user's tree.
         ///
         /// The library coordinates are set here rather than at Done: they are
         /// deterministic from the blob path (GameTreeCoordinates mirrors the
@@ -207,14 +292,20 @@ namespace PokerRangeAPI2.Controllers
             bool hasSeatMeta,
             int? handHistoryId = null,
             string solver = SolveJobSolver.Pio,
-            bool hasEngineTree = false)
+            bool hasEngineTree = false,
+            string? kind = null,
+            string? label = null)
         {
-            if (!hasSeatMeta && board != null)
+            // Callers that predate kinds said only whether seats were carried.
+            kind ??= hasSeatMeta ? SolveJobKind.HandHistory : SolveJobKind.Sim;
+
+            if (kind == SolveJobKind.Sim && !hasSeatMeta && board != null)
             {
                 var openStatuses = SolveJobStatus.Active
                     .Concat(new[] { SolveJobStatus.Queued })
                     .ToArray();
                 var existing = await db.SolveJobs.FirstOrDefaultAsync(j =>
+                    j.Kind == SolveJobKind.Sim &&
                     !j.HasSeatMeta &&
                     j.Solver == solver &&
                     j.Board == board &&
@@ -240,6 +331,8 @@ namespace PokerRangeAPI2.Controllers
                 IsIcm = isIcm,
                 Board = board,
                 HasSeatMeta = hasSeatMeta,
+                Kind = kind,
+                Label = label,
                 HandHistoryId = handHistoryId,
                 Solver = solver,
                 HasEngineTree = hasEngineTree,
@@ -354,6 +447,18 @@ namespace PokerRangeAPI2.Controllers
         // "pio" | "htsolver": a per-request route override, honoured for
         // admins only (so one hand can be solved by both for comparison).
         public string? Solver { get; set; }
+
+        // "standalone": the tree was built by hand on /solver rather than
+        // inherited from a preflop sim or a recorded hand. Folder, Line,
+        // ActingPos, AlivePositions, Seats and HandHistoryId are then ignored
+        // and derived from EngineTree, which becomes required. Anything else
+        // (or absent) is a sim or hand-history upload, told apart by Seats as
+        // before.
+        public string? Kind { get; set; }
+
+        // The name a standalone solve is listed under. Free text, shown only
+        // to its author.
+        public string? Label { get; set; }
     }
 
     public class SeatMetaDto
