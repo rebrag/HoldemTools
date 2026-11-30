@@ -130,6 +130,22 @@ The API decides which solver gets a job, so nothing on the box selects it.
 
 - `Solve__Solver__HandHistory` (App Service application setting): `pio` or `htsolver`. This is the switch for the solve offered after a recorded hand.
 - `Solve__Solver__Sim`: the same for solves started from a preflop-sim line. Leave it `pio` until that path has been validated; ICM spots always stay on Pio.
+- `Solve__Solver__Standalone`: the same for trees built on the site's `/solver` page. This one defaults to `htsolver`; set it to `pio` to pull those back.
+
+### What the `/solver` page knows about this box
+
+The page offers only what the running system can solve, and it learns that from this worker.
+At startup the worker runs `engine.exe capabilities` and posts the result, with its own pipeline limits, to the API; it repeats the post every `HT_CAPABILITIES_REPORT_SECS` (60), and those repeats are how the API knows the worker is alive.
+A healthy start logs one line for it:
+
+```
+engine capabilities: 0.1.0 build 1848c5ecddd7, games kuhn, leduc, nlhe, nlhe_preflop; this pipeline carries ['nlhe'] at [2] players from the ['flop']
+```
+
+If the page says **"Solver unavailable"**, the API has no report from the last five minutes (`Solve__Capabilities__StaleSeconds`, default 300): the task is stopped, the box cannot reach the API, or the engine binary is older than the `capabilities` command (the log then says so, and the fix is `update.ps1`, or replacing a prebuilt `engine.exe` by hand).
+Solving itself does not depend on the report: a worker pointed at an API from before the report route logs a 404 for it every ten minutes and carries on.
+
+Standalone solves are rate-limited per user by the API, not here: `Solve__Standalone__MaxOpenJobs` (1) and `Solve__Standalone__DailyCap` (10 in 24 hours); admins are exempt.
 
 Changing a setting restarts the API and takes effect on the next upload; it is also the rollback.
 Jobs already queued for the other solver do not move on their own: `POST /api/solvejobs/reroute` (admin) with `{"from": "htsolver", "to": "pio"}` moves them.
@@ -147,6 +163,9 @@ C:\HoldemTools\watcher\deploy\update.ps1
 It pulls, reinstalls Python packages if `requirements-ht.txt` changed, asks the worker to drain (it finishes and publishes the solve it is running, then exits), rebuilds the engine if anything under `engine/` changed, and starts the task again.
 A drain that outlasts `-DrainTimeoutMinutes` (default 40) is cut short; the API re-queues that job after its heartbeat goes quiet.
 
+When a release touches more than this box, the order is: apply the database migrations, deploy the API, then run `update.ps1` here; the frontend deploys on merge.
+Every pairing in between works: a new worker against an old API logs a 404 on its capabilities report and keeps solving, and a new API with an old worker reports the solver as unavailable to `/solver` (and to nothing else) until this box is updated.
+
 An engine update changes solve results in the last decimals.
 The worker records the engine build beside every board, so the first river request on a board solved by an older build re-solves it and republishes its flop and turns together, and a board never mixes two builds.
 
@@ -161,6 +180,7 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_SLOT_AFFINITY` | unset | One CPU list per slot, `;` separated, for one solve per NUMA node |
 | `HT_MEMORY_LIMIT_GB` | 24 | A tree whose estimate exceeds this fails fast with a readable message |
 | `HT_ACCURACY_POT_PCT` | 0.2 | Accuracy target, percent of the pot. Same target the Pio watcher uses |
+| `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window |
 | `HT_SOLVE_TIMEOUT_SECS` | 1800 | Ceiling on one solve. A solve that has not reached the accuracy target by then is still published, marked: its manifest carries `engine.converged: false` and the accuracy it reached, and the viewer shows "Stopped early" with that number on the board. Only a solve that never measured its accuracy at all fails the job |
 
 `watcher\.env.example` documents every key.
@@ -173,6 +193,7 @@ The worker records the engine build beside every board, so the first river reque
 | A job fails with a memory message | The tree is bigger than `HT_MEMORY_LIMIT_GB` allows. Raise it if the box has the RAM |
 | Boards show "Stopped early" | The log's `not converged:` lines say how far each got. The solve ran out of `HT_SOLVE_TIMEOUT_SECS` before reaching `HT_ACCURACY_POT_PCT`; raise the timeout if the gap is small, and read the bench if it is not |
 | River clicks spin | The log's node-request lines. "resolving" means the artifact was evicted and is being re-solved, which takes one solve |
+| `/solver` says "Solver unavailable" | The reason is on the page. The log's `engine capabilities` line at startup and any `[capabilities]` lines after it; see "What the `/solver` page knows about this box" |
 | The task will not stay up | `logs\ht_solve_watcher.log`, then run `.venv-ht\Scripts\python.exe -u ht_solve_watcher.py` from `C:\HoldemTools\watcher` in a console to see the error directly |
 | Disk filling | `HT_ARTIFACT_MAX_GB` is the cap for `artifacts\`; `work\` is per-job scratch and is emptied after each job |
 

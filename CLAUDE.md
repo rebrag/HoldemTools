@@ -37,6 +37,20 @@ The watcher is operational tooling only: never deployed, never imported by front
   reference pattern: `backend` Model + `AppDbContext` DbSet + EF migration + Controller,
   and `frontend/src/pages/<tool>/` + a route in `App.tsx` + a button in `NavBar.tsx`.
 
+## The navbar's five tools
+
+Brand on the far left, the tool pills on the right, the menu last, at every width.
+The tools, in order: Bankroll Tracker (`/bankroll`), Hand Histories (`/hand-history`), Players (`/players`), Solutions (`/solutions`), Solver (`/solver`).
+Each is its own section; `/hand-history/players` is a redirect to `/players`, and `/solver` is no longer one to `/solutions`.
+
+Two names are easy to cross.
+**Solutions** is the viewer of solved boards and lives in `frontend/src/pages/solver/` (it predates the split).
+**Solver** is the tree builder that queues a solve and lives in `frontend/src/pages/treeSolver/`.
+
+`/players` (`frontend/src/pages/handhistory/players/`) is the roster with the selected player beside it, the selection in the URL (`/players/:playerId`).
+A player's hands are every hand whose replay payload links them to a seat (`Seat.playerId`), selected client-side from the one `/api/handhistory` fetch (`playerHands.ts` `indexHandsByPlayer`); there is no per-player endpoint.
+The form logic is `usePlayerEditor` + `PlayerFormFields`, shared by the page and by `PlayerEditorDrawer`, which other pages still open.
+
 ## The solver engine (`engine/`)
 
 The engine is a **headless, platform-agnostic C++ CLI** with **zero cloud and zero Firebase dependencies** - it reads a JSON config, writes a local binary artifact (`.hta`, spec in `engine/docs/artifact-format.md`), and exits.
@@ -63,7 +77,11 @@ A user-facing flop solve (the one `/hand-history/create` offers after a recorded
   Both are serialized from one `TreeParams` object (`frontend/src/lib/solver/engineTree.ts` and `treeConfig.ts`), so they cannot describe different spots.
   The API rebuilds the tree from a strict whitelist (`EngineTreeValidator`) and stores it in the gametree blob.
   The client describes WHAT the tree is; the worker owns HOW it is solved (accuracy target, iteration cap, time budget, threads, memory limit), so a public endpoint never hands a budget to a solver.
-- `SolveJob.Solver` is `pio` or `htsolver`, chosen at upload from `Solve:Solver:HandHistory` (uploads with seat metadata) and `Solve:Solver:Sim` (the rest), both defaulting to `pio`.
+- **A job has a kind, and it lives on the row.**
+  `SolveJob.Kind` is `sim` (a preflop-sim line on `/solutions`), `handHistory` (a recorded hand) or `standalone` (a tree built by hand on `/solver`; see the next section).
+  The kind decides the routing switch, whether an identical submission is shared, who may see the board, which limits apply and which history the solve-time figure is taken over.
+  `HasSeatMeta` is a different fact (the manifest is personalized) and is true for the last two; it is still read beside `Kind` wherever privacy depends on it, because a row written by an API build from before the column carries the column's default, `sim`.
+- `SolveJob.Solver` is `pio` or `htsolver`, chosen at upload from one switch per kind: `Solve:Solver:HandHistory` and `Solve:Solver:Sim`, both defaulting to `pio`, and `Solve:Solver:Standalone`, defaulting to `htsolver`.
   Flipping the App Service setting is the rollout and the rollback, with no deploy.
   ICM uploads and uploads without an engine tree always go to Pio.
   An admin may override per request (`localStorage["ht.solverOverride"]` in the browser), which is how one hand gets solved by both for comparison, and `POST /api/solvejobs/reroute` moves jobs still queued for the other solver.
@@ -79,9 +97,10 @@ A user-facing flop solve (the one `/hand-history/create` offers after a recorded
 - **Index writers stay single.**
   The Pio watcher is the only writer of `piosolutions-index.json`.
   The htsolver worker never writes an index: it sends the entry with its status report and the API upserts `enginesolutions-index.json` with an ETag-conditional write (`EngineSolutionsIndex`), the same blob `/compare` publish mode uses, merged at read time.
-- **Hand-history privacy rides on the `SolveJobs` row, not on the files.**
-  `PostflopLibraryOverlay` shows a hand-history board only to its owner by matching the row's coordinates, so a job's `ResultStacks` / `ResultNodeName` are set when it is inserted, not at Done; a board published before its row had coordinates would list publicly with real names and hole cards.
+- **Privacy rides on the `SolveJobs` row, not on the files.**
+  `PostflopLibraryOverlay` shows a hand-history or standalone board only to its owner by matching the row's coordinates, so a job's `ResultStacks` / `ResultNodeName` are set when it is inserted, not at Done; a board published before its row had coordinates would list publicly (for a hand, with real names and hole cards).
 - The solve-time notice is measured, not promised: `SolveJobTimings` reports the median claim-to-Done time of recent solves of the same solver and kind (`typicalSeconds`), and the frontend prints that.
+  Standalone solves are their own kind there: a typed-in tree is not the same population as a sim's or a recorded hand's.
 - **A running solve reports its accuracy, and that is also a measurement.**
   The engine prints one line per checkpoint (`iter N ... (X% of pot) ...`) and flushes it, because under a worker its stdout is a pipe and an unflushed line arrives at exit.
   The worker parses it (`engine_proc.parse_progress_line`) and sends `{iteration, exploitablePct, targetPct}` on a keepalive at most every five seconds; the API keeps the last one on the `SolveJobs` row (cleared when a stale claim is requeued) and `GET /api/solvejobs/{id}` returns it as `progress`, which the pending card on `/solutions` prints under the elapsed time.
@@ -90,6 +109,57 @@ A user-facing flop solve (the one `/hand-history/create` offers after a recorded
 - **A solve that runs out of time is published, labelled, not failed.**
   The engine stops cleanly at its time budget and the worker publishes what it has; `manifest.engine` then carries `converged: false` with `exploitable_pct_pot` and `target_exploitable_pct` (`ht_bundles.solve_accuracy`), and the `/solutions` line strip shows "Stopped early" with that accuracy as a percent of the pot and in chips.
   Honesty lives in that label, so three things hold: a solve that never measured its accuracy still fails (there is no number to print), a board rebuilt from a pinned re-solve is judged against the ORIGINAL target from `solve.json` (a pinned solve has none, and would otherwise shed the label), and a manifest without the keys makes no claim, which is every Pio board and every htsolver board from before them.
+
+### `/solver`: a standalone tree, and the capabilities contract behind it
+
+`/solver` is a tree builder that queues a solve on the htsolver worker and shows the result in the existing `/solutions` viewer.
+It is built on `components/TreeBuilding.tsx` with the same one-view-plus-carry draft the solve modals use; the user types both ranges, the flop, pot, stacks and sizings instead of inheriting them.
+`/compare` and `/multiway` stay development tools; `/solver` reuses their components and forks nothing.
+The saved-tree library (`pages/compare/TreeLibrary.tsx`) is not on it: that component is typed on `/compare`'s `BuilderState`, and its saved trees carry knobs this page cannot honour (seat counts, turn and river roots, solver settings).
+
+**A standalone upload** goes down the ordinary path (`uploadGameTree` -> `POST /api/gametrees`, Pio text and engine tree from one `TreeParams`) with `kind: "standalone"` and a `label`.
+For that kind the API reads nothing else from the body: `StandaloneUpload` derives the folder, line, seats and seat metadata from the **validated engine tree**, whose two seat labels must be positions in postflop acting order (`GameTreeCoordinates.PostflopOrder`, the watchers' `POSTFLOP_ORDER`), OOP first.
+Five things follow from the kind:
+
+1. **Routing**: `Solve:Solver:Standalone`, default `htsolver`. The client never picks.
+2. **No dedupe**: today's dedupe key is folder, line, position and board, on which two users' different trees agree. Only `sim` jobs are ever shared, and a standalone blob's name carries a random `_sa=` token, so two trees on one board can never publish to one path.
+3. **Owner-only**: the board lists only for its author (the overlay above), and `GET /api/solvejobs/{id}` answers 404 to anyone else.
+4. **Limits** (`StandaloneLimits`): admins unlimited; everyone else `Solve:Standalone:MaxOpenJobs` (1) open at a time and `Solve:Standalone:DailyCap` (10) in a rolling 24 hours. Over a limit is a 429 with the reason.
+5. **Timings**: their own kind (above).
+
+**Pro is a UI gate only.**
+The page is for Pro and admin (`useCurrentTier`, `ProUpsell`), but a user's tier lives in Firestore and the API has no source for it, so any signed-in account can post a standalone upload.
+The server-side protection is the limits above, not the tier.
+"Admin", in the page, is whoever the API reports as unlimited; the frontend has no other notion of one.
+
+**What a board with no preflop sim needs** turned out to be what a hand-history board already had.
+The viewer is driven by the manifest alone: a synthetic `{stacks}` folder that is not a sim folder (so `openSolvedBoard` does not try to open one), `alive_positions` for OOP and IP, and `seat_meta` for the table (which is also what makes the line strip start at the FLOP card rather than at a preflop line there is none of).
+A standalone upload supplies all three from its tree.
+It sends no chip scale, so the board reads in big blinds like a sim, and its folder tokens are the effective stack **floored**, because a token above the real stack would read as money already paid in before the flop.
+The name the user typed stays on the job row (never the shared index or the manifest): the overlay hands it to its owner as `label` with `source: "standalone"`, the library lists it under "From the solver", and the line strip shows it ahead of the FLOP card.
+
+**The page learns what it can offer from the running system.**
+The frontend deploys on merge and the server's engine changes only when `update.ps1` runs, so no list of supported games may live in the frontend.
+Three layers each state their limit in one place:
+
+- **Engine**: `engine capabilities` prints one JSON document - schema, version and build, and per game the seat counts each core takes, the streets a tree may start on and the tree options it reads. It is declared (`engine/src/config/capabilities.cpp`) and `engine/tests/test_capabilities.cpp` pins it to config validation in both directions; see `engine/CLAUDE.md`.
+- **Worker**: `PIPELINE_LIMITS` in `watcher/ht_solve_watcher.py`. The engine already solves multiway postflop, but this queue publishes schema-4 bundles that are `oop`/`ip`-keyed, so it is heads-up and flop-start only. `pipeline_refusal` enforces the same table on every job.
+- **API**: `EngineTreeValidator.Limits` (exactly two players, a three-card board, `nlhe`), which the validator's own checks read.
+
+The worker runs `engine capabilities` at startup and posts it with its limits to `POST /api/solver/capabilities` (watcher key), repeating every `HT_CAPABILITIES_REPORT_SECS` as its liveness signal; the API keeps the latest report per worker in `SolverWorkerReports`.
+`GET /api/solver/capabilities` answers a signed-in user with the **intersection** (`SolverCapabilities`), and for every value ruled out names the layers that rule it out, so when the engine gains PLO or more seats the page shows what still blocks it.
+No report, a stale one (`Solve:Capabilities:StaleSeconds`, 300), an engine with no document, or a schema the API does not know all mean the solver is unavailable.
+The page renders its game and player controls from that response (`lib/solver/capabilities.ts`): an unknown future value is a disabled, labelled option, never a crash, and submission is blocked while the solver is unavailable.
+The controls are a courtesy; the API validates every upload whatever the page allowed.
+
+**Every pairing deploys in either order.**
+A new worker against an old API logs the 404 on its report and keeps solving.
+A new API with an old worker has no report and says unavailable.
+A new frontend against an old API gets a 404 on capabilities and shows "not switched on yet".
+
+The contract is pinned end to end by three files of real output, each produced by one layer's tests and read by the next's: `watcher/tests/fixtures/engine_capabilities.json` (the engine's document), `watcher/tests/fixtures/capabilities_report.json` (the worker's report; the backend suite reads this very file) and `frontend/e2e/fixtures/solver-capabilities.json` (the API's response; the frontend specs are driven by it).
+`frontend/e2e/fixtures/solver-default-upload.json` is the upload the page emits for its default spot; the backend suite posts it, and it is what was run through the real worker and engine on the server.
+After a deliberate change, regenerate in that order (`engine.exe capabilities`, then `UPDATE_FIXTURES=1 dotnet test`, then `WRITE_SOLVER_FIXTURE=1` on `e2e/solver-standalone.spec.ts`).
 
 The engine builds PioViewer's tree for the same panel settings through three opt-in tree options (`add_allin` per seat, `add_allin_max_pot_ratio`, `merge_similar_pct`), pinned line for line against PioViewer's own scripts in `watcher/fixtures/pio_trees/` (`engine/tests/test_pio_parity.cpp`).
 Known differences: one-chip rounding on exact half-chip ties (Pio rounds the total half-to-even, the engine rounds the increment half away from zero), and `merge_similar_pct`, whose rule no PioViewer output on disk exercises yet.
