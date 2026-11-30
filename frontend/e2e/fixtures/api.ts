@@ -65,6 +65,28 @@ export type ApiStub = {
   hidden: SolutionRefFixture[];
   /** Bodies POSTed to /api/noderequests (on-demand street extraction). */
   nodeRequests: unknown[];
+  /** The roster as it stands after the page's writes (PUT renames, DELETE
+   *  removes), so a spec can assert what an edit actually sent. */
+  players: PlayerRow[];
+};
+
+/** A roster row for /api/players. Only identity is required; the rest takes
+ *  the defaults a freshly created, photo-less player has. */
+export type PlayerFixture = {
+  id: string;
+  name: string;
+  notes?: string | null;
+};
+
+/** A player as the API returns it (mirrors Player in src/lib/playersApi.ts). */
+export type PlayerRow = {
+  id: string;
+  name: string;
+  notes: string | null;
+  hasPhoto: boolean;
+  photoUpdatedAt: string | null;
+  createdAt: string;
+  updatedAt: string | null;
 };
 
 /** A saved hand as /api/handhistory returns it (rawText carries the replay). */
@@ -109,6 +131,8 @@ export async function stubSolverApi(
     handHistories?: HandHistoryFixture[];
     /** Sessions as /api/bankroll returns them (camelCase BankrollSession). */
     bankrollSessions?: unknown[];
+    /** The signed-in user's player roster (/api/players). */
+    players?: PlayerFixture[];
     /** HTTP status for POST /api/noderequests. Default 200; the API answers
      *  503 when it cannot enqueue the request. */
     nodeRequestStatus?: number;
@@ -117,6 +141,15 @@ export async function stubSolverApi(
   const unhandled: string[] = [];
   const hidden: SolutionRefFixture[] = [];
   const nodeRequests: unknown[] = [];
+  const players: PlayerRow[] = (opts.players ?? []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    notes: p.notes ?? null,
+    hasPhoto: false,
+    photoUpdatedAt: null,
+    createdAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: null,
+  }));
 
   await page.route("**/api/**", async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -138,6 +171,35 @@ export async function stubSolverApi(
        the calls just must not escape to the real API. */
     if (pathname.endsWith("/api/bankroll")) {
       return json(opts.bankrollSessions ?? []);
+    }
+
+    /* The player roster. Under the dev auth bypass the roster hook follows the
+       dummy sign-in, so every signed-in page that draws a hand asks for it.
+       Empty by default, for the same reason as the two lists above. It is
+       stateful - a rename or a delete is reflected in the next list - because
+       the Players page is reloaded mid-spec to prove the URL carries the
+       selection. Creating a player and photos are not served: a spec that
+       reaches them should say so through `unhandled`. */
+    const player = pathname.match(/\/api\/players(?:\/([^/]+))?$/);
+    if (player) {
+      const method = route.request().method();
+      const id = player[1] ? decodeURIComponent(player[1]) : null;
+      const at = id ? players.findIndex((p) => p.id === id) : -1;
+      if (!id && method === "GET") return json(players);
+      if (at >= 0 && method === "PUT") {
+        const body = route.request().postDataJSON() as { name: string; notes?: string | null };
+        players[at] = {
+          ...players[at],
+          name: body.name,
+          notes: body.notes ?? null,
+          updatedAt: "2026-07-02T00:00:00.000Z",
+        };
+        return json(players[at]);
+      }
+      if (at >= 0 && method === "DELETE") {
+        players.splice(at, 1);
+        return route.fulfill({ status: 204, body: "" });
+      }
     }
 
     /* Hiding a solved board. The stub records the calls so a spec can assert
@@ -216,5 +278,5 @@ export async function stubSolverApi(
     return route.fulfill({ status: 404, json: { error: "unstubbed" } });
   });
 
-  return { unhandled, hidden, nodeRequests };
+  return { unhandled, hidden, nodeRequests, players };
 }

@@ -11,6 +11,7 @@
 // empty and nothing is fetched.
 import { useEffect, useSyncExternalStore } from "react";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
+import { DEV_AUTH_BYPASS, devAuthUser, onDevAuthChange } from "@/lib/devAuth";
 import { listPlayers, type Player } from "@/lib/playersApi";
 
 export type { Player };
@@ -61,8 +62,7 @@ let authWatched = false;
 function watchAuth() {
   if (authWatched) return;
   authWatched = true;
-  onAuthStateChanged(getAuth(), (user) => {
-    const nowSignedIn = !!user;
+  const onSignedIn = (nowSignedIn: boolean) => {
     if (nowSignedIn === signedIn && (loaded || !nowSignedIn)) return;
     signedIn = nowSignedIn;
     if (!nowSignedIn) {
@@ -71,9 +71,21 @@ function watchAuth() {
     } else {
       void fetchPlayers();
     }
-  });
+  };
+  // Dev bypass: the dummy auth store owns sign-in (App.tsx signs any real
+  // Firebase session out, and authedFetch sends the dummy user's token), so
+  // the roster follows that store too. Watching Firebase here would leave the
+  // roster permanently signed out, which is what kept every roster surface
+  // out of reach of the mocked E2E suite. The store does not announce its
+  // initial state the way onAuthStateChanged does, hence the explicit read.
+  if (DEV_AUTH_BYPASS) {
+    onSignedIn(!!devAuthUser());
+    onDevAuthChange(() => onSignedIn(!!devAuthUser()));
+    return;
+  }
   // onAuthStateChanged fires with the current user immediately, so no separate
   // initial fetch is needed.
+  onAuthStateChanged(getAuth(), (user) => onSignedIn(!!user));
 }
 
 /** Insert or replace players in the shared cache (after create/edit/upload)

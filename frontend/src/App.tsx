@@ -20,7 +20,7 @@ const EquityCalc = lazy(routeImports["/equity"]);
 const BankrollTracker = lazy(routeImports["/bankroll"]);
 const HandHistoryTool = lazy(routeImports["/hand-history"]);
 const CreateHandHistory = lazy(routeImports["/hand-history/create"]);
-const PlayersPage = lazy(routeImports["/hand-history/players"]);
+const PlayersPage = lazy(routeImports["/players"]);
 const EditHandHistory = lazy(routeImports["/hand-history/edit"]);
 const HandReplay = lazy(routeImports["/hand-history/replay"]);
 const Course = lazy(routeImports["/course"]);
@@ -146,6 +146,12 @@ function App() {
             />
             <Route
               path="/hand-history/players"
+              element={<Navigate to="/players" replace />}
+            />
+            {/* One route for /players and /players/:playerId, so selecting a
+                player never remounts the page (and refetches) under it. */}
+            <Route
+              path="/players/:playerId?"
               element={<PlayersPage user={effectiveUser} />}
             />
             <Route
