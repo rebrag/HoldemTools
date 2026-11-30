@@ -1,0 +1,430 @@
+// Tests/SolverCapabilitiesTests.cs
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using PokerRangeAPI2.Controllers;
+using PokerRangeAPI2.Data;
+using PokerRangeAPI2.Models;
+using PokerRangeAPI2.Services;
+using Xunit;
+
+namespace HoldemToolsAPI.Tests
+{
+    /// <summary>
+    /// GET /api/solver/capabilities: the intersection of the engine's document,
+    /// the worker's pipeline limits and the API's own, with the restricting
+    /// layers named.
+    ///
+    /// The report these start from is NOT written here. It is
+    /// watcher/tests/fixtures/capabilities_report.json: real `engine
+    /// capabilities` output wrapped by the worker's own capabilities_report(),
+    /// which a watcher test holds to that function. So the shape this API reads
+    /// is the shape the worker sends, and a change on either side breaks a
+    /// test on that side.
+    /// </summary>
+    public class SolverCapabilitiesTests
+    {
+        private const string ReportPath = "Fixtures/watcher/capabilities_report.json";
+        private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+
+        private static JsonObject Report() => (JsonObject)JsonNode.Parse(File.ReadAllText(ReportPath))!;
+
+        private static SolverCapabilities.WorkerRow Row(
+            JsonObject report, string id = "worker-1", int ageSeconds = 5, string solver = "htsolver") =>
+            new(id, solver,
+                new JsonObject
+                {
+                    ["engine"] = report["engine"]?.DeepClone(),
+                    ["pipeline"] = report["pipeline"]?.DeepClone(),
+                }.ToJsonString(),
+                Now.AddSeconds(-ageSeconds));
+
+        private static SolverCapabilities.Response Build(params SolverCapabilities.WorkerRow[] rows) =>
+            SolverCapabilities.Build(rows, Now, 300, SolveJobSolver.HtSolver);
+
+        private static SolverCapabilities.GameOption Game(SolverCapabilities.Response r, string id) =>
+            r.Games.Single(g => g.Id == id);
+
+        private static SolverCapabilities.Option Seats(SolverCapabilities.Response r, string game, int n) =>
+            Game(r, game).Players.Single(p => p.Id == n.ToString());
+
+        private static SolverCapabilities.Option Street(SolverCapabilities.Response r, string game, string s) =>
+            Game(r, game).StartingStreets.Single(p => p.Id == s);
+
+        // ------------------------------------------------------ today's answer
+
+        [Fact]
+        public void Today_HeadsUpFlopHoldem_IsTheOnlyThingOnOffer()
+        {
+            var r = Build(Row(Report()));
+
+            Assert.True(r.Available);
+            Assert.Null(r.UnavailableReason);
+            Assert.Equal(1, r.Workers);
+            Assert.Equal("htsolver", r.Solver);
+            Assert.Equal("0.1.0", r.Engine!.Version);
+            Assert.Equal(0.2, r.Solve!.TargetExploitablePct);
+            Assert.Equal(1800, r.Solve.TimeoutSeconds);
+
+            var nlhe = Game(r, "nlhe");
+            Assert.True(nlhe.Enabled);
+            Assert.Equal("No-Limit Hold'em", nlhe.Label);
+            Assert.Empty(nlhe.RestrictedBy);
+
+            Assert.True(Seats(r, "nlhe", 2).Enabled);
+            Assert.Equal("Heads-up", Seats(r, "nlhe", 2).Label);
+            Assert.True(Street(r, "nlhe", "flop").Enabled);
+            Assert.Equal(new[] { "2" }, nlhe.Players.Where(p => p.Enabled).Select(p => p.Id));
+            Assert.Equal(new[] { "flop" }, nlhe.StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
+        }
+
+        [Fact]
+        public void EveryRestrictedValue_NamesTheLayersThatRestrictIt()
+        {
+            var r = Build(Row(Report()));
+
+            // The engine's vectorized core already takes three seats, so only
+            // the pipeline and the upload stand in the way...
+            var three = Seats(r, "nlhe", 3);
+            Assert.False(three.Enabled);
+            Assert.Equal(new[] { "worker", "api" }, three.RestrictedBy);
+            Assert.Contains("OOP / IP", three.Reason);                       // the worker's own words
+            Assert.Equal(EngineTreeValidator.Limits.All.PlayersReason, three.Reasons[1].Reason);
+
+            // ...while four needs a core this queue does not run at all.
+            var four = Seats(r, "nlhe", 4);
+            Assert.Equal(new[] { "engine", "worker", "api" }, four.RestrictedBy);
+            Assert.Contains("only on a core this queue does not run", four.Reason);
+            Assert.Equal(Enumerable.Range(2, 8).Select(n => n.ToString()), Game(r, "nlhe").Players.Select(p => p.Id));
+
+            // The engine starts a tree on any street; this queue only on the flop.
+            Assert.Equal(new[] { "flop", "turn", "river" }, Game(r, "nlhe").StartingStreets.Select(s => s.Id));
+            var turn = Street(r, "nlhe", "turn");
+            Assert.Equal(new[] { "worker", "api" }, turn.RestrictedBy);
+            Assert.Contains("start on the flop", turn.Reason);
+        }
+
+        [Fact]
+        public void Plo_IsListedAndBlockedByEveryLayer_AndTheToyGamesAreNotListed()
+        {
+            var r = Build(Row(Report()));
+
+            var plo = Game(r, "plo");
+            Assert.Equal("Pot-Limit Omaha", plo.Label);
+            Assert.False(plo.Enabled);
+            Assert.Equal(new[] { "engine", "worker", "api" }, plo.RestrictedBy);
+            Assert.Contains("has no Pot-Limit Omaha game", plo.Reason);
+            Assert.Empty(plo.Players);
+
+            // The engine also reports kuhn, leduc and the jam/fold preflop
+            // game. None is a postflop tree, so none is an option here.
+            Assert.Equal(new[] { "nlhe", "plo" }, r.Games.Select(g => g.Id));
+        }
+
+        // ------------------------------------- what still blocks it, tomorrow
+
+        [Fact]
+        public void WhenTheEngineGainsPlo_ThePageIsToldWhatStillBlocksIt()
+        {
+            var report = Report();
+            report["engine"]!["games"]!["plo"] = JsonNode.Parse(
+                """{"cores":{"vectorized":{"seats":[2]},"sampled":{"seats":[2,3]}},"starting_streets":["flop","turn"],"tree_options":{}}""");
+
+            var afterEngine = Build(Row(report));
+            Assert.Equal(new[] { "worker", "api" }, Game(afterEngine, "plo").RestrictedBy);
+            // A seat count answers for seat counts alone: heads-up is fine in
+            // every layer, and it is the GAME that is still ruled out.
+            Assert.True(Seats(afterEngine, "plo", 2).Enabled);
+            Assert.Equal(new[] { "engine", "worker", "api" }, Seats(afterEngine, "plo", 3).RestrictedBy);
+            Assert.True(Street(afterEngine, "plo", "flop").Enabled);
+            Assert.Equal(new[] { "worker", "api" }, Street(afterEngine, "plo", "turn").RestrictedBy);
+
+            // Then the pipeline learns to carry it: only the upload is left.
+            report["pipeline"]!["games"]!["allowed"] = new JsonArray("nlhe", "plo");
+            var afterWorker = Build(Row(report));
+            Assert.Equal(new[] { "api" }, Game(afterWorker, "plo").RestrictedBy);
+            Assert.Equal(EngineTreeValidator.Limits.All.GameReason, Game(afterWorker, "plo").Reason);
+            Assert.False(Game(afterWorker, "plo").Enabled);
+        }
+
+        [Fact]
+        public void WhenThePipelineCarriesThreeSeats_OnlyTheUploadBlocksThem()
+        {
+            var report = Report();
+            report["pipeline"]!["players"]!["allowed"] = new JsonArray(2, 3);
+            var r = Build(Row(report));
+            Assert.Equal(new[] { "api" }, Seats(r, "nlhe", 3).RestrictedBy);
+            Assert.True(Seats(r, "nlhe", 2).Enabled);
+        }
+
+        [Fact]
+        public void AnUnknownFutureValue_IsADisabledLabelledOption_NotAnError()
+        {
+            var report = Report();
+            report["engine"]!["games"]!["shortdeck"] = JsonNode.Parse(
+                """{"cores":{"vectorized":{"seats":[2]}},"starting_streets":["flop","bomb_pot"],"tree_options":{"new":["x"]}}""");
+            // Junk a future (or broken) worker might send is skipped, not fatal.
+            report["engine"]!["games"]!["Not An Id!"] = JsonNode.Parse("""{"starting_streets":["flop"]}""");
+            report["engine"]!["games"]!["nlhe"]!["cores"]!["quantum"] = JsonNode.Parse("""{"seats":[2,"many",40]}""");
+            report["engine"]!["games"]!["nlhe"]!["future_dimension"] = "anything";
+
+            var r = Build(Row(report));
+            Assert.True(r.Available);
+            Assert.Equal(new[] { "nlhe", "plo", "shortdeck" }, r.Games.Select(g => g.Id));
+            var shortdeck = Game(r, "shortdeck");
+            Assert.Equal("shortdeck", shortdeck.Label);
+            Assert.False(shortdeck.Enabled);
+            Assert.Equal(new[] { "worker", "api" }, shortdeck.RestrictedBy);
+            Assert.Equal(new[] { "flop", "bomb_pot" }, shortdeck.StartingStreets.Select(s => s.Id));
+            // A street nobody has heard of is drawn, disabled, under its id.
+            var bombPot = shortdeck.StartingStreets.Single(s => s.Id == "bomb_pot");
+            Assert.Equal("Bomb_pot", bombPot.Label);
+            Assert.Equal(new[] { "worker", "api" }, bombPot.RestrictedBy);
+            // The unknown core's absurd seat count is out of range and dropped.
+            Assert.DoesNotContain(Game(r, "nlhe").Players, p => p.Id == "40");
+            Assert.True(Seats(r, "nlhe", 2).Enabled);
+        }
+
+        [Fact]
+        public void WithTwoWorkers_AValueIsSupportedOnlyWhenBothSupportIt()
+        {
+            var wide = Report();
+            wide["pipeline"]!["players"]!["allowed"] = new JsonArray(2, 3);
+            var r = Build(Row(wide, "worker-a"), Row(Report(), "worker-b"));
+
+            Assert.Equal(2, r.Workers);
+            Assert.True(Seats(r, "nlhe", 2).Enabled);
+            // Either worker may claim the job, and one of them cannot carry it.
+            Assert.Equal(new[] { "worker", "api" }, Seats(r, "nlhe", 3).RestrictedBy);
+        }
+
+        // ------------------------------------------------------- unavailable
+
+        [Fact]
+        public void NoReport_MeansUnavailable()
+        {
+            var r = Build();
+            Assert.False(r.Available);
+            Assert.Equal("No solver worker has reported in yet.", r.UnavailableReason);
+            Assert.Equal(0, r.Workers);
+
+            // The option is still drawn - disabled, with the reason.
+            var nlhe = Game(r, "nlhe");
+            Assert.False(nlhe.Enabled);
+            Assert.Equal(new[] { "worker" }, nlhe.RestrictedBy);
+            Assert.Equal(r.UnavailableReason, nlhe.Reason);
+            Assert.False(Seats(r, "nlhe", 2).Enabled);
+        }
+
+        [Fact]
+        public void AStaleReport_MeansUnavailable_AndSaysHowLongAgo()
+        {
+            var r = Build(Row(Report(), ageSeconds: 301));
+            Assert.False(r.Available);
+            Assert.Equal("The solver worker was last heard from 5 minutes ago.", r.UnavailableReason);
+            Assert.Equal(Now.AddSeconds(-301), r.LastSeenUtc);
+
+            Assert.True(Build(Row(Report(), ageSeconds: 300)).Available);
+        }
+
+        [Fact]
+        public void AnOldWorkerUnderANewApi_IsUnavailable()
+        {
+            // An engine build from before `capabilities`: the worker reports no
+            // document rather than guessing.
+            var noEngine = Report();
+            noEngine["engine"] = null;
+            var r = Build(Row(noEngine));
+            Assert.False(r.Available);
+            Assert.Contains("does not report what it can solve", r.UnavailableReason);
+        }
+
+        [Theory]
+        [InlineData("engine")]
+        [InlineData("pipeline")]
+        public void ASchemaThisApiDoesNotKnow_IsUnavailable_NotMisread(string part)
+        {
+            var report = Report();
+            report[part]!["schema"] = 2;
+            var r = Build(Row(report));
+            Assert.False(r.Available);
+            Assert.Contains("format this site does not read yet", r.UnavailableReason);
+        }
+
+        [Fact]
+        public void AnUnreadableRow_IsUnavailable_AndAnotherWorkersGoodReportStillCounts()
+        {
+            var garbage = new SolverCapabilities.WorkerRow("w0", "htsolver", "not json", Now);
+            Assert.False(Build(garbage).Available);
+
+            var r = Build(garbage, Row(Report()));
+            Assert.True(r.Available);
+            Assert.Equal(1, r.Workers);
+        }
+
+        [Fact]
+        public void AReportFromAnotherSolver_IsNotAnHtsolverWorker()
+        {
+            Assert.False(Build(Row(Report(), solver: "pio")).Available);
+        }
+
+        [Fact]
+        public void RoutedBackToPio_OnlyTheUploadsOwnLimitsApply()
+        {
+            var r = SolverCapabilities.Build(
+                Array.Empty<SolverCapabilities.WorkerRow>(), Now, 300, SolveJobSolver.Pio);
+            Assert.True(r.Available);
+            Assert.Equal("pio", r.Solver);
+            Assert.True(Game(r, "nlhe").Enabled);
+            Assert.True(Seats(r, "nlhe", 2).Enabled);
+            Assert.True(Street(r, "nlhe", "flop").Enabled);
+            Assert.Equal(new[] { "api" }, Game(r, "plo").RestrictedBy);
+        }
+
+        // ------------------------------------------- the API's own layer
+
+        [Fact]
+        public void TheApisLimits_AreTheOnesItsValidatorEnforces()
+        {
+            var limits = EngineTreeValidator.Limits.All;
+            var tree = EngineTreeValidatorTests.ValidTree();
+            Assert.Equal(limits.Game, tree["game"]!.GetValue<string>());
+            Assert.Equal(limits.Players, tree["players"]!.AsArray().Count);
+            Assert.Equal(limits.BoardCards, tree["board"]!.GetValue<string>().Split(' ').Length);
+
+            JsonObject? Validate(JsonObject t, string board) => EngineTreeValidator.Validate(
+                JsonDocument.Parse(t.ToJsonString()).RootElement, board, 100, out _);
+
+            var board = string.Concat(tree["board"]!.GetValue<string>().Split(' '));
+            Assert.NotNull(Validate(tree, board));
+
+            var plo = EngineTreeValidatorTests.ValidTree();
+            plo["game"] = "plo";
+            Assert.Null(Validate(plo, board));
+
+            var three = EngineTreeValidatorTests.ValidTree();
+            three["players"]!.AsArray().Add(three["players"]![0]!.DeepClone());
+            Assert.Null(Validate(three, board));
+
+            var turn = EngineTreeValidatorTests.ValidTree();
+            turn["board"] = tree["board"]!.GetValue<string>() + " 2c";
+            Assert.Null(Validate(turn, board + "2c"));
+        }
+
+        // ------------------------------------------------------- controller
+
+        private static AppDbContext NewDb() =>
+            new(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString()).Options);
+
+        private static SolverController Controller(AppDbContext db, Dictionary<string, string?>? config = null)
+        {
+            var claims = new List<Claim> { new("user_id", "user-1"), new("sub", "user-1") };
+            return new SolverController(db, new ConfigurationBuilder().AddInMemoryCollection(config ?? new()).Build())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")),
+                    },
+                },
+            };
+        }
+
+        private static SolverCapabilitiesReport Body(JsonObject report, string watcherId = "m13001") => new()
+        {
+            WatcherId = watcherId,
+            Solver = report["solver"]?.GetValue<string>(),
+            Engine = report["engine"] is { } e ? JsonDocument.Parse(e.ToJsonString()).RootElement : null,
+            Pipeline = report["pipeline"] is { } p ? JsonDocument.Parse(p.ToJsonString()).RootElement : null,
+        };
+
+        private static async Task<SolverCapabilities.Response> Get(SolverController c) =>
+            Assert.IsType<SolverCapabilities.Response>(Assert.IsType<OkObjectResult>(await c.Get()).Value);
+
+        [Fact]
+        public async Task AWorkersReport_MakesTheSolverAvailable_AndIsKeptOncePerWorker()
+        {
+            using var db = NewDb();
+            var c = Controller(db);
+
+            Assert.False((await Get(c)).Available);
+
+            Assert.IsType<OkObjectResult>(await c.Report(Body(Report())));
+            var first = await db.SolverWorkerReports.AsNoTracking().SingleAsync();
+            Assert.Equal("m13001", first.WatcherId);
+            Assert.Equal("htsolver", first.Solver);
+
+            var r = await Get(c);
+            Assert.True(r.Available);
+            Assert.True(r.Games.Single(g => g.Id == "nlhe").Enabled);
+
+            // The repeat a minute later replaces the row and moves last-seen.
+            await Task.Delay(5);
+            Assert.IsType<OkObjectResult>(await c.Report(Body(Report())));
+            var second = await db.SolverWorkerReports.AsNoTracking().SingleAsync();
+            Assert.Equal(first.FirstSeenUtc, second.FirstSeenUtc);
+            Assert.True(second.LastSeenUtc > first.LastSeenUtc);
+
+            await c.Report(Body(Report(), watcherId: "second-box"));
+            Assert.Equal(2, await db.SolverWorkerReports.CountAsync());
+            Assert.Equal(2, (await Get(c)).Workers);
+        }
+
+        [Fact]
+        public async Task AWorkerThatStopsReporting_GoesStale_OnTheConfiguredClock()
+        {
+            using var db = NewDb();
+            await Controller(db).Report(Body(Report()));
+            var row = await db.SolverWorkerReports.SingleAsync();
+            row.LastSeenUtc = DateTimeOffset.UtcNow.AddSeconds(-90);
+            await db.SaveChangesAsync();
+
+            Assert.True((await Get(Controller(db))).Available);            // default: 300 s
+            var strict = Controller(db, new() { [SolverCapabilities.StaleSecondsKey] = "60" });
+            var r = await Get(strict);
+            Assert.False(r.Available);
+            Assert.Equal(60, r.StaleAfterSeconds);
+        }
+
+        [Fact]
+        public async Task TheReportRoute_RefusesWhatIsNotAnHtsolverWorkersReport()
+        {
+            using var db = NewDb();
+            var c = Controller(db);
+
+            Assert.IsType<BadRequestObjectResult>(await c.Report(Body(Report(), watcherId: " ")));
+            var pio = Body(Report());
+            pio.Solver = "pio";
+            Assert.IsType<BadRequestObjectResult>(await c.Report(pio));
+            Assert.Equal(0, await db.SolverWorkerReports.CountAsync());
+
+            // A report with no engine document is stored: it is how an old
+            // engine build says so, and reads back as unavailable.
+            var old = Body(Report());
+            old.Engine = null;
+            Assert.IsType<OkObjectResult>(await c.Report(old));
+            Assert.False((await Get(c)).Available);
+        }
+
+        [Fact]
+        public async Task TheStandaloneRouteSetting_DecidesWhichSolverIsDescribed()
+        {
+            using var db = NewDb();
+            var c = Controller(db, new() { [SolverCapabilities.StandaloneSolverKey] = "pio" });
+            var r = await Get(c);
+            Assert.Equal("pio", r.Solver);
+            Assert.True(r.Available);
+        }
+    }
+}

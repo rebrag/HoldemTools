@@ -19,6 +19,8 @@ namespace PokerRangeAPI2.Data
 
         public DbSet<HiddenSolution> HiddenSolutions { get; set; } = default!;
 
+        public DbSet<SolverWorkerReport> SolverWorkerReports { get; set; } = default!;
+
         public DbSet<Player> Players { get; set; } = default!;
 
         public DbSet<EngineCompareJob> EngineCompareJobs { get; set; } = default!;
@@ -122,6 +124,14 @@ namespace PokerRangeAPI2.Data
                 // Resolves an index entry back to its job: the library overlay
                 // looks boards up by their manifest coordinates.
                 entity.HasIndex(e => new { e.ResultStacks, e.ResultNodeName, e.Board });
+            });
+
+            modelBuilder.Entity<SolverWorkerReport>(entity =>
+            {
+                // One row per worker, replaced on every report.
+                entity.HasKey(e => e.WatcherId);
+                entity.Property(e => e.WatcherId).HasMaxLength(64);
+                entity.Property(e => e.Solver).HasMaxLength(16);
             });
 
             modelBuilder.Entity<EngineCompareJob>(entity =>

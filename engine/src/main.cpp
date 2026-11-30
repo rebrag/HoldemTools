@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "cli/args.hpp"
+#include "config/capabilities.hpp"
 #include "config/schema.hpp"
 #include "game/nlhe_preflop.hpp"
 #include "game/nlhe_river.hpp"
@@ -912,6 +913,10 @@ int main(int argc, char** argv) {
     if (args.subcommand == "version") {
       std::cout << "htsolver " << kSolverVersion << " (build " << engine_build_id()
                 << ", artifact format v" << artifact::kFormatVersion << ")\n";
+      return 0;
+    }
+    if (args.subcommand == "capabilities") {
+      std::cout << capabilities().dump(2) << "\n";
       return 0;
     }
     if (args.subcommand == "dump-streets") {

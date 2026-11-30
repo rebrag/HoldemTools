@@ -1,0 +1,505 @@
+// Services/SolverCapabilities.cs
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using PokerRangeAPI2.Models;
+
+namespace PokerRangeAPI2.Services
+{
+    /// <summary>
+    /// What a solve submitted from /solver right now could be.
+    ///
+    /// Three layers each limit it, and each states its own limit in one place:
+    ///
+    ///   engine  what the engine build on the worker can solve at all: its
+    ///           `engine capabilities` document, reported verbatim.
+    ///   worker  what the worker's pipeline can carry (PIPELINE_LIMITS in
+    ///           watcher/ht_solve_watcher.py): today heads-up, flop-rooted
+    ///           No-Limit Hold'em, because it publishes oop/ip-keyed bundles.
+    ///   api     what POST /api/gametrees accepts (EngineTreeValidator.Limits).
+    ///
+    /// The answer is their intersection, and for every value some layer rules
+    /// out it names WHICH layers, so the day the engine gains a game or a seat
+    /// count the page shows what still stands in the way rather than nothing.
+    ///
+    /// The frontend deploys on merge and the worker's engine changes only when
+    /// update.ps1 runs, so none of this may come from a list in the frontend.
+    /// No usable report, or only a stale one, means the solver is unavailable:
+    /// a worker that predates the report (an old worker under a new API) is
+    /// indistinguishable from no worker, and is treated the same.
+    ///
+    /// Pure and static: the controller hands it rows, the tests hand it rows.
+    /// </summary>
+    public static class SolverCapabilities
+    {
+        /// <summary>Schema of the response this builds.</summary>
+        public const int ResponseSchema = 1;
+
+        /// <summary>The engine document and pipeline schemas this reads.</summary>
+        public const int EngineSchema = 1;
+        public const int PipelineSchema = 1;
+
+        public const string StaleSecondsKey = "Solve:Capabilities:StaleSeconds";
+        public const int DefaultStaleSeconds = 300;
+
+        /// <summary>Which solver a standalone upload is routed to (GameTreesController).</summary>
+        public const string StandaloneSolverKey = "Solve:Solver:Standalone";
+
+        public const string LayerEngine = "engine";
+        public const string LayerWorker = "worker";
+        public const string LayerApi = "api";
+
+        /// <summary>A report larger than this is refused outright.</summary>
+        public const int MaxReportBytes = 64 * 1024;
+
+        // Names for the values a person reads. A value with no name here (a
+        // game the engine gains tomorrow) is shown by its id, never dropped.
+        // PLO is listed although no layer supports it: it is the next game the
+        // product is asked for, and "not yet, and here is why" is an answer.
+        private static readonly (string Id, string Label)[] KnownGames =
+        {
+            ("nlhe", "No-Limit Hold'em"),
+            ("plo", "Pot-Limit Omaha"),
+        };
+
+        private static readonly string[] PostflopStreets = { "flop", "turn", "river" };
+
+        private static readonly Regex IdRe = new("^[a-z0-9_]{1,32}$", RegexOptions.Compiled);
+
+        /// <summary>One worker's report, as stored.</summary>
+        public sealed record WorkerRow(string WatcherId, string Solver, string ReportJson, DateTimeOffset LastSeenUtc);
+
+        // ------------------------------------------------------------ response
+
+        public sealed class Response
+        {
+            public int Schema { get; set; } = ResponseSchema;
+
+            /// <summary>False when a job submitted now would have nobody to solve it.</summary>
+            public bool Available { get; set; }
+            public string? UnavailableReason { get; set; }
+
+            /// <summary>The solver a standalone job is routed to ("htsolver" | "pio").</summary>
+            public string Solver { get; set; } = SolveJobSolver.HtSolver;
+
+            /// <summary>Workers whose report is fresh and readable.</summary>
+            public int Workers { get; set; }
+            public DateTimeOffset? LastSeenUtc { get; set; }
+            public int StaleAfterSeconds { get; set; }
+
+            public EngineIdentity? Engine { get; set; }
+            public SolveSettings? Solve { get; set; }
+
+            public List<GameOption> Games { get; set; } = new();
+        }
+
+        public sealed class EngineIdentity
+        {
+            public string? Version { get; set; }
+            public string? Build { get; set; }
+        }
+
+        /// <summary>How the worker solves a job (it owns this; a client never sets it).</summary>
+        public sealed class SolveSettings
+        {
+            /// <summary>The accuracy a solve stops at, as a percent of the pot.</summary>
+            public double? TargetExploitablePct { get; set; }
+            public double? TimeoutSeconds { get; set; }
+        }
+
+        public class Option
+        {
+            public string Id { get; set; } = "";
+            public string Label { get; set; } = "";
+            public bool Enabled { get; set; }
+
+            /// <summary>The layers that rule this value out, in the order engine, worker, api.</summary>
+            public List<string> RestrictedBy { get; set; } = new();
+
+            /// <summary>One sentence per restricting layer, same order.</summary>
+            public List<LayerReason> Reasons { get; set; } = new();
+
+            /// <summary>The first of <see cref="Reasons"/>, for a tooltip.</summary>
+            public string? Reason { get; set; }
+        }
+
+        public sealed class LayerReason
+        {
+            public string Layer { get; set; } = "";
+            public string Reason { get; set; } = "";
+        }
+
+        public sealed class GameOption : Option
+        {
+            /// <summary>Seat counts for this game; Id is the count as text.</summary>
+            public List<Option> Players { get; set; } = new();
+            public List<Option> StartingStreets { get; set; } = new();
+        }
+
+        // -------------------------------------------------------- parsed report
+
+        /// <summary>One worker's report after reading: only what was well-formed.</summary>
+        private sealed class Worker
+        {
+            public string? EngineVersion;
+            public string? EngineBuild;
+            public double? TargetPct;
+            public double? TimeoutSeconds;
+
+            // engine.games[g]: seats on the cores this pipeline runs, seats on
+            // any core (so a count another core takes still appears, restricted),
+            // and the streets a tree may start on.
+            public Dictionary<string, HashSet<int>> EngineSeats = new(StringComparer.Ordinal);
+            public Dictionary<string, HashSet<int>> EngineSeatsAnyCore = new(StringComparer.Ordinal);
+            public Dictionary<string, HashSet<string>> EngineStreets = new(StringComparer.Ordinal);
+
+            public HashSet<string> Games = new(StringComparer.Ordinal);
+            public HashSet<int> Players = new();
+            public HashSet<string> Streets = new(StringComparer.Ordinal);
+            public string? GamesReason, PlayersReason, StreetsReason;
+        }
+
+        // --------------------------------------------------------------- build
+
+        /// <param name="rows">Every stored report (any solver, any age).</param>
+        /// <param name="standaloneSolver">Where a standalone job is routed.</param>
+        public static Response Build(
+            IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver)
+        {
+            var response = new Response
+            {
+                Solver = standaloneSolver,
+                StaleAfterSeconds = staleAfterSeconds,
+            };
+
+            if (standaloneSolver != SolveJobSolver.HtSolver)
+            {
+                // Rolled back to PioSOLVER: no worker reports for it and no
+                // engine document describes it, so only the upload's own
+                // limits apply. Its availability is not something this can see.
+                response.Available = true;
+                response.Games = BuildGames(new List<Worker>(), applyWorkerLayers: false, null);
+                return response;
+            }
+
+            var mine = rows.Where(r => r.Solver == SolveJobSolver.HtSolver).ToList();
+            var cutoff = now.AddSeconds(-staleAfterSeconds);
+            var fresh = mine.Where(r => r.LastSeenUtc >= cutoff).ToList();
+            response.LastSeenUtc = mine.Count > 0 ? mine.Max(r => r.LastSeenUtc) : null;
+
+            var usable = new List<Worker>();
+            string? unreadable = null;
+            foreach (var row in fresh)
+            {
+                var worker = Read(row.ReportJson, out var problem);
+                if (worker != null) usable.Add(worker);
+                else unreadable ??= problem;
+            }
+
+            response.Workers = usable.Count;
+            response.Available = usable.Count > 0;
+            if (!response.Available)
+            {
+                response.UnavailableReason =
+                    mine.Count == 0
+                        ? "No solver worker has reported in yet."
+                        : fresh.Count == 0
+                            ? $"The solver worker was last heard from {Ago(now - response.LastSeenUtc!.Value)} ago."
+                            : unreadable ?? "The solver worker's report could not be read.";
+            }
+            else
+            {
+                var first = usable[0];
+                response.Engine = new EngineIdentity { Version = first.EngineVersion, Build = first.EngineBuild };
+                response.Solve = new SolveSettings
+                {
+                    TargetExploitablePct = first.TargetPct,
+                    TimeoutSeconds = first.TimeoutSeconds,
+                };
+            }
+
+            response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason);
+            return response;
+        }
+
+        /// <summary>
+        /// The options. With several workers a job may be claimed by any of
+        /// them, so a value counts as supported only when every one supports it.
+        /// </summary>
+        private static List<GameOption> BuildGames(
+            List<Worker> workers, bool applyWorkerLayers, string? unavailableReason)
+        {
+            var api = EngineTreeValidator.Limits.All;
+
+            // Candidates: named games first, then anything a layer mentions
+            // that has a postflop tree to build (the engine also lists its toy
+            // games and the jam/fold preflop game, which are not trees this
+            // queue describes).
+            var gameIds = KnownGames.Select(g => g.Id).ToList();
+            void AddGame(string id)
+            {
+                if (IdRe.IsMatch(id) && !gameIds.Contains(id)) gameIds.Add(id);
+            }
+            AddGame(api.Game);
+            foreach (var w in workers)
+            {
+                foreach (var g in w.Games.OrderBy(g => g, StringComparer.Ordinal)) AddGame(g);
+                foreach (var (g, streets) in w.EngineStreets.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                    if (streets.Overlaps(PostflopStreets)) AddGame(g);
+            }
+
+            var games = new List<GameOption>();
+            foreach (var id in gameIds)
+            {
+                var label = KnownGames.FirstOrDefault(g => g.Id == id).Label ?? id;
+                var game = new GameOption { Id = id, Label = label };
+                Restrict(game, applyWorkerLayers, workers, unavailableReason,
+                    engine: w => w.EngineStreets.ContainsKey(id),
+                    engineReason: w => $"The solver engine{Version(w)} has no {label} game.",
+                    worker: w => w.Games.Contains(id),
+                    workerReason: w => w.GamesReason ?? "The solver worker's pipeline does not carry this game.",
+                    apiOk: id == api.Game,
+                    apiReason: api.GameReason);
+
+                // Seat counts: every count any layer names for this game.
+                var seatCounts = new SortedSet<int>();
+                if (id == api.Game) seatCounts.Add(api.Players);
+                foreach (var w in workers)
+                {
+                    if (w.EngineSeatsAnyCore.TryGetValue(id, out var any)) seatCounts.UnionWith(any);
+                    if (w.Games.Contains(id)) seatCounts.UnionWith(w.Players);
+                }
+                foreach (var n in seatCounts.Where(n => n >= 2 && n <= 23))
+                {
+                    var seats = new Option { Id = n.ToString(), Label = n == 2 ? "Heads-up" : $"{n} players" };
+                    Restrict(seats, applyWorkerLayers, workers, unavailableReason,
+                        engine: w => w.EngineSeats.TryGetValue(id, out var s) && s.Contains(n),
+                        engineReason: w => w.EngineSeatsAnyCore.TryGetValue(id, out var any) && any.Contains(n)
+                            ? $"The solver engine{Version(w)} solves {n}-player {label} only on a core this queue does not run."
+                            : $"The solver engine{Version(w)} does not solve {n}-player {label}.",
+                        worker: w => w.Players.Contains(n),
+                        workerReason: w => w.PlayersReason ?? "The solver worker's pipeline does not carry this many players.",
+                        apiOk: n == api.Players,
+                        apiReason: api.PlayersReason);
+                    game.Players.Add(seats);
+                }
+
+                // Starting streets, flop first; an unknown one keeps its id.
+                var streetIds = new List<string>();
+                void AddStreet(string s)
+                {
+                    if (IdRe.IsMatch(s) && !streetIds.Contains(s)) streetIds.Add(s);
+                }
+                var mentioned = new HashSet<string>(StringComparer.Ordinal);
+                if (id == api.Game) mentioned.Add(api.StartingStreet);
+                foreach (var w in workers)
+                {
+                    if (w.EngineStreets.TryGetValue(id, out var es)) mentioned.UnionWith(es);
+                    if (w.Games.Contains(id)) mentioned.UnionWith(w.Streets);
+                }
+                foreach (var s in PostflopStreets.Where(mentioned.Contains)) AddStreet(s);
+                foreach (var s in mentioned.OrderBy(s => s, StringComparer.Ordinal)) AddStreet(s);
+                foreach (var s in streetIds)
+                {
+                    var street = new Option { Id = s, Label = char.ToUpperInvariant(s[0]) + s[1..] };
+                    Restrict(street, applyWorkerLayers, workers, unavailableReason,
+                        engine: w => w.EngineStreets.TryGetValue(id, out var es) && es.Contains(s),
+                        engineReason: w => $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
+                        worker: w => w.Streets.Contains(s),
+                        workerReason: w => w.StreetsReason ?? "The solver worker's pipeline cannot start a tree on this street.",
+                        apiOk: s == api.StartingStreet,
+                        apiReason: api.BoardReason);
+                    game.StartingStreets.Add(street);
+                }
+
+                games.Add(game);
+            }
+            return games;
+        }
+
+        /// <summary>
+        /// Fill an option's verdict from the three layers. An option answers
+        /// for its OWN dimension only: a seat count or a street under a game
+        /// that is itself ruled out says nothing about the game, which carries
+        /// its own verdict one level up. With no worker to
+        /// ask (solver unavailable) the engine and worker layers cannot vouch
+        /// for anything, so the option is disabled by the worker layer with the
+        /// unavailability itself as the reason.
+        /// </summary>
+        private static void Restrict(
+            Option option, bool applyWorkerLayers, List<Worker> workers, string? unavailableReason,
+            Func<Worker, bool> engine, Func<Worker, string> engineReason,
+            Func<Worker, bool> worker, Func<Worker, string> workerReason,
+            bool apiOk, string apiReason)
+        {
+            void Add(string layer, string reason)
+            {
+                option.RestrictedBy.Add(layer);
+                option.Reasons.Add(new LayerReason { Layer = layer, Reason = reason });
+            }
+
+            if (applyWorkerLayers)
+            {
+                if (workers.Count == 0)
+                {
+                    Add(LayerWorker, unavailableReason ?? "No solver worker is available.");
+                }
+                else
+                {
+                    var engineBlocker = workers.FirstOrDefault(w => !engine(w));
+                    if (engineBlocker != null) Add(LayerEngine, engineReason(engineBlocker));
+                    var workerBlocker = workers.FirstOrDefault(w => !worker(w));
+                    if (workerBlocker != null) Add(LayerWorker, workerReason(workerBlocker));
+                }
+            }
+            if (!apiOk) Add(LayerApi, apiReason);
+
+            option.Enabled = option.RestrictedBy.Count == 0;
+            option.Reason = option.Reasons.FirstOrDefault()?.Reason;
+        }
+
+        private static string Version(Worker w) =>
+            string.IsNullOrEmpty(w.EngineVersion) ? "" : $" ({w.EngineVersion})";
+
+        private static string Ago(TimeSpan span)
+        {
+            if (span.TotalMinutes < 2) return $"{Math.Max(1, (int)span.TotalSeconds)} seconds";
+            if (span.TotalHours < 2) return $"{(int)span.TotalMinutes} minutes";
+            if (span.TotalDays < 2) return $"{(int)span.TotalHours} hours";
+            return $"{(int)span.TotalDays} days";
+        }
+
+        // ---------------------------------------------------------------- read
+
+        /// <summary>
+        /// Read one stored report. Null with a reason when it cannot be used:
+        /// no engine document (an engine build from before `capabilities`), or
+        /// a schema this build does not know. Inside a readable report anything
+        /// malformed is skipped, which only ever makes the answer narrower.
+        /// </summary>
+        private static Worker? Read(string reportJson, out string? problem)
+        {
+            problem = null;
+            JsonObject? root;
+            try
+            {
+                root = JsonNode.Parse(reportJson) as JsonObject;
+            }
+            catch (JsonException)
+            {
+                root = null;
+            }
+            if (root == null)
+            {
+                problem = "The solver worker's report could not be read.";
+                return null;
+            }
+
+            if (root["engine"] is not JsonObject engine)
+            {
+                problem = "The solver worker's engine build does not report what it can solve. " +
+                          "It needs updating before it can take solves from this page.";
+                return null;
+            }
+            if (Int(engine["schema"]) != EngineSchema)
+            {
+                problem = "The solver worker's engine reports its capabilities in a format this site " +
+                          "does not read yet.";
+                return null;
+            }
+            if (root["pipeline"] is not JsonObject pipeline || Int(pipeline["schema"]) != PipelineSchema)
+            {
+                problem = "The solver worker reports its limits in a format this site does not read yet.";
+                return null;
+            }
+
+            var worker = new Worker();
+            if (engine["engine"] is JsonObject identity)
+            {
+                worker.EngineVersion = Text(identity["version"], 40);
+                worker.EngineBuild = Text(identity["build"], 64);
+            }
+
+            var cores = Strings(pipeline["cores"]);
+            if (engine["games"] is JsonObject games)
+            {
+                foreach (var (name, node) in games)
+                {
+                    if (!IdRe.IsMatch(name) || node is not JsonObject game) continue;
+                    var onPipelineCores = new HashSet<int>();
+                    var onAnyCore = new HashSet<int>();
+                    if (game["cores"] is JsonObject gameCores)
+                    {
+                        foreach (var (core, coreNode) in gameCores)
+                        {
+                            var seats = Ints((coreNode as JsonObject)?["seats"]);
+                            onAnyCore.UnionWith(seats);
+                            if (cores.Contains(core)) onPipelineCores.UnionWith(seats);
+                        }
+                    }
+                    worker.EngineSeats[name] = onPipelineCores;
+                    worker.EngineSeatsAnyCore[name] = onAnyCore;
+                    worker.EngineStreets[name] = Strings(game["starting_streets"]);
+                }
+            }
+
+            (worker.Games, worker.GamesReason) = Allowed(pipeline["games"], Strings);
+            (worker.Players, worker.PlayersReason) = Allowed(pipeline["players"], Ints);
+            (worker.Streets, worker.StreetsReason) = Allowed(pipeline["starting_streets"], Strings);
+
+            if (pipeline["solve"] is JsonObject solve)
+            {
+                worker.TargetPct = Positive(solve["target_exploitable_pct"]);
+                worker.TimeoutSeconds = Positive(solve["timeout_secs"]);
+            }
+            return worker;
+        }
+
+        private static (HashSet<T> Allowed, string? Reason) Allowed<T>(JsonNode? node, Func<JsonNode?, HashSet<T>> read)
+        {
+            var obj = node as JsonObject;
+            return (read(obj?["allowed"]), Text(obj?["reason"], 300));
+        }
+
+        private static int? Int(JsonNode? n) =>
+            n is JsonValue v && v.TryGetValue<double>(out var d) && d == Math.Floor(d) && Math.Abs(d) < int.MaxValue
+                ? (int)d
+                : null;
+
+        private static double? Positive(JsonNode? n) =>
+            n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) && d > 0 ? d : null;
+
+        private static string? Text(JsonNode? n, int max)
+        {
+            if (n is not JsonValue v || !v.TryGetValue<string>(out var s)) return null;
+            s = s.Trim();
+            if (s.Length == 0) return null;
+            return s.Length <= max ? s : s[..max];
+        }
+
+        private static HashSet<string> Strings(JsonNode? n)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            if (n is not JsonArray arr) return set;
+            foreach (var item in arr.Take(64))
+            {
+                if (item is JsonValue v && v.TryGetValue<string>(out var s) && IdRe.IsMatch(s)) set.Add(s);
+            }
+            return set;
+        }
+
+        private static HashSet<int> Ints(JsonNode? n)
+        {
+            var set = new HashSet<int>();
+            if (n is not JsonArray arr) return set;
+            foreach (var item in arr.Take(64))
+            {
+                if (Int(item) is { } i) set.Add(i);
+            }
+            return set;
+        }
+    }
+}

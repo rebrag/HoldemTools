@@ -211,6 +211,12 @@ struct SolveConfig {
 // with a actionable message on any invalid or not-yet-supported value.
 SolveConfig load_config(const std::string& path);
 
+// The same validation over JSON already in hand. `base_dir` is where @file:
+// ranges resolve from. load_config is this plus reading the file, so anything
+// that needs to ask "would this config load?" without writing one to disk -
+// the capabilities test does, hundreds of times - asks the real parser.
+SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir = "");
+
 // SHA-256 hex of the canonical (sorted-key, compact) config JSON.
 std::string config_hash(const SolveConfig& config);
 

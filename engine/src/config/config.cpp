@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "cards/cards.hpp"
+#include "config/capabilities.hpp"
 #include "config/sha256.hpp"
 
 namespace engine {
@@ -39,17 +40,35 @@ std::vector<double> parse_pcts(const json& j, const char* key, const char* what)
   return pcts;
 }
 
+// A sizing block may carry only the keys the capabilities document lists for
+// it. An unknown key used to be ignored, which built a different tree from the
+// one the config described and said nothing; and a parser that accepts
+// anything cannot be described by a document (config/capabilities.hpp).
+void require_known_keys(const json& j, const std::vector<std::string>& allowed,
+                        const std::string& where) {
+  if (!j.is_object()) fail(where + " must be an object");
+  for (const auto& item : j.items()) {
+    if (!contains(allowed, item.key())) {
+      std::string list;
+      for (const std::string& key : allowed) list += (list.empty() ? "" : " | ") + key;
+      fail("unknown key '" + item.key() + "' in " + where + " (it takes " + list + ")");
+    }
+  }
+}
+
 // One street's sizing. Two accepted shapes:
 //   legacy: { "bets": [...], "raises": [...] }          - applied to both seats
 //   split:  { "ip": {"bets","raises"}, "oop": {"bets","donks","raises"} }
 // plus allin_threshold / max_raises / add_allin_max_pot_ratio /
 // merge_similar_pct at the street level in either shape. add_allin is per
 // seat in the split shape and street-wide (both seats) in the legacy one.
-StreetSizing parse_sizing(const json& j) {
+StreetSizing parse_sizing(const json& j, const std::string& where) {
+  require_known_keys(j, street_sizing_keys(), where);
   StreetSizing sizing;
   if (j.contains("ip") || j.contains("oop")) {
     if (j.contains("ip")) {
       const json& ip = j.at("ip");
+      require_known_keys(ip, ip_sizing_keys(), where + ".ip");
       sizing.ip.bets = parse_pcts(ip, "bets", "bet size");
       sizing.ip.raises = parse_pcts(ip, "raises", "raise size");
       sizing.ip.no_3bet = ip.value("no_3bet", false);
@@ -57,6 +76,7 @@ StreetSizing parse_sizing(const json& j) {
     }
     if (j.contains("oop")) {
       const json& oop = j.at("oop");
+      require_known_keys(oop, oop_sizing_keys(), where + ".oop");
       sizing.oop.bets = parse_pcts(oop, "bets", "bet size");
       sizing.oop.donks = parse_pcts(oop, "donks", "donk size");
       sizing.oop.raises = parse_pcts(oop, "raises", "raise size");
@@ -123,16 +143,20 @@ SolveConfig load_config(const std::string& path_text) {
   } catch (const json::parse_error& e) {
     fail(std::string("JSON parse error in '") + path_text + "': " + e.what());
   }
+  return parse_config(j, path.parent_path().string());
+}
 
+SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
   SolveConfig config;
   config.raw = j;
   config.schema = j.value("schema", 1);
   if (config.schema != 1) fail("unsupported config schema " + std::to_string(config.schema));
 
   config.game = j.value("game", "nlhe");
-  if (config.game != "nlhe" && config.game != "nlhe_preflop" && config.game != "kuhn" &&
-      config.game != "leduc") {
-    fail("game must be nlhe | nlhe_preflop | kuhn | leduc, got '" + config.game + "'");
+  if (!contains(known_games(), config.game)) {
+    std::string list;
+    for (const std::string& game : known_games()) list += (list.empty() ? "" : " | ") + game;
+    fail("game must be " + list + ", got '" + config.game + "'");
   }
   // Both NLHE variants share the players array, the chip scale and the range
   // grammar; only the tree above them differs.
@@ -152,7 +176,8 @@ SolveConfig load_config(const std::string& path_text) {
       if (player.stack < 0) fail("player stacks cannot be negative");
       player.range = p.at("range").get<std::string>();
       if (player.range.rfind("@file:", 0) == 0) {
-        const std::filesystem::path range_path = path.parent_path() / player.range.substr(6);
+        const std::filesystem::path range_path =
+            std::filesystem::path(base_dir) / player.range.substr(6);
         player.range = read_file(range_path);
       }
       config.players.push_back(std::move(player));
@@ -190,14 +215,14 @@ SolveConfig load_config(const std::string& path_text) {
     const std::size_t cards = board_cards.size();
     if (cards <= 3) {
       if (!bs.contains("flop")) fail("a flop solve needs bet_sizing.flop");
-      config.flop_sizing = parse_sizing(bs.at("flop"));
+      config.flop_sizing = parse_sizing(bs.at("flop"), "bet_sizing.flop");
     }
     if (cards <= 4) {
       if (!bs.contains("turn")) fail("this solve needs bet_sizing.turn");
-      config.turn_sizing = parse_sizing(bs.at("turn"));
+      config.turn_sizing = parse_sizing(bs.at("turn"), "bet_sizing.turn");
     }
     if (!bs.contains("river")) fail("nlhe solves need bet_sizing.river");
-    config.river_sizing = parse_sizing(bs.at("river"));
+    config.river_sizing = parse_sizing(bs.at("river"), "bet_sizing.river");
 
     const std::string aggressor = j.value("preflop_aggressor", "none");
     if (aggressor == "ip") config.preflop_aggressor = Aggressor::Ip;

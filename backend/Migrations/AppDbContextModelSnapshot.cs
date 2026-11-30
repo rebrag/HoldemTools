@@ -606,6 +606,32 @@ namespace GTOLiteAPI.Migrations
                     b.ToTable("SolveJobs");
                 });
 
+            modelBuilder.Entity("PokerRangeAPI2.Models.SolverWorkerReport", b =>
+                {
+                    b.Property<string>("WatcherId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("FirstSeenUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastSeenUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReportJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Solver")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("WatcherId");
+
+                    b.ToTable("SolverWorkerReports");
+                });
+
             modelBuilder.Entity("PokerRangeAPI2.Models.TreeFolder", b =>
                 {
                     b.Property<Guid>("Id")

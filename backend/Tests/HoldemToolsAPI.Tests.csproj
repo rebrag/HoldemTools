@@ -24,6 +24,11 @@
 
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The worker's capabilities report, as the worker's own tests pin it
+         (watcher/tests/test_capabilities.py). One file for both suites, so
+         the shape the worker sends is the shape SolverCapabilities reads. -->
+    <None Include="..\..\watcher\tests\fixtures\capabilities_report.json"
+          Link="Fixtures\watcher\capabilities_report.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

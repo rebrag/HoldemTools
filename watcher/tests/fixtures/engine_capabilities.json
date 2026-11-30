@@ -1,0 +1,136 @@
+{
+ "engine": {
+  "artifact_format": 1,
+  "build": "fixture",
+  "version": "0.1.0"
+ },
+ "games": {
+  "kuhn": {
+   "cores": {
+    "sampled": {
+     "seats": [
+      2
+     ]
+    },
+    "vectorized": {
+     "seats": [
+      2
+     ]
+    }
+   },
+   "starting_streets": [],
+   "tree_options": {}
+  },
+  "leduc": {
+   "cores": {
+    "sampled": {
+     "seats": [
+      2
+     ]
+    },
+    "vectorized": {
+     "seats": [
+      2
+     ]
+    }
+   },
+   "starting_streets": [],
+   "tree_options": {}
+  },
+  "nlhe": {
+   "cores": {
+    "sampled": {
+     "seats": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ]
+    },
+    "vectorized": {
+     "seats": [
+      2,
+      3
+     ]
+    }
+   },
+   "starting_streets": [
+    "flop",
+    "turn",
+    "river"
+   ],
+   "tree_options": {
+    "ip": [
+     "bets",
+     "raises",
+     "no_3bet",
+     "add_allin"
+    ],
+    "oop": [
+     "bets",
+     "donks",
+     "raises",
+     "no_3bet",
+     "add_allin"
+    ],
+    "preflop_aggressor": [
+     "none",
+     "ip",
+     "oop"
+    ],
+    "street": [
+     "ip",
+     "oop",
+     "bets",
+     "raises",
+     "add_allin",
+     "allin_threshold",
+     "max_raises",
+     "add_allin_max_pot_ratio",
+     "merge_similar_pct"
+    ]
+   }
+  },
+  "nlhe_preflop": {
+   "cores": {
+    "sampled": {
+     "seats": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ]
+    },
+    "vectorized": {
+     "seats": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+     ]
+    }
+   },
+   "starting_streets": [
+    "preflop"
+   ],
+   "tree_options": {
+    "action_set": [
+     "jam_fold"
+    ]
+   }
+  }
+ },
+ "schema": 1
+}
