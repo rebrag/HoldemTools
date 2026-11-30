@@ -224,7 +224,7 @@ namespace HoldemToolsAPI.Tests
         public void ChooseSolver_UnknownConfigValue_IsPio()
         {
             var config = Config(handHistory: "gpu-solver");
-            var routing = GameTreesController.ChooseSolver(config, hasSeatMeta: true, isIcm: false,
+            var routing = GameTreesController.ChooseSolver(config, SolveJobKind.HandHistory, isIcm: false,
                 engineTreePresent: true, engineTreeValid: true, requestedSolver: null, isAdmin: false);
             Assert.Equal(SolveJobSolver.Pio, routing.Solver);
         }

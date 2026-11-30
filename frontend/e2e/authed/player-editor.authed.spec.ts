@@ -1,39 +1,55 @@
 import { test, expect } from "./fixtures/readOnly";
 
 /**
- * The player editor's two reference features, against the account's real
- * roster: the "Showdown hands" section under Delete, and the photo lightbox.
+ * The Players page against the account's real roster: a player opens in place
+ * at /players/:playerId with their hands listed, and their photo enlarges.
  *
- * The mocked suite cannot reach this: under the dev auth bypass the roster
- * hook sees no Firebase user, so the roster never loads and the editor only
- * ever opens as "New player". Real data drifts, so assertions stay loose -
- * the section exists and settles into a list or its empty state, and the
+ * The routing, the two layouts and the hand selection are pinned hermetically
+ * in e2e/players-page.spec.ts. What only this lane can reach is real data:
+ * hands recorded by the real recorder rather than a fixture payload, and a
+ * photo, which sits behind an [Authorize] endpoint the mocked suite does not
+ * serve. Real data drifts, so assertions stay loose - the hands section
+ * settles into a list or its empty state (never a stuck spinner), and the
  * lightbox is only exercised when the first player happens to have a photo.
  */
-test("editing a player lists their showdown hands and enlarges their photo", async ({
+test("a player opens in place with their hands, and their photo enlarges", async ({
   page,
 }) => {
+  // The address the page used to live at still resolves.
   await page.goto("/hand-history/players");
+  await expect(page).toHaveURL(/\/players$/);
 
-  const firstRow = page.locator("ul li button").first();
+  const firstRow = page.getByRole("navigation", { name: "Players" }).getByRole("link").first();
   await expect(firstRow).toBeVisible({ timeout: 20_000 });
   await firstRow.click();
 
-  const editor = page.getByRole("dialog", { name: "Edit player" });
-  await expect(editor).toBeVisible();
+  // The selection is the URL, and the editor is the page - not a dialog.
+  await expect(page).toHaveURL(/\/players\/[^/]+$/);
+  const details = page.getByRole("region", { name: "Player details" });
+  await expect(details).toBeVisible();
+  await expect(details.getByLabel("Name", { exact: true })).not.toHaveValue("");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  // The section is present as soon as the editor opens, and resolves to
-  // either card fans or the empty note (never a stuck spinner).
-  const section = editor.getByRole("region", { name: "Showdown hands" });
-  await expect(section).toBeVisible();
+  // The hands section resolves to rows or to one of its empty notes.
+  const hands = page.getByRole("region", { name: "Hands" });
+  await expect(hands).toBeVisible();
   await expect(
-    section.locator("ul li").first().or(section.getByText(/showed cards yet/))
+    hands
+      .getByTestId("player-hand")
+      .first()
+      .or(hands.getByText(/No hands (link|where) /))
   ).toBeVisible({ timeout: 20_000 });
 
-  const view = editor.getByRole("button", { name: "View photo" });
+  // The filter is always offered, and narrowing can only shorten the list.
+  const rows = hands.getByTestId("player-hand");
+  const all = await rows.count();
+  await hands.getByRole("switch", { name: "Showed cards only" }).click();
+  await expect(async () => expect(await rows.count()).toBeLessThanOrEqual(all)).toPass();
+
+  const view = details.getByRole("button", { name: "View photo" });
   if ((await view.count()) === 0) {
     // No photo on this player: tapping the avatar is still the "add" path.
-    await expect(editor.getByRole("button", { name: "Add photo" })).toBeVisible();
+    await expect(details.getByRole("button", { name: "Add photo" })).toBeVisible();
     return;
   }
 
@@ -42,11 +58,9 @@ test("editing a player lists their showdown hands and enlarges their photo", asy
   await expect(lightbox).toBeVisible();
   await expect(lightbox.locator("img")).toBeVisible();
 
-  // Escape closes only the lightbox; the editor underneath stays put.
+  // Escape closes the lightbox and leaves the player where it was.
   await page.keyboard.press("Escape");
   await expect(lightbox).toBeHidden();
-  await expect(editor).toBeVisible();
-
-  await page.keyboard.press("Escape");
-  await expect(editor).toBeHidden();
+  await expect(details).toBeVisible();
+  await expect(page).toHaveURL(/\/players\/[^/]+$/);
 });

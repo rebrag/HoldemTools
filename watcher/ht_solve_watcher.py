@@ -30,6 +30,13 @@ count), in a solve slot so two solves never share one. If the engine build
 moved since the board was published, flop and turns are republished and every
 earlier river entry is dropped, so a board never mixes two engines' output.
 
+Capabilities: at startup the worker asks its engine what it can solve (`engine
+capabilities`) and reports that document to the API, together with the limits
+of this pipeline (PIPELINE_LIMITS), and repeats the report every
+`HT_CAPABILITIES_REPORT_SECS` so the API knows the worker is still there. The
+/solver page builds its controls from the API's reading of it. An API that
+predates the route answers 404, which is logged and changes nothing here.
+
 Drain: while `HT_DRAIN_FILE` exists the slots stop claiming and the request
 thread stops receiving; once in-flight work is finished the process logs
 "drained" and exits 0. A stale drain file is deleted at startup.
@@ -105,6 +112,35 @@ NODEREQ_POLL_SECS = 1.0
 # The least time between two progress reports for one job (ProgressReporter).
 PROGRESS_REPORT_MIN_SECS = 5.0
 
+# What THIS PIPELINE can carry, whatever the engine can solve. The engine
+# already solves multiway postflop and turn- and river-rooted trees; this
+# queue cannot publish them, and the difference has to be said by the layer
+# that owns it. It is stated here once: `pipeline_refusal` enforces it on
+# every job, and `capabilities_report` sends it to the API beside the engine's
+# own document, so the page that offers a solve and the worker that would
+# refuse it read the same table.
+PIPELINE_LIMITS: Dict[str, Any] = {
+    "schema": 1,
+    # The core compose_solve_config asks for (it names no algorithm.family,
+    # which is the vectorized one); tests/test_solve_config.py pins the two.
+    "cores": ["vectorized"],
+    "games": {
+        "allowed": ["nlhe"],
+        "reason": "This queue's worker builds and publishes No-Limit Hold'em trees only.",
+    },
+    "players": {
+        "allowed": [2],
+        "reason": "Solutions are published as schema-4 street bundles, which are keyed "
+                  "OOP / IP, so this queue carries heads-up trees only.",
+    },
+    "starting_streets": {
+        "allowed": ["flop"],
+        "reason": "The worker publishes a flop with its turns and serves rivers on demand, "
+                  "so a tree has to start on the flop.",
+    },
+}
+_STREET_OF_BOARD_CARDS = {3: "flop", 4: "turn", 5: "river"}
+
 
 def log(msg: str) -> None:
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
@@ -147,6 +183,7 @@ class Settings:
     upload_workers: int = 8
     log_dir: Optional[str] = None
     drain_file: str = ""
+    capabilities_report_secs: float = 60.0
 
     def __post_init__(self) -> None:
         if not self.drain_file:
@@ -184,6 +221,7 @@ class Settings:
             upload_workers=_env_int(env, "HT_UPLOAD_WORKERS", 8),
             log_dir=env.get("HT_LOG_DIR") or None,
             drain_file=env.get("HT_DRAIN_FILE") or "",
+            capabilities_report_secs=_env_float(env, "HT_CAPABILITIES_REPORT_SECS", 60.0),
         )
 
     def engine_max_seconds(self) -> float:
@@ -337,6 +375,47 @@ def convergence_shortfall(metadata: Dict[str, Any]) -> Optional[str]:
             f"short of the {target}% target")
 
 
+def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
+    """Why this pipeline cannot carry a tree, or None when it can. Read off
+    PIPELINE_LIMITS, so the refusal a job gets is the reason the API was told.
+    Pure."""
+    game = engine_tree.get("game") or "nlhe"
+    if game not in PIPELINE_LIMITS["games"]["allowed"]:
+        return f"game {game!r}: {PIPELINE_LIMITS['games']['reason']}"
+    players = engine_tree.get("players")
+    seats = len(players) if isinstance(players, list) else 0
+    if seats not in PIPELINE_LIMITS["players"]["allowed"]:
+        return f"{seats} players: {PIPELINE_LIMITS['players']['reason']}"
+    cards = len(str(engine_tree.get("board") or "").split())
+    street = _STREET_OF_BOARD_CARDS.get(cards)
+    if street not in PIPELINE_LIMITS["starting_streets"]["allowed"]:
+        return (f"board {engine_tree.get('board')!r} ({cards} cards): "
+                f"{PIPELINE_LIMITS['starting_streets']['reason']}")
+    return None
+
+
+def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the worker tells the API about itself: the engine's own
+    capabilities document, verbatim (None when the engine build has no
+    `capabilities` command, which the API reads as "solver unavailable"), and
+    this pipeline's limits. `solve` is how a job is solved here - the accuracy
+    it stops at and its time ceiling - for the page to print; the client never
+    sets either. Pure."""
+    return {
+        "watcherId": settings.watcher_id,
+        "solver": SOLVER,
+        "engine": copy.deepcopy(engine_doc) if isinstance(engine_doc, dict) else None,
+        "pipeline": {
+            **copy.deepcopy(PIPELINE_LIMITS),
+            "solve": {
+                "target_exploitable_pct": settings.accuracy_pot_pct,
+                "timeout_secs": settings.solve_timeout_secs,
+                "slots": settings.solve_slots,
+            },
+        },
+    }
+
+
 def engine_identity(metadata: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
     return metadata.get("solver_version"), metadata.get("engine_build")
 
@@ -399,6 +478,31 @@ class EngineCli:
         if proc.returncode != 0:
             return False, engine_error_line(text) or f"exit {proc.returncode}"
         return True, engine_error_line(text)
+
+    def capabilities(self) -> Optional[Dict[str, Any]]:
+        """`engine capabilities` as a dict, or None when this build cannot say
+        (an engine from before the command exits 2 on the unknown subcommand).
+        None is reported as-is: the API then calls the solver unavailable
+        rather than guessing what an unknown build can do."""
+        import subprocess
+
+        try:
+            proc = subprocess.run([self.exe, "capabilities"],
+                                  capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log(f"engine capabilities did not run: {e}")
+            return None
+        if proc.returncode != 0:
+            log(f"engine capabilities exited {proc.returncode} "
+                f"({engine_error_line((proc.stderr or '') + (proc.stdout or '')) or 'no message'}); "
+                "this engine build predates the command, so the solver will be reported unavailable")
+            return None
+        try:
+            doc = json.loads(proc.stdout)
+        except ValueError as e:
+            log(f"engine capabilities printed something that is not JSON: {e}")
+            return None
+        return doc if isinstance(doc, dict) else None
 
     def solve(self, config_path: str, *, timeout: float,
               affinity: Optional[List[int]] = None,
@@ -506,6 +610,8 @@ class Worker:
         self.slot_locks = [threading.Lock() for _ in range(settings.solve_slots)]
         self._artifact_locks = _KeyedLocks()
         self._board_locks = _KeyedLocks()
+        self._engine_caps: Optional[Dict[str, Any]] = None
+        self._engine_caps_read = False
         os.makedirs(settings.work_dir, exist_ok=True)
 
     # --- locks -----------------------------------------------------------
@@ -655,9 +761,10 @@ class Worker:
                 "the gametree has no engine tree (it was uploaded by a client that predates "
                 "htsolver solves), so htsolver cannot solve it"
             )
+        refusal = pipeline_refusal(tree)
+        if refusal:
+            raise JobFailed(f"this worker cannot carry the tree ({refusal})")
         board = board_from_tree(tree)
-        if len(board) != 6:
-            raise JobFailed(f"htsolver solves flop spots only; the engine tree's board is {tree.get('board')!r}")
         stacks, node_name, _ = parse_gametree_path(blob_path, BASE_PREFIX)
         stacks, node_name = stacks or "nostacks", node_name or "nonode"
         key = self.registry.key(stacks, node_name, board)
@@ -957,6 +1064,35 @@ class Worker:
                 self._wait(NODEREQ_POLL_SECS)
         log("node requests stopped receiving (drain)")
 
+    # --- capabilities ----------------------------------------------------
+    def engine_capabilities(self) -> Optional[Dict[str, Any]]:
+        """The engine's capabilities document, asked once: the binary does not
+        change under a running worker (update.ps1 drains it first)."""
+        if not self._engine_caps_read:
+            self._engine_caps = self.engine.capabilities()
+            self._engine_caps_read = True
+        return self._engine_caps
+
+    def report_capabilities_once(self) -> bool:
+        """Send the report. Never raises: what the worker can solve does not
+        depend on anyone having heard about it."""
+        try:
+            report = capabilities_report(self.settings, self.engine_capabilities())
+            return bool(self.api.report_capabilities(report))
+        except Exception as e:  # noqa: BLE001
+            log(f"  [capabilities] report failed: {e}")
+            return False
+
+    def capabilities_loop(self) -> None:
+        """Report now, then every capabilities_report_secs until the worker
+        stops claiming. The repeats are the liveness signal: the API calls the
+        solver unavailable once the last report is old."""
+        while not self.draining():
+            self.report_capabilities_once()
+            deadline = time.monotonic() + max(1.0, self.settings.capabilities_report_secs)
+            while not self.draining() and time.monotonic() < deadline:
+                self._stop.wait(1.0)
+
     # --- process ---------------------------------------------------------
     def run(self) -> int:
         """Start every slot and the node-request thread; return 0 once a
@@ -970,6 +1106,9 @@ class Worker:
             threads.append(threading.Thread(target=self.node_request_loop, name="noderequests", daemon=True))
         for t in threads:
             t.start()
+        # Not one of `threads`: a drain must not wait on a report's timer, and
+        # as a daemon it dies with the process.
+        threading.Thread(target=self.capabilities_loop, name="capabilities", daemon=True).start()
         try:
             while any(t.is_alive() for t in threads):
                 for t in threads:
@@ -1072,6 +1211,14 @@ def main() -> int:
         f"drain file {settings.drain_file}")
     worker = Worker(fs=fs, api=api_client, engine=EngineCli(settings.engine_exe),
                     registry=registry, settings=settings, queue=queue, poison=poison)
+    caps = worker.engine_capabilities()
+    if caps is not None:
+        engine = caps.get("engine") or {}
+        log(f"engine capabilities: {engine.get('version')} build {engine.get('build')}, "
+            f"games {', '.join(sorted((caps.get('games') or {}).keys())) or 'none'}; "
+            f"this pipeline carries {PIPELINE_LIMITS['games']['allowed']} at "
+            f"{PIPELINE_LIMITS['players']['allowed']} players from the "
+            f"{PIPELINE_LIMITS['starting_streets']['allowed']}")
     return worker.run()
 
 

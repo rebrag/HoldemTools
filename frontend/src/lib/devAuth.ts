@@ -82,6 +82,11 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
+/** Non-React subscription to the dev auth store, for module-level caches that
+ *  follow sign-in outside any component (usePlayers' shared roster). Returns
+ *  the unsubscribe. */
+export const onDevAuthChange = subscribe;
+
 /** React hook: re-renders the caller whenever the dev auth state flips. */
 export function useDevAuthUser(): User | null {
   return useSyncExternalStore(subscribe, devAuthUser, devAuthUser);

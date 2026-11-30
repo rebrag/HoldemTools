@@ -1,9 +1,20 @@
 // src/pages/handhistory/players/PlayersPage.tsx
-// Player roster management: photos, names, notes, and per-player hand counts.
-// Reached from the hand-history secondary nav. Hand counts come from the same
-// /api/handhistory fetch the list page uses, read via parseReplay (cheap JSON
-// decode - no engine fold needed just to see which playerIds a hand links).
-import React, { useEffect, useMemo, useState } from "react";
+// The Players tool (/players): the roster - photos, names, notes, per-player
+// hand counts - and, for the selected player, an in-place editor plus every
+// hand that links them to a seat (PlayerDetail).
+//
+// The selection is the URL (/players/:playerId), so it is linkable and
+// survives a reload. Desktop shows roster and player side by side. A phone
+// shows one or the other: the roster, then the player full-screen with a back
+// button. Which one is on screen is decided in CSS from the URL alone (the
+// `lg:` classes below), so there is no viewport listener and nothing to
+// re-render on resize.
+//
+// Hands come from the same /api/handhistory fetch the list page uses; which
+// player a hand involves is Seat.playerId in its replay payload, read
+// client-side (playerHands.ts) - there is no per-player endpoint.
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { motion, type Variants } from "framer-motion";
 import type { User } from "firebase/auth";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
@@ -12,15 +23,17 @@ import PlayerAvatar from "@/components/PlayerAvatar";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { usePlayers } from "@/hooks/usePlayers";
 import { authedFetch } from "@/lib/api";
-import type { Player } from "@/lib/playersApi";
 import type { BankrollSession } from "@/pages/bankroll/types";
-import { parseReplay } from "../create/replay";
 import type { HandHistory } from "../types";
+import PlayerDetail from "./PlayerDetail";
 import PlayerEditorDrawer from "./PlayerEditorDrawer";
 import LinkHandsDrawer from "./LinkHandsDrawer";
+import { indexHandsByPlayer } from "./playerHands";
 import { scanUnlinkedNames } from "./relinkHands";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
+
+const NO_HANDS: HandHistory[] = [];
 
 const listVariants: Variants = {
   hidden: {},
@@ -32,32 +45,55 @@ const rowVariants: Variants = {
   visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 260, damping: 24 } },
 };
 
+/** Router state on a /players/:id entry that was pushed from the bare roster.
+ *  The phone's back button then pops that entry instead of pushing a second
+ *  roster on top of it. */
+type DetailLocationState = { fromRoster?: boolean } | null;
+
 const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
   const navigate = useAppNavigate();
-  const { players, loading: playersLoading } = usePlayers();
+  const location = useLocation();
+  const { playerId } = useParams<{ playerId: string }>();
+  const {
+    players,
+    byId,
+    loading: rosterFetching,
+    signedIn: rosterSignedIn,
+  } = usePlayers();
+  // usePlayers observes auth itself and reports loading=false until it has
+  // seen the sign-in, so `user` (already resolved by App) closes that gap -
+  // otherwise a reload of /players/:id would flash "player not found" before
+  // the roster request has even started.
+  const playersLoading = !!user && (!rosterSignedIn || rosterFetching);
   const showSpinner = useDelayedLoading(playersLoading);
 
-  // Editor state. `editing` stays set while the drawer animates closed.
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editing, setEditing] = useState<Player | null>(null);
-  const [linkDrawerOpen, setLinkDrawerOpen] = useState(false);
+  const selected = playerId ? byId.get(playerId) ?? null : null;
 
-  // Hands-per-player, from one fetch of the user's hands.
+  // The "add player" drawer. Editing an existing player happens in place
+  // (PlayerDetail), so this only ever opens empty.
+  const [addOpen, setAddOpen] = useState(false);
+  const [linkDrawerOpen, setLinkDrawerOpen] = useState(false);
+  const [showedOnly, setShowedOnly] = useState(false);
+
+  // One fetch of the user's hands feeds the roster counts, the selected
+  // player's list, and the link wizard.
   const [hands, setHands] = useState<HandHistory[] | null>(null);
+  const [handsFailed, setHandsFailed] = useState(false);
   useEffect(() => {
-    if (!user) {
-      setHands(null);
-      return;
-    }
+    setHands(null);
+    setHandsFailed(false);
+    if (!user) return;
     let cancelled = false;
     (async () => {
       try {
         const res = await authedFetch("/api/handhistory");
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as HandHistory[];
         if (!cancelled) setHands(data);
       } catch {
-        // Counts are an enhancement; the roster works without them.
+        // Counts and hand lists are an enhancement; the roster and the editor
+        // work without them. The detail view says so instead of spinning.
+        if (!cancelled) setHandsFailed(true);
       }
     })();
     return () => {
@@ -102,77 +138,90 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
     [hands]
   );
 
-  const handCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const h of hands ?? []) {
-      const seats = parseReplay(h.rawText)?.state.seats;
-      if (!seats) continue;
-      // A player linked on several seats of one hand still counts once.
-      const ids = new Set(seats.map((s) => s.playerId).filter(Boolean) as string[]);
-      for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    return counts;
-  }, [hands]);
+  // player id -> the hands linking them to a seat, newest first. The roster's
+  // counts and the detail view's list are both read off this one index.
+  const handsByPlayer = useMemo(() => indexHandsByPlayer(hands ?? NO_HANDS), [hands]);
 
-  const openEditor = (p: Player | null) => {
-    setEditing(p);
-    setDrawerOpen(true);
-  };
+  // A new player starts at the top, not wherever the last one was scrolled to.
+  useEffect(() => {
+    if (playerId) window.scrollTo(0, 0);
+  }, [playerId]);
+
+  const backToRoster = useCallback(() => {
+    // Came here from the roster: pop, so Back does not bounce to the player
+    // again. Deep link, reload-then-another-player, or a chip in a hand:
+    // there is no roster entry underneath to pop to, so take this one's place.
+    if ((location.state as DetailLocationState)?.fromRoster) navigate(-1);
+    else navigate("/players", { replace: true });
+  }, [location.state, navigate]);
+
+  // Stable: it travels through memoized rows (see HandPreview.onPlayerClick).
+  const openPlayer = useCallback(
+    (id: string) => navigate(`/players/${encodeURIComponent(id)}`),
+    [navigate]
+  );
+  const afterDelete = useCallback(
+    () => navigate("/players", { replace: true }),
+    [navigate]
+  );
+
+  // On a phone a selected player takes the whole screen; from `lg` both panes
+  // show. Driven by the URL, so a reload lands on the same view. Signed out
+  // there is no player to show, so the page keeps its header.
+  const detailOpen = !!playerId && !!user;
+  const rosterPane = detailOpen ? "hidden lg:block" : "";
+  const detailPane = detailOpen ? "" : "hidden lg:block";
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-12 pt-5">
-      {/* ── Header ──────────────────────────────────────────────────── */}
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate("/hand-history")}
-            className="text-[11px] font-medium text-emerald-200/80 transition-colors hover:text-emerald-100"
-          >
-            ← Hand histories
-          </button>
-          <h1 className="text-xl font-extrabold tracking-tight text-white">Players</h1>
-          <p className="mt-0.5 text-[11px] font-medium text-emerald-100/70">
-            The people you play against - photos, notes, and their hands
-          </p>
+    <div className="mx-auto max-w-3xl px-4 pb-12 pt-5 lg:max-w-6xl">
+      {/* ── Header + retro-link call-out (roster chrome: hidden behind the
+             full-screen player on a phone) ─────────────────────────────── */}
+      <div className={rosterPane}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight text-white">Players</h1>
+            <p className="mt-0.5 text-[11px] font-medium text-emerald-100/70">
+              The people you play against - photos, notes, and their hands
+            </p>
+          </div>
+          {user && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={() => setAddOpen(true)}
+              className="inline-flex shrink-0 items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white shadow-md shadow-emerald-900/40 transition-colors hover:bg-emerald-400"
+            >
+              + Add player
+            </motion.button>
+          )}
         </div>
-        {user && (
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={() => openEditor(null)}
-            className="inline-flex shrink-0 items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white shadow-md shadow-emerald-900/40 transition-colors hover:bg-emerald-400"
+
+        {/* Only when the scan actually found names. */}
+        {user && unlinkedNameCount > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 260, damping: 24 }}
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-300/40 bg-emerald-50/90 px-4 py-3"
           >
-            + Add player
-          </motion.button>
+            <p className="min-w-0 text-sm text-emerald-900">
+              <span className="font-semibold">
+                {unlinkedNameCount} name{unlinkedNameCount === 1 ? "" : "s"}
+              </span>{" "}
+              in your recorded hands {unlinkedNameCount === 1 ? "isn't" : "aren't"}{" "}
+              linked to a player yet.
+            </p>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={() => setLinkDrawerOpen(true)}
+              className="shrink-0 rounded-full border border-emerald-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-100"
+            >
+              Link past hands
+            </motion.button>
+          </motion.div>
         )}
       </div>
-
-      {/* ── Retro-link call-out: only when the scan actually found names ── */}
-      {user && unlinkedNameCount > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ type: "spring", stiffness: 260, damping: 24 }}
-          className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-300/40 bg-emerald-50/90 px-4 py-3"
-        >
-          <p className="min-w-0 text-sm text-emerald-900">
-            <span className="font-semibold">
-              {unlinkedNameCount} name{unlinkedNameCount === 1 ? "" : "s"}
-            </span>{" "}
-            in your recorded hands {unlinkedNameCount === 1 ? "isn't" : "aren't"}{" "}
-            linked to a player yet.
-          </p>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={() => setLinkDrawerOpen(true)}
-            className="shrink-0 rounded-full border border-emerald-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-100"
-          >
-            Link past hands
-          </motion.button>
-        </motion.div>
-      )}
 
       {!user ? (
         <div className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm">
@@ -182,12 +231,10 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
           </p>
         </div>
       ) : playersLoading ? (
-        showSpinner ? (
-          <div className="flex items-center justify-center py-16">
-            <LoadingIndicator />
-          </div>
-        ) : null
-      ) : players.length === 0 ? (
+        <div className="flex h-40 items-center justify-center">
+          {showSpinner && <LoadingIndicator />}
+        </div>
+      ) : players.length === 0 && !playerId ? (
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -203,70 +250,125 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
           </p>
           <button
             type="button"
-            onClick={() => openEditor(null)}
+            onClick={() => setAddOpen(true)}
             className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
           >
             Add your first player
           </button>
         </motion.div>
       ) : (
-        <motion.ul
-          className="divide-y divide-emerald-100 overflow-hidden rounded-2xl border border-emerald-300/40 bg-white shadow-sm shadow-emerald-500/10"
-          variants={listVariants}
-          initial="hidden"
-          animate="visible"
-        >
-          {players.map((p) => {
-            const count = handCounts.get(p.id) ?? 0;
-            return (
-              <motion.li key={p.id} variants={rowVariants}>
+        <div className="lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start lg:gap-5">
+          {/* ── Roster ────────────────────────────────────────────── */}
+          {/* From `lg` it stays put while the player's hands scroll past, and
+              scrolls by itself once it outgrows the viewport. */}
+          <nav
+            aria-label="Players"
+            className={`${rosterPane} lg:sticky lg:top-16 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:rounded-2xl`}
+          >
+            <motion.ul
+              className="divide-y divide-emerald-100 overflow-hidden rounded-2xl border border-emerald-300/40 bg-white shadow-sm shadow-emerald-500/10"
+              variants={listVariants}
+              initial="hidden"
+              animate="visible"
+            >
+              {players.map((p) => {
+                const count = handsByPlayer.get(p.id)?.length ?? 0;
+                const isSelected = p.id === playerId;
+                return (
+                  <motion.li key={p.id} variants={rowVariants}>
+                    {/* A real link: the selection IS the URL, so middle-click
+                        and "copy link" work on a roster row. */}
+                    <Link
+                      to={`/players/${encodeURIComponent(p.id)}`}
+                      state={{ fromRoster: !playerId } satisfies DetailLocationState}
+                      aria-current={isSelected ? "page" : undefined}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus:outline-none focus-visible:bg-emerald-50 ${
+                        isSelected
+                          ? "bg-emerald-50 shadow-[inset_3px_0_0_0_var(--color-emerald-500)]"
+                          : "hover:bg-emerald-50/60"
+                      }`}
+                    >
+                      <PlayerAvatar player={p} size="lg" className="ring-emerald-200" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-gray-900">
+                          {p.name}
+                        </span>
+                        {p.notes && (
+                          <span className="mt-0.5 block truncate text-xs text-gray-500">
+                            {p.notes}
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-[1px] text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                        {count} hand{count === 1 ? "" : "s"}
+                      </span>
+                      <span aria-hidden="true" className="shrink-0 text-gray-300">
+                        ›
+                      </span>
+                    </Link>
+                  </motion.li>
+                );
+              })}
+            </motion.ul>
+          </nav>
+
+          {/* ── Selected player ───────────────────────────────────── */}
+          <div className={`min-w-0 ${detailPane}`}>
+            {selected ? (
+              <PlayerDetail
+                key={selected.id}
+                player={selected}
+                hands={hands ? handsByPlayer.get(selected.id) ?? NO_HANDS : null}
+                handsFailed={handsFailed}
+                showedOnly={showedOnly}
+                onShowedOnlyChange={setShowedOnly}
+                onBack={backToRoster}
+                onDeleted={afterDelete}
+                onPlayerClick={openPlayer}
+              />
+            ) : playerId ? (
+              // A stale link: the id is not in this account's roster.
+              <div className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm">
+                <p className="text-sm text-gray-600">
+                  That player isn't in your roster - they may have been deleted.
+                </p>
                 <button
                   type="button"
-                  onClick={() => openEditor(p)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-emerald-50/60 focus:outline-none focus-visible:bg-emerald-50"
+                  onClick={backToRoster}
+                  className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
                 >
-                  <PlayerAvatar player={p} size="lg" className="ring-emerald-200" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-gray-900">
-                      {p.name}
-                    </span>
-                    {p.notes && (
-                      <span className="mt-0.5 block truncate text-xs text-gray-500">
-                        {p.notes}
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-[1px] text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
-                    {count} hand{count === 1 ? "" : "s"}
-                  </span>
-                  <span aria-hidden="true" className="shrink-0 text-gray-300">
-                    ›
-                  </span>
+                  Back to players
                 </button>
-              </motion.li>
-            );
-          })}
-        </motion.ul>
+              </div>
+            ) : (
+              // Desktop only (the pane is hidden on a phone with no selection).
+              <div className="rounded-2xl border border-dashed border-emerald-300/40 bg-white/10 px-6 py-16 text-center">
+                <p className="text-sm font-medium text-emerald-50">
+                  Pick a player to see their notes and every hand they're in.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       <PlayerEditorDrawer
-        open={drawerOpen}
-        player={editing}
-        handCount={editing ? handCounts.get(editing.id) ?? 0 : undefined}
+        open={addOpen}
+        player={null}
         hands={hands}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => setAddOpen(false)}
       />
 
       <LinkHandsDrawer
         open={linkDrawerOpen}
         onClose={() => setLinkDrawerOpen(false)}
-        hands={hands ?? []}
+        hands={hands ?? NO_HANDS}
         sessionsById={sessionsById}
         onHandsUpdated={(updated) =>
           setHands((prev) => {
             if (!prev) return prev;
-            const byId = new Map(updated.map((h) => [h.id, h]));
-            return prev.map((h) => byId.get(h.id) ?? h);
+            const updatedById = new Map(updated.map((h) => [h.id, h]));
+            return prev.map((h) => updatedById.get(h.id) ?? h);
           })
         }
       />

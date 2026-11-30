@@ -25,6 +25,27 @@ namespace PokerRangeAPI2.Services
     /// </summary>
     public static class EngineTreeValidator
     {
+        /// <summary>
+        /// What this endpoint accepts of a tree's SHAPE, stated once: the
+        /// checks below read these, and SolverCapabilities reports them as the
+        /// API's layer of "what a solve can be". Raising one is a decision
+        /// about the whole upload path (the Pio text beside the tree, the
+        /// oop/ip-keyed library), not just about this file.
+        /// </summary>
+        public sealed record Limits(
+            string Game, int Players, int BoardCards, string StartingStreet,
+            string GameReason, string PlayersReason, string BoardReason)
+        {
+            public static readonly Limits All = new(
+                Game: "nlhe",
+                Players: 2,
+                BoardCards: 3,
+                StartingStreet: "flop",
+                GameReason: "The site's upload accepts No-Limit Hold'em trees only.",
+                PlayersReason: "The site's upload accepts exactly two players.",
+                BoardReason: "The site's upload accepts a three-card (flop) board only.");
+        }
+
         public const int MaxTreeBytes = 48 * 1024;
         public const int MaxRangeChars = 16 * 1024;
         public const int MaxSizesPerList = 8;
@@ -41,7 +62,11 @@ namespace PokerRangeAPI2.Services
         private static readonly string[] Streets = { "flop", "turn", "river" };
         private static readonly string[] StreetKeys =
             { "oop", "ip", "allin_threshold", "max_raises", "add_allin_max_pot_ratio", "merge_similar_pct" };
-        private static readonly string[] SeatSizingKeys = { "bets", "donks", "raises", "add_allin", "no_3bet" };
+        // `donks` is OOP's alone: a donk is a lead into the previous street's
+        // aggressor, which only the seat acting first can make, and the engine
+        // refuses the key under `ip` (engine capabilities, tree_options.ip).
+        private static readonly string[] OopSizingKeys = { "bets", "donks", "raises", "add_allin", "no_3bet" };
+        private static readonly string[] IpSizingKeys = { "bets", "raises", "add_allin", "no_3bet" };
         private static readonly string[] SizeLists = { "bets", "donks", "raises" };
         private static readonly string[] SeatFlags = { "add_allin", "no_3bet" };
         private static readonly string[] Aggressors = { "none", "ip", "oop" };
@@ -89,9 +114,9 @@ namespace PokerRangeAPI2.Services
                 throw new Invalid("engineTree.schema must be 1.");
             outTree["schema"] = 1;
 
-            if (Str(Required(props, "game", ""), "game") != "nlhe")
-                throw new Invalid("engineTree.game must be \"nlhe\".");
-            outTree["game"] = "nlhe";
+            if (Str(Required(props, "game", ""), "game") != Limits.All.Game)
+                throw new Invalid($"engineTree.game must be \"{Limits.All.Game}\".");
+            outTree["game"] = Limits.All.Game;
 
             outTree["board"] = Board(Required(props, "board", ""), expectedBoard);
 
@@ -123,9 +148,10 @@ namespace PokerRangeAPI2.Services
         {
             var text = Str(value, "board");
             var cards = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (cards.Length != 3 || cards.Any(c => !CardRe.IsMatch(c)))
-                throw new Invalid("engineTree.board must be exactly 3 valid cards, e.g. \"Qh Jh Th\".");
-            if (cards.Distinct(StringComparer.Ordinal).Count() != 3)
+            if (cards.Length != Limits.All.BoardCards || cards.Any(c => !CardRe.IsMatch(c)))
+                throw new Invalid(
+                    $"engineTree.board must be exactly {Limits.All.BoardCards} valid cards, e.g. \"Qh Jh Th\".");
+            if (cards.Distinct(StringComparer.Ordinal).Count() != Limits.All.BoardCards)
                 throw new Invalid("engineTree.board repeats a card.");
             if (expectedBoard == null || string.Concat(cards) != expectedBoard)
                 throw new Invalid("engineTree.board disagrees with the tree text's #Board#.");
@@ -134,8 +160,9 @@ namespace PokerRangeAPI2.Services
 
         private static JsonArray Players(JsonElement value)
         {
-            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
-                throw new Invalid("engineTree.players must hold exactly 2 players (OOP first).");
+            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != Limits.All.Players)
+                throw new Invalid(
+                    $"engineTree.players must hold exactly {Limits.All.Players} players (OOP first).");
             var outPlayers = new JsonArray();
             var i = 0;
             foreach (var p in value.EnumerateArray())
@@ -180,7 +207,8 @@ namespace PokerRangeAPI2.Services
             foreach (var seat in new[] { "oop", "ip" })
             {
                 if (props.TryGetValue(seat, out var seatValue))
-                    outStreet[seat] = SeatSizing(seatValue, $"{path}.{seat}");
+                    outStreet[seat] = SeatSizing(
+                        seatValue, $"{path}.{seat}", seat == "oop" ? OopSizingKeys : IpSizingKeys);
             }
 
             if (props.TryGetValue("allin_threshold", out var threshold))
@@ -200,9 +228,9 @@ namespace PokerRangeAPI2.Services
             return outStreet;
         }
 
-        private static JsonObject SeatSizing(JsonElement value, string path)
+        private static JsonObject SeatSizing(JsonElement value, string path, string[] allowedKeys)
         {
-            var props = Properties(value, path, SeatSizingKeys);
+            var props = Properties(value, path, allowedKeys);
             var outSeat = new JsonObject();
             foreach (var list in SizeLists)
             {

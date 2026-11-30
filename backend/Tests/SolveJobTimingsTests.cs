@@ -23,6 +23,11 @@ namespace HoldemToolsAPI.Tests
 
         private static readonly DateTimeOffset T0 = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
 
+        /// <summary>The two kinds these tests were written over: a recorded
+        /// hand carries seats, a sim does not. Standalone has its own test.</summary>
+        private static string Kind(bool hasSeatMeta) =>
+            hasSeatMeta ? SolveJobKind.HandHistory : SolveJobKind.Sim;
+
         private static void AddJob(
             AppDbContext db, string solver, bool hasSeatMeta, int? seconds,
             string status = SolveJobStatus.Done, int completedMinutesAfterT0 = 0)
@@ -38,6 +43,7 @@ namespace HoldemToolsAPI.Tests
                 ActingPos = "BB",
                 Board = "QhJhTh",
                 HasSeatMeta = hasSeatMeta,
+                Kind = Kind(hasSeatMeta),
                 Solver = solver,
                 Status = status,
                 CreatedAtUtc = completed.AddHours(-1),
@@ -50,7 +56,7 @@ namespace HoldemToolsAPI.Tests
         public async Task NoHistory_IsNull_NotAGuess()
         {
             using var db = NewDb();
-            Assert.Null(await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, hasSeatMeta: true));
+            Assert.Null(await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(true)));
         }
 
         [Fact]
@@ -61,7 +67,7 @@ namespace HoldemToolsAPI.Tests
                 AddJob(db, SolveJobSolver.HtSolver, true, 90, completedMinutesAfterT0: i);
             await db.SaveChangesAsync();
 
-            Assert.Null(await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, true));
+            Assert.Null(await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(true)));
         }
 
         [Fact]
@@ -73,7 +79,7 @@ namespace HoldemToolsAPI.Tests
                 AddJob(db, SolveJobSolver.HtSolver, true, durations[i], completedMinutesAfterT0: i);
             await db.SaveChangesAsync();
 
-            Assert.Equal(100, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, true));
+            Assert.Equal(100, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(true)));
         }
 
         [Fact]
@@ -85,7 +91,7 @@ namespace HoldemToolsAPI.Tests
                 AddJob(db, SolveJobSolver.Pio, false, durations[i], completedMinutesAfterT0: i);
             await db.SaveChangesAsync();
 
-            Assert.Equal(70, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, false));
+            Assert.Equal(70, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, Kind(false)));
         }
 
         [Fact]
@@ -104,9 +110,9 @@ namespace HoldemToolsAPI.Tests
             }
             await db.SaveChangesAsync();
 
-            Assert.Equal(300, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, true));
-            Assert.Equal(40, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, true));
-            Assert.Equal(900, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, false));
+            Assert.Equal(300, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(true)));
+            Assert.Equal(40, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, Kind(true)));
+            Assert.Equal(900, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(false)));
         }
 
         [Fact]
@@ -121,7 +127,7 @@ namespace HoldemToolsAPI.Tests
                 AddJob(db, SolveJobSolver.HtSolver, true, 120, completedMinutesAfterT0: 1000 + i);
             await db.SaveChangesAsync();
 
-            Assert.Equal(120, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, true));
+            Assert.Equal(120, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.HtSolver, Kind(true)));
         }
 
         [Fact]
@@ -133,7 +139,7 @@ namespace HoldemToolsAPI.Tests
             AddJob(db, SolveJobSolver.Pio, true, seconds: null, completedMinutesAfterT0: 5);
             await db.SaveChangesAsync();
 
-            Assert.Equal(50, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, true));
+            Assert.Equal(50, await SolveJobTimings.TypicalSecondsAsync(db, SolveJobSolver.Pio, Kind(true)));
         }
     }
 }

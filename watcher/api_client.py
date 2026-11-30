@@ -49,6 +49,9 @@ CLAIM_ROUTES = {
     "htsolver": "/api/solvejobs/claim/htsolver",
 }
 
+# Where a worker reports what it can solve (ht_solve_watcher.capabilities_report).
+CAPABILITIES_ROUTE = "/api/solver/capabilities"
+
 _last_missing_route_log: Dict[str, float] = {}
 MISSING_ROUTE_LOG_SECS = 600.0
 
@@ -115,6 +118,43 @@ def claim_next(solver: str = "pio") -> Optional[Dict[str, Any]]:
     except Exception as e:
         log(f"  [queue] claim failed: {e}")
         return None
+
+
+def report_capabilities(report: Dict[str, Any]) -> bool:
+    """Tell the API what this worker can solve. True when it was recorded.
+
+    A 404 means the API predates the route: this worker is newer than the
+    server it talks to. That is logged plainly (every ten minutes, not every
+    report) and is otherwise nothing - the worker keeps claiming and solving
+    exactly as before, and the page that reads capabilities does not exist on
+    that API either. Every other failure is logged and swallowed the same way:
+    a report is advisory, never a reason to stop.
+    """
+    try:
+        resp = _http.post(
+            f"{_base()}{CAPABILITIES_ROUTE}",
+            json=report,
+            headers=_headers(),
+            timeout=TIMEOUT_SECS,
+        )
+        if resp.status_code == 404:
+            now = time.monotonic()
+            last = _last_missing_route_log.get(CAPABILITIES_ROUTE)
+            if last is None or now - last >= MISSING_ROUTE_LOG_SECS:
+                _last_missing_route_log[CAPABILITIES_ROUTE] = now
+                log(
+                    f"  [capabilities] {CAPABILITIES_ROUTE} returned 404: the API at {_base()} "
+                    "has no capabilities route yet (deploy the backend to use /solver). "
+                    "Solving is unaffected."
+                )
+            return False
+        if resp.status_code >= 400:
+            log(f"  [capabilities] report refused: HTTP {resp.status_code} {resp.text[:300]}")
+            return False
+        return True
+    except Exception as e:
+        log(f"  [capabilities] report failed: {e}")
+        return False
 
 
 def _report_body(

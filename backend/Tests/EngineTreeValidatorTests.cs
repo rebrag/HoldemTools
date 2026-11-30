@@ -136,6 +136,21 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
+        public void Rejects_DonksUnderIp_WhichTheEngineRefuses()
+        {
+            // A donk is a lead into the previous street's aggressor, which only
+            // the first seat to act can make. The engine refuses the key under
+            // `ip`, so letting it through here would queue a job that fails at
+            // the worker instead of answering 400 at upload.
+            var tree = ValidTree();
+            tree["bet_sizing"]!["flop"]!["ip"]!["donks"] = new JsonArray(33);
+            var (result, error) = Run(tree);
+            Assert.Null(result);
+            Assert.Contains("donks", error);
+            Assert.Contains("bet_sizing.flop.ip", error);
+        }
+
+        [Fact]
         public void Accepts_IntegralFloats_AndChipScaleBelowOne()
         {
             var tree = ValidTree(chipScale: 0.01);

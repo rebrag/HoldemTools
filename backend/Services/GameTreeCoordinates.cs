@@ -15,6 +15,33 @@ namespace PokerRangeAPI2.Services
         public const string NoNode = "nonode";
 
         /// <summary>
+        /// Postflop acting order, first to act first: POSTFLOP_ORDER in
+        /// watcher/extraction.py and frontend/src/lib/solver/treeConfig.ts.
+        /// Both watchers re-derive OOP and IP from a board's two seat labels by
+        /// this order, so an upload whose labels are out of it would publish
+        /// with the seats swapped.
+        /// </summary>
+        public static readonly string[] PostflopOrder =
+            { "SB", "BB", "UTG", "UTG1", "LJ", "HJ", "CO", "BTN" };
+
+        /// <summary>
+        /// The synthetic {stacks} folder of a board with no preflop sim behind
+        /// it: one "{stack}{seat}" token per seat, OOP first, as the watchers'
+        /// parse_stacks_and_hero_bb reads it. Stacks are in display money and
+        /// floored to a whole unit, because the token grammar is digits then
+        /// the seat; the exact figure travels in the upload's seat metadata,
+        /// which the viewer prefers. Floored rather than rounded so the token
+        /// never exceeds the real stack, which the viewer would read as money
+        /// already paid in before the flop.
+        /// </summary>
+        public static string SyntheticFolder(
+            string oopSeat, double oopStackMoney, string ipSeat, double ipStackMoney)
+        {
+            static long Token(double money) => System.Math.Max(1, (long)System.Math.Floor(money + 1e-9));
+            return $"{Token(oopStackMoney)}{oopSeat}_{Token(ipStackMoney)}{ipSeat}";
+        }
+
+        /// <summary>
         /// "gametrees/yyyy/MM/dd/uid/folder=STACKS/NAME.json" -> ("STACKS", "NAME").
         /// stacks is the first "folder=" segment; node_name is the last
         /// segment minus a ".json" suffix.

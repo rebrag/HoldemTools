@@ -1,0 +1,126 @@
+#include "config/capabilities.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "game/types.hpp"
+#include "io/artifact_format.hpp"
+#include "util/build_info.hpp"
+
+namespace engine {
+
+namespace {
+
+using nlohmann::json;
+
+json seat_range(int lo, int hi) {
+  json seats = json::array();
+  for (int n = lo; n <= hi; ++n) seats.push_back(n);
+  return seats;
+}
+
+json string_array(const std::vector<std::string>& values) {
+  json out = json::array();
+  for (const std::string& v : values) out.push_back(v);
+  return out;
+}
+
+}  // namespace
+
+const std::vector<std::string>& known_games() {
+  static const std::vector<std::string> games = {"nlhe", "nlhe_preflop", "kuhn", "leduc"};
+  return games;
+}
+
+const std::vector<std::string>& street_sizing_keys() {
+  // `bets` / `raises` / `add_allin` at the street level are the legacy shape
+  // (one list for both seats); `ip` / `oop` are the split one.
+  static const std::vector<std::string> keys = {
+      "ip",          "oop",        "bets",                    "raises",
+      "add_allin",   "allin_threshold", "max_raises", "add_allin_max_pot_ratio",
+      "merge_similar_pct"};
+  return keys;
+}
+
+const std::vector<std::string>& oop_sizing_keys() {
+  static const std::vector<std::string> keys = {"bets", "donks", "raises", "no_3bet",
+                                                "add_allin"};
+  return keys;
+}
+
+const std::vector<std::string>& ip_sizing_keys() {
+  static const std::vector<std::string> keys = {"bets", "raises", "no_3bet", "add_allin"};
+  return keys;
+}
+
+const std::vector<std::string>& preflop_aggressors() {
+  static const std::vector<std::string> values = {"none", "ip", "oop"};
+  return values;
+}
+
+bool contains(const std::vector<std::string>& set, std::string_view value) {
+  return std::find(set.begin(), set.end(), value) != set.end();
+}
+
+std::string starting_street_for(std::size_t cards) {
+  if (cards == 3) return "flop";
+  if (cards == 4) return "turn";
+  if (cards == 5) return "river";
+  return "";
+}
+
+json capabilities() {
+  json doc;
+  doc["schema"] = kCapabilitiesSchema;
+  doc["engine"] = {{"version", kSolverVersion},
+                   {"build", engine_build_id()},
+                   {"artifact_format", artifact::kFormatVersion}};
+
+  json games = json::object();
+
+  // Postflop NLHE. The seat count picks the core: the vectorized showdown is
+  // exact at two and three seats and has no form past that, while the sampled
+  // core deals concrete cards and runs at any count.
+  games["nlhe"] = {
+      {"cores",
+       {{"vectorized", {{"seats", seat_range(2, 3)}}},
+        {"sampled", {{"seats", seat_range(2, kMaxSeats)}}}}},
+      {"starting_streets", json::array({"flop", "turn", "river"})},
+      {"tree_options",
+       {{"street", string_array(street_sizing_keys())},
+        {"oop", string_array(oop_sizing_keys())},
+        {"ip", string_array(ip_sizing_keys())},
+        {"preflop_aggressor", string_array(preflop_aggressors())}}},
+  };
+
+  // Multiway preflop: a jam-or-fold tree with the board averaged inside the
+  // showdown, so there is no street to start on but preflop.
+  games["nlhe_preflop"] = {
+      {"cores",
+       {{"vectorized", {{"seats", seat_range(2, kMaxSeats)}}},
+        {"sampled", {{"seats", seat_range(2, kMaxSeats)}}}}},
+      {"starting_streets", json::array({"preflop"})},
+      {"tree_options", {{"action_set", json::array({"jam_fold"})}}},
+  };
+
+  // The toy games the convergence tests run on: fixed two-seat trees with
+  // nothing to configure.
+  for (const char* toy : {"kuhn", "leduc"}) {
+    games[toy] = {
+        {"cores",
+         {{"vectorized", {{"seats", seat_range(2, 2)}}},
+          {"sampled", {{"seats", seat_range(2, 2)}}}}},
+        {"starting_streets", json::array()},
+        {"tree_options", json::object()},
+    };
+  }
+
+  doc["games"] = std::move(games);
+  return doc;
+}
+
+}  // namespace engine

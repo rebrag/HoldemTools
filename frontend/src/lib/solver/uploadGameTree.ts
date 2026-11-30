@@ -43,9 +43,32 @@ export type UploadGameTreeBody = {
    *  ignores it for everyone else. Normal callers never set it - see
    *  solverOverride() below. */
   solver?: SolverKind;
+  /** "standalone": a tree built by hand on /solver. The API then ignores
+   *  `folder`, `line`, `actingPos`, `alivePositions`, `seats` and
+   *  `handHistoryId` and derives the board's place in the library from
+   *  `engineTree`, which becomes required. Absent for sim and hand-history
+   *  uploads. */
+  kind?: "standalone";
+  /** The name a standalone solve is listed under. */
+  label?: string;
 };
 
 export type SolverKind = "pio" | "htsolver";
+
+/** A refused upload. `message` is the generic line every caller has always
+ *  shown; `detail` is what the API itself said (a limit, a tree error), for a
+ *  caller with somewhere to show it. */
+export class UploadGameTreeError extends Error {
+  status: number;
+  detail: string | null;
+  code: string | null;
+  constructor(status: number, detail: string | null, code: string | null) {
+    super(`Upload failed with status ${status}`);
+    this.status = status;
+    this.detail = detail;
+    this.code = code;
+  }
+}
 
 export type UploadGameTreeResult = {
   ok?: boolean;
@@ -61,6 +84,11 @@ export type UploadGameTreeResult = {
   /** What recent solves of this solver and kind took, measured by the API
    *  (see solveTimeHint). Null when there is no history yet. */
   typicalSeconds?: number | null;
+  /** The board's library coordinates, set when the job is queued. Absent from
+   *  an API older than standalone solves. */
+  resultStacks?: string | null;
+  resultNodeName?: string | null;
+  board?: string | null;
 };
 
 /** localStorage key for the dev / admin A/B escape hatch. */
@@ -118,7 +146,11 @@ export async function uploadGameTree(body: UploadGameTreeBody): Promise<UploadGa
     let detail: any = undefined;
     try { detail = isJson ? await res.json() : await res.text(); } catch { /* ignore */ }
     console.error(`[uploadGameTree] HTTP ${res.status} after ${dur}ms`, detail);
-    throw new Error(`Upload failed with status ${res.status}`);
+    // A 400 is a plain-text reason; a 429 is { error, code } (a per-user limit).
+    const said =
+      typeof detail === "string" ? detail : typeof detail?.error === "string" ? detail.error : null;
+    const code = typeof detail?.code === "string" ? detail.code : null;
+    throw new UploadGameTreeError(res.status, said && said.length <= 400 ? said : null, code);
   }
 
   const payload: UploadGameTreeResult = isJson ? await res.json() : {};

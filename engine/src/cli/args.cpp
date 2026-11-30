@@ -26,6 +26,9 @@ const char* usage() {
          "                                  below it before the next deal) plus streets.json; seeds are\n"
          "                                  Pio colon ids (r:0:c:b30:c:Th); --equity adds per-hand\n"
          "                                  equity and matchups for both seats at every decision\n"
+         "  engine capabilities             JSON on stdout: what this build can solve - per game, the\n"
+         "                                  seat counts each core takes, the streets a tree may start\n"
+         "                                  on and the tree options it reads\n"
          "  engine version                  print engine and artifact format versions\n";
 }
 
@@ -36,7 +39,11 @@ CliArgs parse_args(int argc, const char* const* argv) {
     return args;
   }
   args.subcommand = argv[1];
-  if (args.subcommand == "version") {
+  if (args.subcommand == "version" || args.subcommand == "capabilities") {
+    if (argc > 2) {
+      args.error = args.subcommand + " takes no arguments";
+      return args;
+    }
     args.valid = true;
     return args;
   }

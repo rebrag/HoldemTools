@@ -19,6 +19,8 @@ namespace PokerRangeAPI2.Data
 
         public DbSet<HiddenSolution> HiddenSolutions { get; set; } = default!;
 
+        public DbSet<SolverWorkerReport> SolverWorkerReports { get; set; } = default!;
+
         public DbSet<Player> Players { get; set; } = default!;
 
         public DbSet<EngineCompareJob> EngineCompareJobs { get; set; } = default!;
@@ -101,6 +103,14 @@ namespace PokerRangeAPI2.Data
                     .HasMaxLength(16)
                     .HasDefaultValue(SolveJobSolver.Pio);
 
+                // Default 'sim' in the database too, so rows inserted by an API
+                // build that predates the column are the shared kind they
+                // always were. The migration back-fills hand-history rows.
+                entity.Property(e => e.Kind)
+                    .HasMaxLength(16)
+                    .HasDefaultValue(SolveJobKind.Sim);
+                entity.Property(e => e.Label).HasMaxLength(80);
+
                 entity.HasIndex(e => e.UserId);
 
                 // The stale-claim sweep (Status only).
@@ -122,6 +132,14 @@ namespace PokerRangeAPI2.Data
                 // Resolves an index entry back to its job: the library overlay
                 // looks boards up by their manifest coordinates.
                 entity.HasIndex(e => new { e.ResultStacks, e.ResultNodeName, e.Board });
+            });
+
+            modelBuilder.Entity<SolverWorkerReport>(entity =>
+            {
+                // One row per worker, replaced on every report.
+                entity.HasKey(e => e.WatcherId);
+                entity.Property(e => e.WatcherId).HasMaxLength(64);
+                entity.Property(e => e.Solver).HasMaxLength(16);
             });
 
             modelBuilder.Entity<EngineCompareJob>(entity =>

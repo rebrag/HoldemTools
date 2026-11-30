@@ -74,6 +74,7 @@ endif()
 # --- Core library ---------------------------------------------------------
 add_library(engine_core STATIC
   src/cli/args.cpp
+  src/config/capabilities.cpp
   src/config/config.cpp
   src/game/betting_tree.cpp
   src/game/nlhe_preflop.cpp
@@ -179,6 +180,7 @@ add_executable(engine_tests
   tests/test_sampled_pinned.cpp
   tests/test_pio_parity.cpp
   tests/test_dump_streets.cpp
+  tests/test_capabilities.cpp
 )
 target_link_libraries(engine_tests PRIVATE engine_core doctest::doctest)
 # PioViewer-generated tree scripts, committed beside the watcher that uses the

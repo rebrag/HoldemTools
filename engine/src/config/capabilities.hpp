@@ -1,0 +1,53 @@
+#pragma once
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace engine {
+
+// What this build of the engine can solve, as one JSON document (`engine
+// capabilities`). It exists so the layers above the engine - the worker that
+// runs it, the API that queues for it, the page that offers it - can learn
+// what a solve may be from the binary that will run it, instead of from a list
+// that was true when their own code was written.
+//
+// The document is DECLARED here, not derived by probing the parser, and
+// tests/test_capabilities.cpp holds it to load-time validation in both
+// directions: everything it claims must parse, and nothing it leaves out may.
+// So a change to what config.cpp accepts fails that test until this table
+// says the same thing, and the reverse.
+//
+// The three closed key sets below are the exception: the parser reads them
+// from here (an unknown key in a sizing block is refused), so for tree
+// options the document and the parser cannot disagree by construction.
+
+// Schema of the capabilities document itself. Bump on a breaking change to its
+// shape; adding a game, a core or a key is not one.
+inline constexpr int kCapabilitiesSchema = 1;
+
+// Every value `game` may take.
+const std::vector<std::string>& known_games();
+
+// The keys one street's `bet_sizing` block may carry, and the keys of its
+// per-seat `oop` / `ip` blocks. IP has no `donks`: a donk is a lead INTO the
+// previous street's aggressor, which only the seat acting first can make.
+const std::vector<std::string>& street_sizing_keys();
+const std::vector<std::string>& oop_sizing_keys();
+const std::vector<std::string>& ip_sizing_keys();
+
+// Every value `preflop_aggressor` may take.
+const std::vector<std::string>& preflop_aggressors();
+
+bool contains(const std::vector<std::string>& set, std::string_view value);
+
+// The street a postflop tree starts on for a root board of `cards` cards
+// ("flop" | "turn" | "river"), or "" when no tree starts there.
+std::string starting_street_for(std::size_t cards);
+
+// The document. Deterministic: the same build prints the same bytes.
+nlohmann::json capabilities();
+
+}  // namespace engine

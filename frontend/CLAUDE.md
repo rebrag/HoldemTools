@@ -36,6 +36,21 @@ API's CORS allowlist covers only that range (backend/Program.cs).
 Off-range ports sign in fine but every API call fails on CORS.
 When 5173 is busy (another session), use the `frontend-alt-port` launch config (5179).
 
+## Two pages with nearly the same name
+- `src/pages/solver/` is **Solutions** (`/solutions`): the viewer of solved boards.
+- `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
+  Its game and player controls are rendered from `GET /api/solver/capabilities`
+  (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo
+  `CLAUDE.md`. Keep `capabilities.ts` and `standaloneSolve.ts` free of the API client so the
+  pure-logic specs can import them; the fetchers are in `solverApi.ts`.
+
+## The navbar
+One row at every width: brand left, the five tool pills, the menu last.
+The wordmark drops out by itself when there is no room (the brand is a fixed-height,
+wrapping flex row, so the wordmark wraps out of sight) - there is no breakpoint and no JS
+to keep in step with the number of tools. `e2e/navbar.spec.ts` checks the result at 360,
+390, 768, 1024 and 1440px; a sixth tool needs that spec to still pass, not a new media query.
+
 ## Frontend tendencies
 - please include animations to make the web app feel like a game for end users;
 "animation" here means event-driven and finite (deals, springs, enter/exit transitions), which cost nothing while idle - see "Battery discipline" below before adding anything that runs continuously

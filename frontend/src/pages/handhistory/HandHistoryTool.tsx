@@ -623,7 +623,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         player={editingPlayerId ? knownPlayers.get(editingPlayerId) ?? null : null}
         hands={items}
         onClose={() => setPlayerDrawerOpen(false)}
-        onOpenRoster={() => navigate("/hand-history/players")}
+        onOpenRoster={() => navigate("/players")}
       />
     </>
   );

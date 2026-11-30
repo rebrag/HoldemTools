@@ -3,9 +3,9 @@ name: Backend CI
 on:
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "watcher/tests/fixtures/capabilities_report.json", "frontend/e2e/fixtures/solver-capabilities.json", "frontend/e2e/fixtures/solver-default-upload.json", ".github/workflows/backend-ci.yml"]
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "watcher/tests/fixtures/capabilities_report.json", "frontend/e2e/fixtures/solver-capabilities.json", "frontend/e2e/fixtures/solver-default-upload.json", ".github/workflows/backend-ci.yml"]
   workflow_dispatch:
 
 concurrency:

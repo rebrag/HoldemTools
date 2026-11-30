@@ -1,0 +1,419 @@
+import { test, expect, type Page } from "@playwright/test";
+import { stubSolverApi, type ApiStub, type SolverFixture } from "./fixtures/api";
+import capabilities from "./fixtures/solver-capabilities.json" with { type: "json" };
+import { engineRange } from "../src/lib/solver/engineTree";
+import { defaultRangeFor } from "../src/lib/solver/standaloneSolve";
+
+/**
+ * /solver, against a stubbed API.
+ *
+ * The capabilities response the page is driven by here is the API's real one:
+ * fixtures/solver-capabilities.json is produced by the backend's own test
+ * (SolverCapabilitiesTests) from the worker's real report. So "the controls
+ * come from the response" is tested against a response the API actually sends,
+ * and the cases that go beyond today (an unknown game, an unavailable solver,
+ * an API that predates the page) are that response, edited.
+ */
+
+const LIMITS = {
+  unlimited: false,
+  maxOpenJobs: 1,
+  dailyCap: 10,
+  openJobs: 0,
+  usedToday: 2,
+  nextSlotUtc: null,
+  refusal: null,
+  refusalCode: null,
+};
+
+const NODE = "101500_sa=0123456789abcdef_line=Root_pos=BTN_icm=0";
+const job = (status: string, extra: Record<string, unknown> = {}) => ({
+  id: "11111111-2222-3333-4444-555555555555",
+  status,
+  kind: "standalone",
+  label: "BTN vs BB, single-raised pot",
+  board: "Ks7d2c",
+  folder: "97BB_97BTN",
+  lineKey: "Root",
+  actingPos: "BTN",
+  isIcm: false,
+  solver: "htsolver",
+  queuePosition: status === "Queued" ? 1 : null,
+  activeAhead: null,
+  typicalSeconds: 240,
+  error: null,
+  attemptCount: 1,
+  resultStacks: "97BB_97BTN",
+  resultNodeName: NODE,
+  createdAtUtc: new Date(Date.now() - 95_000).toISOString(),
+  claimedAtUtc: status === "Queued" ? null : new Date(Date.now() - 65_000).toISOString(),
+  completedAtUtc: status === "Done" ? new Date().toISOString() : null,
+  lastHeartbeatUtc: null,
+  progress: null,
+  ...extra,
+});
+
+const UPLOAD_OK = {
+  body: {
+    ok: true,
+    path: `gametrees/2026/11/30/dev-user/folder=97BB_97BTN/${NODE}.json`,
+    jobId: "11111111-2222-3333-4444-555555555555",
+    deduped: false,
+    solver: "htsolver",
+    typicalSeconds: 240,
+    kind: "standalone",
+    label: "BTN vs BB, single-raised pot",
+    resultStacks: "97BB_97BTN",
+    resultNodeName: NODE,
+    board: "Ks7d2c",
+  },
+};
+
+async function open(page: Page, solver?: SolverFixture, signedIn = true): Promise<ApiStub> {
+  await page.addInitScript((isSignedIn) => {
+    // An init script also runs in the blank document a page starts on, where
+    // storage is denied. Two specs here assert that the page raised no error,
+    // so that throw must not be theirs to find.
+    try {
+      window.localStorage.setItem("tourSeen", "1");
+      // playwright.config compiles the dev auth bypass in; this flips its store.
+      window.localStorage.setItem("ht_dev_signed_in", isSignedIn ? "true" : "false");
+    } catch {
+      /* not the app's document yet */
+    }
+  }, signedIn);
+  const api = await stubSolverApi(page, { solver });
+  await page.goto("/solver");
+  return api;
+}
+
+const group = (page: Page, id: string) => page.getByTestId(`solver-${id}`);
+const option = (page: Page, groupId: string, id: string) =>
+  group(page, groupId).locator(`[data-option="${id}"]`);
+
+/** Tap an option that is off. It is aria-disabled, not disabled - still a
+ *  focusable, tappable button, because tapping it is how a phone user reads
+ *  why it is off - and Playwright will not click one unless told to. */
+const tapDisabled = (page: Page, groupId: string, id: string) =>
+  option(page, groupId, id).click({ force: true });
+
+/** Give the default draft the one thing it lacks: a flop. */
+const pickFlop = (page: Page, cards = "Ks 7d 2c") => page.getByLabel("Board").fill(cards);
+
+test.describe("controls come from the API's capabilities", () => {
+  test("NLHE heads-up from the flop is on; everything else is drawn, off, with its reason", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+
+    await expect(page.getByTestId("solver-status")).toHaveAttribute("data-available", "true");
+    await expect(page.getByTestId("solver-status")).toContainText("Solver online");
+    await expect(page.getByTestId("solver-status")).toContainText("htsolver 0.1.0");
+
+    // Selected, because it is the one thing every layer supports.
+    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+
+    // PLO is listed although nothing supports it yet, and says what is in the way.
+    const plo = option(page, "games", "plo");
+    await expect(plo).toHaveText("Pot-Limit Omaha");
+    await expect(plo).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "games", "plo");
+    await expect(page.getByTestId("solver-games-reason")).toHaveText(
+      "Pot-Limit Omaha: The solver engine (0.1.0) has no Pot-Limit Omaha game. " +
+        "Still to change: the solver engine, the solver worker and the site."
+    );
+    // Tapping a disabled option explains it; it does not select it.
+    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+
+    // Three seats: the engine can, the worker and the upload cannot.
+    await tapDisabled(page, "players", "3");
+    await expect(page.getByTestId("solver-players-reason")).toContainText("keyed OOP / IP");
+    await expect(page.getByTestId("solver-players-reason")).toContainText(
+      "Still to change: the solver worker and the site."
+    );
+    await expect(group(page, "players").locator("[data-option]")).toHaveCount(8);
+
+    await tapDisabled(page, "streets", "turn");
+    await expect(page.getByTestId("solver-streets-reason")).toContainText("start on the flop");
+  });
+
+  test("an unknown future value is a disabled labelled option, never a crash", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+
+    const future = structuredClone(capabilities) as { games: unknown[] } & Record<string, unknown>;
+    future.aFieldFromNextYear = { nested: [1, 2, 3] };
+    future.games.push(
+      // A game nobody has told this build about, blocked by a layer it has never heard of.
+      {
+        id: "shortdeck",
+        label: "Short Deck",
+        enabled: false,
+        restrictedBy: ["worker", "licensing"],
+        reasons: [{ layer: "licensing", reason: "Not licensed here yet." }],
+        reason: "Not licensed here yet.",
+        players: [],
+        startingStreets: [],
+        somethingElse: true,
+      },
+      // The whole system supports it, but this build of the page cannot draw it.
+      { id: "plo5", label: "5-Card PLO", enabled: true, restrictedBy: [], reasons: [], reason: null, players: [], startingStreets: [] },
+      // And plain junk.
+      null,
+      { label: "no id" },
+      "nlhe"
+    );
+    await open(page, { capabilities: future, standalone: { jobs: [], limits: LIMITS } });
+
+    await expect(group(page, "games").locator("[data-option]")).toHaveCount(4);
+    const shortdeck = option(page, "games", "shortdeck");
+    await expect(shortdeck).toHaveText("Short Deck");
+    await expect(shortdeck).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "games", "shortdeck");
+    await expect(page.getByTestId("solver-games-reason")).toHaveText(
+      "Short Deck: Not licensed here yet. Still to change: the solver worker and licensing."
+    );
+
+    const plo5 = option(page, "games", "plo5");
+    await expect(plo5).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "games", "plo5");
+    await expect(page.getByTestId("solver-games-reason")).toHaveText(
+      "5-Card PLO: This version of the page cannot build it yet."
+    );
+
+    // The page is whole and NLHE is still solvable.
+    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("when the solver cannot take a job", () => {
+  test("an unavailable solver blocks submission and says why", async ({ page }) => {
+    const down = {
+      ...capabilities,
+      available: false,
+      unavailableReason: "The solver worker was last heard from 12 minutes ago.",
+      workers: 0,
+      engine: null,
+      solve: null,
+    };
+    await open(page, { capabilities: down, standalone: { jobs: [], limits: LIMITS }, upload: UPLOAD_OK });
+
+    await expect(page.getByTestId("solver-status")).toHaveAttribute("data-available", "false");
+    await expect(page.getByTestId("solver-status")).toContainText("Solver unavailable");
+    await expect(page.getByTestId("solver-status")).toContainText("last heard from 12 minutes ago");
+
+    // A complete tree still cannot be sent.
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(page.getByTestId("solver-blocker")).toHaveText(
+      "The solver worker was last heard from 12 minutes ago."
+    );
+  });
+
+  test("an API from before this page (every route 404s) reads as unavailable, not as an error", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    // No solver fixture at all: capabilities and the job list both 404.
+    const api = await open(page);
+
+    await expect(page.getByTestId("solver-status")).toHaveAttribute("data-available", "false");
+    await expect(page.getByTestId("solver-status")).toContainText("not switched on for this site yet");
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(page.getByTestId("solver-no-jobs")).toBeVisible();
+    // (The stubbed suite has no API base URL, so paths carry a prefix.)
+    expect(api.unhandled.some((p) => p.endsWith("/api/solver/capabilities"))).toBe(true);
+    expect(api.unhandled.some((p) => p.endsWith("/api/solvejobs/standalone"))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("a limit the API reports is shown in its words, and blocks the button", async ({ page }) => {
+    const refusal = "You already have a solve in progress. It has to finish before you can start another.";
+    await open(page, {
+      capabilities,
+      standalone: {
+        jobs: [job("Solving")],
+        limits: { ...LIMITS, openJobs: 1, refusal, refusalCode: "open_limit" },
+      },
+    });
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-blocker")).toHaveText(refusal);
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(page.getByTestId("solver-limits")).toHaveText(
+      "One solve at a time, 2 of 10 used in the last 24 hours."
+    );
+  });
+
+  test("a refusal at upload is shown in the API's words too", async ({ page }) => {
+    // The page's own view was stale: the API is the check, and it says no.
+    const error = "You have started 10 solves in the last 24 hours, which is the daily limit.";
+    await open(page, {
+      capabilities,
+      standalone: { jobs: [], limits: LIMITS },
+      upload: { status: 429, body: { error, code: "daily_cap" } },
+    });
+    await pickFlop(page);
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("solver-error")).toHaveText(error);
+    await expect(page.getByTestId("solver-notice")).toHaveCount(0);
+  });
+
+  test("a tree the API rejects says what it rejected", async ({ page }) => {
+    await open(page, {
+      capabilities,
+      standalone: { jobs: [], limits: LIMITS },
+      upload: { status: 400, body: "Invalid engineTree: engineTree.pot must be an integer in [1, 1000000000]." },
+    });
+    await pickFlop(page);
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("solver-error")).toContainText("engineTree.pot must be an integer");
+  });
+});
+
+test.describe("queueing a solve", () => {
+  test("the upload is a standalone tree, and the job shows its stage, time and measured accuracy", async ({ page }) => {
+    let jobs: unknown[] = [];
+    let limits: Record<string, unknown> = LIMITS;
+    const api = await open(page, {
+      capabilities,
+      standalone: () => ({ jobs, limits }),
+      upload: UPLOAD_OK,
+    });
+
+    // The default draft needs only a flop; nothing is solvable before it.
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await page.getByTestId("solver-name").fill("BTN vs BB, single-raised pot");
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+    await expect(page.getByTestId("solver-limits")).toContainText("2 of 10 used");
+
+    // Once the API has the job, its list has it too.
+    jobs = [
+      job("Solving", { progress: { iteration: 150, exploitablePct: 0.45, targetPct: 0.2 } }),
+    ];
+    limits = { ...LIMITS, openJobs: 1, usedToday: 3, refusal: "You already have a solve in progress. It has to finish before you can start another.", refusalCode: "open_limit" };
+    await page.getByTestId("solver-submit").click();
+
+    await expect(page.getByTestId("solver-notice")).toContainText("Queued.");
+    await expect(page.getByTestId("solver-notice")).toContainText("recent solves took about 4 min");
+
+    // What was sent: a standalone tree, named, with the solver left to the API.
+    expect(api.gameTrees).toHaveLength(1);
+    const sent = api.gameTrees[0] as Record<string, unknown> & {
+      engineTree: { board: string; game: string; players: { seat: string; stack: number }[] };
+      text: string;
+    };
+    expect(sent.kind).toBe("standalone");
+    expect(sent.label).toBe("BTN vs BB, single-raised pot");
+    expect(sent).not.toHaveProperty("solver");
+    expect(sent.engineTree.game).toBe("nlhe");
+    expect(sent.engineTree.board).toBe("Ks 7d 2c");
+    expect(sent.engineTree.players.map((p) => p.seat)).toEqual(["BB", "BTN"]);
+    expect(sent.engineTree.players.map((p) => p.stack)).toEqual([9750, 9750]);
+    expect(sent.text).toContain("#Board#Ks 7d 2c");
+    expect(sent.text).toContain("#Pot#550");
+
+    // The row: stage, elapsed time, the measured hint, and the solver's own
+    // measurement of this solve. No bar and no time-to-finish anywhere.
+    const row = page.getByTestId("solver-job");
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute("data-status", "Solving");
+    await expect(row).toContainText("BTN vs BB, single-raised pot");
+    await expect(row).toContainText("Solving");
+    await expect(row).toContainText(/\d+:\d\d elapsed/);
+    await expect(row).toContainText("recent solves took about 4 min");
+    await expect(page.getByTestId("solver-job-progress")).toContainText("0.45%");
+    await expect(page.getByTestId("solver-job-progress")).toContainText("0.2%");
+    await expect(page.locator("progress, [role=progressbar]")).toHaveCount(0);
+    await expect(page.getByTestId("solver-job-open")).toHaveCount(0);
+
+    // One open solve is the limit, so the button is off while it runs.
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+
+    // It finishes: the poll picks that up, and the row links into Solutions.
+    jobs = [job("Done")];
+    limits = { ...LIMITS, usedToday: 3 };
+    const link = page.getByTestId("solver-job-open");
+    await expect(link).toBeVisible();
+    await expect(row).toHaveAttribute("data-status", "Done");
+    await expect(row).toContainText("Solved");
+    await expect(link).toHaveAttribute(
+      "href",
+      `/solutions?open=${encodeURIComponent(`97BB_97BTN|${NODE}|Ks7d2c`)}`
+    );
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+  });
+
+  test("a failed solve says what failed, and a queued one where it stands", async ({ page }) => {
+    await open(page, {
+      capabilities,
+      standalone: {
+        jobs: [
+          job("Queued", { id: "a", queuePosition: 3, label: "Deep 3bet pot" }),
+          job("Failed", { id: "b", label: "Too big", error: "the engine refused this tree: tree needs 31.2 GB, memory_limit_gb is 24" }),
+        ],
+        limits: LIMITS,
+      },
+    });
+    const rows = page.getByTestId("solver-job");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Queued, #3 in line");
+    await expect(rows.nth(0)).toContainText(/\d+:\d\d waiting/);
+    await expect(rows.nth(1)).toContainText("Failed");
+    await expect(rows.nth(1)).toContainText("tree needs 31.2 GB");
+  });
+});
+
+test.describe("the draft", () => {
+  test("positions move the labels, and a seat's untouched range follows it", async ({ page }) => {
+    const api = await open(page, {
+      capabilities,
+      standalone: { jobs: [], limits: LIMITS },
+      upload: UPLOAD_OK,
+    });
+
+    await expect(page.getByText("BB (OOP)").first()).toBeVisible();
+    await expect(page.getByText("BTN (IP)").first()).toBeVisible();
+
+    // IP can only be someone who acts after OOP.
+    await page.getByLabel("Out of position").selectOption("CO");
+    await expect(page.getByLabel("In position").locator("option")).toHaveText(["BTN"]);
+    await expect(page.getByText("CO (OOP)").first()).toBeVisible();
+
+    await pickFlop(page);
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("solver-notice")).toBeVisible();
+    const sent = api.gameTrees[0] as { engineTree: { players: { seat: string; range: string }[] } };
+    expect(sent.engineTree.players.map((p) => p.seat)).toEqual(["CO", "BTN"]);
+    // CO's range is CO's opening range now, not the big blind's defence...
+    expect(sent.engineTree.players[0].range).toBe(engineRange(defaultRangeFor("CO", "oop")));
+    expect(sent.engineTree.players[0].range).not.toBe(engineRange(defaultRangeFor("BB", "oop")));
+    // ...and the button, which did not move, kept its own.
+    expect(sent.engineTree.players[1].range).toBe(engineRange(defaultRangeFor("BTN", "ip")));
+  });
+
+  test("survives a reload", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await page.getByTestId("solver-name").fill("River bluff-catch spot");
+    await pickFlop(page, "Ah Kd 9c");
+    await page.getByLabel("Out of position").selectOption("SB");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    await page.reload();
+    await expect(page.getByTestId("solver-name")).toHaveValue("River bluff-catch spot");
+    await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 9c");
+    await expect(page.getByLabel("Out of position")).toHaveValue("SB");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+  });
+});
+
+test("signed out, the page asks for a sign-in and requests nothing", async ({ page }) => {
+  const api = await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } }, false);
+  await expect(page.getByTestId("solver-signed-out")).toBeVisible();
+  await expect(page.getByTestId("solver-submit")).toHaveCount(0);
+  expect(api.unhandled).toEqual([]);
+});

@@ -96,6 +96,17 @@ The htsolver worker records it beside every published board and republishes a bo
 They exist so the engine builds the tree PioViewer builds for the same panel settings, and `tests/test_pio_parity.cpp` holds them to PioViewer's own scripts (`watcher/fixtures/pio_trees/`), with the remaining one-chip rounding differences asserted line by line rather than tolerated.
 `merge_similar_pct`'s rule is the best reading of a setting no fixture exercises yet; treat it as unverified until one does (the roadmap's M6.6 says which script settles it).
 
+## `engine capabilities` is a contract, and the parser is held to it
+
+`engine capabilities` prints what this build can solve: a schema, the version and build, and per game the seat counts each core takes, the streets a tree may start on and the tree options it reads (`src/config/capabilities.*`).
+The htsolver worker runs it at startup and reports it to the API, and the `/solver` page builds its controls from the API's reading of it - so this document is how a page that deploys on its own schedule learns what the engine on the server can do.
+
+- **The document is declared, not derived, and `tests/test_capabilities.cpp` pins it to `parse_config` in both directions.** For every game, both cores, every seat count from 1 to `kMaxSeats + 1` and every board size from 2 to 6 cards, the parser must accept exactly what the document claims. Changing what `config.cpp` accepts fails that test until `capabilities.cpp` says the same, and the reverse. Do not "fix" the test by narrowing its grid.
+- **A sizing block refuses a key it does not know.** `bet_sizing.<street>` and its `oop` / `ip` blocks take only the keys in `street_sizing_keys()` / `oop_sizing_keys()` / `ip_sizing_keys()`, which the parser and the document both read - that is what makes "nothing the document leaves out may load" true for tree options. An unknown key used to be ignored, which built a different tree from the one the config described. `donks` is OOP's alone and is refused under `ip`. Adding a tree option means adding its key there, and a sample value for it in the test.
+- `parse_config(json)` is `load_config(path)` without the file read. Use it for anything that needs to ask the real parser "would this load?".
+- After changing the document, regenerate `watcher/tests/fixtures/engine_capabilities.json` from `engine.exe capabilities` (set `engine.build` to `"fixture"`), then the two fixtures downstream of it - the monorepo `CLAUDE.md` lists the chain.
+- Bump `kCapabilitiesSchema` only for a breaking change to the document's shape. The API treats a schema it does not know as "solver unavailable", so a bump takes `/solver` offline until the API is deployed; adding a game, a core, a seat count or a key is not a bump.
+
 ## Hard dependency rules
 
 - **Zero cloud SDKs, zero Firebase, zero GUI dependencies, ever, in this binary.** Uploading artifacts to ADLS is someone else's job (backend/watcher).

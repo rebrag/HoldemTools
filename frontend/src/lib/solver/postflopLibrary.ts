@@ -103,8 +103,12 @@ export type PostflopIndexEntry = {
   cfr_available: boolean;
   /** Where the solve came from. Added server-side per viewer, not by the
    *  watcher: "handHistory" means this board came from a hand the viewer
-   *  recorded (other people's are filtered out before they get here). */
-  source?: "sim" | "handHistory";
+   *  recorded, "standalone" from a tree the viewer built on /solver (other
+   *  people's are filtered out before they get here). */
+  source?: "sim" | "handHistory" | "standalone";
+  /** The name the viewer gave a "standalone" solve on /solver. Only ever sent
+   *  to its author. */
+  label?: string | null;
   /** The recorded hand behind a "handHistory" entry, when it was queued after
    *  provenance was tracked. Null for earlier ones. */
   hand_history_id?: number | null;

@@ -82,6 +82,9 @@ class FakeApi:
         self.jobs = list(jobs or [])
         self.reports: List[Dict[str, Any]] = []
         self.claims: List[str] = []
+        self.capability_reports: List[Dict[str, Any]] = []
+        # False plays an API from before the capabilities route (a 404).
+        self.capabilities_route = True
         self._lock = threading.Lock()
 
     def claim_next(self, solver: str = "pio") -> Optional[Dict[str, Any]]:
@@ -99,6 +102,11 @@ class FakeApi:
                                  "index_entry": copy.deepcopy(index_entry),
                                  "progress": copy.deepcopy(progress)})
         return True
+
+    def report_capabilities(self, report: Dict[str, Any]) -> bool:
+        with self._lock:
+            self.capability_reports.append(copy.deepcopy(report))
+        return self.capabilities_route
 
     @contextlib.contextmanager
     def Heartbeat(self, job_id: str):  # noqa: N802 - mirrors api_client.Heartbeat
@@ -278,6 +286,15 @@ SOLVE_LINES = [
 ]
 
 
+def engine_capabilities_fixture() -> Dict[str, Any]:
+    """Real `engine capabilities` output (tests/fixtures/engine_capabilities.json;
+    regenerate with `engine.exe capabilities` when the document changes)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures",
+                        "engine_capabilities.json")
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 class FakeEngine:
     """dry_run / solve / dump_streets over the toy street documents.
 
@@ -299,6 +316,14 @@ class FakeEngine:
         self.solve_configs: List[Dict[str, Any]] = []
         self.dumps: List[Dict[str, Any]] = []
         self.calls: List[str] = []
+        # What `engine capabilities` printed: real output, committed as a
+        # fixture. None plays an engine build from before the command.
+        self.capabilities_doc: Optional[Dict[str, Any]] = engine_capabilities_fixture()
+        self.capability_calls = 0
+
+    def capabilities(self) -> Optional[Dict[str, Any]]:
+        self.capability_calls += 1
+        return copy.deepcopy(self.capabilities_doc)
 
     def dry_run(self, config_path: str):
         self.calls.append("dry_run")
