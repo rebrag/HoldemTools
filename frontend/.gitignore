@@ -42,3 +42,6 @@ src/bulkImportBankroll.mjs
 
 # Taiwanese precompute: esbuild bundle cache
 /scripts/.cache/
+
+# Vercel CLI (`vercel build` / `vercel link` output)
+.vercel

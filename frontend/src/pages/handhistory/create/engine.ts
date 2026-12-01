@@ -4,10 +4,15 @@
 // serializer. The engine itself tracks one running pot total; the main/side
 // pot split is derived on demand from per-player commitments (potBreakdown),
 // and showdown winners are auto-evaluated or chosen by the user.
+// Value imports here are relative with a ".js" suffix, never "@/" or
+// extensionless: the link-preview functions (frontend/api/) run this module
+// under plain Node ESM, which resolves neither (an `import type` is erased,
+// so it may use anything). e2e/share-preview.spec.ts
+// checks the whole import graph.
 import type { AdvancedHandState, HoleCards } from "./types";
-import { straddlesOf } from "./types";
-import { positionLabelsForSeats } from "./positions";
-import { displayedPot as sharedDisplayedPot } from "@/lib/pokerPot";
+import { straddlesOf } from "./types.js";
+import { positionLabelsForSeats } from "./positions.js";
+import { displayedPot as sharedDisplayedPot } from "../../../lib/pokerPot.js";
 
 export interface EnginePlayer {
   seat: number;

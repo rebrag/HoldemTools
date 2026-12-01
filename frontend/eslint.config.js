@@ -26,9 +26,9 @@ export default tseslint.config(
     },
   },
   {
-    // Playwright specs and its config run in Node, not the browser, and the
-    // React rules do not apply to them.
-    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    // Playwright specs, its config and the Vercel functions run in Node, not
+    // the browser, and the React rules do not apply to them.
+    files: ['e2e/**/*.ts', 'playwright.config.ts', 'api/**/*.ts'],
     languageOptions: { globals: globals.node },
     rules: {
       'react-hooks/rules-of-hooks': 'off',
