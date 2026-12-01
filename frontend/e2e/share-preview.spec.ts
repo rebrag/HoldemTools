@@ -541,6 +541,10 @@ test("every module the api functions import is reachable under plain Node ESM", 
     }
   }
   expect(problems).toEqual([]);
-  // Sanity: the walk really reached the replay engine.
-  expect([...seen].some((f) => f.endsWith("create/engine.ts"))).toBe(true);
+  // Sanity: the walk really reached the replay engine and what it imports.
+  // Compared as resolve()d paths, which is how `seen` stores them, so the
+  // check holds with Windows separators too (CI runs on windows-latest).
+  for (const f of ["src/pages/handhistory/create/engine.ts", "src/lib/pokerPot.ts"]) {
+    expect(seen.has(resolve(root, f)), `walk reached ${f}`).toBe(true);
+  }
 });
