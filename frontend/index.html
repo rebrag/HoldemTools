@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!-- First in <head>: the charset has to be declared within the first
+         1024 bytes, and the link-preview tags below carry suit symbols. -->
+    <meta charset="UTF-8" />
     <!-- public/index.html -->
     <!-- monorepo deploy test: 2026-07-15 (v2) -->
     <!-- served from HoldemTools monorepo (frontend/) -->
@@ -11,7 +14,6 @@
          defers it, onload swaps it in once fetched. -->
     <link href="https://fonts.googleapis.com/css2?family=Unica+One&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Unica+One&display=swap" rel="stylesheet"></noscript>
-    <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/logo-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!-- The chip at the centre of <LoadingIndicator>. Warmed here so the first
@@ -21,6 +23,25 @@
     <title>HoldemTools</title>
     <meta name="description" content="HoldemTools: free Texas Hold'em poker tools - GTO solver solutions, an equity calculator, a bankroll tracker, hand history replays and a poker course." />
     <meta name="theme-color" content="#020617" />
+    <!-- Link previews (Open Graph / Twitter cards) for every page. The share
+         page function (api/share-page.ts) replaces everything between these
+         two markers with one hand's preview on /hand-history/shared/:token,
+         so keep the markers, and keep og:image absolute. -->
+    <!-- share-preview:start -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HoldemTools" />
+    <meta property="og:title" content="HoldemTools" />
+    <meta property="og:description" content="Free Texas Hold'em poker tools: GTO solver solutions, hand history replays, an equity calculator and a bankroll tracker." />
+    <meta property="og:image" content="https://www.holdemtools.com/og-default.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="HoldemTools: free Texas Hold'em poker tools" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HoldemTools" />
+    <meta name="twitter:description" content="Free Texas Hold'em poker tools: GTO solver solutions, hand history replays, an equity calculator and a bankroll tracker." />
+    <meta name="twitter:image" content="https://www.holdemtools.com/og-default.png" />
+    <!-- share-preview:end -->
     <!-- Google tag (gtag.js) for GA4 stream "holdemtools" (G-EJDE5P3M65).
          Only loads on the real holdemtools.com hosts so localhost, Vercel
          previews and emulator sessions don't pollute the data. SPA route

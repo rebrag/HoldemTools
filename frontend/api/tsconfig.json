@@ -1,0 +1,24 @@
+{
+  // Type-checks the Vercel functions (run by `tsc -b` in `npm run build`).
+  // They run on Node, import app modules from ../src through relative `.js`
+  // specifiers, and never touch the DOM.
+  "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.api.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    /* types.ts carries a type-only import through the app's "@/" alias
+       (erased at runtime, so the functions never resolve it). */
+    "baseUrl": "..",
+    "paths": { "@/*": ["src/*"] }
+  },
+  "include": [".", "../src/types"]
+}

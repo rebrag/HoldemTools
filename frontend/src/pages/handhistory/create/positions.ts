@@ -2,9 +2,14 @@
 // Poker position labels (relative to the button) and seat coordinates around
 // the oval table.
 
+// Value imports here are relative with a ".js" suffix, never "@/" or
+// extensionless: the link-preview functions (frontend/api/) run this module
+// under plain Node ESM, which resolves neither (an `import type` is erased,
+// so it may use anything). e2e/share-preview.spec.ts
+// checks the whole import graph.
 // Seat geometry now lives in a shared module so the reusable <PokerTable>
 // component can consume it without importing from this feature folder.
-export { seatCoords, type SeatCoord } from "@/lib/pokerGeometry";
+export { seatCoords, type SeatCoord } from "../../../lib/pokerGeometry.js";
 
 const ORDER_FROM_BTN: Record<number, string[]> = {
   2: ["BTN", "BB"],

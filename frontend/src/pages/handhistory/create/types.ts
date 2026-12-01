@@ -1,7 +1,12 @@
 // src/pages/handhistory/create/types.ts
 // State model for the Advanced Hand History recorder (visual hand entry).
+// Value imports here are relative with a ".js" suffix, never "@/" or
+// extensionless: the link-preview functions (frontend/api/) run this module
+// under plain Node ESM, which resolves neither (an `import type` is erased,
+// so it may use anything). e2e/share-preview.spec.ts
+// checks the whole import graph.
 import type { EvalGame } from "@/lib/handEval";
-import { positionLabelsForSeats } from "./positions";
+import { positionLabelsForSeats } from "./positions.js";
 
 // Hole cards for a seat. Length matches the game's hand size (2 for Hold'em,
 // 4 for PLO, 5 for PLO5); empty slots are null.

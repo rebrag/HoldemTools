@@ -9,6 +9,11 @@
 // Reconstruction reuses the SAME engine as the recorder — buildEngine(state)
 // then a fold of applyAction over the actions — so every replayed frame is
 // byte-identical to what the creator showed.
+// Value imports here are relative with a ".js" suffix, never "@/" or
+// extensionless: the link-preview functions (frontend/api/) run this module
+// under plain Node ESM, which resolves neither (an `import type` is erased,
+// so it may use anything). e2e/share-preview.spec.ts
+// checks the whole import graph.
 import type { AdvancedHandState } from "./types";
 import {
   applyAction,
@@ -18,7 +23,7 @@ import {
   setWinners,
   settleAction,
   type Engine,
-} from "./engine";
+} from "./engine.js";
 
 // A single betting action, ready to feed back to applyAction. `to` (the total
 // street commitment) is only present for bet/raise; call/check/fold recompute

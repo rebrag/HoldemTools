@@ -1,4 +1,15 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/share-page.ts": {
+      "includeFiles": "dist/index.html",
+      "maxDuration": 10
+    },
+    "api/og-hand.ts": {
+      "includeFiles": "{api/_assets/*.woff,public/logo-icon.png}",
+      "maxDuration": 15
+    }
+  },
   "rewrites": [
     {
       "source": "/__/auth/:path*",
@@ -7,6 +18,14 @@
     {
       "source": "/__/firebase/:path*",
       "destination": "https://gto-lite.firebaseapp.com/__/firebase/:path*"
+    },
+    {
+      "source": "/hand-history/shared/:token",
+      "destination": "/api/share-page?token=:token"
+    },
+    {
+      "source": "/api/og/hand/:token",
+      "destination": "/api/og-hand?token=:token"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

@@ -51,6 +51,42 @@ wrapping flex row, so the wordmark wraps out of sight) - there is no breakpoint 
 to keep in step with the number of tools. `e2e/navbar.spec.ts` checks the result at 360,
 390, 768, 1024 and 1440px; a sixth tool needs that spec to still pass, not a new media query.
 
+## Shared-hand link previews (`/hand-history/shared/:token`)
+Link unfurlers (iMessage, WhatsApp, Slack, Discord...) do not run JS, so the SPA alone
+unfurls every link as the site-wide card. Two Vercel functions in `api/` fix that for
+shared replays; `vercel.json` rewrites to them above the SPA catch-all.
+- `api/share-page.ts` serves `/hand-history/shared/:token`: the built `dist/index.html`
+(bundled via `includeFiles`) with the block between `<!-- share-preview:start/end -->`
+in `index.html` swapped for this hand's og:/twitter: tags, and `<title>` to match.
+Same HTML for every client (no user-agent sniffing), so the SPA boots unchanged.
+Any failure (bad/revoked token, API down or >2s, unparseable hand) serves `index.html`
+with its defaults - never a broken page.
+- `api/og-hand.ts` serves `/api/og/hand/:token`: a 1200x630 PNG (`@vercel/og`, drawn in
+`api/_lib/ogImage.ts`); any failure is the generic "Hand replay" card, still 200.
+- Both read ONE pure mapping, `src/lib/handSharePreview.ts` (ReplayData -> title,
+description, image fields), so text and image cannot disagree about what is hidden.
+**The spoiler rule** (applies to the image, og:/twitter: text and `<title>`, which also
+shows on lock-screen notifications): a preview is a teaser, not a result. Show hero's
+cards, game + stakes, positions, effective stack, pot type, the flop, players/pot at the
+flop and SPR. Hide the turn and river, villains' cards, the final pot, the winner or
+amount, postflop action, and how far the hand went - a hand that saw the flop ALWAYS
+draws two "?" slots. Custom seat names never appear (positions only): they are the
+author's private labels and the unfurl text lives in chat logs. `HandPreview` has no
+field that could carry a hidden fact; `e2e/share-preview.spec.ts` pins all of this.
+- Vercel compiles each `api/` file alone and runs it under plain Node ESM, so every
+module the functions reach (`handSharePreview.ts`, and `replay.ts`, `engine.ts`,
+`types.ts`, `positions.ts`, `lib/pokerPot.ts`, `lib/pokerGeometry.ts` under it) must
+import with relative `.js` specifiers - no `@/`, no extensionless paths, no React,
+Firebase or `phe`. A spec walks the import graph and fails otherwise.
+- Cache: `s-maxage=600, stale-while-revalidate=86400` (hands are editable, tokens
+revocable); transient failures 60s. `og:image` carries `?v=<hash of what it draws>`
+so an edited hand gets a fresh image URL. The site-wide card is `public/og-default.png`,
+rendered by the same code: regenerate with `WRITE_OG_DEFAULT=1 npx playwright test
+e2e/share-preview-image.spec.ts --project=desktop` (`OG_PREVIEW_DIR=<dir>` writes the
+sample hand images too, for looking at a layout change).
+- `@vercel/og` is pinned to 0.11.1: 1.0.3 crashes on import under plain Node (its
+harfbuzz wasm is missing from the package). Check that before bumping it.
+
 ## Frontend tendencies
 - please include animations to make the web app feel like a game for end users;
 "animation" here means event-driven and finite (deals, springs, enter/exit transitions), which cost nothing while idle - see "Battery discipline" below before adding anything that runs continuously
