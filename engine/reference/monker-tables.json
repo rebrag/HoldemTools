@@ -1,0 +1,116 @@
+{
+  "about": "MonkerSolver's card-abstraction tables. Proprietary Monker output: never commit the files (engine/reference/monker/ is gitignored). Fetch them with engine/tools/fetch_monker_tables.py; decode them with engine/tools/monker_ser.py.",
+  "monker_version": "2.1.16",
+  "recorded": "2026-12-03",
+  "source": {
+    "google_drive_folder": "My Drive/03 Poker/Study & Tools/MonkerSolver Tables",
+    "url": "https://drive.google.com/drive/folders/15C8S0se67EZJRoOYXgyGkfI83SwVnrsK",
+    "note": "Private folder. Monker also rebuilds every file itself: a PLO or holdem PREFLOP sim writes the standard set into its own Tables folder (about an hour for PLO); flop sims do not."
+  },
+  "regeneration": "Monker's output is deterministic except omahariver.ser, whose entries come out in a different order on each rebuild (same decompressed size and byte histogram). A rebuilt copy of that file is expected to differ from the sha256 here.",
+  "files": [
+    {
+      "name": "holdemflop.ser",
+      "bytes": 4945503,
+      "sha256": "70aba2ba28dc6bc8e80ef1a715df4e3447ebc25d376824a4098165920618c4ad",
+      "content": "holdem flop features (two per-hand features, fixed point)"
+    },
+    {
+      "name": "holdemflop2.ser",
+      "bytes": 4923273,
+      "sha256": "8694425d5b643065e58a48d47261eef01ec4adae76827ccc971752e758d3b740",
+      "content": "holdem flop second feature"
+    },
+    {
+      "name": "holdemflop_30_4.ser",
+      "bytes": 1884694,
+      "sha256": "d3fe4c1a6f9659d24f617afa5d12309aaaf7c5144031cf79c2bc42f0a9b1de53",
+      "content": "holdem flop buckets, 30 strength x 4 tiers"
+    },
+    {
+      "name": "holdemturn.ser",
+      "bytes": 22528605,
+      "sha256": "193cffcae9f07cb2e0dfb29bee07f671f9e9d5d3133d6e19b023151c518f264c",
+      "content": "holdem turn features"
+    },
+    {
+      "name": "holdemturn2.ser",
+      "bytes": 23646082,
+      "sha256": "57425c7e978ca39224623e1503d7b3efd2efb325de4a826baf4a1e95faa2a410",
+      "content": "holdem turn second feature"
+    },
+    {
+      "name": "holdemturn_30_4.ser",
+      "bytes": 7464255,
+      "sha256": "49b9b37bd33d8e2464c1bd11feb9184f2a78bfb5b7737c8358f6fc4f595ad72e",
+      "content": "holdem turn buckets, 30 strength x 4 tiers"
+    },
+    {
+      "name": "holdemriver.ser",
+      "bytes": 27040457,
+      "sha256": "b13b1fdddcf163b22d2c811f3a4d4f83968ebcbce53ab7b5bb37d872170fb237",
+      "content": "holdem river strength ranks"
+    },
+    {
+      "name": "holdemriver_30.ser",
+      "bytes": 15733573,
+      "sha256": "40614aa7f86763e200ebcecd0ca3906adf7debd812e4f88ba321a9639fcea721",
+      "content": "holdem river buckets, 30 strength"
+    },
+    {
+      "name": "omahaflop.ser",
+      "bytes": 516443964,
+      "sha256": "498601511ee1947b7a7b7025f6776c1d91935046000b80497f73392c71e2b7ac",
+      "content": "PLO flop features"
+    },
+    {
+      "name": "omahaflop2.ser",
+      "bytes": 516845752,
+      "sha256": "cc2e679b1415c7fc1bb6f6338ca765858379fa183c6026a2d113cbf7623b6169",
+      "content": "PLO flop second feature"
+    },
+    {
+      "name": "omahaflop_30_4.ser",
+      "bytes": 270099386,
+      "sha256": "829dda69e9cd92ebc737a80aded13cb6ac533cff4966fcc5e768a0d1499d9194",
+      "content": "PLO flop buckets, 30 strength x 4 tiers (monker_ser.py plo)"
+    },
+    {
+      "name": "omahaflop_24_4.ser",
+      "bytes": 268223670,
+      "sha256": "d852f1cb3047d9ff449befa502058bcc3443190e9d236de2250468d50172e93d",
+      "content": "PLO flop buckets, 24 strength x 4 tiers (written 2025-02 by a 24-bucket run)"
+    },
+    {
+      "name": "omahaturn.ser",
+      "bytes": 1059715617,
+      "sha256": "f630a351a44f4ebf2c191bbe3b278090262f71c9d0c51386f10214ebacc9510d",
+      "content": "PLO turn features (array layout, not decoded)"
+    },
+    {
+      "name": "omahaturn2.ser",
+      "bytes": 1061320441,
+      "sha256": "a11f33de4d40a8dc99a45183cdfcde06da309191e93a0a0f885bc02a2fb24f71",
+      "content": "PLO turn second feature (array layout, not decoded)"
+    },
+    {
+      "name": "omahaturn_30_4.ser",
+      "bytes": 475642645,
+      "sha256": "a3f57de665beba3985054dda6d3e076f0985ba7cc3448c239e52cc1a171748ec",
+      "content": "PLO turn buckets (array layout, not decoded)"
+    },
+    {
+      "name": "omahariver.ser",
+      "bytes": 1252324242,
+      "sha256": "2dc7ac3488ab12449d1c6b35a1b3d80044db0a1a9e33de781ce2d1f692662c10",
+      "content": "PLO river strength (array layout, not decoded)",
+      "regenerates_with_different_bytes": true
+    },
+    {
+      "name": "omahariver_30.ser",
+      "bytes": 1016676602,
+      "sha256": "5ee71430492908f2fd638b885c0d18ca53dbcfab85bb1a2f286d8551c317448f",
+      "content": "PLO river buckets, 30 strength (array layout, not decoded)"
+    }
+  ]
+}
