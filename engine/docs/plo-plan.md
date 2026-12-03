@@ -9,8 +9,9 @@ Read both before starting.
 
 ## Ground rules that apply
 
-- MonkerSolver's `.ser` files are proprietary output and this repo is public: they live in `engine/reference/monker/` (gitignored) and are **never committed**.
-  Document their format in code and docs, as `tools/monker_ser.py` already does for the hold'em files; never paste their contents.
+- MonkerSolver's `.ser` files are a third party's proprietary output: they live in `engine/reference/monker/` (gitignored) and are **never committed**, even though the repo is now private.
+  Licensing is one reason; size is the other, and git history keeps a committed file forever.
+  Document their format in code and docs, as `tools/monker_ser.py` already does for the hold'em files; small decoded examples are fine, bulk dumps are not.
 - The engine stays a headless CPU CLI with no cloud, Firebase or GUI dependency (`engine/CLAUDE.md`).
 - The per-core abstraction rule stands: hand bucketing is allowed on the sampled core and stays out of the vectorized core.
   PLO does not change that rule; it changes which core most PLO spots will run on (see "Which core").
