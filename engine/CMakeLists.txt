@@ -101,6 +101,7 @@ add_library(engine_core STATIC
   src/io/artifact_reader.cpp
   src/io/dump_json.cpp
   src/io/dump_streets.cpp
+  src/io/spot.cpp
   src/ranges/iso.cpp
   src/util/parallel.cpp
   src/util/build_info.cpp
@@ -187,6 +188,7 @@ add_executable(engine_tests
   tests/test_plo_terminal.cpp
   tests/test_plo_river.cpp
   tests/test_plo_artifact.cpp
+  tests/test_spot.cpp
 )
 target_link_libraries(engine_tests PRIVATE engine_core doctest::doctest)
 # PioViewer-generated tree scripts, committed beside the watcher that uses the

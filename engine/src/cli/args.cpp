@@ -26,6 +26,16 @@ const char* usage() {
          "                                  below it before the next deal) plus streets.json; seeds are\n"
          "                                  Pio colon ids (r:0:c:b30:c:Th); --equity adds per-hand\n"
          "                                  equity and matchups for both seats at every decision\n"
+         "  engine spot <file.hta> --response next-actions|plo|players\n"
+         "                   [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]\n"
+         "                   [--limit N] [--weight-from W] [--show-zero-action-combos]\n"
+         "                   [--compact] [--out <path>]\n"
+         "                                  one decision of a heads-up artifact in GTO Wizard's response\n"
+         "                                  shapes: next-actions = the tree there, plo = strategy and the\n"
+         "                                  top --limit hands per action, players = the range report. A\n"
+         "                                  line is dash-joined codes per street: F fold, X check, C call,\n"
+         "                                  R<size> bet or raise to that street total (X-R0.5-C); --board\n"
+         "                                  names the cards when the line crosses a deal\n"
          "  engine capabilities             JSON on stdout: what this build can solve - per game, the\n"
          "                                  seat counts each core takes, the streets a tree may start\n"
          "                                  on and the tree options it reads\n"
@@ -49,7 +59,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
   }
   if (args.subcommand != "solve" && args.subcommand != "dry-run" &&
       args.subcommand != "dump-json" && args.subcommand != "plan" &&
-      args.subcommand != "dump-streets") {
+      args.subcommand != "dump-streets" && args.subcommand != "spot") {
     args.error = "unknown subcommand '" + args.subcommand + "'";
     return args;
   }
@@ -58,6 +68,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
     return args;
   }
   args.input_path = argv[2];
+  const bool spot = args.subcommand == "spot";
   for (int i = 3; i < argc; ++i) {
     const std::string flag = argv[i];
     if (flag == "--node" && i + 1 < argc && args.subcommand == "dump-json") {
@@ -66,7 +77,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
       args.runouts = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     } else if (flag == "--meta-only" && args.subcommand == "dump-json") {
       args.meta_only = true;
-    } else if (flag == "--compact" && args.subcommand == "dump-json") {
+    } else if (flag == "--compact" && (args.subcommand == "dump-json" || spot)) {
       args.compact = true;
     } else if (flag == "--fields" && i + 1 < argc && args.subcommand == "dump-json") {
       const std::string value = argv[++i];
@@ -78,8 +89,36 @@ CliArgs parse_args(int argc, const char* const* argv) {
         args.error = "--fields must be full, detail, gate, or rollup (got '" + value + "')";
         return args;
       }
-    } else if (flag == "--out" && i + 1 < argc && args.subcommand == "dump-json") {
+    } else if (flag == "--out" && i + 1 < argc && (args.subcommand == "dump-json" || spot)) {
       args.out_path = argv[++i];
+    } else if (flag == "--response" && i + 1 < argc && spot) {
+      const std::string value = argv[++i];
+      if (value == "next-actions") args.spot.response = SpotResponse::NextActions;
+      else if (value == "plo") args.spot.response = SpotResponse::Solution;
+      else if (value == "players") args.spot.response = SpotResponse::Players;
+      else {
+        args.error = "--response must be next-actions, plo, or players (got '" + value + "')";
+        return args;
+      }
+      args.spot_response_given = true;
+    } else if (flag == "--flop-actions" && i + 1 < argc && spot) {
+      args.spot.flop_actions = argv[++i];
+    } else if (flag == "--turn-actions" && i + 1 < argc && spot) {
+      args.spot.turn_actions = argv[++i];
+    } else if (flag == "--river-actions" && i + 1 < argc && spot) {
+      args.spot.river_actions = argv[++i];
+    } else if (flag == "--board" && i + 1 < argc && spot) {
+      args.spot.board = argv[++i];
+    } else if (flag == "--limit" && i + 1 < argc && spot) {
+      args.spot.limit = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+      if (args.spot.limit < 0) {
+        args.error = "--limit must not be negative";
+        return args;
+      }
+    } else if (flag == "--weight-from" && i + 1 < argc && spot) {
+      args.spot.weight_from = std::strtod(argv[++i], nullptr);
+    } else if (flag == "--show-zero-action-combos" && spot) {
+      args.spot.show_zero_action_combos = true;
     } else if (flag == "--time-budget-seconds" && i + 1 < argc && args.subcommand == "plan") {
       args.time_budget_s = std::strtod(argv[++i], nullptr);
     } else if (flag == "--target-pct" && i + 1 < argc && args.subcommand == "plan") {
@@ -103,6 +142,10 @@ CliArgs parse_args(int argc, const char* const* argv) {
       args.error = "unexpected argument '" + flag + "'";
       return args;
     }
+  }
+  if (spot && !args.spot_response_given) {
+    args.error = "spot needs --response next-actions, plo, or players";
+    return args;
   }
   if (args.subcommand == "dump-streets") {
     if (args.out_dir.empty()) {

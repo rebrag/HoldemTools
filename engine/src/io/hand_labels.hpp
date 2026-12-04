@@ -43,4 +43,18 @@ inline nlohmann::json hand_label(HandUniverseKind kind, std::uint32_t id) {
   return id;
 }
 
+// The cards a dictionary id holds, as a 52-bit mask (bit = card code). Zero
+// for a toy game, whose hands are not cards.
+inline std::uint64_t hand_mask(HandUniverseKind kind, std::uint32_t id) {
+  switch (kind) {
+    case HandUniverseKind::Nlhe:
+      return combo_mask(static_cast<int>(id));
+    case HandUniverseKind::Plo:
+      return plo_hand_mask(static_cast<int>(id));
+    case HandUniverseKind::Toy:
+      break;
+  }
+  return 0;
+}
+
 }  // namespace engine

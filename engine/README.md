@@ -93,6 +93,57 @@ It uses the engine's own `RiverEvaluator`, only on the boards the requested stre
 Floats are rounded to 7 decimals.
 Anything but a 2-seat `nlhe` per-hand vectorized export with per-hand EVs is refused.
 
+### `engine spot`
+
+```
+engine spot <file.hta> --response next-actions|plo|players
+            [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]
+            [--limit N] [--weight-from W] [--show-zero-action-combos] [--compact] [--out <path>]
+```
+
+One decision of a heads-up artifact, as JSON in the shapes GTO Wizard's API serves a spot in.
+The captured samples it was written against are in the monorepo at `docs/reference/gtowizard-api/`.
+It exists for two reasons: a PLO node is too big to ship whole (a full-range river is up to 178,365 hands a seat), so something has to select and aggregate where the artifact is; and a client written against their API then reads ours.
+Hold'em artifacts answer it too, with two-card hand names.
+
+A spot is addressed by its **line**, not a node id: one dash-joined string of action codes per street, plus the board when the line crosses a deal.
+
+```
+engine spot out/tiny_plo_river.hta --response plo --river-actions X-R0.5 --limit 50
+engine spot flop.hta --response next-actions --flop-actions X-R50-C --board "Qs Jh 2h 7c"
+```
+
+| `--response` | Their endpoint | What it carries |
+|---|---|---|
+| `next-actions` | `GET /v4/game-points/next-actions/` | `next_actions.game` and `available_actions[]`. Read from the node table alone: no blob is read. |
+| `plo` | `POST /v4/solutions/plo/` | `action_solutions[]` (the `action`, its frequency and combo count over the range, the top `--limit` hands), `combo_stats`, `game`. One blob read. |
+| `players` | `POST /v4/solutions/plo/players/` | `players_report[]` (per seat: `num_combos`, `ev`; for the seat to act also `single_cards`, `ev_data`, `ev_diff_stats`), `game`. One blob read. |
+
+**Conventions**, each one function in `src/io/spot.cpp`:
+
+- **Action codes**: `F` fold, `X` check, `C` call, `R<size>` a bet or a raise TO that street total (`R0.5`, `R2.5`). The same code is in the tree, in each strategy entry and in `actions_frequencies`, so the three responses join on it. `RAI` is accepted on input for the all-in size and never written.
+- **Units**: every amount is chips divided by `metadata.chip_scale`, so a tree built in big blinds reads in big blinds. Amounts in `game` are three-decimal strings (`"1.500"`); a size inside an action is the shortest decimal (`"0.5"`); strategy numbers are JSON floats.
+- **EV**: shown with the chips the seat has already put in added back, so a fold is worth exactly 0. The artifact itself stores Pio's convention, in which a fold is worth minus the commitment (`docs/artifact-format.md`).
+- **Hands**: suit-explicit, highest card first (`AdAcTdTc`), the engine's canonical order.
+- **`betsize`** is the street total the action reaches (for a call, the level it matches); **`betsize_by_pot`** is the raise on top of the call over the pot once the call is in, so a pot-sized bet or raise is `"1"`.
+
+**Read from two preflop samples, so unconfirmed past them.**
+Their captures hold no postflop spot.
+Three things here are the best reading of the preflop ones: that postflop sizes are written `R<street total>`, that a first-in bet has `type: "RAISE"` with `display_name: "BET"`, and that the board is written `AhKd7c4s2d`.
+
+**Ours, under their names** - the same field, a meaning this engine defines:
+
+- `ev_diff` (per hand row): this action's EV minus the best OTHER action's. Their samples are consistent with it (a hand's value under the action it takes is a small positive margin) but cannot confirm it, since a sample row carries one action's EV.
+- `players_report[].ev`: the seat's EV at the node, each hand weighted by how often the seat holds it and by how much of the opponent's range it can face (exact card removal). The two seats' EVs add up to the pot, which the tests assert. Theirs reads `1` for both seats in the sample and is not understood.
+- `ev_diff_stats`: a ten-bin histogram, by range weight, of the best action's EV over the second best's.
+- `filtered_*`: what passes `--weight-from`. No hand filter is implemented, so with the default of 0 they equal the totals.
+- `hands[]` rows are one per concrete hand. Theirs appear to be one per suit class.
+- `stack` is the stack at the root of the tree, not at the start of the hand.
+
+**Left out rather than invented**: `hand_categories` (needs their whole filter grammar), `ev_buckets`, `simple_group` / `advanced_group`, `relative_range_ratio_*` (their thresholds and scaling are not known), and everything about a hand being played or a tournament (`hand`, `is_hero`, `is_dealer`, `bounty*`, `profile`, `tournament_evs_converter`, `ev_win_rate_per_100`, `selected`, `can_be_solved_by_ai`, the node-lock and edit fields, `preset_action_code`).
+
+Anything but a two-seat, per-hand export with real cards and per-hand EVs is refused.
+
 ## Config reference
 
 See the commented `configs/example_river_hu.json`. Summary:

@@ -22,6 +22,7 @@
 #include "io/checkpoint.hpp"
 #include "io/dump_json.hpp"
 #include "io/dump_streets.hpp"
+#include "io/spot.hpp"
 #include "solver/agents.hpp"
 #include "solver/best_response.hpp"
 #include "solver/cfr.hpp"
@@ -937,6 +938,22 @@ int main(int argc, char** argv) {
           std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
       std::cerr << "wrote " << index.at("streets").size() << " streets to " << args.out_dir
                 << " in " << secs << " s\n";
+      return 0;
+    }
+    if (args.subcommand == "spot") {
+      LocalStore store;
+      const nlohmann::json spot = spot_json(store, args.input_path, args.spot);
+      const std::string text = args.compact ? spot.dump() : spot.dump(2);
+      if (args.out_path) {
+        std::ofstream out(*args.out_path, std::ios::binary);
+        if (!out) throw std::runtime_error("cannot open --out path: " + *args.out_path);
+        out << text << "\n";
+        out.close();
+        if (!out) throw std::runtime_error("failed writing --out path: " + *args.out_path);
+        std::cerr << "wrote " << *args.out_path << " (" << text.size() << " bytes)\n";
+      } else {
+        std::cout << text << "\n";
+      }
       return 0;
     }
     if (args.subcommand == "dump-json") {
