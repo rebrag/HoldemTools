@@ -67,10 +67,10 @@ namespace PokerRangeAPI2.Services
     /// one definition of those shapes and it is the engine's.
     ///
     /// LOCAL ONLY. Enabled by Engine:LocalArtifactsDir, a directory of .hta
-    /// files, which is never set on a deployed instance: there the artifacts
-    /// are on the solver worker and in ADLS, and reaching them is a later pass.
-    /// What that pass replaces is where an artifact comes from (Resolve); the
-    /// endpoints and the documents they serve stay as they are.
+    /// files, which is never set on a deployed instance. There a solve is one
+    /// the htsolver worker published: it ran `engine spot` for every decision
+    /// when it solved the tree, and api/plo serves those stored documents
+    /// (PloSolveStore.cs) from the same endpoints, in the same shapes.
     /// </summary>
     public sealed class EngineSpotLibrary
     {
@@ -169,8 +169,34 @@ namespace PokerRangeAPI2.Services
         {
             using var source = new FileArtifactByteSource(path);
             var reader = await EngineArtifactReader.OpenAsync(source, ct);
-            var meta = reader.Metadata.Root;
-            var scale = reader.Metadata.ChipScale > 0 ? reader.Metadata.ChipScale : 1.0;
+            return SummaryFromMetadata(
+                id, reader.Metadata.Root, reader.HandDicts.Select(d => d.Length).ToArray(),
+                info.LastWriteTimeUtc, info.Length);
+        }
+
+        /// <summary>
+        /// A solve's list row, from an artifact's metadata alone. Two callers,
+        /// one shape: a local artifact (above, with its file's size and write
+        /// time) and a published solve, whose artifact is gone and whose
+        /// metadata the worker kept in solve.json (PloSolveLibrary).
+        /// <paramref name="handCounts"/> is each seat's hand count when the
+        /// caller has the dictionaries open; otherwise the metadata's own
+        /// section table says it.
+        /// </summary>
+        public static JsonObject SummaryFromMetadata(
+            string id, JsonElement meta, IReadOnlyList<int>? handCounts, DateTime solvedAt, long? sizeBytes)
+        {
+            var scale = meta.TryGetProperty("chip_scale", out var cs) && cs.ValueKind == JsonValueKind.Number &&
+                        cs.GetDouble() > 0 ? cs.GetDouble() : 1.0;
+            if (handCounts == null &&
+                meta.TryGetProperty("sections", out var sections) && sections.ValueKind == JsonValueKind.Object &&
+                sections.TryGetProperty("hand_dicts", out var dicts) && dicts.ValueKind == JsonValueKind.Array)
+            {
+                handCounts = dicts.EnumerateArray()
+                    .Select(d => d.ValueKind == JsonValueKind.Object && d.TryGetProperty("count", out var c) &&
+                                 c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var n) ? n : 0)
+                    .ToArray();
+            }
 
             var players = new JsonArray();
             var seats = meta.TryGetProperty("seats", out var s) && s.ValueKind == JsonValueKind.Array ? s : default;
@@ -186,24 +212,42 @@ namespace PokerRangeAPI2.Services
                 if (ranges.ValueKind == JsonValueKind.Array && i < ranges.GetArrayLength() &&
                     ranges[i].TryGetProperty("range", out var range) && range.ValueKind == JsonValueKind.String)
                     player["range"] = range.GetString();
-                if (i < reader.HandDicts.Count) player["num_hands"] = reader.HandDicts[i].Length;
+                if (handCounts != null && i < handCounts.Count) player["num_hands"] = handCounts[i];
                 players.Add(player);
             }
 
             var summary = new JsonObject
             {
                 ["id"] = id,
-                ["game"] = meta.TryGetProperty("game", out var g) ? g.GetString() : null,
-                ["board"] = reader.Metadata.Board.Replace(" ", ""),
-                ["pot"] = Money(reader.Metadata.Pot / scale),
+                ["game"] = meta.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString() : null,
+                ["board"] = meta.TryGetProperty("board", out var bd) && bd.ValueKind == JsonValueKind.String
+                    ? bd.GetString()!.Replace(" ", "")
+                    : "",
+                ["pot"] = Money((meta.TryGetProperty("pot", out var pot) && pot.ValueKind == JsonValueKind.Number
+                    ? pot.GetDouble() : 0) / scale),
                 ["players"] = players,
-                ["iterations"] = reader.Metadata.Iterations,
+                ["iterations"] = meta.TryGetProperty("iterations", out var it) && it.ValueKind == JsonValueKind.Number &&
+                                 it.TryGetInt64(out var iterations) ? iterations : 0,
                 ["exploitable_pct_pot"] = Number(meta, "final_exploitable_pct_pot"),
                 ["decision_node_count"] = Number(meta, "decision_node_count"),
-                ["engine_build"] = meta.TryGetProperty("engine_build", out var b) ? b.GetString() : null,
-                ["solved_at"] = info.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-                ["size_bytes"] = info.Length,
+                ["engine_build"] = meta.TryGetProperty("engine_build", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null,
+                ["solved_at"] = solvedAt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             };
+            if (sizeBytes is long size) summary["size_bytes"] = size;
+
+            // A solve that had an accuracy to reach says whether it did. One
+            // that ran out of time first is still published (the worker
+            // labels it, it does not fail it), and this is the label: the row
+            // carries the target beside what was reached, and the page prints
+            // both. No target means no claim either way.
+            if (meta.TryGetProperty("solved", out var solved) && solved.ValueKind == JsonValueKind.Object &&
+                solved.TryGetProperty("target_exploitable_pct", out var target) &&
+                target.ValueKind == JsonValueKind.Number && target.GetDouble() > 0)
+            {
+                summary["target_exploitable_pct"] = target.GetDouble();
+                summary["converged"] = solved.TryGetProperty("reached", out var reached) &&
+                                       reached.ValueKind == JsonValueKind.True;
+            }
             return summary;
         }
 

@@ -29,6 +29,11 @@
          the shape the worker sends is the shape SolverCapabilities reads. -->
     <None Include="..\..\watcher\tests\fixtures\capabilities_report.json"
           Link="Fixtures\watcher\capabilities_report.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A Pot-Limit Omaha solve as the worker publishes it: real `engine
+         spot` output, written by watcher/tests/test_plo_job.py through the
+         worker's own code. PloSolveTests serves api/plo from these files. -->
+    <None Include="..\..\watcher\tests\fixtures\plo_published.json"
+          Link="Fixtures\watcher\plo_published.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- And the response built from it, which the frontend's /solver specs
          are driven by (frontend/e2e/solver-page.spec.ts). -->
     <None Include="..\..\frontend\e2e\fixtures\solver-capabilities.json"
@@ -38,6 +43,11 @@
          these very bytes, so the API is tested against what the page sends. -->
     <None Include="..\..\frontend\e2e\fixtures\solver-default-upload.json"
           Link="Fixtures\frontend\solver-default-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And the one it emits for its default Pot-Limit Omaha river, pinned by
+         the same spec. PloSolveTests posts it; the worker's suite runs the
+         real engine over its tree (watcher/tests/test_plo_job.py). -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-plo-upload.json"
+          Link="Fixtures\frontend\solver-plo-upload.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -15,12 +15,14 @@
 // The spot is in the URL (?solve=...&river_actions=X-R0.5), in the request's
 // own field names, so a decision is a link.
 //
-// URL-only, like /compare and /multiway: there is no navbar slot. The API
-// behind it is local-only for now (Engine:LocalArtifactsDir), and anywhere it
-// is not configured the page says the feature is not switched on.
+// URL-only, like /compare and /multiway: there is no navbar slot. What it
+// lists is the signed-in user's own PLO solves from /solver, whose documents
+// the worker wrote at solve time and the API serves from storage - and, on a
+// developer's machine, the artifacts in Engine:LocalArtifactsDir, read by the
+// engine on request. The page cannot tell the two apart and does not need to.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronRight, Play } from "lucide-react";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
@@ -47,6 +49,8 @@ import {
   percent,
   readAddress,
   rootAddress,
+  solveName,
+  stoppedEarlyText,
   toCall,
   trimAmount,
   truncateAddress,
@@ -143,56 +147,69 @@ const SolveHeader: React.FC<{
   solves: PloSolve[];
   solve: PloSolve;
   onPick: (id: string) => void;
-}> = ({ solves, solve, onPick }) => (
-  <div className={`${panel} p-3 sm:p-4`} data-testid="plo-solve">
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-      <div className="flex gap-1" aria-label={`Board ${solve.board}`} data-testid="plo-board">
-        {handCards(solve.board).map((card) => (
-          <PlayingCard key={card} code={card} size="sm" />
-        ))}
-      </div>
-      <Stat label="Pot">{trimAmount(solve.pot)} bb</Stat>
-      {solve.players.map((p) => (
-        <Stat key={p.position} label={`${p.position} stack`}>
-          {p.stack != null ? `${trimAmount(p.stack)} bb` : "-"}
-        </Stat>
-      ))}
-      {solve.exploitable_pct_pot != null && (
-        <Stat label="Accuracy" testId="plo-accuracy">
-          {solve.exploitable_pct_pot.toFixed(solve.exploitable_pct_pot < 0.1 ? 3 : 2)}% of pot
-        </Stat>
+}> = ({ solves, solve, onPick }) => {
+  const stoppedEarly = stoppedEarlyText(solve);
+  return (
+    <div className={`${panel} p-3 sm:p-4`} data-testid="plo-solve">
+      {solve.label && (
+        <h2 className="mb-2 truncate text-sm font-bold text-white" data-testid="plo-solve-name" title={solve.label}>
+          {solve.label}
+        </h2>
       )}
-      {solves.length > 1 && (
-        <label className="ml-auto flex min-w-0 flex-col text-[11px] uppercase tracking-wide text-slate-400">
-          Solved spot
-          <select
-            value={solve.id}
-            onChange={(e) => onPick(e.target.value)}
-            data-testid="plo-solve-picker"
-            className="mt-0.5 max-w-[16rem] rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-sm normal-case tracking-normal text-slate-100 focus:border-emerald-400/60 focus:outline-none"
-          >
-            {solves.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.board} - {s.id}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-    </div>
-    <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs text-slate-400 sm:grid-cols-2">
-      {solve.players.map((p) => (
-        <div key={p.position} className="flex min-w-0 gap-2" data-testid="plo-range" data-position={p.position}>
-          <dt className="shrink-0 font-semibold text-slate-300">{p.position} range</dt>
-          <dd className="min-w-0 truncate" title={p.range ?? ""}>
-            {p.range === "*" ? "every hand" : (p.range ?? "-")}
-            {p.num_hands != null && <span className="text-slate-500"> ({p.num_hands.toLocaleString()} hands)</span>}
-          </dd>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex gap-1" aria-label={`Board ${solve.board}`} data-testid="plo-board">
+          {handCards(solve.board).map((card) => (
+            <PlayingCard key={card} code={card} size="sm" />
+          ))}
         </div>
-      ))}
-    </dl>
-  </div>
-);
+        <Stat label="Pot">{trimAmount(solve.pot)} bb</Stat>
+        {solve.players.map((p) => (
+          <Stat key={p.position} label={`${p.position} stack`}>
+            {p.stack != null ? `${trimAmount(p.stack)} bb` : "-"}
+          </Stat>
+        ))}
+        {solve.exploitable_pct_pot != null && (
+          <Stat label="Accuracy" testId="plo-accuracy">
+            {solve.exploitable_pct_pot.toFixed(solve.exploitable_pct_pot < 0.1 ? 3 : 2)}% of pot
+          </Stat>
+        )}
+        {solves.length > 1 && (
+          <label className="ml-auto flex min-w-0 flex-col text-[11px] uppercase tracking-wide text-slate-400">
+            Solved spot
+            <select
+              value={solve.id}
+              onChange={(e) => onPick(e.target.value)}
+              data-testid="plo-solve-picker"
+              className="mt-0.5 max-w-[16rem] rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-sm normal-case tracking-normal text-slate-100 focus:border-emerald-400/60 focus:outline-none"
+            >
+              {solves.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.board} - {solveName(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {stoppedEarly && (
+        <p className="mt-2 text-xs text-amber-200/90" data-testid="plo-stopped-early">
+          {stoppedEarly} This is the strategy it had reached.
+        </p>
+      )}
+      <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs text-slate-400 sm:grid-cols-2">
+        {solve.players.map((p) => (
+          <div key={p.position} className="flex min-w-0 gap-2" data-testid="plo-range" data-position={p.position}>
+            <dt className="shrink-0 font-semibold text-slate-300">{p.position} range</dt>
+            <dd className="min-w-0 truncate" title={p.range ?? ""}>
+              {p.range === "*" ? "every hand" : (p.range ?? "-")}
+              {p.num_hands != null && <span className="text-slate-500"> ({p.num_hands.toLocaleString()} hands)</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+};
 
 /** The line so far. Each step goes back to the decision that followed it. */
 const LineStrip: React.FC<{
@@ -753,8 +770,15 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         <div className={`${panel} max-w-md p-5`} data-testid="plo-empty">
           <p className="text-base font-semibold text-white">No solved spots yet</p>
           <p className="mt-2 text-sm text-slate-300">
-            Nothing has been solved here. A solved PLO river shows up on this page as soon as its artifact is in place.
+            You have no solved PLO spots. Build a river in the Solver and it shows up here when it is done.
           </p>
+          <Link
+            to="/solver"
+            data-testid="plo-to-solver"
+            className="mt-4 inline-flex rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-emerald-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            Open the Solver
+          </Link>
         </div>
       </Shell>
     );

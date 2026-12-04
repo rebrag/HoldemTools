@@ -43,6 +43,12 @@ namespace PokerRangeAPI2.Controllers
         // StandaloneUpload below): everything that places the board in the
         // library is then derived here from the validated engine tree, not
         // taken from the body.
+        //
+        // A Pot-Limit Omaha tree (engineTree.game "plo") is standalone-only
+        // and has no Pio text: PioSOLVER has no Omaha, so there is no second
+        // serialization for the tree to agree with, and it is solved by
+        // htsolver or not at all (PloSolves says when). Its job is read on
+        // /plo, not in the /solutions library.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -54,14 +60,26 @@ namespace PokerRangeAPI2.Controllers
             if (string.IsNullOrWhiteSpace(uid))
                 return Unauthorized();
 
-            if (string.IsNullOrWhiteSpace(req.Text))
+            // Read off the raw tree only to pick the path; the validator
+            // below is what decides the tree is one.
+            var plo = EngineTreeValidator.GameOf(req.EngineTree) == SolveJobGame.Plo;
+            if (!plo && string.IsNullOrWhiteSpace(req.Text))
                 return BadRequest("Missing game tree text.");
 
             var now = DateTimeOffset.UtcNow;
-            var board = ParseBoard(req.Text);
+            var board = plo ? null : ParseBoard(req.Text);
             var chipScale = SanitizeChipScale(req.ChipScale);
             var isAdmin = this.IsAdmin(_config);
             var standalone = SolveJobKind.Normalize(req.Kind) == SolveJobKind.Standalone;
+
+            if (plo)
+            {
+                if (!standalone)
+                    return BadRequest("A Pot-Limit Omaha tree is solved from /solver only (kind \"standalone\").");
+                if (PloSolves.Refusal(_config, isAdmin) is { } closed)
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        new { error = closed.Reason, code = closed.Code });
+            }
 
             // Checked before anything is written or validated at length: a
             // caller over a limit gets the limit, not a tree error.
@@ -148,15 +166,28 @@ namespace PokerRangeAPI2.Controllers
             safeLine = string.Join("-", line.Select(Sanitize));
             var hasSeatMeta = seats is { Length: > 0 };
 
-            var routing = ChooseSolver(
-                _config, kind, req.IsICM,
-                engineTreePresent: engineTree != null || engineTreeError != null,
-                engineTreeValid: engineTree != null,
-                requestedSolver: req.Solver,
-                isAdmin: isAdmin);
-            if (routing.RejectInvalidTree)
-                return BadRequest($"Invalid engineTree: {engineTreeError}");
-            var solver = routing.Solver;
+            string solver;
+            if (plo)
+            {
+                // Validated above (a standalone upload has a valid tree) and
+                // allowed above; htsolver is the only solver there is for it,
+                // so neither the switch nor an admin's override is consulted.
+                solver = SolveJobSolver.HtSolver;
+                board = string.Concat(engineTree!["board"]!.GetValue<string>().Split(' '));
+            }
+            else
+            {
+                var routing = ChooseSolver(
+                    _config, kind, req.IsICM,
+                    engineTreePresent: engineTree != null || engineTreeError != null,
+                    engineTreeValid: engineTree != null,
+                    requestedSolver: req.Solver,
+                    isAdmin: isAdmin);
+                if (routing.RejectInvalidTree)
+                    return BadRequest($"Invalid engineTree: {engineTreeError}");
+                solver = routing.Solver;
+            }
+            var game = plo ? SolveJobGame.Plo : SolveJobGame.Nlhe;
 
             string dirPath = $"gametrees/{now:yyyy/MM/dd}/{Sanitize(uid)}/folder={safeFolder}";
             string fileName = $"{now:HHmmss}{nameSuffix}_line={safeLine}_pos={safePos}_icm={(req.IsICM ? 1 : 0)}.json";
@@ -167,7 +198,8 @@ namespace PokerRangeAPI2.Controllers
                 Line = line,
                 ActingPos = actingPos,
                 req.IsICM,
-                req.Text,
+                // No Pio text for Pot-Limit Omaha, whatever the body carried.
+                Text = plo ? "" : req.Text,
                 AlivePositions = alivePositions,
                 Seats = seats,
                 req.BigBlind,
@@ -203,16 +235,17 @@ namespace PokerRangeAPI2.Controllers
                 solver: solver,
                 hasEngineTree: engineTree != null,
                 kind: kind,
-                label: label);
+                label: label,
+                game: game);
 
             // What recent solves of this kind actually took on this solver, so
             // the "it will be ready in about..." notice is a measurement.
-            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
+            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
 
             return Ok(new
             {
                 ok = true, path, jobId = job.Id, deduped, solver = job.Solver, typicalSeconds,
-                kind = job.Kind, label = job.Label,
+                kind = job.Kind, label = job.Label, game = job.Game,
                 resultStacks = job.ResultStacks, resultNodeName = job.ResultNodeName, board = job.Board,
             });
         }
@@ -294,7 +327,8 @@ namespace PokerRangeAPI2.Controllers
             string solver = SolveJobSolver.Pio,
             bool hasEngineTree = false,
             string? kind = null,
-            string? label = null)
+            string? label = null,
+            string game = SolveJobGame.Nlhe)
         {
             // Callers that predate kinds said only whether seats were carried.
             kind ??= hasSeatMeta ? SolveJobKind.HandHistory : SolveJobKind.Sim;
@@ -333,6 +367,7 @@ namespace PokerRangeAPI2.Controllers
                 HasSeatMeta = hasSeatMeta,
                 Kind = kind,
                 Label = label,
+                Game = game,
                 HandHistoryId = handHistoryId,
                 Solver = solver,
                 HasEngineTree = hasEngineTree,

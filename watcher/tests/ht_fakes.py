@@ -320,6 +320,14 @@ class FakeEngine:
         # fixture. None plays an engine build from before the command.
         self.capabilities_doc: Optional[Dict[str, Any]] = engine_capabilities_fixture()
         self.capability_calls = 0
+        # The Pot-Limit Omaha path: what `dry-run` printed, the artifact's
+        # metadata, the toy tree `spot` walks, and every spot call made.
+        self.dry_text = "tree: 15 nodes (6 decision, 9 terminal)\n"
+        self.plo_metadata: Dict[str, Any] = copy.deepcopy(PLO_METADATA)
+        self.plo_tree: Dict[str, List[Dict[str, Any]]] = copy.deepcopy(PLO_SPOT_TREE)
+        self.spot_error: Optional[Exception] = None
+        self.spots: List[Dict[str, Any]] = []
+        self._spot_lock = threading.Lock()
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
         self.capability_calls += 1
@@ -328,6 +336,36 @@ class FakeEngine:
     def dry_run(self, config_path: str):
         self.calls.append("dry_run")
         return self.dry_ok, self.dry_message
+
+    def dry_run_report(self, config_path: str):
+        self.calls.append("dry_run")
+        return self.dry_ok, self.dry_message, self.dry_text
+
+    def artifact_metadata(self, artifact: str) -> Dict[str, Any]:
+        self.calls.append("metadata")
+        assert os.path.exists(artifact), "metadata of a missing artifact"
+        return copy.deepcopy(self.plo_metadata)
+
+    def spot(self, artifact: str, response: str, *, river_actions: str = "",
+             limit: Optional[int] = None, weight_from: Optional[float] = None) -> bytes:
+        """One decision of the toy tree. `next-actions` is shaped as the
+        engine's; the other two echo what they were asked, which is what a
+        test of the publishing wants to see."""
+        assert os.path.exists(artifact), "spot on a missing artifact"
+        with self._spot_lock:
+            self.spots.append({"response": response, "line": river_actions,
+                               "limit": limit, "weight_from": weight_from})
+        if self.spot_error is not None:
+            raise self.spot_error
+        if response == "next-actions":
+            doc: Dict[str, Any] = {"next_actions": {
+                "available_actions": [{"action": dict(a)} for a in self.plo_tree[river_actions]],
+                "game": {"board": PLO_BOARD_KEY},
+            }}
+        else:
+            doc = {"asked": {"response": response, "line": river_actions,
+                             "limit": limit, "weight_from": weight_from}}
+        return (json.dumps(doc, separators=(",", ":")) + "\n").encode("utf-8")
 
     def solve(self, config_path: str, *, timeout: float, affinity=None, on_line=None) -> ChildResult:
         self.calls.append("solve")
@@ -364,6 +402,52 @@ class FakeEngine:
 
 
 # ---------------------------------------------------------------------------
+# A Pot-Limit Omaha river (the toy tree FakeEngine.spot walks)
+# ---------------------------------------------------------------------------
+
+PLO_BOARD_KEY = "AhKd7c4s2d"
+PLO_TREE = {
+    "schema": 1, "game": "plo", "board": "Ah Kd 7c 4s 2d", "pot": 2000, "chip_scale": 100,
+    "players": [{"seat": "BB", "stack": 8000, "range": "AsAdKsKh,QsQdJsJd,Tc9c8c7s"},
+                {"seat": "BTN", "stack": 8000, "range": "AcAdQcQd,KsKc7d7h,5s3s6h6d"}],
+    "bet_sizing": {"river": {"oop": {"bets": [50], "raises": [100]},
+                             "ip": {"bets": [50], "raises": [100]},
+                             "allin_threshold": 0.9, "max_raises": 1}},
+    "preflop_aggressor": "none",
+}
+PLO_BLOB_PATH = ("gametrees/2026/12/04/uid1/folder=80BB_80BTN/"
+                 "101500_sa=0123456789abcdef_line=Root_pos=BTN_icm=0.json")
+
+
+def _plo_action(code: str, *, ends: bool = False) -> Dict[str, Any]:
+    return {"code": code, "is_hand_end": ends, "next_street": False}
+
+
+# line -> the actions there. Six decisions: the root, a check, a bet after
+# either, and the raise each bet can be answered with. A fold or a call ends the hand; so
+# does checking behind.
+PLO_SPOT_TREE: Dict[str, List[Dict[str, Any]]] = {
+    "": [_plo_action("X"), _plo_action("R10")],
+    "X": [_plo_action("X", ends=True), _plo_action("R10")],
+    "R10": [_plo_action("F", ends=True), _plo_action("C", ends=True), _plo_action("R40")],
+    "X-R10": [_plo_action("F", ends=True), _plo_action("C", ends=True), _plo_action("R40")],
+    "R10-R40": [_plo_action("F", ends=True), _plo_action("C", ends=True)],
+    "X-R10-R40": [_plo_action("F", ends=True), _plo_action("C", ends=True)],
+}
+PLO_LINES = ["", "X", "R10", "X-R10", "R10-R40", "X-R10-R40"]
+
+PLO_METADATA = {
+    "game": "plo", "board": "Ah Kd 7c 4s 2d", "pot": 2000, "chip_scale": 100,
+    "seats": ["BB", "BTN"], "stacks": [8000, 8000],
+    "decision_node_count": len(PLO_LINES), "iterations": 75,
+    "solver_version": "0.1.0", "engine_build": "build-1",
+    "final_exploitable_pct_pot": 0.11,
+    "solved": {"target_exploitable_pct": 0.2, "reached": True, "stopped_reason": "budget",
+               "last_exploitable_pct_pot": 0.11},
+}
+
+
+# ---------------------------------------------------------------------------
 # A gametree blob the API would write
 # ---------------------------------------------------------------------------
 
@@ -380,6 +464,26 @@ STACKS = "400SB_400BTN"
 NODE_NAME = "Root_Call_pos=SB_icm=0"
 BOARD_KEY = "8d4c2c"
 BASE = f"piosolutions/{STACKS}/{NODE_NAME}/{BOARD_KEY}"
+
+
+def plo_gametree_blob(**overrides: Any) -> Dict[str, Any]:
+    """What the API writes for a standalone Pot-Limit Omaha upload: no Pio
+    text, and everything else derived from the tree."""
+    blob = {
+        "Text": "",
+        "EngineTree": copy.deepcopy(PLO_TREE),
+        "Solver": "htsolver",
+        "AlivePositions": ["BB", "BTN"],
+        "ActingPos": "BTN",
+        "Line": ["Root"],
+        "IsICM": False,
+        "Seats": [{"Pos": "BB", "Name": "BB", "StackChips": 8000},
+                  {"Pos": "BTN", "Name": "BTN", "StackChips": 8000}],
+        "BigBlind": None,
+        "ChipScale": None,
+    }
+    blob.update(overrides)
+    return blob
 
 
 def gametree_blob(**overrides: Any) -> Dict[str, Any]:

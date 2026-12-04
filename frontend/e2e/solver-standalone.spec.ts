@@ -1,9 +1,10 @@
-// Pure-function tests for the two React-free halves of /solver:
-// lib/solver/capabilities.ts (reading what the solver can run) and
-// lib/solver/standaloneSolve.ts (the spot, the upload, the job rows).
+// Pure-function tests for the React-free halves of /solver:
+// lib/solver/capabilities.ts (reading what the solver can run),
+// lib/solver/standaloneSolve.ts (the hold'em spot, the upload, the job rows)
+// and lib/solver/ploStandalone.ts (the Pot-Limit Omaha river and its upload).
 // No browser; same harness as engine-tree.spec.ts.
 //
-// Two files tie this page to the rest of the system, and both are real output
+// Three files tie this page to the rest of the system, and all are real output
 // rather than something written for the test:
 //
 //   fixtures/solver-capabilities.json  the API's response for today's worker
@@ -18,6 +19,12 @@
 //     ht_bundles) to prove the page's tree is one the engine accepts. Pinned
 //     here so that proof is about the bytes the page sends. Regenerate with
 //     WRITE_SOLVER_FIXTURE=1 after a deliberate change, and re-run that check.
+//
+//   fixtures/solver-plo-upload.json  the same for a PLO river: the upload the
+//     page emits for its default PLO spot. The backend suite posts this very
+//     file (PloSolveTests) and the worker's suite builds a solve config from
+//     its tree and runs the real engine over it (test_plo_job), so the three
+//     layers agree about one set of bytes. Written by the same variable.
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,12 +32,26 @@ import { fileURLToPath } from "node:url";
 import capabilitiesFixture from "./fixtures/solver-capabilities.json" with { type: "json" };
 import {
   PAGE_BUILDS,
+  PAGE_GAMES,
   forPage,
   layerList,
+  pageBuilds,
   readCapabilities,
   solveSettingsText,
   whyDisabled,
 } from "../src/lib/solver/capabilities";
+import {
+  PLO_MAX_RANGE_CHARS,
+  buildPloUpload,
+  engineMaxRaises,
+  defaultPloDraft,
+  ploBoardCards,
+  ploDraftBlocker,
+  ploRangeProblem,
+  ploSizes,
+  readPloDraft,
+  type PloDraft,
+} from "../src/lib/solver/ploStandalone";
 import {
   DEFAULT_SEATS,
   OOP_CHOICES,
@@ -45,6 +66,7 @@ import {
   jobStageText,
   seatsValid,
 } from "../src/lib/solver/standaloneSolve";
+import { gameSolveTimeHint } from "../src/lib/solver/solveTimeHint";
 import { POSTFLOP_ORDER } from "../src/lib/solver/treeConfig";
 
 /* These run once, not per browser project. */
@@ -52,6 +74,7 @@ test.skip(({ isMobile }) => !!isMobile, "pure logic - desktop project only");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-default-upload.json");
+const PLO_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-upload.json");
 
 /** The spot the upload fixture is: the page's defaults on a dry king-high flop. */
 const DEFAULT_FLOP = ["Ks", "7d", "2c"];
@@ -70,7 +93,7 @@ test.describe("reading the API's capabilities response", () => {
   const caps = readCapabilities(capabilitiesFixture);
   const game = (id: string) => caps.games.find((g) => g.id === id)!;
 
-  test("today: heads-up, flop-rooted No-Limit Hold'em and nothing else", () => {
+  test("today: heads-up No-Limit Hold'em from the flop, and a heads-up Pot-Limit Omaha river", () => {
     expect(caps.available).toBe(true);
     expect(caps.unavailableReason).toBeNull();
     expect(caps.solver).toBe("htsolver");
@@ -82,21 +105,15 @@ test.describe("reading the API's capabilities response", () => {
     expect(nlhe.startingStreets.filter((s) => s.enabled).map((s) => s.id)).toEqual(["flop"]);
     // Every seat count the engine knows is still drawn, so the page can say why not.
     expect(nlhe.players.map((p) => p.id)).toEqual(["2", "3", "4", "5", "6", "7", "8", "9"]);
+
+    // The engine, the worker and the upload all carry a heads-up PLO river.
+    const plo = game("plo");
+    expect(plo).toMatchObject({ label: "Pot-Limit Omaha", enabled: true, restrictedBy: [] });
+    expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([["2", true]]);
+    expect(plo.startingStreets.map((s) => [s.id, s.enabled])).toEqual([["river", true]]);
   });
 
   test("everything ruled out says which layers rule it out, and why", () => {
-    const plo = game("plo");
-    expect(plo.enabled).toBe(false);
-    // The engine solves a heads-up PLO river; the queue around it does not carry one.
-    expect(plo.restrictedBy).toEqual(["worker", "api"]);
-    expect(whyDisabled(plo)).toBe(
-      "This queue's worker builds and publishes No-Limit Hold'em trees only. " +
-        "Still to change: the solver worker and the site."
-    );
-    expect(plo.players.map((p) => p.id)).toEqual(["2"]);
-    expect(plo.startingStreets.map((s) => s.id)).toEqual(["river"]);
-    expect(plo.startingStreets[0].restrictedBy).toEqual(["worker", "api"]);
-
     // The engine already solves three seats; the pipeline and the upload do not carry them.
     const three = game("nlhe").players.find((p) => p.id === "3")!;
     expect(three.restrictedBy).toEqual(["worker", "api"]);
@@ -108,14 +125,49 @@ test.describe("reading the API's capabilities response", () => {
     // Say the whole system could run three seats tomorrow. This build of the
     // page still draws two range cards, so the option has to stay off here.
     const enabledThree = { ...game("nlhe").players[1], enabled: true, restrictedBy: [], reasons: [], reason: null };
-    const offered = forPage(enabledThree, PAGE_BUILDS.players);
+    const offered = forPage(enabledThree, pageBuilds("nlhe").players);
     expect(offered.enabled).toBe(false);
     expect(offered.restrictedBy).toEqual(["page"]);
     expect(whyDisabled(offered)).toBe("This version of the page cannot build it yet.");
 
     // What it can build passes through untouched, and so does anything already off.
-    expect(forPage(game("nlhe").players[0], PAGE_BUILDS.players)).toBe(game("nlhe").players[0]);
-    expect(forPage(game("plo"), PAGE_BUILDS.games)).toBe(game("plo"));
+    expect(forPage(game("nlhe").players[0], pageBuilds("nlhe").players)).toBe(game("nlhe").players[0]);
+    expect(forPage(game("plo"), PAGE_GAMES)).toBe(game("plo"));
+    const turn = game("nlhe").startingStreets.find((s) => s.id === "turn")!;
+    expect(forPage(turn, pageBuilds("nlhe").startingStreets)).toBe(turn);
+  });
+
+  test("what the page can build is per game: a flop for hold'em, a river for PLO", () => {
+    expect(PAGE_GAMES).toEqual(["nlhe", "plo"]);
+    expect(PAGE_BUILDS.nlhe).toEqual({ players: ["2"], startingStreets: ["flop"] });
+    expect(PAGE_BUILDS.plo).toEqual({ players: ["2"], startingStreets: ["river"] });
+
+    // The day the system carries a PLO turn, this build still has a river form.
+    const ploTurn = { ...game("plo").startingStreets[0], id: "turn", label: "Turn" };
+    expect(forPage(ploTurn, pageBuilds("plo").startingStreets).restrictedBy).toEqual(["page"]);
+    expect(forPage(game("plo").startingStreets[0], pageBuilds("plo").startingStreets).enabled).toBe(true);
+
+    // A game with no form builds nothing - and a name borrowed from Object
+    // (a response can say anything) is not a game.
+    expect(pageBuilds("plo5")).toEqual({ players: [], startingStreets: [] });
+    expect(pageBuilds("constructor")).toEqual({ players: [], startingStreets: [] });
+  });
+
+  test("a game closed to this account is off for one reason, in the API's words", () => {
+    // What the API answers a non-admin while Solve:Plo:Enabled is off.
+    const reason = "Pot-Limit Omaha solves are not open to every account yet.";
+    const closed = structuredClone(capabilitiesFixture) as { games: Record<string, unknown>[] };
+    Object.assign(closed.games.find((g) => g.id === "plo")!, {
+      enabled: false,
+      restrictedBy: ["api"],
+      reasons: [{ layer: "api", reason }],
+      reason,
+    });
+    const plo = readCapabilities(closed).games.find((g) => g.id === "plo")!;
+    expect(plo.enabled).toBe(false);
+    // One layer, so nothing is "still to change": the sentence stands alone.
+    expect(whyDisabled(plo)).toBe(reason);
+    expect(readCapabilities(closed).games.find((g) => g.id === "nlhe")!.enabled).toBe(true);
   });
 
   test("the worker's own settings are printed, never invented", () => {
@@ -286,6 +338,158 @@ test.describe("the upload", () => {
   });
 });
 
+/* ───────────────────────────── a PLO river ─────────────────────────────── */
+
+test.describe("a Pot-Limit Omaha river", () => {
+  /** The spot the PLO upload fixture is: the form's defaults on a dry board. */
+  const PLO_BOARD = "Ah Kd 7c 4s 2d";
+  const PLO_LABEL = "BTN vs BB, river";
+  const draft = (extra: Partial<PloDraft> = {}): PloDraft => ({
+    ...defaultPloDraft(),
+    board: PLO_BOARD,
+    label: PLO_LABEL,
+    ...extra,
+  });
+
+  test("the default draft is one board away from a solve", () => {
+    expect(ploDraftBlocker(defaultPloDraft())).toBe("Pick the five board cards.");
+    expect(ploDraftBlocker(draft())).toBeNull();
+  });
+
+  test("the default spot is exactly the committed fixture the other layers read", () => {
+    const json = JSON.stringify(buildPloUpload(draft()).body, null, 1) + "\n";
+    if (process.env.WRITE_SOLVER_FIXTURE === "1") {
+      fs.writeFileSync(PLO_UPLOAD_FIXTURE, json);
+      return;
+    }
+    expect(json).toBe(fs.readFileSync(PLO_UPLOAD_FIXTURE, "utf8").replace(/\r\n/g, "\n"));
+  });
+
+  test("it is a standalone upload with no Pio text: the engine tree is the whole spot", () => {
+    const { body, engineTree } = buildPloUpload(draft());
+    expect(body.kind).toBe("standalone");
+    expect(body.label).toBe(PLO_LABEL);
+    // PioSOLVER has no Omaha.
+    expect(body.text).toBe("");
+    expect(body).toMatchObject({ folder: "", line: [], actingPos: "", alivePositions: [], isICM: false });
+    expect(body).not.toHaveProperty("solver");
+    expect(body.engineTree).toBe(engineTree);
+
+    expect(engineTree).toEqual({
+      schema: 1,
+      game: "plo",
+      board: PLO_BOARD,
+      pot: 2000,
+      chip_scale: 100,
+      players: [
+        { seat: "BB", stack: 8000, range: "*" },
+        { seat: "BTN", stack: 8000, range: "*" },
+      ],
+      bet_sizing: {
+        river: {
+          oop: { bets: [50, 100], raises: [100] },
+          ip: { bets: [50, 100], raises: [100] },
+          allin_threshold: 0.6,
+          // One raise after a bet. The engine counts the bet too.
+          max_raises: 2,
+        },
+      },
+      preflop_aggressor: "none",
+    });
+  });
+
+  test("raises are counted the way the form says them, and sent the way the engine counts", () => {
+    // The engine's max_raises includes the opening bet: its 1 is a bet nobody
+    // can raise. Sending the form's number as it stands would drop a raise.
+    expect(engineMaxRaises(0)).toBe(1);
+    expect(engineMaxRaises(1)).toBe(2);
+    expect(engineMaxRaises(3)).toBe(4);
+    expect(engineMaxRaises(99)).toBe(4);
+    expect(engineMaxRaises(-1)).toBe(1);
+    expect(buildPloUpload(draft({ maxRaises: 0 })).engineTree.bet_sizing.river.max_raises).toBe(1);
+  });
+
+  test("what was typed is what is sent: seats, ranges, money and sizes", () => {
+    const { engineTree } = buildPloUpload(
+      draft({
+        seats: { oop: "SB", ip: "CO" },
+        board: "ahKD7c 4s,2d",
+        pot: "12.5",
+        stack: "93.75",
+        oopRange: "  AA:xxyy, KK!AA:0.5 ",
+        ipRange: "AcAdQcQd,KsKc7d7h",
+        oop: { bet: "33, 75", raise: "" },
+        ip: { bet: "100", raise: "50 100" },
+        maxRaises: 3,
+      })
+    );
+    expect(engineTree.board).toBe(PLO_BOARD);
+    expect(engineTree.pot).toBe(1250);
+    expect(engineTree.players).toEqual([
+      { seat: "SB", stack: 9375, range: "AA:xxyy, KK!AA:0.5" },
+      { seat: "CO", stack: 9375, range: "AcAdQcQd,KsKc7d7h" },
+    ]);
+    // An empty raise box is a seat that never raises, not an error.
+    expect(engineTree.bet_sizing.river.oop).toEqual({ bets: [33, 75], raises: [] });
+    expect(engineTree.bet_sizing.river.ip).toEqual({ bets: [100], raises: [50, 100] });
+    expect(engineTree.bet_sizing.river.max_raises).toBe(4);
+  });
+
+  test("each thing in the way is named, in the order someone would fix it", () => {
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c 4s" }))).toBe("Pick the five board cards.");
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c 4s Ah" }))).toBe("Pick the five board cards.");
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c 4s 2d 9c" }))).toBe("Pick the five board cards.");
+    expect(ploDraftBlocker(draft({ oopRange: "  " }))).toBe("BB needs a range.");
+    expect(ploDraftBlocker(draft({ ipRange: "[KK-TT]" }))).toBe(
+      "BTN range has a character the PLO range syntax does not use."
+    );
+    expect(ploDraftBlocker(draft({ pot: "0" }))).toBe("The pot has to be more than zero.");
+    expect(ploDraftBlocker(draft({ pot: "abc" }))).toBe("The pot has to be more than zero.");
+    expect(ploDraftBlocker(draft({ stack: "" }))).toBe("The stacks have to be more than zero.");
+    expect(ploDraftBlocker(draft({ oop: { bet: "50 150", raise: "100" } }))).toMatch(/pot-limit allows no bigger bet/);
+    expect(ploDraftBlocker(draft({ ip: { bet: "50", raise: "a" } }))).toMatch(/percent of the pot/);
+    expect(ploDraftBlocker(draft({ ip: { bet: "", raise: "100" } }))).toBe("Each player needs at least one bet size.");
+
+    // The upload is the check that cannot be skipped.
+    expect(() => buildPloUpload(draft({ board: "" }))).toThrow(/five board cards/);
+    expect(() => buildPloUpload(draft({ seats: { oop: "BTN", ip: "BB" } }))).toThrow(/does not act before/);
+  });
+
+  test("sizes are percents of the pot up to 100; a range is held to the syntax's alphabet", () => {
+    expect(ploSizes("50 100")).toEqual([50, 100]);
+    expect(ploSizes("33.3,66")).toEqual([33.3, 66]);
+    expect(ploSizes("")).toEqual([]);
+    expect(ploSizes("0")).toBeNull();
+    expect(ploSizes("101")).toBeNull();
+    expect(ploSizes("a")).toBeNull();
+    expect(ploSizes("-5")).toBeNull();
+    expect(ploSizes("1 2 3 4 5 6 7 8")).toHaveLength(8);
+    expect(ploSizes("1 2 3 4 5 6 7 8 9")).toBeNull();
+
+    expect(ploRangeProblem("*")).toBeNull();
+    expect(ploRangeProblem("AA:xxyy, KK!AA:0.5, AhKhQdJd")).toBeNull();
+    expect(ploRangeProblem("$0g")).toMatch(/character/);
+    expect(ploRangeProblem("(AA,KK)")).toMatch(/character/);
+    expect(ploRangeProblem("A".repeat(PLO_MAX_RANGE_CHARS + 1))).toMatch(/too long/);
+    expect(ploBoardCards("ah kd7C")).toEqual(["Ah", "Kd", "7c"]);
+  });
+
+  test("a saved draft is read back field by field, and junk is a fresh one", () => {
+    const saved = draft({ seats: { oop: "SB", ip: "BTN" }, maxRaises: 2, oop: { bet: "75", raise: "" } });
+    expect(readPloDraft(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+
+    expect(readPloDraft(null)).toEqual(defaultPloDraft());
+    expect(readPloDraft("nope")).toEqual(defaultPloDraft());
+    // A draft from an older or stranger build: what is readable is kept.
+    const partial = readPloDraft({ board: PLO_BOARD, pot: 5, seats: { oop: "BTN", ip: "BB" }, maxRaises: 9, oop: { bet: "25" } });
+    expect(partial.board).toBe(PLO_BOARD);
+    expect(partial.pot).toBe("20");
+    expect(partial.seats).toEqual({ oop: "BB", ip: "BTN" });
+    expect(partial.maxRaises).toBe(1);
+    expect(partial.oop).toEqual({ bet: "25", raise: "100" });
+  });
+});
+
 /* ──────────────────────────────── job rows ──────────────────────────────── */
 
 test.describe("job rows", () => {
@@ -329,6 +533,35 @@ test.describe("job rows", () => {
     expect(jobSolutionUrl(job("Done"))).toBe(
       "/solutions?open=97BB_97BTN%7C101500_sa%3D0123456789abcdef_line%3DRoot_pos%3DBTN_icm%3D0%7CKs7d2c"
     );
+  });
+
+  test("a PLO job is read on /plo, once every decision is published", () => {
+    const plo = (status: string) =>
+      job(status, { id: "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f", game: "plo", board: "AhKd7c4s2d" });
+
+    // Nothing to open until it is Done: there is no flop-first stage to show.
+    expect(isViewable(plo("Extracting"))).toBe(false);
+    expect(isViewable(plo("Uploading"))).toBe(false);
+    expect(isViewable(plo("Done"))).toBe(true);
+    expect(isViewable(plo("Failed"))).toBe(false);
+    expect(isOpenJob(plo("Uploading"))).toBe(true);
+
+    // The solve's id on /plo is the job's.
+    expect(jobSolutionUrl(plo("Done"))).toBe("/plo?solve=3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f");
+    // A river has no turns to prepare.
+    expect(jobStageText(plo("Extracting"))).toBe("Reading the decisions");
+    expect(jobStageText(plo("Solving"))).toBe("Solving");
+
+    // How long: the API's measurement of PLO solves once it has one, and
+    // nothing before that - the fallback figure was measured on hold'em flops.
+    expect(gameSolveTimeHint("plo", "htsolver", null)).toBeNull();
+    expect(gameSolveTimeHint("plo", "htsolver", 45)).toBe("recent solves took about a minute");
+    expect(gameSolveTimeHint("nlhe", "htsolver", null)).toBe("usually 2-12 min");
+    expect(gameSolveTimeHint(undefined, "htsolver", 240)).toBe("recent solves took about 4 min");
+
+    // A row from an API older than PLO has no game, and is a hold'em board.
+    expect(jobSolutionUrl(job("Done", { id: "x" }))).toContain("/solutions?open=");
+    expect(jobStageText(job("Extracting", { game: "nlhe" }))).toBe("Preparing turns");
   });
 
   test("elapsed time is minutes and seconds from a start, or nothing", () => {

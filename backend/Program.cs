@@ -149,6 +149,12 @@ builder.Services.AddSingleton<PokerRangeAPI2.Services.EnginePlanner>();
 // No-op unless Engine:LocalArtifactsDir is configured; never set it on a
 // deployed instance.
 builder.Services.AddSingleton<PokerRangeAPI2.Services.EngineSpotLibrary>();
+// A Pot-Limit Omaha solve as the htsolver worker published it: the stored
+// `engine spot` documents api/plo serves on a deployed instance
+// (Services/PloSolveStore.cs).
+builder.Services.AddSingleton<PokerRangeAPI2.Services.IPloSolveStore,
+    PokerRangeAPI2.Services.AdlsPloSolveStore>();
+builder.Services.AddSingleton<PokerRangeAPI2.Services.PloSolveLibrary>();
 
 // === EF Core: AppDbContext ===
 builder.Services.AddDbContext<AppDbContext>(options =>

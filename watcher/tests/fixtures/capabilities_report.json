@@ -190,9 +190,10 @@
   ],
   "games": {
    "allowed": [
-    "nlhe"
+    "nlhe",
+    "plo"
    ],
-   "reason": "This queue's worker builds and publishes No-Limit Hold'em trees only."
+   "reason": "This queue's worker builds and publishes No-Limit Hold'em and Pot-Limit Omaha trees only."
   },
   "players": {
    "allowed": [
@@ -205,6 +206,22 @@
     "flop"
    ],
    "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+  },
+  "per_game": {
+   "plo": {
+    "players": {
+     "allowed": [
+      2
+     ],
+     "reason": "A Pot-Limit Omaha solve is published as per-decision documents for two seats, so this queue carries heads-up trees only."
+    },
+    "starting_streets": {
+     "allowed": [
+      "river"
+     ],
+     "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved, which it can do for a river; it has no way to deal a turn or a river card on demand yet."
+    }
+   }
   },
   "solve": {
    "target_exploitable_pct": 0.2,

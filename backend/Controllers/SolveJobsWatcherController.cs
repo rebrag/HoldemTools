@@ -86,6 +86,7 @@ namespace PokerRangeAPI2.Controllers
                 priority = job.Priority,
                 createdAtUtc = job.CreatedAtUtc,
                 solver = job.Solver,
+                game = job.Game,
             });
         }
 
@@ -203,6 +204,10 @@ namespace PokerRangeAPI2.Controllers
             if (req.IndexEntry is not { } raw || raw.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 return null;
             if (job.Solver != SolveJobSolver.HtSolver)
+                return null;
+            // A Pot-Limit Omaha job is read on /plo from its own documents; it
+            // has no board in the /solutions library, whatever a report says.
+            if (job.Game != SolveJobGame.Nlhe)
                 return null;
             if (raw.ValueKind != JsonValueKind.Object)
                 return BadRequest("indexEntry must be an object.");

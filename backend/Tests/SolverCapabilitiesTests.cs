@@ -48,6 +48,8 @@ namespace HoldemToolsAPI.Tests
                 }.ToJsonString(),
                 Now.AddSeconds(-ageSeconds));
 
+        // As a caller the upload would take a Pot-Limit Omaha tree from: an
+        // admin, or anyone once Solve:Plo:Enabled is on.
         private static SolverCapabilities.Response Build(params SolverCapabilities.WorkerRow[] rows) =>
             SolverCapabilities.Build(rows, Now, 300, SolveJobSolver.HtSolver);
 
@@ -63,7 +65,7 @@ namespace HoldemToolsAPI.Tests
         // ------------------------------------------------------ today's answer
 
         [Fact]
-        public void Today_HeadsUpFlopHoldem_IsTheOnlyThingOnOffer()
+        public void Today_HoldemIsAHeadsUpFlop()
         {
             var r = Build(Row(Report()));
 
@@ -98,7 +100,7 @@ namespace HoldemToolsAPI.Tests
             Assert.False(three.Enabled);
             Assert.Equal(new[] { "worker", "api" }, three.RestrictedBy);
             Assert.Contains("OOP / IP", three.Reason);                       // the worker's own words
-            Assert.Equal(EngineTreeValidator.Limits.All.PlayersReason, three.Reasons[1].Reason);
+            Assert.Equal(EngineTreeValidator.Limits.Nlhe.PlayersReason, three.Reasons[1].Reason);
 
             // ...while four needs a core this queue does not run at all.
             var four = Seats(r, "nlhe", 4);
@@ -114,28 +116,28 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void Plo_IsListedAndBlockedByTheWorkerAndTheUpload_AndTheToyGamesAreNotListed()
+        public void Today_PloIsAHeadsUpRiver_AndTheToyGamesAreNotListed()
         {
             var r = Build(Row(Report()));
 
-            // The engine solves a heads-up PLO river, so it is no longer one
-            // of the layers ruling the game out. The pipeline and the upload
-            // still are.
+            // Every layer carries it: the engine solves it, the worker
+            // publishes it and the upload takes it.
             var plo = Game(r, "plo");
             Assert.Equal("Pot-Limit Omaha", plo.Label);
-            Assert.False(plo.Enabled);
-            Assert.Equal(new[] { "worker", "api" }, plo.RestrictedBy);
-            Assert.Contains("No-Limit Hold'em", plo.Reason);                 // the worker's own words
+            Assert.True(plo.Enabled);
+            Assert.Empty(plo.RestrictedBy);
 
-            // Heads-up is fine in every layer; the sampled core's empty seat
-            // list adds no count of its own.
+            // Heads-up only; the sampled core's empty seat list adds no count
+            // of its own.
             Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
             Assert.True(Seats(r, "plo", 2).Enabled);
 
-            // And the one street the engine starts a PLO tree on is one this
-            // queue does not start on.
+            // A river only, and that is the game's own limit: the river is
+            // exactly what a hold'em tree still may not start on.
             Assert.Equal(new[] { "river" }, plo.StartingStreets.Select(s => s.Id));
-            Assert.Equal(new[] { "worker", "api" }, Street(r, "plo", "river").RestrictedBy);
+            Assert.True(Street(r, "plo", "river").Enabled);
+            Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "river").RestrictedBy);
+            Assert.True(Street(r, "nlhe", "flop").Enabled);
 
             // The engine also reports kuhn, leduc and the jam/fold preflop
             // game. None is a postflop tree, so none is an option here.
@@ -143,7 +145,28 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void AnEngineBuildFromBeforePlo_IsNamedAsALayerThatRulesItOut()
+        public void PloClosedToThisCaller_IsTheApisLayer_AndNothingElseChanges()
+        {
+            var open = Build(Row(Report()));
+            var closed = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver, PloSolves.OffReason);
+
+            var plo = Game(closed, "plo");
+            Assert.False(plo.Enabled);
+            Assert.Equal(new[] { "api" }, plo.RestrictedBy);
+            Assert.Equal(PloSolves.OffReason, plo.Reason);
+            // The game is closed; what it would be once open is still drawn.
+            Assert.True(Seats(closed, "plo", 2).Enabled);
+            Assert.True(Street(closed, "plo", "river").Enabled);
+
+            var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            Assert.Equal(
+                JsonSerializer.Serialize(Game(open, "nlhe"), options),
+                JsonSerializer.Serialize(Game(closed, "nlhe"), options));
+        }
+
+        [Fact]
+        public void AnEngineBuildFromBeforePlo_IsNamedAsTheLayerThatRulesItOut()
         {
             var report = Report();
             report["engine"]!["games"]!.AsObject().Remove("plo");
@@ -151,9 +174,43 @@ namespace HoldemToolsAPI.Tests
 
             var plo = Game(r, "plo");
             Assert.False(plo.Enabled);
-            Assert.Equal(new[] { "engine", "worker", "api" }, plo.RestrictedBy);
+            Assert.Equal(new[] { "engine" }, plo.RestrictedBy);
             Assert.Contains("has no Pot-Limit Omaha game", plo.Reason);
-            Assert.Empty(plo.Players);
+            // The worker and the upload still name what they would carry.
+            Assert.Equal(new[] { "engine" }, Seats(r, "plo", 2).RestrictedBy);
+            Assert.Equal(new[] { "engine" }, Street(r, "plo", "river").RestrictedBy);
+        }
+
+        [Fact]
+        public void AWorkerFromBeforePlo_IsNamedAsTheLayerThatRulesItOut()
+        {
+            // The report an htsolver worker sent before it carried the game:
+            // hold'em only, and no per-game limits at all.
+            var report = Report();
+            var pipeline = report["pipeline"]!.AsObject();
+            pipeline["games"] = new JsonObject
+            {
+                ["allowed"] = new JsonArray("nlhe"),
+                ["reason"] = "This queue's worker builds and publishes No-Limit Hold'em trees only.",
+            };
+            pipeline.Remove("per_game");
+            var r = Build(Row(report));
+
+            var plo = Game(r, "plo");
+            Assert.False(plo.Enabled);
+            Assert.Equal(new[] { "worker" }, plo.RestrictedBy);
+            Assert.Contains("No-Limit Hold'em trees only", plo.Reason);     // the worker's own words
+            // Its one table of limits stands for every game, so it starts no
+            // tree on the river.
+            Assert.Equal(new[] { "worker" }, Street(r, "plo", "river").RestrictedBy);
+            // Hold'em is untouched by any of it.
+            Assert.True(Game(r, "nlhe").Enabled);
+            Assert.True(Street(r, "nlhe", "flop").Enabled);
+
+            // One such worker beside an updated one still rules it out: either
+            // may claim the job.
+            var mixed = Build(Row(report, "old-box"), Row(Report(), "new-box"));
+            Assert.Equal(new[] { "worker" }, Game(mixed, "plo").RestrictedBy);
         }
 
         // ----------------------------------------- the response, as the page gets it
@@ -196,27 +253,29 @@ namespace HoldemToolsAPI.Tests
         // ------------------------------------- what still blocks it, tomorrow
 
         [Fact]
-        public void WhenTheEngineGainsPlo_ThePageIsToldWhatStillBlocksIt()
+        public void WhenTheEngineGainsAPloTurn_ThePageIsToldWhatStillBlocksIt()
         {
             var report = Report();
             report["engine"]!["games"]!["plo"] = JsonNode.Parse(
-                """{"cores":{"vectorized":{"seats":[2]},"sampled":{"seats":[2,3]}},"starting_streets":["flop","turn"],"tree_options":{}}""");
+                """{"cores":{"vectorized":{"seats":[2]},"sampled":{"seats":[2,3]}},"starting_streets":["turn","river"],"tree_options":{}}""");
 
             var afterEngine = Build(Row(report));
-            Assert.Equal(new[] { "worker", "api" }, Game(afterEngine, "plo").RestrictedBy);
-            // A seat count answers for seat counts alone: heads-up is fine in
-            // every layer, and it is the GAME that is still ruled out.
-            Assert.True(Seats(afterEngine, "plo", 2).Enabled);
+            Assert.True(Game(afterEngine, "plo").Enabled);
+            Assert.True(Street(afterEngine, "plo", "river").Enabled);
+            // The engine starts on the turn now; the worker's and the upload's
+            // own PLO limits are what still say river.
+            Assert.Equal(new[] { "turn", "river" }, Game(afterEngine, "plo").StartingStreets.Select(s => s.Id));
+            var turn = Street(afterEngine, "plo", "turn");
+            Assert.Equal(new[] { "worker", "api" }, turn.RestrictedBy);
+            Assert.Contains("deal a turn or a river card", turn.Reason);    // the worker's PLO sentence, not hold'em's
+            Assert.Equal(EngineTreeValidator.Limits.Plo.BoardReason, turn.Reasons[1].Reason);
+            // Three seats only on a core this queue does not run.
             Assert.Equal(new[] { "engine", "worker", "api" }, Seats(afterEngine, "plo", 3).RestrictedBy);
-            Assert.True(Street(afterEngine, "plo", "flop").Enabled);
-            Assert.Equal(new[] { "worker", "api" }, Street(afterEngine, "plo", "turn").RestrictedBy);
 
-            // Then the pipeline learns to carry it: only the upload is left.
-            report["pipeline"]!["games"]!["allowed"] = new JsonArray("nlhe", "plo");
+            // Then the pipeline learns to deal a river: only the upload is left.
+            report["pipeline"]!["per_game"]!["plo"]!["starting_streets"]!["allowed"] = new JsonArray("turn", "river");
             var afterWorker = Build(Row(report));
-            Assert.Equal(new[] { "api" }, Game(afterWorker, "plo").RestrictedBy);
-            Assert.Equal(EngineTreeValidator.Limits.All.GameReason, Game(afterWorker, "plo").Reason);
-            Assert.False(Game(afterWorker, "plo").Enabled);
+            Assert.Equal(new[] { "api" }, Street(afterWorker, "plo", "turn").RestrictedBy);
         }
 
         [Fact]
@@ -247,6 +306,7 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal("shortdeck", shortdeck.Label);
             Assert.False(shortdeck.Enabled);
             Assert.Equal(new[] { "worker", "api" }, shortdeck.RestrictedBy);
+            Assert.Equal(EngineTreeValidator.Limits.GameReason, shortdeck.Reasons[1].Reason);
             Assert.Equal(new[] { "flop", "bomb_pot" }, shortdeck.StartingStreets.Select(s => s.Id));
             // A street nobody has heard of is drawn, disabled, under its id.
             var bombPot = shortdeck.StartingStreets.Single(s => s.Id == "bomb_pot");
@@ -350,7 +410,9 @@ namespace HoldemToolsAPI.Tests
             Assert.True(Game(r, "nlhe").Enabled);
             Assert.True(Seats(r, "nlhe", 2).Enabled);
             Assert.True(Street(r, "nlhe", "flop").Enabled);
+            // PioSOLVER has no Omaha, whoever asks.
             Assert.Equal(new[] { "api" }, Game(r, "plo").RestrictedBy);
+            Assert.Equal(PloSolves.SolverReason, Game(r, "plo").Reason);
         }
 
         // ------------------------------------------- the API's own layer
@@ -358,21 +420,22 @@ namespace HoldemToolsAPI.Tests
         [Fact]
         public void TheApisLimits_AreTheOnesItsValidatorEnforces()
         {
-            var limits = EngineTreeValidator.Limits.All;
+            JsonObject? Validate(JsonObject t, string? board) => EngineTreeValidator.Validate(
+                JsonDocument.Parse(t.ToJsonString()).RootElement, board, 100, out _);
+
+            var limits = EngineTreeValidator.Limits.Nlhe;
             var tree = EngineTreeValidatorTests.ValidTree();
             Assert.Equal(limits.Game, tree["game"]!.GetValue<string>());
             Assert.Equal(limits.Players, tree["players"]!.AsArray().Count);
             Assert.Equal(limits.BoardCards, tree["board"]!.GetValue<string>().Split(' ').Length);
 
-            JsonObject? Validate(JsonObject t, string board) => EngineTreeValidator.Validate(
-                JsonDocument.Parse(t.ToJsonString()).RootElement, board, 100, out _);
-
             var board = string.Concat(tree["board"]!.GetValue<string>().Split(' '));
             Assert.NotNull(Validate(tree, board));
 
-            var plo = EngineTreeValidatorTests.ValidTree();
-            plo["game"] = "plo";
-            Assert.Null(Validate(plo, board));
+            var unknown = EngineTreeValidatorTests.ValidTree();
+            unknown["game"] = "plo5";
+            Assert.Null(Validate(unknown, board));
+            Assert.Null(EngineTreeValidator.Limits.For("plo5"));
 
             var three = EngineTreeValidatorTests.ValidTree();
             three["players"]!.AsArray().Add(three["players"]![0]!.DeepClone());
@@ -381,6 +444,22 @@ namespace HoldemToolsAPI.Tests
             var turn = EngineTreeValidatorTests.ValidTree();
             turn["board"] = tree["board"]!.GetValue<string>() + " 2c";
             Assert.Null(Validate(turn, board + "2c"));
+
+            // The same three limits for the other game it accepts.
+            var ploLimits = EngineTreeValidator.Limits.Plo;
+            var plo = EngineTreeValidatorTests.ValidPloTree();
+            Assert.Equal(ploLimits.Game, plo["game"]!.GetValue<string>());
+            Assert.Equal(ploLimits.Players, plo["players"]!.AsArray().Count);
+            Assert.Equal(ploLimits.BoardCards, plo["board"]!.GetValue<string>().Split(' ').Length);
+            Assert.Equal("river", ploLimits.StartingStreet);
+            Assert.NotNull(Validate(plo, null));
+
+            var ploThree = EngineTreeValidatorTests.ValidPloTree();
+            ploThree["players"]!.AsArray().Add(ploThree["players"]![0]!.DeepClone());
+            Assert.Null(Validate(ploThree, null));
+            Assert.Null(Validate(EngineTreeValidatorTests.ValidPloTree("Ah Kd 7c 4s"), null));
+
+            Assert.Equal(new[] { "nlhe", "plo" }, EngineTreeValidator.Limits.Games.Select(g => g.Game));
         }
 
         // ------------------------------------------------------- controller
@@ -389,10 +468,15 @@ namespace HoldemToolsAPI.Tests
             new(new DbContextOptionsBuilder<AppDbContext>()
                 .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString()).Options);
 
-        private static SolverController Controller(AppDbContext db, Dictionary<string, string?>? config = null)
+        private const string AdminEmail = "admin@example.com";
+
+        private static SolverController Controller(
+            AppDbContext db, Dictionary<string, string?>? config = null, bool admin = false)
         {
             var claims = new List<Claim> { new("user_id", "user-1"), new("sub", "user-1") };
-            return new SolverController(db, new ConfigurationBuilder().AddInMemoryCollection(config ?? new()).Build())
+            if (admin) claims.Add(new Claim("email", AdminEmail));
+            config = new Dictionary<string, string?>(config ?? new()) { ["Admin:Emails:0"] = AdminEmail };
+            return new SolverController(db, new ConfigurationBuilder().AddInMemoryCollection(config).Build())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -478,6 +562,33 @@ namespace HoldemToolsAPI.Tests
             old.Engine = null;
             Assert.IsType<OkObjectResult>(await c.Report(old));
             Assert.False((await Get(c)).Available);
+        }
+
+        [Fact]
+        public async Task Plo_IsOpenToAdmins_AndToEveryoneOnceTheSwitchIsOn()
+        {
+            using var db = NewDb();
+            await Controller(db).Report(Body(Report()));
+            static SolverCapabilities.GameOption Plo(SolverCapabilities.Response r) => r.Games.Single(g => g.Id == "plo");
+
+            // Off unless set: drawn, switched off, and the API is the layer.
+            var closed = Plo(await Get(Controller(db)));
+            Assert.False(closed.Enabled);
+            Assert.Equal(new[] { "api" }, closed.RestrictedBy);
+            Assert.Equal(PloSolves.OffReason, closed.Reason);
+
+            Assert.True(Plo(await Get(Controller(db, admin: true))).Enabled);
+            Assert.True(Plo(await Get(Controller(db, new() { [PloSolves.EnabledKey] = "true" }))).Enabled);
+            Assert.False(Plo(await Get(Controller(db, new() { [PloSolves.EnabledKey] = "nonsense" }))).Enabled);
+
+            // Standalone solves rolled back to PioSOLVER: nobody, admin or not.
+            var pio = Plo(await Get(Controller(db, new()
+            {
+                [SolverCapabilities.StandaloneSolverKey] = "pio",
+                [PloSolves.EnabledKey] = "true",
+            }, admin: true)));
+            Assert.False(pio.Enabled);
+            Assert.Equal(PloSolves.SolverReason, pio.Reason);
         }
 
         [Fact]

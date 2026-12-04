@@ -47,6 +47,14 @@ namespace PokerRangeAPI2.Models
         // only ever sent to its owner.
         public string? Label { get; set; }
 
+        // The game the tree is of (SolveJobGame). It decides what a finished
+        // job IS: a hold'em job is a board in the /solutions library, at the
+        // coordinates below; a Pot-Limit Omaha job is a set of per-decision
+        // documents under plosolutions/{Id}/, read on /plo and listed from
+        // this row. A row written by an API build from before the column
+        // carries its default, No-Limit Hold'em, which is what every such row was.
+        public string Game { get; set; } = SolveJobGame.Nlhe;
+
         // The recorded hand this solve came from, when it came from one. Set
         // only after the uploader is confirmed to own that hand, so it is safe
         // to hand back to the library as a replay link. Null for solver-page
@@ -124,6 +132,12 @@ namespace PokerRangeAPI2.Models
                 if (string.Equals(v, kind, StringComparison.OrdinalIgnoreCase)) return kind;
             return null;
         }
+    }
+
+    public static class SolveJobGame
+    {
+        public const string Nlhe = "nlhe";
+        public const string Plo = "plo";
     }
 
     public static class SolveJobSolver

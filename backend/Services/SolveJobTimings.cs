@@ -36,8 +36,13 @@ namespace PokerRangeAPI2.Services
         /// and upload, not time spent queued behind others. The median rather
         /// than the mean, so one deep-stacked outlier does not move the promise.
         /// DB-only, so tests drive it directly.
+        ///
+        /// The game is part of the population too: a full-range Pot-Limit
+        /// Omaha river is hundreds of thousands of hands a seat and no kin to
+        /// a hold'em flop, so neither's history says anything about the other.
         /// </summary>
-        public static async Task<int?> TypicalSecondsAsync(AppDbContext db, string solver, string kind)
+        public static async Task<int?> TypicalSecondsAsync(
+            AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe)
         {
             // A row from an API build that predates the Kind column says 'sim'
             // whatever it was; seat metadata is what told a recorded hand from
@@ -45,6 +50,7 @@ namespace PokerRangeAPI2.Services
             var wantsSeatMeta = kind != SolveJobKind.Sim;
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
+                            j.Game == game &&
                             (j.Kind == kind ||
                              (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&
                             j.HasSeatMeta == wantsSeatMeta &&

@@ -23,6 +23,12 @@ Per job (one solve slot):
 The worker never writes piosolutions-index.json (the Pio watcher's): the API
 owns enginesolutions-index.json and upserts whatever entry a report carries.
 
+A Pot-Limit Omaha job (engine tree `game: "plo"`, a river) takes the same
+claim and the same stages and publishes something else: no bundles, no
+manifest, no index entry and no kept artifact, but `engine spot`'s documents
+for every decision of the tree, under plosolutions/{job id}/ (plo_spots.py).
+The API serves those to the job's owner on /plo.
+
 Node requests (rivers): a thread drains the `HT_NODEREQ_QUEUE_NAME` queue. A
 held artifact is dumped for the one street; an evicted one is re-solved first,
 PINNED to the recorded iteration count (the solve is deterministic at a fixed
@@ -101,6 +107,7 @@ from ht_bundles import (  # noqa: E402
     extract_from_dump,
     parse_gametree_blob,
 )
+import plo_spots  # noqa: E402
 from publish import BoardPublisher  # noqa: E402
 
 BASE_PREFIX = "gametrees"
@@ -125,8 +132,9 @@ PIPELINE_LIMITS: Dict[str, Any] = {
     # which is the vectorized one); tests/test_solve_config.py pins the two.
     "cores": ["vectorized"],
     "games": {
-        "allowed": ["nlhe"],
-        "reason": "This queue's worker builds and publishes No-Limit Hold'em trees only.",
+        "allowed": ["nlhe", "plo"],
+        "reason": "This queue's worker builds and publishes No-Limit Hold'em and "
+                  "Pot-Limit Omaha trees only.",
     },
     "players": {
         "allowed": [2],
@@ -138,8 +146,36 @@ PIPELINE_LIMITS: Dict[str, Any] = {
         "reason": "The worker publishes a flop with its turns and serves rivers on demand, "
                   "so a tree has to start on the flop.",
     },
+    # A game whose limits differ from the two above states its own here, and
+    # `limits_for` reads them. The two above stay No-Limit Hold'em's so that an
+    # API from before this key (which ignores it) keeps reading what it read.
+    "per_game": {
+        "plo": {
+            "players": {
+                "allowed": [2],
+                "reason": "A Pot-Limit Omaha solve is published as per-decision documents "
+                          "for two seats, so this queue carries heads-up trees only.",
+            },
+            "starting_streets": {
+                "allowed": ["river"],
+                "reason": "The worker publishes every decision of a Pot-Limit Omaha tree "
+                          "when it is solved, which it can do for a river; it has no way "
+                          "to deal a turn or a river card on demand yet.",
+            },
+        },
+    },
 }
 _STREET_OF_BOARD_CARDS = {3: "flop", 4: "turn", 5: "river"}
+PLO = "plo"
+# Games the engine has no suit isomorphism for: it refuses the key set true.
+_NO_ISOMORPHISM = frozenset({PLO})
+
+
+def limits_for(game: str) -> Dict[str, Any]:
+    """One game's seat-count and starting-street limits: its own entry under
+    `per_game` where it has one, the table's top level otherwise."""
+    own = PIPELINE_LIMITS["per_game"].get(game) or {}
+    return {key: own.get(key) or PIPELINE_LIMITS[key] for key in ("players", "starting_streets")}
 
 
 def log(msg: str) -> None:
@@ -270,7 +306,10 @@ def compose_solve_config(
     """
     cfg = copy.deepcopy(engine_tree)
     cfg["algorithm"] = {"update": "dcfr", "recalc": {"enabled": True}}
-    cfg["isomorphism"] = True
+    if (cfg.get("game") or "nlhe") in _NO_ISOMORPHISM:
+        cfg.pop("isomorphism", None)
+    else:
+        cfg["isomorphism"] = True
     cfg["qre"] = {"mode": "nash"}
     budget: Dict[str, Any] = {
         "iterations": settings.max_iterations,
@@ -382,15 +421,16 @@ def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
     game = engine_tree.get("game") or "nlhe"
     if game not in PIPELINE_LIMITS["games"]["allowed"]:
         return f"game {game!r}: {PIPELINE_LIMITS['games']['reason']}"
+    limits = limits_for(game)
     players = engine_tree.get("players")
     seats = len(players) if isinstance(players, list) else 0
-    if seats not in PIPELINE_LIMITS["players"]["allowed"]:
-        return f"{seats} players: {PIPELINE_LIMITS['players']['reason']}"
+    if seats not in limits["players"]["allowed"]:
+        return f"{seats} players: {limits['players']['reason']}"
     cards = len(str(engine_tree.get("board") or "").split())
     street = _STREET_OF_BOARD_CARDS.get(cards)
-    if street not in PIPELINE_LIMITS["starting_streets"]["allowed"]:
+    if street not in limits["starting_streets"]["allowed"]:
         return (f"board {engine_tree.get('board')!r} ({cards} cards): "
-                f"{PIPELINE_LIMITS['starting_streets']['reason']}")
+                f"{limits['starting_streets']['reason']}")
     return None
 
 
@@ -461,23 +501,79 @@ class ProgressReporter:
 # Engine CLI
 # =========================
 class EngineCli:
-    """engine.exe behind the three calls the worker makes."""
+    """engine.exe behind the calls the worker makes."""
 
     def __init__(self, exe: str) -> None:
         self.exe = exe
 
     def dry_run(self, config_path: str) -> Tuple[bool, str]:
+        ok, message, _ = self.dry_run_report(config_path)
+        return ok, message
+
+    def dry_run_report(self, config_path: str) -> Tuple[bool, str, str]:
+        """`dry_run`, plus everything the engine printed (the tree's size
+        is in there, which a PLO job is held to before it is solved)."""
         import subprocess
 
         try:
             proc = subprocess.run([self.exe, "dry-run", config_path],
                                   capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:
-            return False, f"engine dry-run did not run: {e}"
+            return False, f"engine dry-run did not run: {e}", ""
         text = (proc.stderr or "") + "\n" + (proc.stdout or "")
         if proc.returncode != 0:
-            return False, engine_error_line(text) or f"exit {proc.returncode}"
-        return True, engine_error_line(text)
+            return False, engine_error_line(text) or f"exit {proc.returncode}", text
+        return True, engine_error_line(text), text
+
+    def artifact_metadata(self, artifact: str) -> Dict[str, Any]:
+        """The artifact's own metadata (`dump-json --meta-only`)."""
+        import subprocess
+
+        try:
+            proc = subprocess.run([self.exe, "dump-json", artifact, "--meta-only"],
+                                  capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise JobFailed(f"the solved artifact's metadata could not be read: {e}")
+        if proc.returncode != 0:
+            raise JobFailed("the solved artifact's metadata could not be read: "
+                            f"{engine_error_line((proc.stderr or '') + (proc.stdout or '')) or proc.returncode}")
+        try:
+            doc = json.loads(proc.stdout)
+        except ValueError as e:
+            raise JobFailed(f"the solved artifact's metadata is not JSON: {e}")
+        if isinstance(doc, dict) and isinstance(doc.get("metadata"), dict):
+            doc = doc["metadata"]
+        if not isinstance(doc, dict):
+            raise JobFailed("the solved artifact's metadata is not an object")
+        return doc
+
+    def spot(self, artifact: str, response: str, *, river_actions: str = "",
+             limit: Optional[int] = None, weight_from: Optional[float] = None) -> bytes:
+        """`engine spot`: one decision of a solved artifact, as the bytes
+        the engine printed. They are published as they are (plo_spots.py), so
+        nothing here decodes them."""
+        import subprocess
+
+        argv = [self.exe, "spot", artifact, "--response", response, "--compact"]
+        if river_actions:
+            argv += ["--river-actions", river_actions]
+        if limit is not None:
+            argv += ["--limit", str(int(limit))]
+        if weight_from is not None:
+            argv += ["--weight-from", repr(float(weight_from))]
+        try:
+            proc = subprocess.run(argv, capture_output=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise JobFailed(f"engine spot did not run: {e}")
+        if proc.returncode == 2:
+            raise JobFailed("this worker's engine build has no `spot` command, so it cannot "
+                            "publish a Pot-Limit Omaha solve; the engine needs updating")
+        if proc.returncode != 0:
+            text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
+                   (proc.stdout or b"").decode("utf-8", "replace")
+            raise JobFailed(f"engine spot failed on {river_actions or 'the root'} "
+                            f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
+        return proc.stdout
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
         """`engine capabilities` as a dict, or None when this build cannot say
@@ -748,7 +844,7 @@ class Worker:
         log(f"  -> job {job_id} done: {result['stacks']}/{result['node_name']}/{result['board']}")
 
     def _solve_and_publish(self, job_id: str, blob_path: str, run_dir: str,
-                           slot: int) -> Tuple[Dict[str, str], Dict[str, Any]]:
+                           slot: int) -> Tuple[Dict[str, str], Optional[Dict[str, Any]]]:
         raw = download_text(self.fs, blob_path)
         if raw is None:
             raise JobFailed(f"could not download gametree blob {blob_path}")
@@ -767,6 +863,9 @@ class Worker:
         board = board_from_tree(tree)
         stacks, node_name, _ = parse_gametree_path(blob_path, BASE_PREFIX)
         stacks, node_name = stacks or "nostacks", node_name or "nonode"
+        if tree.get("game") == PLO:
+            self._solve_and_publish_plo(job_id, tree, run_dir, slot)
+            return {"stacks": stacks, "node_name": node_name, "board": board}, None
         key = self.registry.key(stacks, node_name, board)
         artifact = self.registry.path_for(stacks, node_name, board)
 
@@ -830,6 +929,86 @@ class Worker:
                 log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
                     "its rivers will re-solve on demand")
         return {"stacks": publisher.stacks, "node_name": publisher.node_name, "board": board}, entry
+
+    def _solve_and_publish_plo(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int) -> None:
+        """A Pot-Limit Omaha river: solve it, then publish `engine spot`'s
+        documents for every decision (plo_spots.py). Nothing is kept here
+        afterwards - the documents are the whole published solve, so the
+        artifact lives and dies in the job's run directory - and nothing is
+        indexed: the solve is listed for its owner from the job row."""
+        artifact = os.path.join(run_dir, "solve.hta")
+        config = compose_solve_config(
+            tree, artifact_path=artifact, settings=self.settings,
+            threads=self.settings.threads_for_slot(slot),
+            stop_file=os.path.join(run_dir, "STOP"),
+        )
+        config_path = self._write_config(run_dir, config)
+        ok, message, printed = self.engine.dry_run_report(config_path)
+        if not ok:
+            raise JobFailed(f"the engine refused this tree: {message}")
+        decisions = plo_spots.decisions_in_dry_run(printed)
+        if decisions is not None and decisions > plo_spots.MAX_DECISIONS:
+            raise JobFailed(
+                f"the tree has {decisions} decisions, and this worker publishes at most "
+                f"{plo_spots.MAX_DECISIONS} for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
+
+        self.api.report(job_id, status="Solving")
+        with self.api.Heartbeat(job_id):
+            t0 = time.perf_counter()
+            self._solve(config_path, artifact, slot, timeout=self.settings.solve_timeout_secs,
+                        on_line=ProgressReporter(
+                            self.api, job_id, target_pct=self.settings.accuracy_pot_pct))
+            log(f"  solved in {time.perf_counter() - t0:.1f}s")
+
+            self.api.report(job_id, status="Extracting")
+            metadata = self.engine.artifact_metadata(artifact)
+            if metadata.get("game") != PLO:
+                raise JobFailed(f"the solved artifact is a {metadata.get('game')!r} one, not Pot-Limit Omaha")
+            shortfall = convergence_shortfall(metadata)
+            if shortfall:
+                log(f"  not converged: {shortfall}; publishing it marked as such")
+            t0 = time.perf_counter()
+            try:
+                spots = plo_spots.walk(
+                    lambda response, line, limit, weight: self.engine.spot(
+                        artifact, response, river_actions=line, limit=limit, weight_from=weight),
+                    workers=min(4, max(1, self.settings.upload_workers)))
+            except plo_spots.SpotWalkError as e:
+                raise JobFailed(str(e))
+            expected = metadata.get("decision_node_count")
+            if isinstance(expected, int) and not isinstance(expected, bool) and expected != len(spots):
+                raise JobFailed(
+                    f"the walk reached {len(spots)} decisions and the artifact holds {expected}, "
+                    "so some of the tree would have no document; nothing was published")
+            log(f"  read {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
+
+            self.api.report(job_id, status="Uploading")
+            uploads = [(plo_spots.spot_path(job_id, line, name), plo_spots.pack(document))
+                       for line, docs in spots.items() for name, document in docs.items()]
+
+            def put(item: Tuple[str, bytes]) -> Optional[str]:
+                path, data = item
+                try:
+                    self.fs.get_file_client(path).upload_data(data, overwrite=True)
+                    return None
+                except Exception as e:  # noqa: BLE001
+                    return f"{path}: {e}"
+
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=max(1, self.settings.upload_workers)) as pool:
+                failed = [err for err in pool.map(put, uploads) if err]
+            if failed:
+                raise JobFailed(f"could not upload {len(failed)} of {len(uploads)} documents ({failed[0]})")
+            # Last: it is what the API lists the solve from.
+            record = plo_spots.solve_record(
+                metadata=metadata, lines=list(spots), config=recorded_config(config),
+                watcher_id=self.settings.watcher_id,
+                solved_utc=datetime.now(timezone.utc).isoformat())
+            if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
+                raise JobFailed("could not upload solve.json (the solve would not be listed)")
+            log(f"  published {len(uploads)} document(s), {sum(len(d) for _, d in uploads)} bytes gzipped, "
+                f"under {plo_spots.solve_base(job_id)}")
 
     def slot_loop(self, slot: int) -> None:
         log(f"slot {slot} up (threads {self.settings.threads_for_slot(slot) or 'auto'}, "
@@ -1216,9 +1395,10 @@ def main() -> int:
         engine = caps.get("engine") or {}
         log(f"engine capabilities: {engine.get('version')} build {engine.get('build')}, "
             f"games {', '.join(sorted((caps.get('games') or {}).keys())) or 'none'}; "
-            f"this pipeline carries {PIPELINE_LIMITS['games']['allowed']} at "
-            f"{PIPELINE_LIMITS['players']['allowed']} players from the "
-            f"{PIPELINE_LIMITS['starting_streets']['allowed']}")
+            "this pipeline carries " + "; ".join(
+                f"{game} at {limits_for(game)['players']['allowed']} players from the "
+                f"{limits_for(game)['starting_streets']['allowed']}"
+                for game in PIPELINE_LIMITS["games"]["allowed"]))
     return worker.run()
 
 

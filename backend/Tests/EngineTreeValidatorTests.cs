@@ -46,6 +46,31 @@ namespace HoldemToolsAPI.Tests
             ["preflop_aggressor"] = "none",
         };
 
+        /// <summary>A Pot-Limit Omaha river, as /solver sends one: five board
+        /// cards, ranges in the engine's PLO syntax, and river sizing alone.</summary>
+        public static JsonObject ValidPloTree(string board = "Ah Kd 7c 4s 2d", int stack = 8000) => new()
+        {
+            ["schema"] = 1,
+            ["game"] = "plo",
+            ["board"] = board,
+            ["pot"] = 2000,
+            ["chip_scale"] = 100,
+            ["players"] = new JsonArray(
+                new JsonObject { ["seat"] = "BB", ["stack"] = stack, ["range"] = "AA:xxyy, KK!AA:0.5, *:0.25" },
+                new JsonObject { ["seat"] = "BTN", ["stack"] = stack, ["range"] = "AcAdQcQd,KsKc7d7h" }),
+            ["bet_sizing"] = new JsonObject
+            {
+                ["river"] = new JsonObject
+                {
+                    ["oop"] = new JsonObject { ["bets"] = new JsonArray(50), ["raises"] = new JsonArray(100) },
+                    ["ip"] = new JsonObject { ["bets"] = new JsonArray(50, 100), ["raises"] = new JsonArray(100) },
+                    ["allin_threshold"] = 0.9,
+                    ["max_raises"] = 1,
+                },
+            },
+            ["preflop_aggressor"] = "none",
+        };
+
         private static JsonElement El(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement;
 
         private static (JsonObject? tree, string? error) Run(
@@ -60,6 +85,84 @@ namespace HoldemToolsAPI.Tests
             var (result, error) = Run(tree, expectedBoard, chipScale);
             Assert.Null(result);
             Assert.False(string.IsNullOrEmpty(error));
+        }
+
+        // ------------------------------------------------- Pot-Limit Omaha
+
+        [Fact]
+        public void Accepts_APloRiver_AndRebuildsIt_WithNoPioTextToAgreeWith()
+        {
+            // A PLO upload has no Pio text, so there is no board to match: the
+            // tree's own five cards are the board.
+            var (tree, error) = Run(ValidPloTree(), expectedBoard: null);
+
+            Assert.Null(error);
+            Assert.Equal(ValidPloTree().ToJsonString(), tree!.ToJsonString());
+        }
+
+        [Fact]
+        public void APloTree_IsARiver_HeadsUp_WithOneStack()
+        {
+            // Not five cards, or not five different ones.
+            AssertRejected(ValidPloTree("Ah Kd 7c"), null);
+            AssertRejected(ValidPloTree("Ah Kd 7c 4s"), null);
+            AssertRejected(ValidPloTree("Ah Kd 7c 4s 2d 2c"), null);
+            AssertRejected(ValidPloTree("Ah Kd 7c 4s Ah"), null);
+
+            var three = ValidPloTree();
+            three["players"]!.AsArray().Add(three["players"]![0]!.DeepClone());
+            AssertRejected(three, null);
+
+            var uneven = ValidPloTree();
+            uneven["players"]![1]!["stack"] = 6000;
+            var (_, error) = Run(uneven, null);
+            Assert.Contains("equal stacks", error);
+
+            // A river has no earlier street to size, and must size its own.
+            var withFlop = ValidPloTree();
+            withFlop["bet_sizing"]!["flop"] = new JsonObject();
+            AssertRejected(withFlop, null);
+            var noRiver = ValidPloTree();
+            noRiver["bet_sizing"] = new JsonObject();
+            AssertRejected(noRiver, null);
+        }
+
+        [Theory]
+        [InlineData("AA;calc")]
+        [InlineData("AA\"")]
+        [InlineData("AA+")]              // hold'em's "or better", which the PLO grammar does not have
+        [InlineData("--out x")]
+        [InlineData("AA\nKK")]
+        [InlineData("(AA,KK)")]          // their grouping: refused by the engine today, so not let through
+        public void APloRange_IsHeldToThePloAlphabet(string range)
+        {
+            var tree = ValidPloTree();
+            tree["players"]![0]!["range"] = range;
+            AssertRejected(tree, null);
+        }
+
+        [Fact]
+        public void EachGamesRangeText_IsItsOwn()
+        {
+            // "!" and "*" are PLO syntax; a hold'em tree may not carry them.
+            var holdem = ValidTree();
+            holdem["players"]![0]!["range"] = "AA!KK,*";
+            AssertRejected(holdem);
+
+            var unknown = ValidTree();
+            unknown["game"] = "plo5";
+            var (_, error) = Run(unknown);
+            Assert.Contains("\"nlhe\", \"plo\"", error);
+        }
+
+        [Fact]
+        public void GameOf_ReadsTheGameOffARawTree_AndNothingElse()
+        {
+            Assert.Equal("plo", EngineTreeValidator.GameOf(El(ValidPloTree())));
+            Assert.Equal("nlhe", EngineTreeValidator.GameOf(El(ValidTree())));
+            Assert.Null(EngineTreeValidator.GameOf(null));
+            Assert.Null(EngineTreeValidator.GameOf(El(new JsonArray("plo"))));
+            Assert.Null(EngineTreeValidator.GameOf(El(new JsonObject { ["game"] = 7 })));
         }
 
         [Fact]

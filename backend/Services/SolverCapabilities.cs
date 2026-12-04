@@ -17,9 +17,14 @@ namespace PokerRangeAPI2.Services
     ///   engine  what the engine build on the worker can solve at all: its
     ///           `engine capabilities` document, reported verbatim.
     ///   worker  what the worker's pipeline can carry (PIPELINE_LIMITS in
-    ///           watcher/ht_solve_watcher.py): today heads-up, flop-rooted
-    ///           No-Limit Hold'em, because it publishes oop/ip-keyed bundles.
-    ///   api     what POST /api/gametrees accepts (EngineTreeValidator.Limits).
+    ///           watcher/ht_solve_watcher.py): heads-up, flop-rooted No-Limit
+    ///           Hold'em, because it publishes oop/ip-keyed bundles, and a
+    ///           heads-up Pot-Limit Omaha river, because it publishes every
+    ///           decision of the tree up front. A game's own limits are under
+    ///           `per_game`; the table's top level is hold'em's.
+    ///   api     what POST /api/gametrees accepts (EngineTreeValidator.Limits,
+    ///           one entry per game) and, for Pot-Limit Omaha, whether it is
+    ///           open to the caller yet (PloSolves).
     ///
     /// The answer is their intersection, and for every value some layer rules
     /// out it names WHICH layers, so the day the engine gains a game or a seat
@@ -57,8 +62,6 @@ namespace PokerRangeAPI2.Services
 
         // Names for the values a person reads. A value with no name here (a
         // game the engine gains tomorrow) is shown by its id, never dropped.
-        // PLO is listed although no layer supports it: it is the next game the
-        // product is asked for, and "not yet, and here is why" is an answer.
         private static readonly (string Id, string Label)[] KnownGames =
         {
             ("nlhe", "No-Limit Hold'em"),
@@ -160,14 +163,31 @@ namespace PokerRangeAPI2.Services
             public HashSet<int> Players = new();
             public HashSet<string> Streets = new(StringComparer.Ordinal);
             public string? GamesReason, PlayersReason, StreetsReason;
+
+            // pipeline.per_game[g]: the seat counts and starting streets of a
+            // game that has its own. Either may be absent, and then the
+            // pipeline's top level stands for that game too - which is how a
+            // worker from before the key is read for every game it names.
+            public Dictionary<string, (HashSet<int> Allowed, string? Reason)> GamePlayers = new(StringComparer.Ordinal);
+            public Dictionary<string, (HashSet<string> Allowed, string? Reason)> GameStreets = new(StringComparer.Ordinal);
+
+            public (HashSet<int> Allowed, string? Reason) PlayersOf(string game) =>
+                GamePlayers.TryGetValue(game, out var own) ? own : (Players, PlayersReason);
+
+            public (HashSet<string> Allowed, string? Reason) StreetsOf(string game) =>
+                GameStreets.TryGetValue(game, out var own) ? own : (Streets, StreetsReason);
         }
 
         // --------------------------------------------------------------- build
 
         /// <param name="rows">Every stored report (any solver, any age).</param>
         /// <param name="standaloneSolver">Where a standalone job is routed.</param>
+        /// <param name="ploRefusal">Why the upload would refuse a Pot-Limit
+        /// Omaha tree from this caller (PloSolves.Refusal), or null when it
+        /// would not. The only part of the answer that depends on who asks.</param>
         public static Response Build(
-            IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver)
+            IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
+            string? ploRefusal = null)
         {
             var response = new Response
             {
@@ -180,8 +200,11 @@ namespace PokerRangeAPI2.Services
                 // Rolled back to PioSOLVER: no worker reports for it and no
                 // engine document describes it, so only the upload's own
                 // limits apply. Its availability is not something this can see.
+                // One of those limits is that PioSOLVER has no Omaha, which
+                // holds whoever asks and whatever the caller was told.
                 response.Available = true;
-                response.Games = BuildGames(new List<Worker>(), applyWorkerLayers: false, null);
+                response.Games = BuildGames(
+                    new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason);
                 return response;
             }
 
@@ -221,7 +244,7 @@ namespace PokerRangeAPI2.Services
                 };
             }
 
-            response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason);
+            response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal);
             return response;
         }
 
@@ -230,10 +253,8 @@ namespace PokerRangeAPI2.Services
         /// them, so a value counts as supported only when every one supports it.
         /// </summary>
         private static List<GameOption> BuildGames(
-            List<Worker> workers, bool applyWorkerLayers, string? unavailableReason)
+            List<Worker> workers, bool applyWorkerLayers, string? unavailableReason, string? ploRefusal)
         {
-            var api = EngineTreeValidator.Limits.All;
-
             // Candidates: named games first, then anything a layer mentions
             // that has a postflop tree to build (the engine also lists its toy
             // games and the jam/fold preflop game, which are not trees this
@@ -243,7 +264,7 @@ namespace PokerRangeAPI2.Services
             {
                 if (IdRe.IsMatch(id) && !gameIds.Contains(id)) gameIds.Add(id);
             }
-            AddGame(api.Game);
+            foreach (var accepted in EngineTreeValidator.Limits.Games) AddGame(accepted.Game);
             foreach (var w in workers)
             {
                 foreach (var g in w.Games.OrderBy(g => g, StringComparer.Ordinal)) AddGame(g);
@@ -256,21 +277,28 @@ namespace PokerRangeAPI2.Services
             {
                 var label = KnownGames.FirstOrDefault(g => g.Id == id).Label ?? id;
                 var game = new GameOption { Id = id, Label = label };
+
+                // The upload's limits for this game. A game it accepts no
+                // tree of has none; its seat counts and streets are then
+                // held to hold'em's, as "what the upload takes at all".
+                var accepted = EngineTreeValidator.Limits.For(id);
+                var api = accepted ?? EngineTreeValidator.Limits.Nlhe;
+                var closed = id == SolveJobGame.Plo ? ploRefusal : null;
                 Restrict(game, applyWorkerLayers, workers, unavailableReason,
                     engine: w => w.EngineStreets.ContainsKey(id),
                     engineReason: w => $"The solver engine{Version(w)} has no {label} game.",
                     worker: w => w.Games.Contains(id),
                     workerReason: w => w.GamesReason ?? "The solver worker's pipeline does not carry this game.",
-                    apiOk: id == api.Game,
-                    apiReason: api.GameReason);
+                    apiOk: accepted != null && closed == null,
+                    apiReason: accepted == null ? EngineTreeValidator.Limits.GameReason : closed!);
 
                 // Seat counts: every count any layer names for this game.
                 var seatCounts = new SortedSet<int>();
-                if (id == api.Game) seatCounts.Add(api.Players);
+                if (accepted != null) seatCounts.Add(api.Players);
                 foreach (var w in workers)
                 {
                     if (w.EngineSeatsAnyCore.TryGetValue(id, out var any)) seatCounts.UnionWith(any);
-                    if (w.Games.Contains(id)) seatCounts.UnionWith(w.Players);
+                    if (w.Games.Contains(id)) seatCounts.UnionWith(w.PlayersOf(id).Allowed);
                 }
                 foreach (var n in seatCounts.Where(n => n >= 2 && n <= 23))
                 {
@@ -280,8 +308,8 @@ namespace PokerRangeAPI2.Services
                         engineReason: w => w.EngineSeatsAnyCore.TryGetValue(id, out var any) && any.Contains(n)
                             ? $"The solver engine{Version(w)} solves {n}-player {label} only on a core this queue does not run."
                             : $"The solver engine{Version(w)} does not solve {n}-player {label}.",
-                        worker: w => w.Players.Contains(n),
-                        workerReason: w => w.PlayersReason ?? "The solver worker's pipeline does not carry this many players.",
+                        worker: w => w.PlayersOf(id).Allowed.Contains(n),
+                        workerReason: w => w.PlayersOf(id).Reason ?? "The solver worker's pipeline does not carry this many players.",
                         apiOk: n == api.Players,
                         apiReason: api.PlayersReason);
                     game.Players.Add(seats);
@@ -294,11 +322,11 @@ namespace PokerRangeAPI2.Services
                     if (IdRe.IsMatch(s) && !streetIds.Contains(s)) streetIds.Add(s);
                 }
                 var mentioned = new HashSet<string>(StringComparer.Ordinal);
-                if (id == api.Game) mentioned.Add(api.StartingStreet);
+                if (accepted != null) mentioned.Add(api.StartingStreet);
                 foreach (var w in workers)
                 {
                     if (w.EngineStreets.TryGetValue(id, out var es)) mentioned.UnionWith(es);
-                    if (w.Games.Contains(id)) mentioned.UnionWith(w.Streets);
+                    if (w.Games.Contains(id)) mentioned.UnionWith(w.StreetsOf(id).Allowed);
                 }
                 foreach (var s in PostflopStreets.Where(mentioned.Contains)) AddStreet(s);
                 foreach (var s in mentioned.OrderBy(s => s, StringComparer.Ordinal)) AddStreet(s);
@@ -308,8 +336,8 @@ namespace PokerRangeAPI2.Services
                     Restrict(street, applyWorkerLayers, workers, unavailableReason,
                         engine: w => w.EngineStreets.TryGetValue(id, out var es) && es.Contains(s),
                         engineReason: w => $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
-                        worker: w => w.Streets.Contains(s),
-                        workerReason: w => w.StreetsReason ?? "The solver worker's pipeline cannot start a tree on this street.",
+                        worker: w => w.StreetsOf(id).Allowed.Contains(s),
+                        workerReason: w => w.StreetsOf(id).Reason ?? "The solver worker's pipeline cannot start a tree on this street.",
                         apiOk: s == api.StartingStreet,
                         apiReason: api.BoardReason);
                     game.StartingStreets.Add(street);
@@ -449,6 +477,16 @@ namespace PokerRangeAPI2.Services
             (worker.Games, worker.GamesReason) = Allowed(pipeline["games"], Strings);
             (worker.Players, worker.PlayersReason) = Allowed(pipeline["players"], Ints);
             (worker.Streets, worker.StreetsReason) = Allowed(pipeline["starting_streets"], Strings);
+            if (pipeline["per_game"] is JsonObject perGame)
+            {
+                foreach (var (name, node) in perGame)
+                {
+                    if (!IdRe.IsMatch(name) || node is not JsonObject own) continue;
+                    if (own["players"] is JsonObject) worker.GamePlayers[name] = Allowed(own["players"], Ints);
+                    if (own["starting_streets"] is JsonObject)
+                        worker.GameStreets[name] = Allowed(own["starting_streets"], Strings);
+                }
+            }
 
             if (pipeline["solve"] is JsonObject solve)
             {

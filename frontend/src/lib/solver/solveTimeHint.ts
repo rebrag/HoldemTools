@@ -42,3 +42,18 @@ export const solveTimeHint = (solver?: SolverKind, typicalSeconds?: number | nul
   typeof typicalSeconds === "number" && Number.isFinite(typicalSeconds) && typicalSeconds > 0
     ? `recent solves took ${formatTypicalSolveTime(typicalSeconds)}`
     : (SOLVE_TIME_FALLBACK[solver ?? "pio"] ?? SOLVE_TIME_FALLBACK.pio);
+
+/**
+ * The same promise for a job of a given game, or null when there is none to
+ * make. The fallbacks above were measured on hold'em flops. A Pot-Limit Omaha
+ * river is a different tree on different ranges, so until the API has measured
+ * solves of that game nothing is said about how long one takes.
+ */
+export const gameSolveTimeHint = (
+  game: string | null | undefined,
+  solver?: SolverKind,
+  typicalSeconds?: number | null
+): string | null =>
+  game === "plo" && !(typeof typicalSeconds === "number" && Number.isFinite(typicalSeconds) && typicalSeconds > 0)
+    ? null
+    : solveTimeHint(solver, typicalSeconds);

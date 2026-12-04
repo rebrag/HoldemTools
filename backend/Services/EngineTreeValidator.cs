@@ -26,24 +26,43 @@ namespace PokerRangeAPI2.Services
     public static class EngineTreeValidator
     {
         /// <summary>
-        /// What this endpoint accepts of a tree's SHAPE, stated once: the
-        /// checks below read these, and SolverCapabilities reports them as the
-        /// API's layer of "what a solve can be". Raising one is a decision
-        /// about the whole upload path (the Pio text beside the tree, the
-        /// oop/ip-keyed library), not just about this file.
+        /// What this endpoint accepts of a tree's SHAPE, stated once per game:
+        /// the checks below read these, and SolverCapabilities reports them as
+        /// the API's layer of "what a solve can be". Raising one is a decision
+        /// about the whole upload path (the Pio text beside a hold'em tree and
+        /// the oop/ip-keyed library; the per-decision documents a Pot-Limit
+        /// Omaha solve is published as), not just about this file.
         /// </summary>
         public sealed record Limits(
             string Game, int Players, int BoardCards, string StartingStreet,
-            string GameReason, string PlayersReason, string BoardReason)
+            string PlayersReason, string BoardReason)
         {
-            public static readonly Limits All = new(
+            public static readonly Limits Nlhe = new(
                 Game: "nlhe",
                 Players: 2,
                 BoardCards: 3,
                 StartingStreet: "flop",
-                GameReason: "The site's upload accepts No-Limit Hold'em trees only.",
                 PlayersReason: "The site's upload accepts exactly two players.",
-                BoardReason: "The site's upload accepts a three-card (flop) board only.");
+                BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.");
+
+            // A river only: the tree is published one decision at a time, and
+            // nothing deals a card on demand for the game yet.
+            public static readonly Limits Plo = new(
+                Game: "plo",
+                Players: 2,
+                BoardCards: 5,
+                StartingStreet: "river",
+                PlayersReason: "The site's upload accepts exactly two players.",
+                BoardReason: "The site's upload accepts a five-card (river) board only for Pot-Limit Omaha.");
+
+            public static readonly IReadOnlyList<Limits> Games = new[] { Nlhe, Plo };
+
+            /// <summary>Why a game with no entry above is not accepted.</summary>
+            public const string GameReason =
+                "The site's upload accepts No-Limit Hold'em and Pot-Limit Omaha trees only.";
+
+            /// <summary>The limits of one game, or null when it is not accepted.</summary>
+            public static Limits? For(string? game) => Games.FirstOrDefault(g => g.Game == game);
         }
 
         public const int MaxTreeBytes = 48 * 1024;
@@ -55,6 +74,12 @@ namespace PokerRangeAPI2.Services
         private static readonly Regex SeatRe = new("^[A-Za-z0-9+]{1,8}$", RegexOptions.Compiled);
         // Pio range text: hand classes, combos, weights, separators.
         private static readonly Regex RangeRe = new(@"^[A-Za-z0-9:,.+\- ]+$", RegexOptions.Compiled);
+        // The engine's PLO range text (a subset of GTO Wizard's filter
+        // syntax): cards, rank patterns, suit shapes, `*`, `:` for and, `!`
+        // for and-not, weights. Whether it PARSES is the engine's to say - a
+        // range it refuses fails the job with its own sentence - this only
+        // keeps the alphabet to what that grammar is written in.
+        private static readonly Regex PloRangeRe = new(@"^[A-Za-z0-9:,.!* ]+$", RegexOptions.Compiled);
 
         private static readonly string[] TopKeys =
             { "schema", "game", "board", "pot", "chip_scale", "players", "bet_sizing", "preflop_aggressor" };
@@ -77,11 +102,22 @@ namespace PokerRangeAPI2.Services
             public Invalid(string message) : base(message) { }
         }
 
+        /// <summary>The game a raw tree names, or null when it names none
+        /// (not an object, no string there). Read before validation, to decide
+        /// which upload path the tree is on; never trusted beyond that.</summary>
+        public static string? GameOf(JsonElement? tree) =>
+            tree is { ValueKind: JsonValueKind.Object } t
+            && t.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.String
+                ? g.GetString()
+                : null;
+
         /// <summary>
         /// Validate and rebuild. <paramref name="expectedBoard"/> is the
         /// compact board parsed from the Pio text ("4hJh5s", null when the
-        /// text has none, which fails validation); <paramref name="expectedChipScale"/>
-        /// is the upload's sanitized chip scale (100 when it has none).
+        /// text has none, which fails validation for a hold'em tree; a
+        /// Pot-Limit Omaha upload has no Pio text, so its board is the tree's
+        /// own); <paramref name="expectedChipScale"/> is the upload's
+        /// sanitized chip scale (100 when it has none).
         /// Returns the rebuilt tree, or null with <paramref name="error"/> set.
         /// </summary>
         public static JsonObject? Validate(
@@ -114,11 +150,13 @@ namespace PokerRangeAPI2.Services
                 throw new Invalid("engineTree.schema must be 1.");
             outTree["schema"] = 1;
 
-            if (Str(Required(props, "game", ""), "game") != Limits.All.Game)
-                throw new Invalid($"engineTree.game must be \"{Limits.All.Game}\".");
-            outTree["game"] = Limits.All.Game;
+            var limits = Limits.For(Str(Required(props, "game", ""), "game"))
+                ?? throw new Invalid(
+                    $"engineTree.game must be one of {string.Join(", ", Limits.Games.Select(g => $"\"{g.Game}\""))}.");
+            outTree["game"] = limits.Game;
+            var plo = limits == Limits.Plo;
 
-            outTree["board"] = Board(Required(props, "board", ""), expectedBoard);
+            outTree["board"] = Board(Required(props, "board", ""), expectedBoard, limits, matchText: !plo);
 
             outTree["pot"] = Int(Required(props, "pot", ""), "pot", 1, 1_000_000_000);
 
@@ -128,8 +166,19 @@ namespace PokerRangeAPI2.Services
                     $"engineTree.chip_scale {chipScale} disagrees with the upload's chip scale {expectedChipScale}.");
             outTree["chip_scale"] = expectedChipScale;
 
-            outTree["players"] = Players(Required(props, "players", ""));
-            outTree["bet_sizing"] = BetSizing(Required(props, "bet_sizing", ""));
+            outTree["players"] = Players(Required(props, "players", ""), limits, plo ? PloRangeRe : RangeRe);
+            if (plo)
+            {
+                // The engine's heads-up PLO showdown assumes one effective
+                // stack, and says so at load; said here it is a 400, not a
+                // failed job.
+                var stacks = outTree["players"]!.AsArray().Select(p => p!["stack"]!.GetValue<int>()).ToArray();
+                if (stacks.Distinct().Count() != 1)
+                    throw new Invalid("engineTree.players must have equal stacks for Pot-Limit Omaha.");
+            }
+            // A river tree has no earlier street to size.
+            outTree["bet_sizing"] = BetSizing(
+                Required(props, "bet_sizing", ""), plo ? new[] { "river" } : Streets);
 
             if (props.TryGetValue("preflop_aggressor", out var aggressor))
             {
@@ -144,25 +193,26 @@ namespace PokerRangeAPI2.Services
             return outTree;
         }
 
-        private static string Board(JsonElement value, string? expectedBoard)
+        private static string Board(JsonElement value, string? expectedBoard, Limits limits, bool matchText)
         {
             var text = Str(value, "board");
             var cards = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (cards.Length != Limits.All.BoardCards || cards.Any(c => !CardRe.IsMatch(c)))
+            if (cards.Length != limits.BoardCards || cards.Any(c => !CardRe.IsMatch(c)))
                 throw new Invalid(
-                    $"engineTree.board must be exactly {Limits.All.BoardCards} valid cards, e.g. \"Qh Jh Th\".");
-            if (cards.Distinct(StringComparer.Ordinal).Count() != Limits.All.BoardCards)
+                    $"engineTree.board must be exactly {limits.BoardCards} valid cards, e.g. " +
+                    (limits.BoardCards == 5 ? "\"Qh Jh Th 4c 2d\"." : "\"Qh Jh Th\"."));
+            if (cards.Distinct(StringComparer.Ordinal).Count() != limits.BoardCards)
                 throw new Invalid("engineTree.board repeats a card.");
-            if (expectedBoard == null || string.Concat(cards) != expectedBoard)
+            if (matchText && (expectedBoard == null || string.Concat(cards) != expectedBoard))
                 throw new Invalid("engineTree.board disagrees with the tree text's #Board#.");
             return string.Join(" ", cards);
         }
 
-        private static JsonArray Players(JsonElement value)
+        private static JsonArray Players(JsonElement value, Limits limits, Regex rangeAlphabet)
         {
-            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != Limits.All.Players)
+            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != limits.Players)
                 throw new Invalid(
-                    $"engineTree.players must hold exactly {Limits.All.Players} players (OOP first).");
+                    $"engineTree.players must hold exactly {limits.Players} players (OOP first).");
             var outPlayers = new JsonArray();
             var i = 0;
             foreach (var p in value.EnumerateArray())
@@ -179,7 +229,7 @@ namespace PokerRangeAPI2.Services
                 var range = Str(Required(props, "range", path), $"{path}.range");
                 if (range.Length > MaxRangeChars)
                     throw new Invalid($"engineTree.{path}.range exceeds {MaxRangeChars} characters.");
-                if (!RangeRe.IsMatch(range))
+                if (!rangeAlphabet.IsMatch(range))
                     throw new Invalid($"engineTree.{path}.range has characters outside the range alphabet.");
 
                 outPlayers.Add(new JsonObject { ["seat"] = seat, ["stack"] = stack, ["range"] = range });
@@ -187,11 +237,11 @@ namespace PokerRangeAPI2.Services
             return outPlayers;
         }
 
-        private static JsonObject BetSizing(JsonElement value)
+        private static JsonObject BetSizing(JsonElement value, string[] streets)
         {
-            var props = Properties(value, "bet_sizing", Streets);
+            var props = Properties(value, "bet_sizing", streets);
             var outSizing = new JsonObject();
-            foreach (var street in Streets)
+            foreach (var street in streets)
             {
                 var streetValue = Required(props, street, "bet_sizing");
                 outSizing[street] = Street(streetValue, $"bet_sizing.{street}");

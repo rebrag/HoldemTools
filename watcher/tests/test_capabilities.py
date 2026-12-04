@@ -23,7 +23,7 @@ from ht_fakes import (
 )
 from ht_solve_watcher import (
     PIPELINE_LIMITS, EngineCli, Settings, Worker, capabilities_report, compose_solve_config,
-    pipeline_refusal,
+    limits_for, pipeline_refusal,
 )
 from test_api_client import Resp
 
@@ -66,7 +66,9 @@ def test_the_tree_the_site_sends_is_inside_the_limits():
     (_tree(board="8d 4c 2c Th"), "starting_streets"),
     (_tree(board="8d 4c 2c Th 5s"), "starting_streets"),
     (_tree(board=""), "starting_streets"),
-    (_tree(game="plo"), "games"),
+    # Five-card Omaha: a game this pipeline does not carry. (Pot-Limit
+    # Omaha itself is carried, with limits of its own: tests/test_plo_job.py.)
+    (_tree(game="plo5"), "games"),
 ])
 def test_a_tree_outside_a_limit_is_refused_with_that_limits_own_reason(tree, limit):
     refusal = pipeline_refusal(tree)
@@ -94,8 +96,11 @@ def test_the_limits_never_claim_more_than_the_engine_does():
         seats = set()
         for core in PIPELINE_LIMITS["cores"]:
             seats |= set(engine_game["cores"][core]["seats"])
-        assert set(PIPELINE_LIMITS["players"]["allowed"]) <= seats
-        assert set(PIPELINE_LIMITS["starting_streets"]["allowed"]) <= set(engine_game["starting_streets"])
+        limits = limits_for(game)
+        assert set(limits["players"]["allowed"]) <= seats
+        assert set(limits["starting_streets"]["allowed"]) <= set(engine_game["starting_streets"])
+    # A game with limits of its own is a game the pipeline carries.
+    assert set(PIPELINE_LIMITS["per_game"]) <= set(PIPELINE_LIMITS["games"]["allowed"])
 
 
 def test_the_core_the_limits_name_is_the_core_a_job_is_solved_on(tmp_path):
@@ -279,5 +284,9 @@ def test_any_other_failure_is_swallowed_too(http, response):
 
 def test_module_states_its_limits_in_one_table():
     # The names the API reads; renaming one is a contract change.
-    assert set(PIPELINE_LIMITS) == {"schema", "cores", "games", "players", "starting_streets"}
+    assert set(PIPELINE_LIMITS) == {"schema", "cores", "games", "players", "starting_streets", "per_game"}
+    # The top level is No-Limit Hold'em's, which is what an API from before
+    # `per_game` reads for every game it lets through.
+    assert PIPELINE_LIMITS["starting_streets"]["allowed"] == ["flop"]
+    assert "nlhe" not in PIPELINE_LIMITS["per_game"]
     assert ht_solve_watcher.PIPELINE_LIMITS["schema"] == 1
