@@ -27,7 +27,9 @@ jobs:
     # at 2x on private repos - if that matters more than the visual tests,
     # switch to ubuntu-latest and regenerate.
     runs-on: windows-latest
-    timeout-minutes: 20
+    # The e2e suite runs on two workers (playwright.config.ts) and should
+    # finish well inside this; on one it had grown past the old 20.
+    timeout-minutes: 30
 
     env:
       # No .env in CI - the repo never ships Firebase credentials. This flag
