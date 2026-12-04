@@ -139,6 +139,12 @@ target_link_libraries(dl_probe PRIVATE engine_core)
 add_executable(terminal3_bench tools/terminal3_bench.cpp)
 target_link_libraries(terminal3_bench PRIVATE engine_core)
 
+# plo_showdown_bench measures what an exact PLO river showdown costs per hand
+# and per board, against the hold'em sweep. Correctness is gated in
+# tests/test_plo_terminal.cpp.
+add_executable(plo_showdown_bench tools/plo_showdown_bench.cpp)
+target_link_libraries(plo_showdown_bench PRIVATE engine_core)
+
 # tree_hash fingerprints every field of every node of the 2-seat postflop
 # trees. Run it across a revision that touches build_postflop_tree to prove
 # the Pio-gated heads-up tree did not move.

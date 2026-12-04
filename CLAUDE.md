@@ -56,6 +56,9 @@ The form logic is `usePlayerEditor` + `PlayerFormFields`, shared by the page and
 The engine is a **headless, platform-agnostic C++ CLI** with **zero cloud and zero Firebase dependencies** - it reads a JSON config, writes a local binary artifact (`.hta`, spec in `engine/docs/artifact-format.md`), and exits.
 Never add an Azure SDK, Firebase SDK, or GUI dependency to it.
 
+It solves No-Limit Hold'em and, since 2026-12-04, a heads-up Pot-Limit Omaha river (`game: "plo"`, artifact format 2).
+A PLO result is read with `engine spot`, which writes one decision in GTO Wizard's response shapes (`engine/README.md`); that is the document a PLO endpoint and page would serve, and nothing serves it yet - `engine/docs/plo-plan.md` says what landed and what is next.
+
 The stack boundary around it:
 
 - The engine writes local artifacts only.

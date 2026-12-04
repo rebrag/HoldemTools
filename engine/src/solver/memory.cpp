@@ -255,9 +255,26 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
   const std::size_t arena =
       static_cast<std::size_t>(max_depth + 2) * per_level * sizeof(float);
   const int resolved_threads = resolve_thread_count(threads);
-  est.workspace_bytes =
-      arena * static_cast<std::size_t>(max_live_arenas(
-                  resolved_threads, ForkPlan(game, resolved_threads).max_levels()));
+  // Two ceilings on the arenas alive at once, and the count is the lower.
+  // max_live_arenas bounds it by the pool: a worker holds one lease per fork
+  // level it is nested in. The plan bounds it by the tree: a lease is taken
+  // by the caller of a traversal and by each child of a forking node, the
+  // seats' traversals run one after another, and a child runs once per
+  // traversal, so there are never more leases than forked children plus one.
+  // The second is what a small tree of wide hands needs - a full-range PLO
+  // river is 27 nodes of 178,365 hands, where the pool's bound alone reserved
+  // 81 arenas of 33 MB at 16 threads for a tree with 26 non-root nodes (and
+  // measured 0.42 GB of commit against a 2.77 GB estimate). On a flop tree
+  // the forked children run to thousands and the pool's bound still decides.
+  const ForkPlan plan(game, resolved_threads);
+  std::size_t forked_children = 0;
+  for (NodeId id = 0; id < tree.size(); ++id) {
+    if (plan.fork(id)) forked_children += tree[id].num_children;
+  }
+  const std::size_t live_arenas =
+      std::min(static_cast<std::size_t>(max_live_arenas(resolved_threads, plan.max_levels())),
+               forked_children + 1);
+  est.workspace_bytes = arena * live_arenas;
   return est;
 }
 

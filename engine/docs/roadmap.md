@@ -1543,6 +1543,13 @@ A guess as good as 9% of pot exploitable saves 25 iterations of 275; to save hal
 Two properties of DCFR make it worse than that bound: the state is cumulative regrets rather than a strategy, so a guess has to be turned into regrets of some magnitude (too small and one iteration erases it, too large and a wrong guess holds the solve back), and the average is weighted by t^3, so the first 25 iterations carry under 0.01% of it either way.
 Where a warm start does pay is from a previous SOLVE of nearly the same tree - a range tweak, a node lock, a coarse bet-size tree refined - and that has a price here that is not speed: a river is re-solved on demand pinned to the original iteration count and must come back byte-identical, so any warm source would have to be part of the solve's identity.
 
+**PLO, first pass: an exact heads-up river (landed 2026-12-04).**
+`game: "plo"` solves a heads-up Pot-Limit Omaha river on the vectorized core, writes artifact format 2 and is read with `engine spot`; `docs/plo-plan.md` ("What landed") has the pieces, the gates and the decisions.
+The four-card showdown is the hold'em sweep with inclusion-exclusion over cards, pairs and triples, O(H) and measured flat from 707 hands to 178,365 (`tools/plo_showdown_bench`): 8.4 ms a showdown at full range, 47 ns a hand against hold'em's 11.
+A full-range river (`configs/plo_river_fullrange.json`, 178,365 hands a seat, 27 nodes) reaches 0.3% of the pot in 50 iterations and 3.5 s on 16 threads at 0.42 GB, and 0.018% in 300 iterations and 17 s; a 99-node tree reaches 0.20% in 15 s on 40 threads at 1.84 GB.
+The estimator's workspace ceiling had put those two at 2.77 GB and 14.12 GB (refused by the default limit); it now also bounds the arenas by the tree's forked children, which gives 1.05 GB and 5.42 GB and changes nothing on a flop tree.
+Not done: a MonkerSolver comparison on identical spots, any tree with a deal in it (turn and flop need the sampled core and bucketing, `docs/plo-bucketing.md`), and anything a browser can reach - the worker and the API still rule the game out.
+
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 
 Out of scope, permanently (do not build speculatively): TMECor / coordination-without-card-visibility, cloud SDKs inside the engine.

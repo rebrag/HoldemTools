@@ -120,6 +120,12 @@ class CfrSolver {
   // bit-identical at any thread count.
   void set_recalc_budget(double exploitable_chips);
 
+  // Scratch arenas this solver has allocated so far: the peak number of
+  // traversals that were in flight at once. What the memory estimator's
+  // workspace ceiling has to stay above (tests/test_memory.cpp). Call it
+  // between runs, not during one.
+  std::size_t arenas_created() const { return arenas_.size(); }
+
   // Estimated bytes for regrets + strategy sums under this layout.
   static std::size_t state_bytes(const Game& game, Precision precision = Precision::F32);
 
