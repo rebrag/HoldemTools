@@ -311,7 +311,7 @@ TEST_CASE("dump-streets --equity matches brute-force enumeration on flop, turn a
   opt.equity = true;
   const json index = dump_streets(store, artifact_path(), opt);
   REQUIRE(index.at("streets").size() == 3);
-  const std::vector<std::uint16_t>& dict = reader.hand_dicts()[0];
+  const std::vector<std::uint32_t>& dict = reader.hand_dicts()[0];
   int compared = 0;
   for (const json& s : index.at("streets")) {
     std::vector<Card> board;
@@ -331,10 +331,13 @@ TEST_CASE("dump-streets --equity matches brute-force enumeration on flop, turn a
         const ArtifactSeatData& vs = data.seats[static_cast<std::size_t>(1 - seat)];
         REQUIRE(vs.idx.size() == vill.at("idx").size());
         std::map<int, double> villain;
-        for (std::size_t i = 0; i < vs.idx.size(); ++i) villain[dict[vs.idx[i]]] = vs.reach[i];
+        for (std::size_t i = 0; i < vs.idx.size(); ++i) {
+          villain[static_cast<int>(dict[vs.idx[i]])] = vs.reach[i];
+        }
         for (std::size_t i = 0; i < hero.at("idx").size(); ++i) {
           double eq = 0.0, mu = 0.0;
-          brute_equity(board, dict[hero.at("idx")[i].get<std::size_t>()], villain, eq, mu);
+          brute_equity(board, static_cast<int>(dict[hero.at("idx")[i].get<std::size_t>()]), villain,
+                       eq, mu);
           if (std::isnan(eq)) {
             CHECK(hero.at("eq")[i].is_null());
           } else {

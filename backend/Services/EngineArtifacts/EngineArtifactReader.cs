@@ -37,7 +37,8 @@ public sealed class EngineArtifactReader
     public ArtifactHeader Header { get; private set; } = null!;
     public ArtifactMetadata Metadata { get; private set; } = null!;
     public IReadOnlyList<ArtifactNodeRecord> Nodes { get; private set; } = null!;
-    public IReadOnlyList<ushort[]> HandDicts { get; private set; } = null!;
+    /// <summary>Universe ids per seat, 32 bits wide whatever width the file stores.</summary>
+    public IReadOnlyList<uint[]> HandDicts { get; private set; } = null!;
     public IReadOnlyCollection<uint> DecisionNodeIds =>
         Header.Bucketed
             ? Nodes.Where(n => n.IsDecision).Select(n => n.NodeId).ToArray()
@@ -85,14 +86,14 @@ public sealed class EngineArtifactReader
             nodes[i] = ParseNodeRecord(records, i * recordSize);
         Nodes = nodes;
 
-        var dicts = new List<ushort[]>();
+        var dicts = new List<uint[]>();
         foreach (var dict in Metadata.Root.GetProperty("sections").GetProperty("hand_dicts").EnumerateArray())
         {
             var offset = dict.GetProperty("offset").GetInt64();
             var length = dict.GetProperty("length").GetInt32();
             var bytes = (await _source.ReadRangeAsync(offset, length, ct)).ToArray();
             var n = BinaryPrimitives.ReadUInt32LittleEndian(bytes);
-            var ids = new ushort[n];
+            var ids = new uint[n];
             for (var i = 0; i < n; i++)
                 ids[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4 + i * 2));
             dicts.Add(ids);
@@ -215,7 +216,7 @@ public sealed class EngineArtifactReader
                 {
                     if (nlhe)
                     {
-                        var (hi, lo) = ComboCards(dict[h]);
+                        var (hi, lo) = ComboCards((int)dict[h]);
                         if (hi == card || lo == card) reach[s][h] = 0.0f;
                     }
                     else if (dict[h] == card) reach[s][h] = 0.0f;
@@ -305,7 +306,7 @@ public sealed class EngineArtifactReader
             var dict = HandDicts[actor];
             for (var h = 0; h < reach[actor].Length; h++)
             {
-                var cls = ComboClassIndex(dict[h]);
+                var cls = ComboClassIndex((int)dict[h]);
                 double w = reach[actor][h];
                 plainCount[cls]++;
                 weight[cls] += w;

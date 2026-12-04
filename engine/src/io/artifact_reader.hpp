@@ -59,7 +59,8 @@ class ArtifactReader {
   std::uint32_t flags() const { return flags_; }
   const nlohmann::json& metadata() const { return metadata_; }
   const std::vector<ArtifactNodeRecord>& nodes() const { return nodes_; }
-  const std::vector<std::vector<std::uint16_t>>& hand_dicts() const { return dicts_; }
+  // Universe ids are 32 bits wide here whatever width the file stores them at.
+  const std::vector<std::vector<std::uint32_t>>& hand_dicts() const { return dicts_; }
   std::vector<std::uint32_t> decision_node_ids() const;
 
   // Per-hand data for a decision node. On a BUCKETED artifact (flag bit 3)
@@ -88,7 +89,7 @@ class ArtifactReader {
   std::uint32_t flags_ = 0;
   nlohmann::json metadata_;
   std::vector<ArtifactNodeRecord> nodes_;
-  std::vector<std::vector<std::uint16_t>> dicts_;
+  std::vector<std::vector<std::uint32_t>> dicts_;
   std::map<std::uint32_t, std::pair<std::uint64_t, std::uint64_t>> index_;  // id -> (off, len)
 
   bool bucketed_ = false;

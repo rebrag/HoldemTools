@@ -1,0 +1,41 @@
+#pragma once
+#include <cstdint>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "cards/combos.hpp"
+
+namespace engine {
+
+// What an artifact's hand-dictionary ids index, read from
+// `metadata.hand_universe`. Every reader that turns an id into text asks
+// here, so a new universe is one enumerator and one case rather than a
+// `nlhe ? ... : ...` at each call site.
+enum class HandUniverseKind {
+  Toy,   // ids are 0..H-1 and mean nothing outside the game
+  Nlhe,  // canonical 1326 combo indices
+};
+
+inline HandUniverseKind hand_universe_kind(const nlohmann::json& metadata) {
+  const std::string name = metadata.value("hand_universe", "");
+  if (name == "nlhe_combos_1326") return HandUniverseKind::Nlhe;
+  return HandUniverseKind::Toy;
+}
+
+// Whether the game is played with real cards (so a dealt card has a name).
+inline bool has_cards(HandUniverseKind kind) { return kind != HandUniverseKind::Toy; }
+
+// A dictionary id as the dump shows it: the hand's cards, or the bare id for
+// a toy game.
+inline nlohmann::json hand_label(HandUniverseKind kind, std::uint32_t id) {
+  switch (kind) {
+    case HandUniverseKind::Nlhe:
+      return combo_to_string(static_cast<int>(id));
+    case HandUniverseKind::Toy:
+      break;
+  }
+  return id;
+}
+
+}  // namespace engine

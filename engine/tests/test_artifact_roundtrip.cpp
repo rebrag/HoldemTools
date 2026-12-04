@@ -74,7 +74,7 @@ void roundtrip(bool strategy_u8, bool ev_float32, float strategy_tol, float ev_t
     const int actions = data.num_actions;
     const auto& actor_seat = data.seats[data.actor];
     for (std::size_t i = 0; i < actor_seat.idx.size(); ++i) {
-      const std::uint16_t hand = reader.hand_dicts()[data.actor][actor_seat.idx[i]];
+      const std::uint32_t hand = reader.hand_dicts()[data.actor][actor_seat.idx[i]];
       for (int k = 0; k < actions; ++k) {
         CHECK(data.strategy[i * actions + k] ==
               doctest::Approx(sigma[hand * actions + k]).epsilon(strategy_tol).scale(1.0));

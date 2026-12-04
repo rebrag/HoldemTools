@@ -73,7 +73,7 @@ ArtifactReader::ArtifactReader(ArtifactStore& store, std::string path)
     const auto len = dict.at("length").get<std::uint64_t>();
     const auto bytes = store_.read_range(path_, off, len);
     const auto n = fmt::get<std::uint32_t>(bytes.data());
-    std::vector<std::uint16_t> ids(n);
+    std::vector<std::uint32_t> ids(n);
     for (std::uint32_t i = 0; i < n; ++i) {
       ids[i] = fmt::get<std::uint16_t>(bytes.data() + 4 + i * 2);
     }
@@ -203,7 +203,7 @@ const std::vector<std::vector<float>>& ArtifactReader::reach_at(std::uint32_t no
     // Chance edge: hands holding the dealt card cannot be here.
     const int card = node.dealt_card;
     for (std::size_t s = 0; s < reach.size(); ++s) {
-      const std::vector<std::uint16_t>& dict = dicts_[s];
+      const std::vector<std::uint32_t>& dict = dicts_[s];
       for (std::size_t h = 0; h < reach[s].size(); ++h) {
         if (nlhe_) {
           const Combo& c = canonical_combos()[dict[h]];
@@ -267,9 +267,9 @@ ArtifactNodeData ArtifactReader::read_bucketed_node(std::uint32_t node_id) const
     std::vector<std::vector<double>> freq_sum(169, std::vector<double>(data.num_actions, 0.0));
     std::vector<std::vector<double>> freq_plain(169, std::vector<double>(data.num_actions, 0.0));
     std::vector<int> plain_count(169, 0);
-    const std::vector<std::uint16_t>& dict = dicts_[data.actor];
+    const std::vector<std::uint32_t>& dict = dicts_[data.actor];
     for (std::uint32_t h = 0; h < reach[data.actor].size(); ++h) {
-      const int cls = combo_class_index(dict[h]);
+      const int cls = combo_class_index(static_cast<int>(dict[h]));
       const double w = reach[data.actor][h];
       ++plain_count[cls];
       weight[cls] += w;

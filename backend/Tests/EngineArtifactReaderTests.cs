@@ -50,7 +50,7 @@ public class EngineArtifactReaderTests
         for (var s = 0; s < reader.HandDicts.Count; s++)
         {
             var goldenHands = goldenDicts[s].EnumerateArray().Select(h => h.GetString()).ToArray();
-            var readerHands = reader.HandDicts[s].Select(id => EngineCards.ComboToString(id)).ToArray();
+            var readerHands = reader.HandDicts[s].Select(id => EngineCards.ComboToString((int)id)).ToArray();
             Assert.Equal(goldenHands, readerHands);
         }
 
@@ -93,7 +93,7 @@ public class EngineArtifactReaderTests
                 {
                     var hand = hands[i];
                     Assert.Equal(hand.GetProperty("hand").GetString(),
-                                 EngineCards.ComboToString(reader.HandDicts[s][(int)seat.Idx[i]]));
+                                 EngineCards.ComboToString((int)reader.HandDicts[s][(int)seat.Idx[i]]));
                     Assert.Equal(hand.GetProperty("reach").GetSingle(), seat.Reach[i], Tolerance);
                     Assert.Equal(hand.GetProperty("ev").GetSingle(), seat.Ev[i], Tolerance);
                     if (s == data.Actor)

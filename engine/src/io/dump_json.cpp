@@ -5,6 +5,7 @@
 
 #include "cards/combos.hpp"
 #include "io/artifact_reader.hpp"
+#include "io/hand_labels.hpp"
 
 namespace engine {
 
@@ -12,7 +13,7 @@ namespace {
 
 using nlohmann::json;
 
-json node_to_json(const ArtifactNodeRecord& record, bool nlhe, int num_seats) {
+json node_to_json(const ArtifactNodeRecord& record, bool cards, int num_seats) {
   static const char* kKinds[] = {"decision", "chance", "terminal"};
   static const char* kActions[] = {"root", "fold", "check_call", "bet", "deal"};
   json j;
@@ -33,8 +34,8 @@ json node_to_json(const ArtifactNodeRecord& record, bool nlhe, int num_seats) {
     if (record.terminal_kind == 1) j["fold_winner"] = record.fold_winner;
   }
   if (record.dealt_card >= 0) {
-    j["dealt_card"] = nlhe ? json(card_to_string(static_cast<Card>(record.dealt_card)))
-                           : json(record.dealt_card);
+    j["dealt_card"] = cards ? json(card_to_string(static_cast<Card>(record.dealt_card)))
+                            : json(record.dealt_card);
   }
   return j;
 }
@@ -44,7 +45,9 @@ json node_to_json(const ArtifactNodeRecord& record, bool nlhe, int num_seats) {
 double round7(float v) { return std::round(static_cast<double>(v) * 1e7) / 1e7; }
 
 json node_data_to_json(const ArtifactReader& reader, const ArtifactNodeData& data,
-                       bool nlhe, DumpFields fields, bool is_root, bool artifact_has_ev) {
+                       HandUniverseKind universe, DumpFields fields, bool is_root,
+                       bool artifact_has_ev) {
+  const bool nlhe = universe == HandUniverseKind::Nlhe;
   const bool trimmed = fields != DumpFields::kFull;
   // Two independent reasons the EV columns can be absent: the gate diet does
   // not ask for them, and an artifact solved without vectorized terminals
@@ -72,9 +75,8 @@ json node_data_to_json(const ArtifactReader& reader, const ArtifactNodeData& dat
       // comparison reads.
       const bool seat_ev = with_ev && (!trimmed || s == data.actor);
       for (std::size_t i = 0; i < seat.idx.size(); ++i) {
-        const std::uint16_t universe_id = dicts[s][seat.idx[i]];
         json h;
-        h["hand"] = nlhe ? json(combo_to_string(universe_id)) : json(universe_id);
+        h["hand"] = hand_label(universe, dicts[s][seat.idx[i]]);
         h["reach"] = trimmed ? json(round7(seat.reach[i])) : json(seat.reach[i]);
         if (seat_ev) h["ev"] = trimmed ? json(round7(seat.ev[i])) : json(seat.ev[i]);
         if (s == data.actor) {
@@ -108,7 +110,7 @@ json node_data_to_json(const ArtifactReader& reader, const ArtifactNodeData& dat
     if (nlhe && artifact_has_ev && data.actor < data.num_seats) {
       const ArtifactSeatData& actor_seat = data.seats[data.actor];
       for (std::size_t i = 0; i < actor_seat.idx.size(); ++i) {
-        const int cls = combo_class_index(dicts[data.actor][actor_seat.idx[i]]);
+        const int cls = combo_class_index(static_cast<int>(dicts[data.actor][actor_seat.idx[i]]));
         const double w = actor_seat.reach[i];
         aev_weight[static_cast<std::size_t>(cls)] += w;
         for (int k = 0; k < actions; ++k) {
@@ -147,7 +149,7 @@ json dump_artifact_json(ArtifactStore& store, const std::string& path,
                         std::optional<std::uint32_t> only_node,
                         std::optional<int> runouts, DumpFields fields) {
   ArtifactReader reader(store, path);
-  const bool nlhe = reader.metadata().value("hand_universe", "") == "nlhe_combos_1326";
+  const HandUniverseKind universe = hand_universe_kind(reader.metadata());
   // The node record carries commit for all kMaxSeats; only the first
   // num_seats of them are meaningful, and the seat labels are the only place
   // the count is recorded outside the per-node blobs.
@@ -192,7 +194,7 @@ json dump_artifact_json(ArtifactStore& store, const std::string& path,
     json dicts = json::array();
     for (const auto& dict : reader.hand_dicts()) {
       json hands = json::array();
-      for (std::uint16_t id : dict) hands.push_back(nlhe ? json(combo_to_string(id)) : json(id));
+      for (std::uint32_t id : dict) hands.push_back(hand_label(universe, id));
       dicts.push_back(std::move(hands));
     }
     out["hand_dicts"] = std::move(dicts);
@@ -202,9 +204,9 @@ json dump_artifact_json(ArtifactStore& store, const std::string& path,
   for (const ArtifactNodeRecord& record : records) {
     if (only_node && record.node_id != *only_node) continue;
     if (!include[record.node_id]) continue;
-    json j = node_to_json(record, nlhe, num_seats);
+    json j = node_to_json(record, has_cards(universe), num_seats);
     if (record.kind == 0) {
-      j["data"] = node_data_to_json(reader, reader.read_node(record.node_id), nlhe,
+      j["data"] = node_data_to_json(reader, reader.read_node(record.node_id), universe,
                                     fields, record.node_id == 0, artifact_has_ev);
     }
     nodes[std::to_string(record.node_id)] = std::move(j);
