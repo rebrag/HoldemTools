@@ -68,6 +68,7 @@ def test_settings_from_env_defaults_and_affinity(tmp_path):
                            "HT_SLOT_AFFINITY": "0-3;4-7", "ENGINE_EXE": "e.exe"})
     assert s.artifact_max_gb == 200.0 and s.max_iterations == 2000 and s.checkpoint_every == 25
     assert s.accuracy_pot_pct == 0.2 and s.memory_limit_gb == 24.0 and s.solve_timeout_secs == 1800.0
+    assert s.plo_accuracy_pot_pct == 0.02
     assert s.claim_poll_secs == 5.0 and s.upload_workers == 8
     assert s.noderequest_queue_name == "noderequests-htsolver"
     assert s.drain_file == str(tmp_path / "DRAIN")

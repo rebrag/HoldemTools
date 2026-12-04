@@ -147,7 +147,14 @@ def test_the_solve_config_is_the_tree_with_this_workers_knobs_and_no_isomorphism
     # The engine refuses the key set true for four-card hands.
     assert "isomorphism" not in config
     assert config["algorithm"] == {"update": "dcfr", "recalc": {"enabled": True}}
-    assert config["budget"]["target_exploitable_pct"] == 0.2
+    # Its own target, ten times tighter than a hold'em flop's.
+    assert config["budget"]["target_exploitable_pct"] == 0.02
+    hold_em = compose_solve_config({**PLO_TREE, "game": "nlhe"}, artifact_path="/a.hta",
+                                   settings=_settings(tmp_path))
+    assert hold_em["budget"]["target_exploitable_pct"] == 0.2
+    own = _settings(tmp_path, accuracy_pot_pct=0.5, plo_accuracy_pot_pct=0.05)
+    assert own.accuracy_for("plo") == 0.05 and own.accuracy_for("nlhe") == 0.5
+    assert own.accuracy_for(None) == 0.5
 
     worker, fs = _worker(tmp_path)
     worker.process_job(_job(fs))

@@ -74,6 +74,34 @@ Its workspace term counted scratch arenas by the pool alone (threads x fork leve
 A traversal cannot hold more arenas than the tree has forked children plus its own, so the estimator now takes the lower of the two bounds (`src/solver/memory.cpp`, gated in `tests/test_memory.cpp` against the arenas a solve really allocates): 1.05 GB and 5.42 GB.
 It is still a ceiling, about 2.5 to 3 times the measured peak, and it is unchanged on a flop tree, where the forked children run to thousands and the pool's bound still decides.
 
+### Against MonkerSolver (2026-12-04)
+
+One river, solved by both: board `3d 4s 9c Qs As`, every hand for both seats, a 20bb pot with 80bb behind, bets of half pot and pot, a pot raise, two raises after a bet (33 nodes, 12 of them decisions).
+MonkerSolver 2.1.16 was paused after 13 seconds on 37 threads; its tree was built by hand in its own panel and was not read from here, so "the same tree" rests on the settings matching.
+htsolver ran the tree `/solver` queues, on 20 threads, to three accuracy targets.
+
+| | Exploitable, % of pot | Check | Bet 50% | Bet 100% | BB EV, bb | Solve |
+|---|---|---|---|---|---|---|
+| MonkerSolver | not stated | 75.0% | 22.7% | 2.3% | 9.440 | 13 s |
+| htsolver, 100 iterations | 0.133 | 74.70% | 21.71% | 3.60% | 9.435 | 8.1 s |
+| htsolver, 300 iterations | 0.019 | 74.93% | 22.73% | 2.34% | 9.438 | 19.9 s |
+| htsolver, 875 iterations | 0.0029 | 74.91% | 22.71% | 2.38% | 9.437 | 52.2 s |
+
+**They agree, and the first comparison did not look like it only because htsolver had stopped early.**
+The worker's target then was the hold'em one, 0.2% of the pot.
+At that accuracy the root value is already right to a hundredth of a big blind, but the root frequencies are a point or more from where they settle, and the per-hand EVs further: the best checking hands (the nut flush holding a pair of nines) read 33.7bb against Monker's 33.1 to 33.5.
+At 0.02% the frequencies match Monker's to a tenth of a point and those hands read 33.18 to 33.38, each within 0.15bb of Monker's figure for the same hand and in nearly the same order.
+Going on to 0.003% moves nothing by more than 0.05 of a point.
+
+The tree with one raise after a bet has a different value (9.427bb at 0.003%), so the value also tells the two trees apart.
+
+What this is and is not: one board, one tree, full ranges, and a reference that was itself stopped after seconds and states no exploitability.
+A wrong showdown or a wrong pot-limit rule would be expected to move the value by far more than the 0.002bb the two differ by, so on this spot neither is likely.
+It is not a gate, and narrow ranges, paired and monotone boards and deeper trees have not been compared.
+
+**What it changed**: the worker solves a PLO river to 0.02% of the pot (`HT_PLO_ACCURACY_POT_PCT`), ten times further than a hold'em flop.
+That is where the answer stopped moving, and it costs about twenty seconds on this spot instead of eight.
+
 ### Decisions taken on the way
 
 - **Parallel PLO types, not a generalized `Combo`.** `PloHand`, `PloUniverse` and `PloRiverEvaluator` sit beside the hold'em ones. The hold'em hot paths and every hold'em artifact are byte-identical to before; the cost is that the two evaluators share an algorithm and no code.
@@ -87,7 +115,7 @@ It is still a ceiling, about 2.5 to 3 times the measured peak, and it is unchang
 
 ### What this pass did not do
 
-- **No comparison against MonkerSolver.** The river is gated on its own exact best response and on chip conservation, which is what "exact" needs; agreement with the external reference on identical spots is still owed (see "Validation").
+- **No comparison against MonkerSolver** in that pass. The river is gated on its own exact best response and on chip conservation, which is what "exact" needs. One spot has been compared since ("Against MonkerSolver" above) and agrees; more spots are still owed (see "Validation").
 - **Nothing could be QUEUED from a browser** in this pass. Two later ones, both the same day, closed that:
   first a solved river could be READ in one - `api/plo` passes `engine spot`'s three documents through and `/plo` walks them, from a local directory of artifacts (`Engine:LocalArtifactsDir`). Measured there on the full-range river over HTTP: the tree in about 70 ms, the strategy with its top 200 hands in about 150 ms, the range report in about 650 ms.
   Then the production path: `/solver` builds a PLO river and queues it as a `SolveJobs` row, the htsolver worker solves it and publishes `engine spot`'s documents for every decision under `plosolutions/{job_id}/`, and the deployed API serves those stored bytes to `/plo` with no artifact and no engine on its side (the monorepo `CLAUDE.md`, "A Pot-Limit Omaha river" and "`/plo`").
@@ -221,8 +249,8 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 ## Suggested order
 
 1. **Done 2026-12-04.** PLO cards, universe, evaluator and range format, with unit tests against brute force.
-2. **Done 2026-12-04, except the MonkerSolver comparison.** Exact PLO river on the vectorized core: pot-limit sizing, four-card showdown sweep, config and capabilities entry.
-   Gated on conservation and exploitability; comparing with MonkerSolver on a few spots is still to do.
+2. **Done 2026-12-04.** Exact PLO river on the vectorized core: pot-limit sizing, four-card showdown sweep, config and capabilities entry.
+   Gated on conservation and exploitability, and compared with MonkerSolver on one full-range spot ("Against MonkerSolver"); a few more spots are still to do.
 3. **Done 2026-12-04.** Artifact format bump and a minimal way to look at a PLO result (`dump-json`, and `engine spot` for one decision in GTO Wizard's shapes; the frontend view later).
 4. Bucketed PLO turn and flop on the sampled core, using `docs/plo-bucketing.md`: features first, checked against Monker's feature tables, then the equal-width strength rule, then the tiers.
 5. Node locking, built once for both games.
