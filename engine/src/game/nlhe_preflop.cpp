@@ -75,9 +75,9 @@ NlhePreflopGame::NlhePreflopGame(const SolveConfig& config) {
   const int hands = universe_.size();
   for (int h = 0; h < hands; ++h) {
     blocking_[universe_.combos[static_cast<std::size_t>(h)].hi].push_back(
-        static_cast<std::uint16_t>(h));
+        static_cast<std::uint32_t>(h));
     blocking_[universe_.combos[static_cast<std::size_t>(h)].lo].push_back(
-        static_cast<std::uint16_t>(h));
+        static_cast<std::uint32_t>(h));
   }
   ranges_.resize(static_cast<std::size_t>(seats_));
   for (int s = 0; s < seats_; ++s) {

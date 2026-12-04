@@ -266,6 +266,26 @@
       ],
       "startingStreets": [
         {
+          "id": "turn",
+          "label": "Turn",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved, which it can do for a river; it has no way to deal a turn or a river card on demand yet."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts a five-card (river) board only for Pot-Limit Omaha."
+            }
+          ],
+          "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved, which it can do for a river; it has no way to deal a turn or a river card on demand yet."
+        },
+        {
           "id": "river",
           "label": "River",
           "enabled": true,

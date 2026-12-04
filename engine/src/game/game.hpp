@@ -43,7 +43,9 @@ class Game {
   // contain `card`, as hand indices. Only a handful of hands can, so chance
   // nodes walk this list instead of testing every hand - and what is left
   // over is a straight contiguous loop the compiler can vectorize.
-  virtual const std::vector<std::uint16_t>& hands_blocking_card(int seat, int card) const = 0;
+  // Thirty-two bits because a Pot-Limit Omaha universe runs to 194,580 hands
+  // on a turn board; a hold'em list holds the same indices it always did.
+  virtual const std::vector<std::uint32_t>& hands_blocking_card(int seat, int card) const = 0;
 
   // Probability weight of each child card at a chance node, from public
   // information only (card removal vs. private hands is handled by reach

@@ -110,7 +110,10 @@ test.describe("reading the API's capabilities response", () => {
     const plo = game("plo");
     expect(plo).toMatchObject({ label: "Pot-Limit Omaha", enabled: true, restrictedBy: [] });
     expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([["2", true]]);
-    expect(plo.startingStreets.map((s) => [s.id, s.enabled])).toEqual([["river", true]]);
+    // The engine solves a PLO turn as well; the worker and the upload do not
+    // carry one yet, so it is listed, off, and says who is behind.
+    expect(plo.startingStreets.map((s) => [s.id, s.enabled])).toEqual([["turn", false], ["river", true]]);
+    expect(plo.startingStreets.find((s) => s.id === "turn")!.restrictedBy).toEqual(["worker", "api"]);
   });
 
   test("everything ruled out says which layers rule it out, and why", () => {
@@ -142,10 +145,11 @@ test.describe("reading the API's capabilities response", () => {
     expect(PAGE_BUILDS.nlhe).toEqual({ players: ["2"], startingStreets: ["flop"] });
     expect(PAGE_BUILDS.plo).toEqual({ players: ["2"], startingStreets: ["river"] });
 
-    // The day the system carries a PLO turn, this build still has a river form.
-    const ploTurn = { ...game("plo").startingStreets[0], id: "turn", label: "Turn" };
+    // The day the whole system carries a PLO turn, this build still has a river form.
+    const ploRiver = game("plo").startingStreets.find((s) => s.id === "river")!;
+    const ploTurn = { ...ploRiver, id: "turn", label: "Turn" };
     expect(forPage(ploTurn, pageBuilds("plo").startingStreets).restrictedBy).toEqual(["page"]);
-    expect(forPage(game("plo").startingStreets[0], pageBuilds("plo").startingStreets).enabled).toBe(true);
+    expect(forPage(ploRiver, pageBuilds("plo").startingStreets).enabled).toBe(true);
 
     // A game with no form builds nothing - and a name borrowed from Object
     // (a response can say anything) is not a game.

@@ -48,7 +48,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  /* Two in CI, not one: on one worker the suite outgrew the job's time limit
+     (377 of 538 tests in 17.6 minutes when it was cancelled, 2026-12-04). The
+     runner has four cores and the suite passes locally on eight workers. */
+  workers: process.env.CI ? 2 : undefined,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
 
   /* Above Playwright's 5s default. The suite is fullyParallel against a DEV

@@ -236,15 +236,18 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
   }
 
   if (plo) {
-    // What this build solves is a heads-up river: PloPostflopGame has no
-    // chance nodes and its showdown pays one pot to one hand. Each refusal
-    // below is one of those limits, and config/capabilities.cpp states the
-    // same three (tests/test_capabilities.cpp holds the two together).
+    // What this build solves is a heads-up turn or river: PloPostflopGame
+    // keeps every four-card hand's own row under every runout, which a turn's
+    // 48 river cards can afford and a flop's 1,176 runouts cannot, and its
+    // showdown pays one pot to one hand. Each refusal below is one of those
+    // limits, and config/capabilities.cpp states the same three
+    // (tests/test_capabilities.cpp holds the two together).
     if (!j.contains("board")) fail("plo solves need a board");
     config.board = j.at("board").get<std::string>();
     const auto board_cards = parse_cards(config.board);
-    if (board_cards.size() != 5) {
-      fail("plo solves start on the river in this build: the board must have 5 cards, got " +
+    if (board_cards.size() != 4 && board_cards.size() != 5) {
+      fail("plo solves start on the turn or the river in this build: the board must have 4 or "
+           "5 cards, got " +
            std::to_string(board_cards.size()));
     }
     if (static_cast<std::size_t>(std::popcount(cards_mask(board_cards))) != board_cards.size()) {
@@ -270,6 +273,10 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     // Sizes are percentages of the pot as in hold'em, and the tree caps each
     // one at the pot: pot-limit is the game's rule, not a sizing key.
+    if (board_cards.size() == 4) {
+      if (!j.at("bet_sizing").contains("turn")) fail("a plo turn solve needs bet_sizing.turn");
+      config.turn_sizing = parse_sizing(j.at("bet_sizing").at("turn"), "bet_sizing.turn");
+    }
     config.river_sizing = parse_sizing(j.at("bet_sizing").at("river"), "bet_sizing.river");
 
     const std::string aggressor = j.value("preflop_aggressor", "none");
@@ -385,8 +392,8 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     else if (mode == "chance") config.sampling.enabled = true;
     else fail("algorithm.sampling.mode must be off | chance, got '" + mode + "'");
     if (config.sampling.enabled && plo) {
-      fail("algorithm.sampling has nothing to do in game \"plo\" - a river tree has no "
-           "chance nodes");
+      fail("algorithm.sampling has not been validated on game \"plo\": a river tree has no "
+           "chance nodes to sample, and a turn tree enumerates its 48 river cards");
     }
     if (config.sampling.enabled && preflop) {
       // There are no chance nodes in a preflop tree to subsample, so this
@@ -578,8 +585,9 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     config.isomorphism = false;
   }
   if (plo) {
-    // A river tree has no runouts to collapse, so there is nothing for suit
-    // isomorphism to do, and nothing has checked it against four-card hands.
+    // A river tree has no runouts to collapse and a turn tree's would need a
+    // four-card hand permutation the solver's sixteen-bit gather cannot hold,
+    // so a PLO turn pays for every river card.
     if (j.contains("isomorphism") && config.isomorphism) {
       fail("isomorphism is not implemented for game \"plo\"; set it false or leave it out");
     }

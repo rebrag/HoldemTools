@@ -56,9 +56,10 @@ The form logic is `usePlayerEditor` + `PlayerFormFields`, shared by the page and
 The engine is a **headless, platform-agnostic C++ CLI** with **zero cloud and zero Firebase dependencies** - it reads a JSON config, writes a local binary artifact (`.hta`, spec in `engine/docs/artifact-format.md`), and exits.
 Never add an Azure SDK, Firebase SDK, or GUI dependency to it.
 
-It solves No-Limit Hold'em and, since 2026-12-04, a heads-up Pot-Limit Omaha river (`game: "plo"`, artifact format 2).
+It solves No-Limit Hold'em and, since 2026-12-04, heads-up Pot-Limit Omaha from the river or the turn (`game: "plo"`, artifact format 2; a four- or five-card board).
 A PLO result is read with `engine spot`, which writes one decision in GTO Wizard's response shapes (`engine/README.md`); `api/plo` serves those documents and `/plo` draws them.
 A PLO river is queued from `/solver` like a hold'em flop and its documents are published to storage by the worker (the `/solver` and `/plo` sections below) - `engine/docs/plo-plan.md` says what landed and what is next.
+A PLO turn is the engine's alone so far: it solves one exactly and `engine spot` reads it across the river card, but the worker, the API and both pages still carry a river only, and `/solver` says so.
 
 The stack boundary around it:
 
@@ -158,6 +159,7 @@ Three layers each state their limit in one place:
 The worker runs `engine capabilities` at startup and posts it with its limits to `POST /api/solver/capabilities` (watcher key), repeating every `HT_CAPABILITIES_REPORT_SECS` as its liveness signal; the API keeps the latest report per worker in `SolverWorkerReports`.
 `GET /api/solver/capabilities` answers a signed-in user with the **intersection** (`SolverCapabilities`), and for every value ruled out names the layers that rule it out, so when the engine gains a game or more seats the page shows what still blocks it.
 Pot-Limit Omaha is the live example of both halves: every layer now carries a heads-up river, so the page offers it; and each layer that falls behind is named - an engine build from before PLO, a worker from before its `per_game` entry, or the API itself, which answers a non-admin with its own reason while `Solve:Plo:Enabled` is off.
+Its turn is the example of a single value ruled out: the engine reports `["turn", "river"]` for the game, so the page draws a Turn option, off, naming the worker and the site as what still has to change.
 No report, a stale one (`Solve:Capabilities:StaleSeconds`, 300), an engine with no document, or a schema the API does not know all mean the solver is unavailable.
 The page renders its game and player controls from that response (`lib/solver/capabilities.ts`): an unknown future value is a disabled, labelled option, never a crash, and submission is blocked while the solver is unavailable.
 The page is one more layer with a limit of its own, `PAGE_BUILDS`, per game: it has a form for a hold'em flop and for a PLO river, and anything else the API enables stays off here with "this version of the page cannot build it yet".
@@ -237,7 +239,7 @@ That test needs an engine build and skips without one, which is CI's backend job
 After a deliberate change to `engine spot`, regenerate with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`, and the worker's published fixture too (the command is under "A Pot-Limit Omaha river").
 The published path needs no engine in the backend suite: `backend/Tests/PloSolveTests.cs` serves it from that worker fixture through a fake store, so it runs in CI.
 
-Not done: turn and flop PLO trees (the page cannot deal a card yet and says so on a next-street action), `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and a MonkerSolver comparison on more than the one river that has had one.
+Not done: a PLO turn anywhere past the engine (the worker publishes a river's decisions only and the page cannot deal a card yet, which it says on a next-street action), flop PLO trees at all, `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and a MonkerSolver comparison on more than the one river that has had one.
 
 **Building the engine on Windows: always `engine/build.ps1`** (it bootstraps vcvars64 via VsDevCmd, then CMake+Ninja).
 Never call cl, cmake, or ninja directly - they are not on the ambient PATH.

@@ -426,14 +426,23 @@ test.describe("queueing a solve", () => {
 });
 
 test.describe("a Pot-Limit Omaha river", () => {
-  test("picking the game swaps in the river form, with the river as its only street", async ({ page }) => {
+  test("picking the game swaps in the river form, with the river as the one street it can start on", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
 
     await expect(option(page, "games", "plo")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("plo-form")).toBeVisible();
-    // The controls under the game are that game's: one seat count, one street.
-    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(1);
+    // The controls under the game are that game's: one seat count, and the
+    // river. The engine solves a PLO turn too, so the turn is drawn - off,
+    // saying which layers have not caught up - and tapping it selects nothing.
+    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(2);
+    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "streets", "turn")).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "streets", "turn");
+    await expect(page.getByTestId("solver-streets-reason")).toContainText("publishes every decision");
+    await expect(page.getByTestId("solver-streets-reason")).toContainText(
+      "Still to change: the solver worker and the site."
+    );
     await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
     await expect(group(page, "players").locator("[data-option]")).toHaveCount(1);
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");

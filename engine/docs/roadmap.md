@@ -1548,7 +1548,14 @@ Where a warm start does pay is from a previous SOLVE of nearly the same tree - a
 The four-card showdown is the hold'em sweep with inclusion-exclusion over cards, pairs and triples, O(H) and measured flat from 707 hands to 178,365 (`tools/plo_showdown_bench`): 8.4 ms a showdown at full range, 47 ns a hand against hold'em's 11.
 A full-range river (`configs/plo_river_fullrange.json`, 178,365 hands a seat, 27 nodes) reaches 0.3% of the pot in 50 iterations and 3.5 s on 16 threads at 0.42 GB, and 0.018% in 300 iterations and 17 s; a 99-node tree reaches 0.20% in 15 s on 40 threads at 1.84 GB.
 The estimator's workspace ceiling had put those two at 2.77 GB and 14.12 GB (refused by the default limit); it now also bounds the arenas by the tree's forked children, which gives 1.05 GB and 5.42 GB and changes nothing on a flop tree.
-Not done: a MonkerSolver comparison on identical spots, any tree with a deal in it (turn and flop need the sampled core and bucketing, `docs/plo-bucketing.md`), and anything a browser can reach - the worker and the API still rule the game out.
+Not done in that pass, and done since: one river compared with MonkerSolver, which it matches once solved to 0.02% of the pot, and a river queued from `/solver`, published by the worker and read on `/plo` (`docs/plo-plan.md`).
+
+**PLO, an exact heads-up turn (landed 2026-12-04, engine only).**
+A four-card board solves on the vectorized core with no sampling and no bucketing: one hand universe fixed at the root, one showdown table per river card built over it with the blocked hands invalid, and the core's ordinary chance node dealing the 48 cards (`docs/plo-plan.md`, "An exact turn").
+At full range (194,580 hands a seat, 5,739 nodes) it reaches 0.21% of the pot in 100 iterations and 441 s on 20 threads and 0.023% in 460 iterations and 25 minutes, at 12.8 GB while solving and 33.5 GB during the export, for an artifact of 7 to 12 GB.
+Two fixes made that possible, and both are about per-hand buffers a hundred times hold'em's width: the PLO terminals take their scratch from one buffer per thread, and the fork plan's ceiling grows with the hand count past a hold'em universe - at the fixed 1e6 a PLO turn forked at every node and ran 3.7 times slower (13.8 s an iteration against 3.7) in three times the memory.
+`engine capabilities` lists the turn; the worker and the API still rule it out, so nothing a browser reaches has changed.
+Not done: the turn's way through the worker, the API and the pages; a MonkerSolver comparison on a turn and an accuracy target for one; suit isomorphism; a flop, which stays the sampled core's with bucketing (`docs/plo-bucketing.md`).
 
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 

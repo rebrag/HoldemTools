@@ -146,6 +146,7 @@
      }
     },
     "starting_streets": [
+     "turn",
      "river"
     ],
     "tree_options": {

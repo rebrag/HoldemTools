@@ -193,6 +193,7 @@ add_executable(engine_tests
   tests/test_plo_cards.cpp
   tests/test_plo_terminal.cpp
   tests/test_plo_river.cpp
+  tests/test_plo_turn.cpp
   tests/test_plo_artifact.cpp
   tests/test_spot.cpp
 )

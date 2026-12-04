@@ -156,6 +156,39 @@ class CfrSolver {
     Arena* arena_;
   };
 
+  // What a forking node hands each child: its own copy of every seat's reach
+  // and its own output buffer, so sibling subtrees never touch each other.
+  // They come from a pool and go back to it when the parent has folded the
+  // children in, because a fresh pair of vectors per child per visit is a
+  // heap block of hands-wide floats each time: nothing at hold'em's thousand
+  // hands, megabytes at Omaha's hundred thousand, taken and returned from
+  // every thread at once (the same cost the PLO terminals paid until they
+  // kept one buffer per thread). Which buffer a child gets changes no result:
+  // the reach is copied over whole and every branch of traverse_impl sizes
+  // and writes `out` before anything reads it, exactly as it must for the
+  // serial walk's reused arena slot.
+  struct ForkChild {
+    std::vector<std::vector<float>> reach;
+    std::vector<float> out;
+  };
+  // The children of one forking node, checked out for that visit.
+  class ForkLease {
+   public:
+    ForkLease(CfrSolver& solver, int children) : solver_(solver) {
+      if (children > 0) solver_.acquire_fork_children(children, children_);
+    }
+    ~ForkLease() {
+      if (!children_.empty()) solver_.release_fork_children(children_);
+    }
+    ForkLease(const ForkLease&) = delete;
+    ForkLease& operator=(const ForkLease&) = delete;
+    ForkChild& operator[](std::size_t c) const { return *children_[c]; }
+
+   private:
+    CfrSolver& solver_;
+    std::vector<ForkChild*> children_;
+  };
+
   void iterate();
   // Apply every discount owed for iterations (stamp, upto] to one decision
   // node's regrets and strategy sums, and stamp it paid through `upto`.
@@ -164,6 +197,8 @@ class CfrSolver {
   void flush_discounts();
   Arena* acquire_arena();
   void release_arena(Arena* arena);
+  void acquire_fork_children(int count, std::vector<ForkChild*>& into);
+  void release_fork_children(const std::vector<ForkChild*>& from);
 
   const Game& game_;
   UpdateConfig update_;
@@ -231,6 +266,9 @@ class CfrSolver {
   std::mutex arena_mu_;
   std::vector<std::unique_ptr<Arena>> arenas_;
   std::vector<Arena*> free_arenas_;
+  std::mutex fork_mu_;
+  std::vector<std::unique_ptr<ForkChild>> fork_children_;
+  std::vector<ForkChild*> free_fork_children_;
 
   // ---- chance-child recalc schedule (see RecalcConfig) -------------------
   // One slot per chance-node child, per traversing seat: the child's cached

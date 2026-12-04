@@ -32,8 +32,11 @@ ForkPlan::ForkPlan(const Game& game, int threads) {
   }
   for (std::size_t id = n - 1; id > 0; --id) work[tree[static_cast<NodeId>(id)].parent] += work[id];
 
-  double min_work =
-      std::clamp(work[0] / kForkWorkShare, kForkWorkFloor, kForkWorkCeiling);
+  // Constant in hand-visits up to a hold'em universe, and in passes over
+  // the hands past it.
+  const double ceiling =
+      kForkWorkCeiling * std::max(1.0, static_cast<double>(hands) / kForkCeilingHands);
+  double min_work = std::clamp(work[0] / kForkWorkShare, kForkWorkFloor, ceiling);
   if (const double forced = g_work_override.load(std::memory_order_relaxed); forced >= 0.0) {
     min_work = forced;
   }

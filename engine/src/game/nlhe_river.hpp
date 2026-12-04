@@ -71,7 +71,7 @@ class NlhePostflopGame final : public Game, public DealGame {
   bool hand_blocks_card(int, int hand, int card) const override {
     return (universe_.masks[static_cast<std::size_t>(hand)] & (1ULL << card)) != 0;
   }
-  const std::vector<std::uint16_t>& hands_blocking_card(int, int card) const override {
+  const std::vector<std::uint32_t>& hands_blocking_card(int, int card) const override {
     return blocking_[static_cast<std::size_t>(card)];
   }
   // Card removal from public information: 52 minus the cards on the board at
@@ -266,7 +266,7 @@ class NlhePostflopGame final : public Game, public DealGame {
   // Per board card, the universe hands containing it. Two cards out of 52
   // means roughly 4% of the universe per card, so a chance node that walks
   // this does ~25x less work than one that tests every hand.
-  std::array<std::vector<std::uint16_t>, kNumCards> blocking_;
+  std::array<std::vector<std::uint32_t>, kNumCards> blocking_;
   // Suit isomorphism (see iso_rep). iso_rep_[n] == n for nodes that are
   // their own representative; members carry the corresponding rep node and
   // an index into perm_maps_.

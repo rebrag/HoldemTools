@@ -297,14 +297,14 @@ void SampledCfrSolver::run_iteration(std::uint64_t t, Lane& lane) {
       for (int c = 0; c < lane.deal.hole_per_seat; ++c) {
         const int card =
             lane.deal.hole[static_cast<std::size_t>(q * lane.deal.hole_per_seat + c)];
-        for (std::uint16_t h : game_.hands_blocking_card(hero, card)) {
+        for (std::uint32_t h : game_.hands_blocking_card(hero, card)) {
           lane.hero_root[h] = 0.0f;
           lane.blocked.push_back(h);
         }
       }
     }
     for (int b = 0; b < lane.deal.board_count; ++b) {
-      for (std::uint16_t h :
+      for (std::uint32_t h :
            game_.hands_blocking_card(hero, lane.deal.board[static_cast<std::size_t>(b)])) {
         lane.hero_root[h] = 0.0f;
         lane.blocked.push_back(h);
@@ -557,7 +557,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
     // reach nothing else can, and skipping it feeds impossible deals into
     // the regrets of exactly the hands the opponents are holding - measured
     // as Kuhn converging to a wrong equilibrium at nashconv 0.16.
-    for (std::uint16_t h : lane.blocked) out[h] = 0.0f;
+    for (std::uint32_t h : lane.blocked) out[h] = 0.0f;
     return;
   }
 

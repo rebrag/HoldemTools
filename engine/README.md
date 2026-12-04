@@ -111,7 +111,11 @@ A spot is addressed by its **line**, not a node id: one dash-joined string of ac
 ```
 engine spot out/tiny_plo_river.hta --response plo --river-actions X-R0.5 --limit 50
 engine spot flop.hta --response next-actions --flop-actions X-R50-C --board "Qs Jh 2h 7c"
+engine spot plo_turn.hta --response plo --turn-actions X-X --board "3d 4s 9c Qs 2c" --river-actions X
 ```
+
+The last is a river decision of a PLO tree that started on the turn: `--board` is the root board plus the river card that was dealt, and a line that stops where a card is dealt is refused with a message saying to name it.
+On an action that ends the street the tree's `next_street` flag is true.
 
 | `--response` | Their endpoint | What it carries |
 |---|---|---|
@@ -150,8 +154,8 @@ See the commented `configs/example_river_hu.json`. Summary:
 
 | key | meaning |
 |---|---|
-| `game` | `nlhe` (any 3/4/5-card root board), `nlhe_preflop` (multiway jam/fold), `kuhn`, `leduc` |
-| `board`, `pot`, `chip_scale` | 5-card board; root pot in chips; chips per display unit (100 = 1bb) |
+| `game` | `nlhe` (any 3/4/5-card root board), `plo` (heads-up Pot-Limit Omaha from a 4- or 5-card board: the turn or the river, exact, with `bet_sizing` for every street the tree bets on), `nlhe_preflop` (multiway jam/fold), `kuhn`, `leduc`. `engine capabilities` is the authoritative list |
+| `board`, `pot`, `chip_scale` | the root board (the game says how many cards it may hold); root pot in chips; chips per display unit (100 = 1bb) |
 | `players[]` | seat label, stack (chips behind), range string or `@file:` |
 | `bet_sizing.<street>` | per seat: `bets`/`raises` (and OOP `donks`) as %-of-pot lists, plus `no_3bet` (that seat never makes the street's third aggression) and `add_allin` (PioViewer's AddAllin box: also offer an all-in beside a NON-EMPTY list); `allin_threshold`, `max_raises` (every aggressive action on the street counts, the opening bet included, so it equals PioViewer's `CapPerStreet` for any cap of 1 or more), `add_allin_max_pot_ratio` (PioViewer's AddAllinOnlyIfLessThanThisTimesThePot / 100: the added all-in only when `stack - current bet <= ratio * (pot + amount faced)`; 0 = no cap; an explicit `10000` size is never capped) and `merge_similar_pct` (drop a size within this % of the pot-after-call of the next larger kept size; 0 = off) are street-wide. The three Pio-parity keys default off and leave an existing config's tree and hash unchanged; `tests/test_pio_parity.cpp` checks the tree against PioViewer's own scripts in `watcher/fixtures/pio_trees/` |
 | `algorithm` | `update`: `rm` \| `cfr_plus` \| `dcfr` (+ `dcfr.alpha/beta/gamma`; default DCFR, linear averaging). `family`: `vectorized` (default, exact gradient) \| `sampled` (the deal-sampling core: one concrete deal per iteration, `sampled.{seed, batch, lanes, symmetry}`). The sampled family runs preflop and heads-up postflop; on postflop it needs `isomorphism: false` (no iso redirect yet) and FEW lanes - each lane holds a full copy of solver storage, so the default 16 blows a turn tree past 12 GB - with large batches, and it ignores `update` (linear discount by iteration) |

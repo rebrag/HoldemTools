@@ -229,7 +229,7 @@ class SampledCfrSolver final : public StrategySource {
     Deal deal;
     std::vector<std::uint32_t> strengths;
     std::vector<float> hero_root;                  // masked root reach
-    std::vector<std::uint16_t> blocked;            // hero hands colliding with the deal
+    std::vector<std::uint32_t> blocked;            // hero hands colliding with the deal
     std::vector<std::vector<float>> class_sigma;   // per depth: A*rows action-major
     std::vector<std::uint32_t> team_rows;          // per-hand joint row scratch
     std::vector<std::vector<float>> mate_stack;    // per depth: H mate reach

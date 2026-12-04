@@ -132,10 +132,14 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
             Assert.True(Seats(r, "plo", 2).Enabled);
 
-            // A river only, and that is the game's own limit: the river is
-            // exactly what a hold'em tree still may not start on.
-            Assert.Equal(new[] { "river" }, plo.StartingStreets.Select(s => s.Id));
+            // A river, and that is the game's own limit: the river is exactly
+            // what a hold'em tree still may not start on. The engine solves a
+            // turn too, so the turn is listed, and it names the two layers
+            // that have not caught up with it.
+            Assert.Equal(new[] { "turn", "river" }, plo.StartingStreets.Select(s => s.Id));
             Assert.True(Street(r, "plo", "river").Enabled);
+            Assert.False(Street(r, "plo", "turn").Enabled);
+            Assert.Equal(new[] { "worker", "api" }, Street(r, "plo", "turn").RestrictedBy);
             Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "river").RestrictedBy);
             Assert.True(Street(r, "nlhe", "flop").Enabled);
 

@@ -10,6 +10,34 @@
 
 namespace engine {
 
+// Card removal alone, on a board of any length: for each hero hand, how much
+// of an opponent's range shares no card with it. This is what a fold is paid
+// against and what turns a counterfactual sum into a per-hand EV, and it needs
+// no hand strengths - so it is what a street BEFORE the river uses, where there
+// is no showdown order to sweep in. Same inclusion-exclusion and the same
+// running totals as the evaluator below (described there), walked in compact
+// hand order because nothing here is sorted.
+class PloCompat {
+ public:
+  PloCompat(std::uint64_t board_mask, const std::vector<PloHand>& universe);
+
+  int num_hands() const { return static_cast<int>(valid_.size()); }
+
+  // out[h] = total opponent reach on hands sharing no card with h; 0 for a
+  // hand the board blocks.
+  void compat_reach(const float* opp_reach, float* out) const;
+
+  // Sum over disjoint hand pairs of r0[i] * r1[j] (profile normalizer).
+  double total_profile_weight_2p(const float* r0, const float* r1) const;
+
+  std::size_t bytes() const;
+
+ private:
+  std::vector<std::uint8_t> valid_;
+  std::vector<std::uint16_t> slots_;  // per compact hand, its fourteen totals
+  std::size_t num_slots_ = 0;         // 18,472 on a four-card board
+};
+
 // Showdown machinery for one five-card board over a PLO HAND UNIVERSE: the
 // four-card counterpart of `RiverEvaluator` (eval/terminal.hpp), with the same
 // interface, the same indexing (every array and every pointer argument is by
