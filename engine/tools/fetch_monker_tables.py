@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Copy MonkerSolver's abstraction tables into place and check them against the manifest.
 
-The tables are Monker's proprietary output and this repo is public, so the
-files live outside it (see `source` in engine/reference/monker-tables.json)
-and only their names, sizes and sha256 are tracked. This script copies them
+The tables are Monker's proprietary output and several gigabytes, so the
+files live outside git (see `source` in engine/tools/monker-tables.json, the
+manifest beside this script) and only their names, sizes and sha256 are
+tracked. This script copies them
 from a folder that holds them - normally the Google Drive folder, read
 through Google Drive for desktop - verifying every byte on the way:
 
@@ -34,7 +35,7 @@ import sys
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent
-MANIFEST = ENGINE / "reference" / "monker-tables.json"
+MANIFEST = Path(__file__).resolve().parent / "monker-tables.json"
 DEFAULT_DEST = ENGINE / "reference" / "monker"
 CHUNK = 1 << 24
 

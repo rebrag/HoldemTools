@@ -7,10 +7,12 @@ buckets hands. They are the reference for the sampled core's abstraction work
 session can read the schema off one tracked file instead of reverse-engineering
 a Java stream again.
 
-The files themselves are Monker's proprietary output and this repo is public,
-so they are NEVER committed. `engine/reference/monker-tables.json` lists them
+The files themselves are Monker's proprietary output and several gigabytes,
+so they are NEVER committed. `engine/tools/monker-tables.json` lists them
 (name, size, sha256) and `engine/tools/fetch_monker_tables.py` copies them
-into `engine/reference/monker/` (gitignored) from wherever they are kept:
+into `engine/reference/monker/` (gitignored) from wherever they are kept.
+`engine/docs/plo-bucketing.md` is the full write-up of the PLO tables, and
+`engine/tools/plo_streets.py` reads the PLO turn and river files:
 
     python engine/tools/monker_ser.py summary engine/reference/monker/holdem*.ser
     python engine/tools/monker_ser.py board engine/reference/monker/holdemflop_30_4.ser 5985
@@ -51,8 +53,9 @@ with rank1 >= rank2 always (checked over all 881,374 flop entries), ranks
 0..12 = deuce..ace, and suits 0..3 that are CLASSES relative to the board's
 canonical suit order rather than real suits - which is why a board carries
 78-643 hand keys, not 1,176: hands are suit-canonicalized per board before
-they are bucketed. The board-key encoding is not decoded; it is only ever used
-as an opaque id here.
+they are bucketed. The board key is only ever used as an opaque id here; the
+holdem files use the same board-key sets as the PLO ones (packed flop cards,
+a turn index, packed river cards - docs/plo-bucketing.md section 2.5).
 
 Feature values in the i32 files are fixed point scaled so that MAX_INT
 (2147483647) is 1.0. The river file's ~1,950 distinct values are ranks, not
@@ -85,15 +88,17 @@ Verified by `plo-verify`: for every texture (rainbow, two-tone, monotone,
 paired, trips) and 20 random flops, the keys produced by all C(49, 4) real
 hands equal the table's key set exactly, nothing missing and nothing extra.
 
-The PLO TURN and RIVER files are a different layout this tool does not decode
-yet: each board maps to an ARRAY of 16 `TShortShortHashMap`s keyed by four
-rank nibbles (`omahaturn_30_4`: 16,432 boards; `omahariver_30`: 42,783), and
-their board keys are not packed cards.
+The PLO TURN and RIVER files are a different layout that this tool refuses and
+`plo_streets.py` (same folder) decodes: each board maps to an ARRAY of 16
+maps, the array index a 4-bit flush mask and the i16 key four rank nibbles
+(`omahaturn_30_4`: 16,432 boards keyed by a turn index; `omahariver_30`:
+42,783 keyed by five packed cards).
 """
 from __future__ import annotations
 
 import argparse
 import collections
+import glob
 import io
 import itertools
 import os
@@ -281,8 +286,8 @@ def iter_boards(path: str) -> Iterator[tuple[int, str, bytes]]:
         if t == _TC_ENDBLOCKDATA:
             return
         if t == _TC_ARRAY:
-            raise ValueError(f"{path}: boards map to arrays of maps (Monker's omaha turn/river layout), "
-                             "which this tool does not decode yet")
+            raise ValueError(f"{path}: boards map to arrays of maps (Monker's omaha turn/river layout); "
+                             "read it with plo_streets.py")
         if len(pending) < 4:
             raise ValueError(f"{path}: inner map without a preceding key")
         (board,) = struct.unpack(">i", pending)
@@ -456,7 +461,8 @@ def plo_hands_by_key(flop: list[Card]) -> dict[int, list[tuple[Card, ...]]]:
 # ---------------------------------------------------------------- CLI
 
 def _summary(paths: list[str]) -> None:
-    for path in paths:
+    # PowerShell and cmd pass `holdem*.ser` through unexpanded.
+    for path in [q for p in paths for q in (sorted(glob.glob(p)) or [p])]:
         kind = game = ""
         boards = hands = 0
         lo_size, hi_size = None, 0

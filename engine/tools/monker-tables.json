@@ -1,5 +1,5 @@
 {
-  "about": "MonkerSolver's card-abstraction tables. Proprietary Monker output: never commit the files (engine/reference/monker/ is gitignored). Fetch them with engine/tools/fetch_monker_tables.py; decode them with engine/tools/monker_ser.py.",
+  "about": "MonkerSolver's card-abstraction tables. Proprietary Monker output: never commit the files (engine/reference/monker/ is gitignored). Fetch them with engine/tools/fetch_monker_tables.py; decode them with engine/tools/monker_ser.py (holdem, PLO flop) and engine/tools/plo_streets.py (PLO turn and river). Format and bucketing write-up: engine/docs/plo-bucketing.md.",
   "monker_version": "2.1.16",
   "recorded": "2026-12-03",
   "source": {
@@ -85,32 +85,32 @@
       "name": "omahaturn.ser",
       "bytes": 1059715617,
       "sha256": "f630a351a44f4ebf2c191bbe3b278090262f71c9d0c51386f10214ebacc9510d",
-      "content": "PLO turn features (array layout, not decoded)"
+      "content": "PLO turn features, 16 maps per board (plo_streets.py)"
     },
     {
       "name": "omahaturn2.ser",
       "bytes": 1061320441,
       "sha256": "a11f33de4d40a8dc99a45183cdfcde06da309191e93a0a0f885bc02a2fb24f71",
-      "content": "PLO turn second feature (array layout, not decoded)"
+      "content": "PLO turn second feature, 16 maps per board (plo_streets.py)"
     },
     {
       "name": "omahaturn_30_4.ser",
       "bytes": 475642645,
       "sha256": "a3f57de665beba3985054dda6d3e076f0985ba7cc3448c239e52cc1a171748ec",
-      "content": "PLO turn buckets (array layout, not decoded)"
+      "content": "PLO turn buckets, 30 strength x 4 tiers, 16 maps per board (plo_streets.py)"
     },
     {
       "name": "omahariver.ser",
       "bytes": 1252324242,
       "sha256": "2dc7ac3488ab12449d1c6b35a1b3d80044db0a1a9e33de781ce2d1f692662c10",
-      "content": "PLO river strength (array layout, not decoded)",
+      "content": "PLO river strength, 16 maps per board (plo_streets.py)",
       "regenerates_with_different_bytes": true
     },
     {
       "name": "omahariver_30.ser",
       "bytes": 1016676602,
       "sha256": "5ee71430492908f2fd638b885c0d18ca53dbcfab85bb1a2f286d8551c317448f",
-      "content": "PLO river buckets, 30 strength (array layout, not decoded)"
+      "content": "PLO river buckets, 30 strength, 16 maps per board (plo_streets.py)"
     }
   ]
 }
