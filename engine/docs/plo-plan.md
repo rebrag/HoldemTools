@@ -83,12 +83,13 @@ It is still a ceiling, about 2.5 to 3 times the measured peak, and it is unchang
 - **Equal stacks, for now.** `PloPostflopGame` refuses unequal stacks: the heads-up side-pot path was not traced for it. Heads-up they are equivalent to the effective stack anyway.
 - **No suit isomorphism on PLO yet.** A river has no chance node to collapse; it matters from the turn.
 - **The range format is a subset of GTO Wizard's filter syntax**, so it can grow into theirs: comma-separated entries, `:` for AND, `!` for AND-NOT, rank patterns by containment (`AA`, `AKQJ`), suit shapes over the variables `w x y z` (`xxyy` double-suited, `xx` at least one suit, `wxyz` rainbow), explicit hands (`AhKhQdJd`), `*` for everything, and a final `:weight`. Brackets, parentheses and `$` macros are refused as not supported yet rather than misread.
-- **The result is read through `engine spot`, in GTO Wizard's response shapes** (`engine/README.md`). There is no API endpoint and no page yet; when there is, this is the document they serve, and it is why the shape was chosen now rather than later.
+- **The result is read through `engine spot`, in GTO Wizard's response shapes** (`engine/README.md`). It is the document `api/plo` serves and `/plo` draws (below), which is why the shape was chosen then rather than later.
 
 ### What this pass did not do
 
 - **No comparison against MonkerSolver.** The river is gated on its own exact best response and on chip conservation, which is what "exact" needs; agreement with the external reference on identical spots is still owed (see "Validation").
-- **Nothing reaches a browser.** The htsolver worker's `PIPELINE_LIMITS` and the API's `EngineTreeValidator.Limits` still rule PLO out, and `/solver` draws it switched off naming those two layers.
+- **Nothing can be QUEUED from a browser.** The htsolver worker's `PIPELINE_LIMITS` and the API's `EngineTreeValidator.Limits` still rule PLO out, and `/solver` draws it switched off naming those two layers.
+  A solved river can be READ in one since the pass after this one: `api/plo` passes `engine spot`'s three documents through and `/plo` walks them, local-only behind `Engine:LocalArtifactsDir` (the monorepo `CLAUDE.md`, "`/plo`"). Measured there on the full-range river over HTTP: the tree in about 70 ms, the strategy with its top 200 hands in about 150 ms, the range report in about 650 ms.
 - **`engine plan` refuses PLO**: it has no rate model for it. `dry-run` gives the memory estimate.
 
 ## Ground rules that apply

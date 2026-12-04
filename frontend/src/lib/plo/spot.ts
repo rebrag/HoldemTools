@@ -1,0 +1,311 @@
+// src/lib/plo/spot.ts
+//
+// One decision of a solved spot, as api/plo serves it - which is as
+// GTO Wizard's API serves it (docs/reference/gtowizard-api/): the same field
+// names, the same action codes, the same three documents. The documents are
+// `engine spot`'s own output, so the types below describe engine/src/io/spot.cpp
+// and engine/README.md says which fields are theirs and which are ours under
+// their names.
+//
+// Pure: no API client and no React here, so the specs can import it.
+
+/* ───────────────────────────── the documents ───────────────────────────── */
+
+/** The action object every response shares. Amounts are in display units
+ *  (big blinds), written by the engine as short decimals. */
+export interface SpotAction {
+  /** F, X, C or R<street total>: the key the three responses join on. */
+  code: string;
+  type: "FOLD" | "CHECK" | "CALL" | "RAISE" | string;
+  position: string;
+  betsize: string;
+  /** The bet or raise as a fraction of the pot; null for a fold, check or call. */
+  betsize_by_pot: string | null;
+  allin: boolean;
+  is_hand_end: boolean;
+  is_showdown: boolean;
+  next_street: boolean;
+  display_name: string;
+  next_position: string | null;
+}
+
+export interface SpotPlayer {
+  position: string;
+  stack: string;
+  current_stack: string;
+  chips_on_table: string;
+  is_active: boolean;
+  is_folded: boolean;
+  relative_postflop_position: string;
+}
+
+export interface SpotGame {
+  players: SpotPlayer[];
+  current_street: { type: string; start_pot: string; end_pot: string };
+  pot: string;
+  pot_odds: string;
+  active_position: string;
+  board: string;
+  bet_display_name: string;
+}
+
+export interface NextActionsResponse {
+  next_actions: {
+    game: SpotGame;
+    available_actions: {
+      action: SpotAction;
+      frequency: number | null;
+      is_solution_end: boolean;
+      next_position: string | null;
+    }[];
+  };
+}
+
+export interface SolutionHand {
+  hand: string;
+  weight: number;
+  frequency: number;
+  ev: number;
+  ev_diff: number;
+}
+
+export interface ActionSolution {
+  action: SpotAction;
+  overall_frequency: number;
+  filtered_frequency: number;
+  total_combos: number;
+  filtered_combos: number;
+  hands: SolutionHand[];
+  /** Rows there are for this action, of which `hands` is the first `limit`. */
+  total_hands_rows_count: number;
+}
+
+export interface SolutionResponse {
+  action_solutions: ActionSolution[];
+  combo_stats: { total_combos: number; filtered_combos: number; filtered_combos_ratio: number };
+  game: SpotGame;
+}
+
+export interface ReportRow {
+  name: string;
+  filter_syntax: string;
+  num_combos: number;
+  range_ratio: number;
+  actions_frequencies: { action: string; frequency: number }[];
+}
+
+export interface EvDiffStats {
+  data_points: { min_value: number; max_value: number; height_ratio: number }[];
+  total_min: number;
+  total_max: number;
+}
+
+export interface PlayerReport {
+  player: SpotPlayer;
+  num_combos: number;
+  ev: number;
+  /** Empty for a seat that is not the one to act. */
+  single_cards: ReportRow[];
+  ev_data: { hand: string; ev: number; percentile: number }[];
+  ev_diff_stats: EvDiffStats | null;
+}
+
+export interface PlayersResponse {
+  players_report: PlayerReport[];
+  game: SpotGame;
+}
+
+/** A row of GET api/plo/solves: one solved spot, from its artifact's metadata. */
+export interface PloSolve {
+  id: string;
+  game: string;
+  board: string;
+  pot: string;
+  players: { position: string; stack?: string; range?: string; num_hands?: number }[];
+  iterations: number;
+  exploitable_pct_pot: number | null;
+  decision_node_count: number | null;
+  engine_build: string | null;
+  solved_at: string;
+  size_bytes: number;
+}
+
+/* ───────────────────────────── the address ─────────────────────────────── */
+
+/** A spot is addressed by its line, not an id: the solve, one dash-joined
+ *  string of action codes per street, and the board once a line crosses a
+ *  deal. The keys are the request's own field names. */
+export interface SpotAddress {
+  solve: string;
+  flop_actions: string;
+  turn_actions: string;
+  river_actions: string;
+  board: string;
+}
+
+export type StreetKey = "flop_actions" | "turn_actions" | "river_actions";
+const STREET_KEYS: StreetKey[] = ["flop_actions", "turn_actions", "river_actions"];
+
+export const rootAddress = (solve: string): SpotAddress => ({
+  solve,
+  flop_actions: "",
+  turn_actions: "",
+  river_actions: "",
+  board: "",
+});
+
+/** The request field a street's actions travel in. */
+export function streetKey(streetType: string): StreetKey {
+  const t = streetType.toUpperCase();
+  return t === "FLOP" ? "flop_actions" : t === "TURN" ? "turn_actions" : "river_actions";
+}
+
+export const splitLine = (line: string): string[] => (line ? line.split("-") : []);
+
+export interface LineStep {
+  street: StreetKey;
+  code: string;
+}
+
+/** The actions taken so far, in the order they were taken. */
+export function lineSteps(address: SpotAddress): LineStep[] {
+  return STREET_KEYS.flatMap((street) => splitLine(address[street]).map((code) => ({ street, code })));
+}
+
+/** The address one action further down, on the street being played. */
+export function appendAction(address: SpotAddress, streetType: string, code: string): SpotAddress {
+  const key = streetKey(streetType);
+  return { ...address, [key]: address[key] ? `${address[key]}-${code}` : code };
+}
+
+/** The address after only the first `count` actions: 0 is the root. A board
+ *  given for a deal the shorter line no longer crosses is dropped with it. */
+export function truncateAddress(address: SpotAddress, count: number): SpotAddress {
+  const kept = lineSteps(address).slice(0, Math.max(0, count));
+  const next = rootAddress(address.solve);
+  for (const step of kept) next[step.street] = next[step.street] ? `${next[step.street]}-${step.code}` : step.code;
+  const total = lineSteps(address).length;
+  return { ...next, board: count >= total ? address.board : "" };
+}
+
+/** Every address from the root to this one, in order; the last is `address`. */
+export function addressTrail(address: SpotAddress): SpotAddress[] {
+  const total = lineSteps(address).length;
+  return Array.from({ length: total + 1 }, (_, n) => truncateAddress(address, n));
+}
+
+export const addressKey = (a: SpotAddress): string =>
+  [a.solve, a.flop_actions, a.turn_actions, a.river_actions, a.board].join("|");
+
+const ADDRESS_PARAMS = ["solve", "flop_actions", "turn_actions", "river_actions", "board"] as const;
+
+/** The address a URL names. Lines are kept only if they look like lines: the
+ *  API refuses the rest, and a refusal is a worse page than the root. */
+export function readAddress(params: URLSearchParams): SpotAddress {
+  const line = (key: string) => {
+    const value = params.get(key) ?? "";
+    return /^([A-Za-z0-9.]+(-[A-Za-z0-9.]+)*)?$/.test(value) ? value : "";
+  };
+  return {
+    solve: params.get("solve") ?? "",
+    flop_actions: line("flop_actions"),
+    turn_actions: line("turn_actions"),
+    river_actions: line("river_actions"),
+    board: /^[2-9TJQKAshdc]*$/.test(params.get("board") ?? "") ? (params.get("board") ?? "") : "",
+  };
+}
+
+/** The address as URL parameters, empty fields left out. */
+export function writeAddress(address: SpotAddress): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of ADDRESS_PARAMS) if (address[key]) params.set(key, address[key]);
+  return params;
+}
+
+/* ───────────────────────────── reading a spot ──────────────────────────── */
+
+const titleCase = (word: string): string => (word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word);
+
+/** Trim a decimal string for display: "1.500" -> "1.5", "3.000" -> "3". */
+export function trimAmount(value: string | number): string {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return String(Math.round(n * 1000) / 1000);
+}
+
+export const percent = (fraction: number, digits = 1): string => `${(fraction * 100).toFixed(digits)}%`;
+
+/** "Fold", "Check", "Call", "Bet 0.5", "Raise 2.5", "All-in 3". A bet or raise
+ *  carries its street total, which is its code; a call carries no number,
+ *  because its `betsize` is the total it matches, not what the caller adds
+ *  (that is `toCall`, shown beside the pot). */
+export function actionLabel(action: SpotAction): string {
+  switch (action.type) {
+    case "FOLD":
+      return "Fold";
+    case "CHECK":
+      return "Check";
+    case "CALL":
+      return "Call";
+    default:
+      return `${action.allin ? "All-in" : titleCase(action.display_name)} ${trimAmount(action.betsize)}`;
+  }
+}
+
+/** The size of a bet or raise as a share of the pot, or null when it has none. */
+export function actionPotShare(action: SpotAction): string | null {
+  if (action.betsize_by_pot == null) return null;
+  const share = Number(action.betsize_by_pot);
+  return Number.isFinite(share) ? `${Math.round(share * 100)}% pot` : null;
+}
+
+/**
+ * The label the site's action palette knows this action by
+ * (lib/solver/utils.ts getColorForAction), so a PLO bet is the colour the
+ * same-sized hold'em bet is on /solutions.
+ */
+export function paletteLabel(action: SpotAction): string {
+  if (action.type === "FOLD") return "Fold";
+  if (action.type === "CHECK") return "Check";
+  if (action.type === "CALL") return "Call";
+  if (action.allin) return "ALLIN";
+  const share = Number(action.betsize_by_pot);
+  return Number.isFinite(share) && action.betsize_by_pot != null
+    ? `Raise ${Math.round(share * 100)}%`
+    : `Raise ${trimAmount(action.betsize)}bb`;
+}
+
+/** Can the line continue through this action from this page? A hand that is
+ *  over has nothing below it, and a deal needs a card this page cannot pick. */
+export function canFollow(action: SpotAction): boolean {
+  return !action.is_hand_end && !action.next_street;
+}
+
+/** Why an action cannot be followed, for its title; null when it can. */
+export function whyNotFollow(action: SpotAction): string | null {
+  if (action.is_hand_end) return action.is_showdown ? "Showdown: the hand is over" : "The hand is over";
+  if (action.next_street) return "The next street needs a card, which this page cannot deal yet";
+  return null;
+}
+
+/** The action a spot opens on: the one played most. */
+export function mostPlayed(actions: ActionSolution[]): string | null {
+  let best: ActionSolution | null = null;
+  for (const a of actions) if (!best || a.overall_frequency > best.overall_frequency) best = a;
+  return best ? best.action.code : null;
+}
+
+/** A four-card (or two-card) hand string as its cards: "AhKh7d2c" -> ["Ah", ...]. */
+export function handCards(hand: string): string[] {
+  const cards: string[] = [];
+  for (let i = 0; i + 1 < hand.length; i += 2) cards.push(hand.slice(i, i + 2));
+  return cards;
+}
+
+/** What the seat to act must put in to continue, from the two seats' chips. */
+export function toCall(game: SpotGame): number {
+  const active = game.players.find((p) => p.position === game.active_position);
+  if (!active) return 0;
+  const most = Math.max(...game.players.map((p) => Number(p.chips_on_table) || 0));
+  return Math.max(0, most - (Number(active.chips_on_table) || 0));
+}

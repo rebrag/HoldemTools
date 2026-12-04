@@ -28,6 +28,7 @@ export const routeImports = {
   "/private": () => import("@/pages/private/PrivatePage"),
   "/compare": () => import("@/pages/compare/SolverCompare"),
   "/multiway": () => import("@/pages/multiway/MultiwaySolver"),
+  "/plo": () => import("@/pages/plo/PloSolutions"),
 } as const;
 
 export type RoutePath = keyof typeof routeImports;

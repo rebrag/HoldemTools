@@ -30,6 +30,8 @@ const PrivatePage = lazy(routeImports["/private"]);
 // Hidden solver-verification page: no NavBar entry, reachable only by URL.
 const SolverCompare = lazy(routeImports["/compare"]);
 const MultiwaySolver = lazy(routeImports["/multiway"]);
+// PLO spot viewer: URL-only too, and served only where the API has local artifacts.
+const PloSolutions = lazy(routeImports["/plo"]);
 import { DEV_AUTH_BYPASS, useDevAuthUser } from "@/lib/devAuth";
 import "./index.css";
 
@@ -172,6 +174,7 @@ function App() {
             <Route path="/private" element={<PrivatePage user={effectiveUser} />} />
             <Route path="/compare" element={<SolverCompare />} />
             <Route path="/multiway" element={<MultiwaySolver />} />
+            <Route path="/plo" element={<PloSolutions user={effectiveUser} />} />
           </Route>
         </Routes>
       </div>

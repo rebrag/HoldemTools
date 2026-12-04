@@ -27,6 +27,7 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "Engine__LocalSolutionsDir": "../engine/out/solutions",
+        "Engine__LocalArtifactsDir": "../engine/out",
         "Watcher__ApiKey": "local-dev-watcher-key"
       }
     },

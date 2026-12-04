@@ -57,7 +57,7 @@ The engine is a **headless, platform-agnostic C++ CLI** with **zero cloud and ze
 Never add an Azure SDK, Firebase SDK, or GUI dependency to it.
 
 It solves No-Limit Hold'em and, since 2026-12-04, a heads-up Pot-Limit Omaha river (`game: "plo"`, artifact format 2).
-A PLO result is read with `engine spot`, which writes one decision in GTO Wizard's response shapes (`engine/README.md`); that is the document a PLO endpoint and page would serve, and nothing serves it yet - `engine/docs/plo-plan.md` says what landed and what is next.
+A PLO result is read with `engine spot`, which writes one decision in GTO Wizard's response shapes (`engine/README.md`); `api/plo` serves those documents and `/plo` draws them, local-only for now (the `/plo` section below) - `engine/docs/plo-plan.md` says what landed and what is next.
 
 The stack boundary around it:
 
@@ -170,6 +170,40 @@ Known differences: one-chip rounding on exact half-chip ties (Pio rounds the tot
 
 Putting the worker on a server (install, the bench to run first, the Scheduled Task, updates) is `watcher/deploy/README.md`.
 Still to do after the switch is trusted: delete the C# `EngineSolutionExporter`, `POST /api/engine/import` and the API's `publish-artifact` conversion, and route `/compare` publish mode through `ht_bundles`.
+
+### `/plo`: a solved PLO spot, one decision at a time (local-only)
+
+`/plo` (`frontend/src/pages/plo/PloSolutions.tsx`, URL-only like `/compare` and `/multiway`) walks a solved Pot-Limit Omaha river: who is to act, each action's frequency and its top hands by EV, and a range report per seat.
+It cannot be `/solutions`' viewer: there is no 13x13 grid for four-card hands, and a full-range node is 178,365 hands a seat, so the selecting and aggregating happen where the artifact is and the browser is sent three small documents per decision.
+
+**Those documents and their requests are GTO Wizard's, field for field** (`docs/reference/gtowizard-api/`), because the owner may end up working with them:
+
+| Ours | Theirs | Document |
+|---|---|---|
+| `GET api/plo/next-actions` | `GET /v4/game-points/next-actions/` | the tree: who acts, pot, stacks, the actions |
+| `POST api/plo/solutions` | `POST /v4/solutions/plo/` | each action's frequency and its top `limit` hands |
+| `POST api/plo/solutions/players` | `POST /v4/solutions/plo/players/` | the range report per seat |
+| `GET api/plo/solves` | (none) | the solved spots there are, from each artifact's own metadata |
+
+A spot is addressed by its line, as theirs is (`flop_actions` / `turn_actions` / `river_actions`, dash-joined codes `F`, `X`, `C`, `R<street total>`, plus `board`), and the page keeps that address in its URL under the same names, so a decision is a link.
+The one deliberate difference is `solve`, which names one solved spot where theirs names a catalogue entry with `gametype` + `depth`.
+The responses are **`engine spot`'s bytes, passed through untouched** (`PloController` -> `EngineSpotLibrary` in `backend/Services/EngineSpots.cs`): the shape has one definition, in `engine/src/io/spot.cpp`, and `engine/README.md` says which fields are theirs and which are ours under their names.
+Do not re-serialize or "tidy" them in the API.
+
+**It is local-only, behind `Engine:LocalArtifactsDir`** (a directory of `.hta` files; a solve's id is its file stem).
+Without the key every action answers 404, which the page reads as "not switched on yet" - so the deployed site shows that, and **the key must never be set on a deployed instance**, for the reason `Engine:LocalSolutionsDir` must not be.
+The `http-engine` launch profile sets both.
+The seam for a production path is `EngineSpotLibrary.Resolve` (where an artifact comes from) and where `engine spot` runs; the endpoints, the documents and the page stay as they are.
+No endpoint queues a PLO solve: artifacts get into the directory by running `engine solve` by hand.
+
+What the API owns, since everything it passes on becomes a process argument: a solve id that is a plain name inside the directory, action lines and boards matched against strict patterns before anything runs (a value can never start with a dash), `limit` capped at 1000, a concurrency cap and a timeout on the engine, and **the game** - `engine spot` reads any artifact, so `api/plo` answers "no such solve" for a hold'em one.
+Exit codes map to statuses: 1 (the engine refused the line) is a 400 carrying the engine's own sentence, 2 (an engine too old to have `spot`) is a 503.
+
+The contract is pinned the way `/solver`'s is: `frontend/e2e/fixtures/plo-spots.json` is written by the backend's own test (`backend/Tests/PloSpotTests.cs`) from what the controller returned with the real engine behind it, and `frontend/e2e/plo-page.spec.ts` is driven by it.
+That test needs an engine build and skips without one, which is CI's backend job: there the request validation, the gate and the game check still run, and the fixture is held only by the frontend spec, so it is a dev box with an engine that notices `engine spot` drifting from it.
+After a deliberate change to `engine spot`, regenerate with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`.
+
+Not done: turn and flop PLO trees (the page cannot deal a card yet and says so on a next-street action), `hand_categories` and the other fields `engine spot` omits, queueing a PLO solve, and the MonkerSolver comparison.
 
 **Building the engine on Windows: always `engine/build.ps1`** (it bootstraps vcvars64 via VsDevCmd, then CMake+Ninja).
 Never call cl, cmake, or ninja directly - they are not on the ambient PATH.
