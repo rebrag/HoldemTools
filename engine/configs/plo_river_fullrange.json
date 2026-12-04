@@ -1,0 +1,38 @@
+{
+  // The PLO measurement spot: a heads-up river with 100% ranges on both
+  // seats, which is the largest hand universe a PLO river can have (178,365
+  // hands a seat on a five-card board) and so the one the solver's memory
+  // and time are sized against. engine/docs/plo-plan.md records what it
+  // measured.
+  //
+  //   ./build.ps1
+  //   ./build/engine.exe dry-run configs/plo_river_fullrange.json
+  //   ./build/engine.exe solve configs/plo_river_fullrange.json
+  //   ./build/engine.exe spot out/plo_river_fullrange.hta --response plo --limit 20
+  //
+  // A 20bb pot with 80bb behind, in chips of 1/100 bb. Sizes are percent of
+  // the pot and PLO is pot-limit: 100 is the largest bet or raise there is,
+  // and no all-in is offered until a pot-sized one would be all-in.
+  "schema": 1,
+  "game": "plo",
+  "board": "Ah Kd 7c 4s 2d",
+  "pot": 2000,
+  "chip_scale": 100,
+  "players": [
+    { "seat": "OOP", "stack": 8000, "range": "*" },
+    { "seat": "IP",  "stack": 8000, "range": "*" }
+  ],
+  "bet_sizing": {
+    "river": { "bets": [50, 100], "raises": [100], "allin_threshold": 0.9, "max_raises": 2 }
+  },
+  "algorithm": { "update": "dcfr" },
+  // Stops at 0.5% of the pot exploitable, or at the iteration cap.
+  "budget": { "iterations": 2000, "target_exploitable_pct": 0.5, "checkpoint_every": 25 },
+  // Leaves the rest of the box to whatever else it is running.
+  "threads": 16,
+  "output": {
+    "path": "out/plo_river_fullrange.hta",
+    "strategy_quantize_u8": true,
+    "ev_float32": true
+  }
+}

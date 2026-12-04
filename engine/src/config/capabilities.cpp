@@ -32,7 +32,8 @@ json string_array(const std::vector<std::string>& values) {
 }  // namespace
 
 const std::vector<std::string>& known_games() {
-  static const std::vector<std::string> games = {"nlhe", "nlhe_preflop", "kuhn", "leduc"};
+  static const std::vector<std::string> games = {"nlhe", "nlhe_preflop", "plo", "kuhn",
+                                                 "leduc"};
   return games;
 }
 
@@ -105,6 +106,23 @@ json capabilities() {
         {"sampled", {{"seats", seat_range(2, kMaxSeats)}}}}},
       {"starting_streets", json::array({"preflop"})},
       {"tree_options", {{"action_set", json::array({"jam_fold"})}}},
+  };
+
+  // Pot-Limit Omaha, as far as it goes today: a heads-up river on the
+  // vectorized core, exact (every four-card hand its own row). The tree is
+  // the hold'em postflop builder with a pot-limit cap, so it reads the same
+  // sizing keys. The sampled core has no PLO deal interface, which is an
+  // empty seat list rather than a missing core: every game names both.
+  games["plo"] = {
+      {"cores",
+       {{"vectorized", {{"seats", seat_range(2, 2)}}},
+        {"sampled", {{"seats", json::array()}}}}},
+      {"starting_streets", json::array({"river"})},
+      {"tree_options",
+       {{"street", string_array(street_sizing_keys())},
+        {"oop", string_array(oop_sizing_keys())},
+        {"ip", string_array(ip_sizing_keys())},
+        {"preflop_aggressor", string_array(preflop_aggressors())}}},
   };
 
   // The toy games the convergence tests run on: fixed two-seat trees with

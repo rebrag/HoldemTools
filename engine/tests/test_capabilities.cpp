@@ -77,6 +77,20 @@ json postflop(int seats, std::size_t cards, const std::string& family) {
   return config;
 }
 
+// The smallest PLO config that loads, on the same three axes.
+json plo_river(int seats, std::size_t cards, const std::string& family) {
+  json config = {
+      {"schema", 1},
+      {"game", "plo"},
+      {"board", board_of(cards)},
+      {"pot", 100},
+      {"players", players(seats)},
+  };
+  config["bet_sizing"]["river"] = street();
+  if (!family.empty()) config["algorithm"]["family"] = family;
+  return config;
+}
+
 json preflop(int seats, const std::string& family) {
   return {
       {"schema", 1},
@@ -169,11 +183,12 @@ TEST_CASE("capabilities: the game list is exactly what the parser takes") {
   // Every listed game loads from its smallest config...
   CHECK(accepts(postflop(2, 3, "vectorized")));
   CHECK(accepts(preflop(2, "vectorized")));
+  CHECK(accepts(plo_river(2, 5, "vectorized")));
   CHECK(accepts(toy_config("kuhn")));
   CHECK(accepts(toy_config("leduc")));
   // ...and a game the document does not list does not, whatever else the
-  // config says. PLO is the one a product page will ask about first.
-  for (const char* game : {"plo", "plo5", "nlhe_6max", "holdem", ""}) {
+  // config says. Five-card PLO is the one a product page will ask about next.
+  for (const char* game : {"plo5", "plo_hilo", "nlhe_6max", "holdem", ""}) {
     CAPTURE(game);
     REQUIRE(listed.count(game) == 0);
     json config = postflop(2, 3, "vectorized");
@@ -228,6 +243,113 @@ TEST_CASE("capabilities: postflop seat counts and starting streets match the par
   }
   // The grid is not vacuous: heads-up through nine seats on three streets.
   CHECK(claimed > 0);
+}
+
+TEST_CASE("capabilities: PLO is a heads-up river on the vectorized core, and the parser agrees") {
+  const json game = capabilities().at("games").at("plo");
+  const std::set<std::string> streets = strings_of(game.at("starting_streets"));
+
+  int claimed = 0;
+  for (const std::string& family : kFamilies) {
+    const std::set<int> seats = seats_of(game, family);
+    for (int n = 1; n <= kMaxSeats + 1; ++n) {
+      for (std::size_t cards = 2; cards <= 6; ++cards) {
+        const bool claims =
+            seats.count(n) > 0 && streets.count(starting_street_for(cards)) > 0;
+        std::string why;
+        const bool loads = accepts(plo_river(n, cards, family), &why);
+        CAPTURE(family);
+        CAPTURE(n);
+        CAPTURE(cards);
+        CAPTURE(why);
+        CHECK(loads == claims);
+        claimed += claims ? 1 : 0;
+      }
+    }
+  }
+  // Exactly one cell today: two seats, five cards, vectorized. When that
+  // grows, this count is what says the document and the parser grew together.
+  CHECK(claimed == 1);
+  // With no algorithm block at all it is the vectorized core.
+  CHECK(accepts(plo_river(2, 5, "")));
+
+  // The limits that are not a seat count or a street, each refused by name.
+  std::string why;
+  json uneven = plo_river(2, 5, "vectorized");
+  uneven["players"][1]["stack"] = 500;
+  CHECK_FALSE(accepts(uneven, &why));
+  CHECK(why.find("equal stacks") != std::string::npos);
+
+  json iso = plo_river(2, 5, "vectorized");
+  iso["isomorphism"] = true;
+  CHECK_FALSE(accepts(iso));
+  iso["isomorphism"] = false;
+  CHECK(accepts(iso));
+
+  json qre = plo_river(2, 5, "vectorized");
+  qre["qre"] = {{"mode", "qre"}, {"lambda", 1.0}};
+  CHECK_FALSE(accepts(qre));
+
+  json depth = plo_river(2, 5, "vectorized");
+  depth["algorithm"]["depth_limit"] = "turn";
+  CHECK_FALSE(accepts(depth));
+
+  json no_river = plo_river(2, 5, "vectorized");
+  no_river["bet_sizing"] = json::object();
+  CHECK_FALSE(accepts(no_river));
+
+  // What the parser hands the game: no isomorphism, an accuracy target that
+  // has a pot to be a percent of.
+  json target = plo_river(2, 5, "vectorized");
+  target["budget"] = one("target_exploitable_pct", 0.5);
+  const SolveConfig config = parse_config(target);
+  CHECK(config.game == "plo");
+  CHECK_FALSE(config.isomorphism);
+  CHECK_FALSE(config.sampled.enabled);
+  CHECK(config.target_exploitable_pct == doctest::Approx(0.5));
+}
+
+TEST_CASE("capabilities: PLO reads the hold'em sizing keys on its river block") {
+  const json options = capabilities().at("games").at("plo").at("tree_options");
+  // One tree builder, so one set of options.
+  CHECK(options == capabilities().at("games").at("nlhe").at("tree_options"));
+
+  const auto with_river = [](const json& block) {
+    json config = plo_river(2, 5, "vectorized");
+    config["bet_sizing"]["river"] = block;
+    return config;
+  };
+  for (const std::string& key : strings_of(options.at("street"))) {
+    CAPTURE(key);
+    REQUIRE(street_samples().count(key) == 1);
+    std::string why;
+    const bool loads = accepts(with_river(one(key, street_samples().at(key))), &why);
+    CAPTURE(why);
+    CHECK(loads);
+  }
+  for (const char* seat : {"oop", "ip"}) {
+    for (const std::string& key : strings_of(options.at(seat))) {
+      CAPTURE(seat);
+      CAPTURE(key);
+      REQUIRE(seat_samples().count(key) == 1);
+      CHECK(accepts(with_river(one(seat, one(key, seat_samples().at(key))))));
+    }
+  }
+  for (const char* key : {"bogus", "pot_limit", "donks"}) {
+    CAPTURE(key);
+    std::string why;
+    CHECK_FALSE(accepts(with_river(one(key, 1)), &why));
+    CHECK(why.find(std::string("unknown key '") + key + "'") != std::string::npos);
+  }
+  for (const std::string& value : strings_of(options.at("preflop_aggressor"))) {
+    json config = plo_river(2, 5, "vectorized");
+    config["preflop_aggressor"] = value;
+    CAPTURE(value);
+    CHECK(accepts(config));
+  }
+  json config = plo_river(2, 5, "vectorized");
+  config["preflop_aggressor"] = "button";
+  CHECK_FALSE(accepts(config));
 }
 
 TEST_CASE("capabilities: preflop seat counts match the parser, and it starts nowhere else") {

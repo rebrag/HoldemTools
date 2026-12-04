@@ -10,6 +10,7 @@
 #include "game/toy/leduc.hpp"
 #include "io/artifact_writer.hpp"
 #include "solver/cfr.hpp"
+#include "solver/fork_plan.hpp"
 #include "solver/memory.hpp"
 
 using namespace engine;
@@ -97,6 +98,41 @@ TEST_CASE("memory estimate matches the sizing rule") {
   CHECK(estimate.total() == estimate.regret_strategy_bytes + estimate.tree_bytes +
                                 estimate.showdown_bytes + estimate.recalc_bytes +
                                 estimate.workspace_bytes + estimate.export_bytes);
+}
+
+TEST_CASE("the workspace ceiling counts no more arenas than the tree can fork") {
+  // The pool bounds the arenas alive at once by threads x fork levels; the
+  // tree bounds them by its forked children plus the traversal's own. Leduc
+  // forked at every node on 64 threads is a tree far smaller than the pool,
+  // which is the shape of a full-range PLO river: there the pool's bound
+  // alone reserved several times the arenas the tree has nodes for.
+  toy::LeducGame game;
+  const ScopedForkWork fork_everywhere(0.0);
+  const int threads = 64;
+
+  const ForkPlan plan(game, threads);
+  std::size_t forked_children = 0;
+  for (NodeId id = 0; id < game.tree().size(); ++id) {
+    if (plan.fork(id)) forked_children += game.tree()[id].num_children;
+  }
+  REQUIRE(forked_children > 0);
+  const auto pool_bound = static_cast<std::size_t>(max_live_arenas(threads, plan.max_levels()));
+  const std::size_t tree_bound = forked_children + 1;
+  // Non-vacuous: on this tree the two bounds differ and the tree's is lower.
+  REQUIRE(tree_bound < pool_bound);
+
+  const std::size_t arena_bytes = estimate_memory(game, 1).workspace_bytes;
+  CHECK(estimate_memory(game, threads).workspace_bytes == arena_bytes * tree_bound);
+
+  // And the bound is one: a solve never allocates more arenas than it counts.
+  CfrSolver solver(game, UpdateConfig{}, threads);
+  solver.run(50);
+  CHECK(solver.arenas_created() >= 1);
+  CHECK(solver.arenas_created() <= tree_bound);
+
+  // With forking off there is the caller's arena and nothing else.
+  const ScopedForkWork never(1.0e18);
+  CHECK(estimate_memory(game, threads).workspace_bytes == arena_bytes);
 }
 
 TEST_CASE("chance nodes add recalc cache slots") {

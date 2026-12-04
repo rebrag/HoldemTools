@@ -73,9 +73,9 @@ class StreetDumper {
       : reader_(store, path), options_(options), pool_(resolve_thread_count(options.threads)) {
     validate();
     records_ = &reader_.nodes();
-    for (std::uint16_t id : reader_.hand_dicts()[0]) {
+    for (std::uint32_t id : reader_.hand_dicts()[0]) {
       universe_.push_back(canonical_combos()[id]);
-      hand_names_.push_back(combo_to_string(id));
+      hand_names_.push_back(combo_to_string(static_cast<int>(id)));
     }
     root_board_ = parse_cards(reader_.metadata().value("board", ""));
   }

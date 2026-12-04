@@ -1,0 +1,585 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "cards/cards.hpp"
+#include "cards/plo_hands.hpp"
+#include "config/schema.hpp"
+#include "game/nlhe_river.hpp"
+#include "game/plo_river.hpp"
+#include "game/toy/kuhn.hpp"
+#include "io/artifact_reader.hpp"
+#include "io/artifact_store.hpp"
+#include "io/artifact_writer.hpp"
+#include "io/spot.hpp"
+#include "solver/cfr.hpp"
+
+// `engine spot`: one decision of an artifact in GTO Wizard's response shapes.
+// Every number here is checked against the artifact it came from (the node
+// table and ArtifactReader::read_node), never against a stored expectation:
+// the shapes are the contract, the numbers are the solve's.
+
+using namespace engine;
+using nlohmann::json;
+
+namespace {
+
+// A PLO river with one bet and one raise, so there is a node where the seat
+// to act already has chips in: the node an EV convention shows itself at.
+const char* kPloConfig = R"({
+  "schema": 1,
+  "game": "plo",
+  "board": "Ah Kd 7c 4s 2d",
+  "pot": 100,
+  "chip_scale": 100,
+  "players": [
+    {"seat": "BB", "stack": 300, "range": "AAQQ, 7766:xxyy, 5533:xxyy"},
+    {"seat": "BTN", "stack": 300, "range": "KKJJ:xxyy, QJT9:xxyy, A553:xxyy"}
+  ],
+  "bet_sizing": {"river": {"bets": [50], "raises": [100], "allin_threshold": 0.9, "max_raises": 2}},
+  "output": {"strategy_quantize_u8": false},
+  "budget": {"iterations": 200, "checkpoint_every": 100}
+})";
+
+const std::string& plo_artifact() {
+  static const std::string path = [] {
+    const SolveConfig config = parse_config(json::parse(kPloConfig));
+    const PloPostflopGame game(config);
+    CfrSolver solver(game, config.update, 1, config.recalc, config.sampling, config.qre);
+    solver.run(200);
+    SolveStats stats;
+    stats.iterations = solver.iteration();
+    const std::string p = (std::filesystem::temp_directory_path() / "engine_spot_plo.hta").string();
+    LocalStore store;
+    write_artifact(store, p, game, solver, config, stats);
+    return p;
+  }();
+  return path;
+}
+
+// A hold'em flop tree, for the one thing a river tree cannot show: a line
+// that crosses a deal. Same shape as the dump-streets fixture.
+constexpr const char* kFlop = "Qs Jh 2h";
+
+const std::string& flop_artifact() {
+  static const std::string path = [] {
+    SolveConfig config;
+    config.game = "nlhe";
+    config.board = kFlop;
+    config.pot = 100;
+    config.chip_scale = 1.0;
+    config.players = {{"SB", 120, "AA,KK,QQ,AKs"}, {"BTN", 120, "JJ,TT,AQs,KQs,AhKh"}};
+    for (StreetSizing* s : {&config.flop_sizing, &config.turn_sizing, &config.river_sizing}) {
+      s->oop.bets = {50.0, 10000.0};
+      s->ip.bets = {50.0, 10000.0};
+      s->max_raises = 0;
+    }
+    config.strategy_quantize_u8 = false;
+    config.ev_float32 = true;
+    config.rollups_169 = false;
+    config.raw = json{{"game", "nlhe"}, {"board", kFlop}};
+    NlhePostflopGame game(config);
+    CfrSolver solver(game, UpdateConfig{}, 4);
+    solver.run(40);
+    SolveStats stats;
+    stats.iterations = solver.iteration();
+    const std::string p = (std::filesystem::temp_directory_path() / "engine_spot_flop.hta").string();
+    LocalStore store;
+    write_artifact(store, p, game, solver, config, stats);
+    return p;
+  }();
+  return path;
+}
+
+json spot(const std::string& path, SpotResponse response, const std::string& river = "",
+          const SpotOptions& base = SpotOptions{}) {
+  SpotOptions options = base;
+  options.response = response;
+  if (!river.empty()) options.river_actions = river;
+  LocalStore store;
+  return spot_json(store, path, options);
+}
+
+std::vector<std::string> codes(const json& next) {
+  std::vector<std::string> out;
+  for (const json& a : next.at("next_actions").at("available_actions")) {
+    out.push_back(a.at("action").at("code").get<std::string>());
+  }
+  return out;
+}
+
+// The node a river line of the PLO artifact ends at, found the slow way:
+// walking the reader's node table by action kind. `path` is one of f / c / b
+// per step ("b" takes the first bet child).
+std::uint32_t walk(const ArtifactReader& reader, const std::string& path) {
+  std::uint32_t node = 0;
+  for (char step : path) {
+    const ArtifactNodeRecord& n = reader.nodes()[node];
+    const std::uint8_t kind = step == 'f' ? 1 : step == 'c' ? 2 : 3;
+    std::uint32_t next = 0xFFFFFFFFu;
+    for (std::uint16_t c = 0; c < n.num_children; ++c) {
+      if (reader.nodes()[n.first_child + c].action_kind == kind && next == 0xFFFFFFFFu) {
+        next = n.first_child + c;
+      }
+    }
+    REQUIRE(next != 0xFFFFFFFFu);
+    node = next;
+  }
+  return node;
+}
+
+std::string error_of(const std::string& path, const SpotOptions& options) {
+  LocalStore store;
+  try {
+    spot_json(store, path, options);
+  } catch (const std::runtime_error& e) {
+    return e.what();
+  }
+  return "";
+}
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+}  // namespace
+
+TEST_CASE("spot next-actions: the root of a PLO river, in their shape") {
+  const json out = spot(plo_artifact(), SpotResponse::NextActions);
+  const json& game = out.at("next_actions").at("game");
+
+  // Chips are decimal strings in display units: 100 chips at chip_scale 100.
+  CHECK(game.at("pot") == "1.000");
+  CHECK(game.at("pot_odds") == "0.000");
+  CHECK(game.at("board") == "AhKd7c4s2d");
+  CHECK(game.at("active_position") == "BB");
+  CHECK(game.at("bet_display_name") == "BET");
+  CHECK(game.at("current_street") ==
+        json({{"type", "RIVER"}, {"start_pot", "1.000"}, {"end_pot", "1.000"}}));
+
+  const json& players = game.at("players");
+  REQUIRE(players.size() == 2);
+  CHECK(players[0].at("position") == "BB");
+  CHECK(players[0].at("relative_postflop_position") == "OOP");
+  CHECK(players[0].at("is_active") == true);
+  CHECK(players[1].at("position") == "BTN");
+  CHECK(players[1].at("relative_postflop_position") == "IP");
+  CHECK(players[1].at("is_active") == false);
+  for (const json& p : players) {
+    CHECK(p.at("is_folded") == false);
+    CHECK(p.at("stack") == "3.000");
+    CHECK(p.at("current_stack") == "3.000");
+    CHECK(p.at("chips_on_table") == "0.000");
+  }
+
+  // Check, or bet half the pot: the size is the street total it bets TO.
+  CHECK(codes(out) == std::vector<std::string>{"X", "R0.5"});
+  const json& actions = out.at("next_actions").at("available_actions");
+  const json& check = actions[0].at("action");
+  CHECK(check.at("type") == "CHECK");
+  CHECK(check.at("betsize") == "0");
+  CHECK(check.at("betsize_by_pot").is_null());
+  CHECK(check.at("is_hand_end") == false);
+  CHECK(check.at("next_position") == "BTN");
+  const json& bet = actions[1].at("action");
+  CHECK(bet.at("type") == "RAISE");
+  CHECK(bet.at("display_name") == "BET");
+  CHECK(bet.at("position") == "BB");
+  CHECK(bet.at("betsize") == "0.5");
+  CHECK(bet.at("betsize_by_pot") == "0.5");
+  CHECK(bet.at("allin") == false);
+  CHECK(bet.at("next_street") == false);
+  // No strategy in this response, as in theirs.
+  CHECK(actions[1].at("frequency").is_null());
+  CHECK(actions[1].at("is_solution_end") == false);
+
+  // What this build cannot say is absent, not invented.
+  for (const char* key : {"simple_group", "advanced_group"}) CHECK_FALSE(bet.contains(key));
+  for (const char* key : {"hand", "is_hero", "is_dealer", "bounty", "profile"}) {
+    CHECK_FALSE(players[0].contains(key));
+  }
+}
+
+TEST_CASE("spot: a line is followed code by code, and the game follows it") {
+  // Check, bet: the big blind faces half a pot.
+  const json facing = spot(plo_artifact(), SpotResponse::NextActions, "X-R0.5");
+  const json& game = facing.at("next_actions").at("game");
+  CHECK(game.at("active_position") == "BB");
+  CHECK(game.at("pot") == "1.500");
+  CHECK(game.at("pot_odds") == "0.250");  // 0.5 to call into 1.5 + 0.5
+  CHECK(game.at("bet_display_name") == "RAISE");
+  CHECK(game.at("current_street").at("start_pot") == "1.000");
+  CHECK(game.at("players")[1].at("chips_on_table") == "0.500");
+  CHECK(game.at("players")[1].at("current_stack") == "2.500");
+
+  const std::vector<std::string> offered = codes(facing);
+  REQUIRE(offered.size() == 3);
+  CHECK(offered[0] == "F");
+  CHECK(offered[1] == "C");
+  const json& actions = facing.at("next_actions").at("available_actions");
+  const json& fold = actions[0].at("action");
+  CHECK(fold.at("is_hand_end") == true);
+  CHECK(fold.at("is_showdown") == false);
+  CHECK(fold.at("next_position").is_null());
+  CHECK(actions[0].at("is_solution_end") == true);
+  const json& call = actions[1].at("action");
+  CHECK(call.at("betsize") == "0.5");  // the level it matches, as theirs
+  CHECK(call.at("is_hand_end") == true);
+  CHECK(call.at("is_showdown") == true);
+  // The raise is pot-limit: 0.5 to call makes the pot 2, a pot raise is 2
+  // more, to 2.5 in all.
+  const json& raise = actions[2].at("action");
+  CHECK(raise.at("code") == "R2.5");
+  CHECK(raise.at("display_name") == "RAISE");
+  CHECK(raise.at("betsize_by_pot") == "1");
+  CHECK(raise.at("allin") == false);
+
+  // And the raise can be walked into in turn.
+  const json reraised = spot(plo_artifact(), SpotResponse::NextActions, "X-R0.5-R2.5");
+  CHECK(reraised.at("next_actions").at("game").at("active_position") == "BTN");
+  CHECK(reraised.at("next_actions").at("game").at("pot") == "4.000");
+  CHECK(codes(reraised) == std::vector<std::string>{"F", "C"});
+}
+
+TEST_CASE("spot plo: every number is the artifact's") {
+  LocalStore store;
+  const ArtifactReader reader(store, plo_artifact());
+  // The big blind bet, the button raised: the big blind has 0.5 in.
+  const std::uint32_t node = walk(reader, "bb");
+  const ArtifactNodeData data = reader.read_node(node);
+  REQUIRE(data.actor == 0);
+  REQUIRE(data.num_actions == 2);
+  const ArtifactSeatData& seat = data.seats[0];
+  const std::int64_t committed = reader.nodes()[node].commit[0];
+  REQUIRE(committed == 50);
+
+  SpotOptions all;
+  all.limit = 1000000;
+  all.show_zero_action_combos = true;
+  const json out = spot(plo_artifact(), SpotResponse::Solution, "R0.5-R2.5", all);
+  const json& solutions = out.at("action_solutions");
+  REQUIRE(solutions.size() == 2);
+  CHECK(solutions[0].at("action").at("code") == "F");
+  CHECK(solutions[1].at("action").at("code") == "C");
+
+  double reach = 0.0;
+  for (float w : seat.reach) reach += w;
+  CHECK(out.at("combo_stats").at("total_combos").get<double>() == doctest::Approx(reach));
+  CHECK(out.at("combo_stats").at("filtered_combos_ratio").get<double>() == doctest::Approx(1.0));
+
+  double combos = 0.0, frequency = 0.0;
+  std::map<std::string, double> per_hand;
+  for (std::size_t k = 0; k < 2; ++k) {
+    const json& s = solutions[k];
+    combos += s.at("total_combos").get<double>();
+    frequency += s.at("overall_frequency").get<double>();
+    CHECK(s.at("filtered_combos").get<double>() == doctest::Approx(s.at("total_combos").get<double>()));
+    const json& hands = s.at("hands");
+    REQUIRE(hands.size() == seat.idx.size());
+    CHECK(s.at("total_hands_rows_count") == seat.idx.size());
+    double previous = 1e30;
+    for (const json& row : hands) {
+      // Find the hand in the blob by its name.
+      const std::string name = row.at("hand").get<std::string>();
+      std::size_t i = 0;
+      while (i < seat.idx.size() &&
+             plo_hand_to_string(static_cast<int>(reader.hand_dicts()[0][seat.idx[i]])) != name) {
+        ++i;
+      }
+      REQUIRE(i < seat.idx.size());
+      CHECK(row.at("weight").get<double>() == doctest::Approx(seat.reach[i]));
+      CHECK(row.at("frequency").get<double>() == doctest::Approx(data.strategy[i * 2 + k]));
+      // Shown with what the seat already put in added back, in display units.
+      const double ev = (static_cast<double>(data.action_ev[i * 2 + k]) + 50.0) / 100.0;
+      CHECK(row.at("ev").get<double>() == doctest::Approx(ev).epsilon(1e-6));
+      const double other = data.action_ev[i * 2 + (1 - k)];
+      CHECK(row.at("ev_diff").get<double>() ==
+            doctest::Approx((static_cast<double>(data.action_ev[i * 2 + k]) - other) / 100.0)
+                .epsilon(1e-6));
+      // Which is the convention in which folding is worth nothing.
+      if (k == 0) CHECK(std::abs(row.at("ev").get<double>()) < 1e-6);
+      CHECK(row.at("ev").get<double>() <= previous);
+      previous = row.at("ev").get<double>();
+      per_hand[name] += row.at("frequency").get<double>();
+    }
+  }
+  CHECK(combos == doctest::Approx(reach));
+  CHECK(frequency == doctest::Approx(1.0));
+  for (const auto& [name, sum] : per_hand) CHECK(sum == doctest::Approx(1.0).epsilon(1e-5));
+
+  // The game rides along, so one response renders on its own.
+  CHECK(out.at("game").at("active_position") == "BB");
+  CHECK(out.at("game").at("players")[0].at("chips_on_table") == "0.500");
+}
+
+TEST_CASE("spot plo: limit, weight_from and zero-frequency rows") {
+  const json everything = spot(plo_artifact(), SpotResponse::Solution);
+  SpotOptions three;
+  three.limit = 3;
+  const json top = spot(plo_artifact(), SpotResponse::Solution, "", three);
+  for (std::size_t k = 0; k < everything.at("action_solutions").size(); ++k) {
+    const json& full = everything.at("action_solutions")[k];
+    const json& cut = top.at("action_solutions")[k];
+    CHECK(cut.at("hands").size() <= 3);
+    // The count is of the rows there are, not of the rows sent.
+    CHECK(cut.at("total_hands_rows_count") == full.at("total_hands_rows_count"));
+    CHECK(cut.at("total_combos") == full.at("total_combos"));
+    for (std::size_t r = 0; r < cut.at("hands").size(); ++r) {
+      CHECK(cut.at("hands")[r] == full.at("hands")[r]);
+    }
+    // By default a hand that never takes the action is not listed under it.
+    for (const json& row : full.at("hands")) CHECK(row.at("frequency").get<double>() > 0.0);
+  }
+
+  // No hand weighs 2, so nothing passes the filter - and the totals, which
+  // are the range's, do not move.
+  SpotOptions heavy;
+  heavy.weight_from = 2.0;
+  const json none = spot(plo_artifact(), SpotResponse::Solution, "", heavy);
+  CHECK(none.at("combo_stats").at("filtered_combos") == 0.0);
+  CHECK(none.at("combo_stats").at("total_combos") == everything.at("combo_stats").at("total_combos"));
+  for (const json& s : none.at("action_solutions")) {
+    CHECK(s.at("hands").empty());
+    CHECK(s.at("total_hands_rows_count") == 0);
+    CHECK(s.at("filtered_combos") == 0.0);
+  }
+}
+
+TEST_CASE("spot players: the range report of the seat to act") {
+  LocalStore store;
+  const ArtifactReader reader(store, plo_artifact());
+  const ArtifactNodeData data = reader.read_node(0);
+  const json out = spot(plo_artifact(), SpotResponse::Players);
+  const json& report = out.at("players_report");
+  REQUIRE(report.size() == 2);
+
+  for (int s = 0; s < 2; ++s) {
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
+    const ArtifactSeatData& other = data.seats[static_cast<std::size_t>(1 - s)];
+    // The seat's EV the slow way: every pair of hands that can be dealt
+    // together, weighted by both reaches.
+    double combos = 0.0, deals = 0.0, ev = 0.0;
+    for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+      combos += seat.reach[i];
+      const std::uint64_t mine = plo_hand_mask(static_cast<int>(reader.hand_dicts()[0][seat.idx[i]]));
+      for (std::size_t o = 0; o < other.idx.size(); ++o) {
+        if (mine & plo_hand_mask(static_cast<int>(reader.hand_dicts()[0][other.idx[o]]))) continue;
+        const double w = static_cast<double>(seat.reach[i]) * other.reach[o];
+        deals += w;
+        ev += w * seat.ev[i] / 100.0;  // nothing committed at the root
+      }
+    }
+    const json& entry = report[static_cast<std::size_t>(s)];
+    CHECK(entry.at("player").at("position") == (s == 0 ? "BB" : "BTN"));
+    CHECK(entry.at("num_combos").get<double>() == doctest::Approx(combos));
+    CHECK(entry.at("ev").get<double>() == doctest::Approx(ev / deals).epsilon(1e-6));
+  }
+  // Which is the weighting under which the chips add up: the two seats' EVs
+  // are the pot, here and at a node where both have put chips in.
+  CHECK(report[0].at("ev").get<double>() + report[1].at("ev").get<double>() ==
+        doctest::Approx(1.0).epsilon(1e-4));
+  const json deeper = spot(plo_artifact(), SpotResponse::Players, "R0.5-R2.5");
+  CHECK(deeper.at("game").at("pot") == "4.000");
+  CHECK(deeper.at("players_report")[0].at("ev").get<double>() +
+            deeper.at("players_report")[1].at("ev").get<double>() ==
+        doctest::Approx(4.0).epsilon(1e-4));
+  // The seat not to act has no strategy here, so no rows that carry one.
+  CHECK(report[1].at("single_cards").empty());
+  CHECK(report[1].at("ev_data").empty());
+  CHECK(report[1].at("ev_diff_stats").is_null());
+
+  const json& actor = report[0];
+  const ArtifactSeatData& seat = data.seats[0];
+  const double combos = actor.at("num_combos").get<double>();
+
+  // One row per rank, 2 to A, joined to the other responses by action code.
+  const json& cards = actor.at("single_cards");
+  REQUIRE(cards.size() == 13);
+  for (int rank = 0; rank < 13; ++rank) {
+    const json& row = cards[static_cast<std::size_t>(rank)];
+    const std::string name(1, kRankChars[rank]);
+    CHECK(row.at("name") == name);
+    CHECK(row.at("filter_syntax") == name);
+    double mass = 0.0;
+    for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+      const std::uint64_t mask = plo_hand_mask(static_cast<int>(reader.hand_dicts()[0][seat.idx[i]]));
+      if ((mask >> (rank * 4)) & 0xFULL) mass += seat.reach[i];
+    }
+    CHECK(row.at("num_combos").get<double>() == doctest::Approx(mass));
+    CHECK(row.at("range_ratio").get<double>() == doctest::Approx(mass / combos));
+    const json& frequencies = row.at("actions_frequencies");
+    REQUIRE(frequencies.size() == 2);
+    CHECK(frequencies[0].at("action") == "X");
+    CHECK(frequencies[1].at("action") == "R0.5");
+    const double sum = frequencies[0].at("frequency").get<double>() +
+                       frequencies[1].at("frequency").get<double>();
+    CHECK(sum == doctest::Approx(mass > 0.0 ? 1.0 : 0.0));
+  }
+  // The big blind's range is AAQQ, 7766 and 5533: aces in it, no kings.
+  CHECK(cards[12].at("num_combos").get<double>() > 0.0);
+  CHECK(cards[11].at("num_combos").get<double>() == 0.0);
+
+  // One hand per percentile, worst first.
+  const json& ev_data = actor.at("ev_data");
+  REQUIRE(ev_data.size() == 101);
+  double lowest = 1e30, highest = -1e30;
+  for (float v : seat.ev) {
+    lowest = std::min(lowest, static_cast<double>(v) / 100.0);
+    highest = std::max(highest, static_cast<double>(v) / 100.0);
+  }
+  for (int pct = 0; pct <= 100; ++pct) {
+    const json& row = ev_data[static_cast<std::size_t>(pct)];
+    CHECK(row.at("percentile") == pct);
+    CHECK(row.at("hand").get<std::string>().size() == 8);
+    if (pct > 0) {
+      CHECK(row.at("ev").get<double>() >=
+            ev_data[static_cast<std::size_t>(pct - 1)].at("ev").get<double>());
+    }
+  }
+  CHECK(ev_data[0].at("ev").get<double>() == doctest::Approx(lowest).epsilon(1e-6));
+  CHECK(ev_data[100].at("ev").get<double>() == doctest::Approx(highest).epsilon(1e-6));
+
+  // Ten bins of the range's weight over how much the choice matters.
+  const json& stats = actor.at("ev_diff_stats");
+  const json& points = stats.at("data_points");
+  REQUIRE(points.size() == 10);
+  CHECK(stats.at("total_min").get<double>() >= 0.0);
+  CHECK(points[0].at("min_value") == stats.at("total_min"));
+  CHECK(points[9].at("max_value") == stats.at("total_max"));
+  double height = 0.0;
+  for (const json& p : points) {
+    height += p.at("height_ratio").get<double>();
+    CHECK(p.at("max_value").get<double>() >= p.at("min_value").get<double>());
+  }
+  CHECK(height == doctest::Approx(1.0));
+
+  // Left out, because this build cannot compute them as they do.
+  for (const char* key : {"hand_categories", "ev_buckets", "ev_win_rate_per_100"}) {
+    CHECK_FALSE(actor.contains(key));
+  }
+}
+
+TEST_CASE("spot: a line that crosses a deal needs the card, and gets the street") {
+  LocalStore store;
+  const ArtifactReader reader(store, flop_artifact());
+  // Check, check: a chance node. Take whichever card it deals first.
+  const std::uint32_t deal = walk(reader, "cc");
+  REQUIRE(reader.nodes()[deal].kind == 1);
+  const ArtifactNodeRecord& first = reader.nodes()[reader.nodes()[deal].first_child];
+  const std::string card = card_to_string(static_cast<Card>(first.dealt_card));
+
+  SpotOptions options;
+  options.flop_actions = "X-X";
+  options.board = std::string(kFlop) + " " + card;
+  const json turn = spot_json(store, flop_artifact(), options);
+  const json& game = turn.at("next_actions").at("game");
+  CHECK(game.at("board") == "QsJh2h" + card);
+  CHECK(game.at("current_street").at("type") == "TURN");
+  CHECK(game.at("active_position") == "SB");
+  // chip_scale 1: the units are the chips.
+  CHECK(game.at("pot") == "100.000");
+  CHECK(codes(turn) == std::vector<std::string>{"X", "R50", "R120"});
+
+  // A bet and a call carry into the turn, where the street starts again.
+  options.flop_actions = "R50-C";
+  const json after_bet = spot_json(store, flop_artifact(), options);
+  const json& bet_game = after_bet.at("next_actions").at("game");
+  CHECK(bet_game.at("pot") == "200.000");
+  CHECK(bet_game.at("current_street").at("start_pot") == "200.000");
+  CHECK(bet_game.at("players")[0].at("chips_on_table") == "0.000");
+  CHECK(bet_game.at("players")[0].at("current_stack") == "70.000");
+  // 70 behind into 200: half the pot is more than the stack, so the one bet
+  // left is the all-in, named like any other by the street total it reaches.
+  CHECK(codes(after_bet) == std::vector<std::string>{"X", "R70"});
+  const json& jam = after_bet.at("next_actions").at("available_actions")[1].at("action");
+  CHECK(jam.at("allin") == true);
+  CHECK(jam.at("betsize_by_pot") == "0.35");
+
+  // On the flop: the call that sends the hand to the turn, and the call of
+  // an all-in, which runs the board out with nothing left to decide.
+  SpotOptions flop;
+  flop.flop_actions = "R50";
+  const json facing = spot_json(store, flop_artifact(), flop);
+  const json& call = facing.at("next_actions").at("available_actions")[1].at("action");
+  CHECK(call.at("code") == "C");
+  CHECK(call.at("next_street") == true);
+  CHECK(call.at("is_hand_end") == false);
+  CHECK(call.at("next_position") == "SB");
+  flop.flop_actions = "RAI";  // their name for the all-in size, accepted on input
+  const json jammed = spot_json(store, flop_artifact(), flop);
+  CHECK(jammed.at("next_actions").at("game").at("players")[0].at("current_stack") == "0.000");
+  const json& call_all = jammed.at("next_actions").at("available_actions")[1].at("action");
+  CHECK(call_all.at("allin") == true);
+  CHECK(call_all.at("is_showdown") == true);
+  CHECK(call_all.at("is_hand_end") == true);
+  CHECK(call_all.at("next_street") == false);
+  flop.flop_actions = "R120";
+  CHECK(spot_json(store, flop_artifact(), flop) == jammed);
+
+  // A hold'em artifact answers the strategy response too, by two-card names.
+  options.response = SpotResponse::Solution;
+  options.flop_actions = "X-X";
+  const json strategy = spot_json(store, flop_artifact(), options);
+  const json& hands = strategy.at("action_solutions")[0].at("hands");
+  REQUIRE(!hands.empty());
+  CHECK(hands[0].at("hand").get<std::string>().size() == 4);
+}
+
+TEST_CASE("spot refuses a line it cannot follow, and says where it stopped") {
+  SpotOptions options;
+  options.river_actions = "X-R0.75";
+  CHECK(contains(error_of(plo_artifact(), options), "no action 'R0.75' after 'X' (available: X, R0.5)"));
+
+  options.river_actions = "X-X";
+  CHECK(contains(error_of(plo_artifact(), options), "the hand is over"));
+
+  options.river_actions = "X-X-X";
+  CHECK(contains(error_of(plo_artifact(), options), "betting is not open there"));
+
+  options.river_actions = "";
+  options.turn_actions = "X";
+  CHECK(contains(error_of(plo_artifact(), options), "--turn-actions addresses nothing"));
+
+  options.turn_actions = "";
+  options.board = "Ah Kd 7c 4s 3d";
+  CHECK(contains(error_of(plo_artifact(), options), "--board must begin with the artifact's own board"));
+
+  // Across a deal: the card has to be named, and has to be one the tree deals.
+  SpotOptions flop;
+  flop.flop_actions = "X-X";
+  CHECK(contains(error_of(flop_artifact(), flop), "a card is dealt next"));
+  flop.turn_actions = "X";
+  CHECK(contains(error_of(flop_artifact(), flop), "--board must name the card"));
+  flop.board = "Qs Jh 2h Qs";
+  CHECK(contains(error_of(flop_artifact(), flop), "has no Qs dealt"));
+  flop.board = "";
+  flop.turn_actions = "";
+  flop.flop_actions = "X";
+  flop.river_actions = "X";
+  CHECK(contains(error_of(flop_artifact(), flop), "betting is not closed after 'X'"));
+
+  // Not a card game, not a spot.
+  toy::KuhnGame kuhn;
+  CfrSolver solver(kuhn, UpdateConfig{});
+  solver.run(10);
+  SolveConfig config;
+  config.game = "kuhn";
+  config.rollups_169 = false;
+  config.raw = json{{"game", "kuhn"}};
+  SolveStats stats;
+  stats.iterations = solver.iteration();
+  const std::string path = (std::filesystem::temp_directory_path() / "engine_spot_kuhn.hta").string();
+  LocalStore store;
+  write_artifact(store, path, kuhn, solver, config, stats);
+  CHECK(contains(error_of(path, SpotOptions{}), "spot needs a heads-up artifact with real cards"));
+}

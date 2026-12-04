@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <stdexcept>
 #include <string>
 
 #include "game/deal_game.hpp"
@@ -108,6 +109,12 @@ nlohmann::json abstraction_json(const SampledConfig& sc) {
 
 nlohmann::json make_plan(const SolveConfig& config, const Game& game, const PlanRequest& request,
                          double setup_seconds) {
+  if (config.game == "plo") {
+    // Every constant in the rate model below was measured on hold'em hands,
+    // and the recommendation it produces can name a core PLO does not have.
+    throw std::runtime_error("engine plan has no rate model for game \"plo\" yet; "
+                             "`engine dry-run` prints its memory estimate");
+  }
   const PublicTree& tree = game.tree();
   const int threads = resolve_thread_count(request.threads != 0 ? request.threads : config.threads);
   const int seats = game.num_seats();

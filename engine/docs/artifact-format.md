@@ -1,7 +1,24 @@
-# HoldemTools engine artifact format (`.hta`), version 1
+# HoldemTools engine artifact format (`.hta`), versions 1 and 2
 
 This document is the contract for the engine's solve artifact.
-It is versioned: **any** layout change bumps the format version and updates, in one commit: this spec, the C++ writer (`src/io/artifact_writer.cpp`), the C++ reader (`src/io/artifact_reader.cpp`), the C# reader (`backend/Services/EngineArtifacts/EngineArtifactReader.cs`), and the committed fixture pair (`backend/Tests/Fixtures/engine/tiny_river.hta` + `.golden.json`, regeneration commands in `engine/configs/fixtures/tiny_river.json`).
+It is versioned: **any** layout change bumps the format version and updates, in one commit: this spec, the C++ writer (`src/io/artifact_writer.cpp`), the C++ reader (`src/io/artifact_reader.cpp`), the C# reader (`backend/Services/EngineArtifacts/EngineArtifactReader.cs`), and the committed fixture pairs (`backend/Tests/Fixtures/engine/tiny_river.hta` + `.golden.json`, regeneration commands in `engine/configs/fixtures/tiny_river.json`, and `tiny_plo_river.*` beside them from `engine/configs/fixtures/tiny_plo_river.json`).
+
+## Versions
+
+Two versions are current, and they differ in exactly one thing: the width of a hand-dictionary id.
+
+| version | dictionary id | written for |
+|---|---|---|
+| 1 | `u16` | every game whose hand ids fit sixteen bits: hold'em (1,326 combos), the jam/fold preflop game, the toy games |
+| 2 | `u32` | Pot-Limit Omaha, whose 270,725 four-card hands do not |
+
+Every other byte of a version 2 file means what it means in version 1, so this document describes both and marks the one place they part.
+The writer picks the version from the game, not from a setting: **a hold'em or toy artifact is still version 1, byte for byte what it was before version 2 existed**, and its fixture pair does not regenerate.
+Both readers accept 1 and 2 and refuse anything else.
+
+This is a version rather than a flag bit on purpose.
+A flag bit is for a variant an older reader can safely not know about, and neither reader refuses a bit it does not know; an older reader given wide ids under a flag would read each one as two sixteen-bit ids and go on, with the wrong hands under every number.
+An unknown version is refused at the header.
 
 ## Global rules
 
@@ -24,7 +41,7 @@ Section positions are discovered through the header (metadata, index) and the me
 | offset | size | type | field |
 |---|---|---|---|
 | 0 | 8 | bytes | magic `"HTENGART"` |
-| 8 | 4 | u32 | format version = 1 |
+| 8 | 4 | u32 | format version = 1 or 2 (see "Versions") |
 | 12 | 4 | u32 | header size = 64 |
 | 16 | 4 | u32 | flags |
 | 20 | 4 | u32 | reserved (0) |
@@ -76,18 +93,19 @@ One JSON object. Fields (all present unless marked optional):
   - `peak_commit_bytes` - peak private commit for the same run, or 0 on platforms that do not expose it (POSIX). The OS trims a working set under memory pressure and commit does not, so where the two disagree this is the honest one.
   - `solve_peak_rss_bytes` - peak resident bytes at the end of the solve loop, before anything is written. This is the number comparable against another solver's reported footprint (PioSolver's is read straight after its own solve) and against the solver terms of the memory estimate.
 - `board` (as configured, e.g. `"Qs Jh 2h 8d 6c"`), `chip_scale`, `pot`, `effective_stack` (optional), `seats` (labels, seat 0 = OOP first to act).
-- `node_count`, `decision_node_count`, `hand_universe` (`"nlhe_combos_1326"` or `"toy"`).
+- `node_count`, `decision_node_count`, `hand_universe` (`"nlhe_combos_1326"`, `"plo_hands_270725"` or `"toy"`). It says what a dictionary id names, and so how to print one: a 1326 combo index, a PLO hand index, or a bare number.
 - `hand_abstraction` (engines from 2026-09-11) - `true` when the sampled core solved with per-board hand buckets (`algorithm.sampled.abstraction`); `abstraction` then echoes the config (`method`, `flop`, `turn`, `river`, `bins`, `seed`, `board_isomorphism`) beside `storage_rows`, `storage_groups`, `canonical_boards`, `symmetric_images` and the assignment's `fingerprint`.
   In the per-hand export the blobs are still per hand (the solver expands each bucket's row to its member hands), so hands that share a bucket carry identical rows; consumers need not care.
 - `export` - `"per_hand"` (this document's default layout) or `"bucketed"` (below). Absent on artifacts written before 2026-09-11, all of which are per hand.
 - `sections`:
   - `node_table`: `{offset, length, record_size, count}`.
-  - `hand_dicts`: array of `{seat, offset, length, count}`. Each dictionary is the seat's hand universe - one `u16` canonical combo index per solver hand, in ascending canonical order - so **a dictionary position and a solver hand index are the same number**, and the per-node sparse `idx` arrays are positions into it. The universe holds only combos some seat can actually hold (non-zero range after board removal), so a narrow-range solve has a short dictionary; do not assume it covers every board-legal combo.
+  - `hand_dicts`: array of `{seat, offset, length, count}`. Each dictionary is the seat's hand universe - one canonical hand id per solver hand (`u16` in version 1, `u32` in version 2), in ascending canonical order - so **a dictionary position and a solver hand index are the same number**, and the per-node sparse `idx` arrays are positions into it. The universe holds only combos some seat can actually hold (non-zero range after board removal), so a narrow-range solve has a short dictionary; do not assume it covers every board-legal combo.
 
 ## Card and combo encoding
 
 - Card code = `rank * 4 + suit`; rank `0..12` = `2..A`, suit `0..3` = `c,d,h,s`. Card 51 = As, card 0 = 2c.
 - **Canonical 1326 combo order**: pairs `(hi, lo)` with `hi > lo`, sorted by `hi` descending, then `lo` descending. Index 0 = AsAh, 1 = AsAd, 2 = AsAc, 3 = AsKs, ..., 1325 = 2d2c. Combo strings print the higher card first (`"AsAh"`).
+- **Canonical PLO hand order** (`hand_universe: "plo_hands_270725"`): the same rule one card count up. A hand is four distinct cards written highest first, `c0 > c1 > c2 > c3`, and hands sort descending as those tuples, so index 0 = AsAhAdAc, 1 = AsAhAdKs and 270,724 = 2s2h2d2c. In closed form `index = C(52,4) - 1 - (C(c0,4) + C(c1,3) + C(c2,2) + C(c3,1))`, with `C(n,k) = 0` for `k > n`. Hand strings print the cards in that order (`"AdAcTdTc"`).
 - **169-class grid order** (rollups): 13x13 row-major with rank order A..2 descending. Row i, column j: `i == j` pair, `i < j` suited, `i > j` offsuit. Index = `i * 13 + j`. Index 0 = AA, 1 = AKs, 13 = AKo, 168 = 22.
 
 ## Node table
@@ -117,7 +135,7 @@ That matters from three players up, where a fold does not end the hand and `fold
 
 ## Hand dictionaries
 
-One per seat, in seat order: `u32 count` followed by `count` x `u16` universe ids in hand order. For hold'em the ids are canonical 1326 combo indices and the dictionary lists every combo not blocked by the board; for toy games the ids are `0..H-1`. Per-node sparse arrays index **into the dictionary** (positions), not into the universe.
+One per seat, in seat order: `u32 count` followed by `count` universe ids in hand order, each a `u16` in version 1 and a `u32` in version 2, so a dictionary's `length` is `4 + 2 * count` or `4 + 4 * count`. For hold'em the ids are canonical 1326 combo indices, for PLO canonical PLO hand indices, and for toy games `0..H-1`; the dictionary lists the hands some seat can hold, as described under `sections` above. Per-node sparse arrays index **into the dictionary** (positions), not into the universe.
 
 ## Node blobs (decision nodes only)
 
@@ -133,7 +151,7 @@ per seat s (in seat order):
 actor only:
   STRAT strategy[count[actor] x num_actions]   // row-major by hand
   EV    action_ev[count[actor] x num_actions]  // conditional EV of each action
-rollup block (only when flag bit 2 set):
+rollup block (only when flag bit 2 set; never on a PLO artifact, which has no 169-class grid):
   169 x { f32 class_weight; f32 class_ev; u16 freq[num_actions] (scale 10000) }
 ```
 

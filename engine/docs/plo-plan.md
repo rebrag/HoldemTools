@@ -1,8 +1,9 @@
 # PLO support - plan
 
 How to get Pot-Limit Omaha solving in htsolver, what already supports it, what has to be built, and in what order.
-Written 2026-12-03 from a read-only review of the engine; nothing here has been built or measured yet.
-Every size and memory figure below is a back-of-envelope estimate to be replaced by a measurement.
+Written 2026-12-03 from a read-only review of the engine.
+**Steps 1 to 3 of the suggested order landed on 2026-12-04**: an exact heads-up PLO river solves from a config, writes an artifact and can be looked at.
+"What landed" below says what was built, what it measured and what was decided on the way; the sections after it are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
 Read both before starting.
@@ -15,6 +16,80 @@ The tools that go with it are in `engine/tools/`:
 - `fetch_monker_tables.py` copies the tables into `engine/reference/monker/` and checks each one's sha256 against `monker-tables.json`, the manifest beside it (names, sizes, hashes and where the files are kept; no table data).
 
 Each has a `--self-test` that needs no tables.
+
+## What landed (2026-12-04)
+
+A heads-up PLO river, exact, on the vectorized core: `game: "plo"` in a config, a `.hta` out, and `engine spot` to read it.
+Everything past the river (turn and flop trees, the sampled core, bucketing, a page) is still the plan below.
+
+| Piece | Where | Gate |
+|---|---|---|
+| Four-card hands, the 270,725 canonical order, masks and names | `src/cards/plo_hands.hpp` | `tests/test_plo_cards.cpp`: the index round-trips over every hand |
+| Compact universe with 32-bit ids | `src/ranges/plo_universe.hpp` | same file |
+| Range format | `src/ranges/plo_range.hpp` | same file: counts for each construct |
+| Strength on a five-card board (exactly two hole cards, three board cards) | `src/eval/plo_strength.hpp` | same file: against the brute-force best of the 60 two-plus-three hands |
+| The showdown sweep with the four-card blocker correction | `src/eval/plo_terminal.{hpp,cpp}` | `tests/test_plo_terminal.cpp`: against the O(H^2) walk, and 123,410 opponents for every hand at full range |
+| Pot-limit sizing in the tree builder | `src/game/betting_tree.cpp` (`PostflopTreeParams::pot_limit`) | `tests/test_tree.cpp`: no bet in the tree exceeds pot plus the call; the hold'em `tree_hash` digests did not move |
+| The game | `src/game/plo_river.{hpp,cpp}` (`PloPostflopGame`) | `tests/test_plo_river.cpp`: root EVs sum to the pot, exploitability falls, 1 and 8 threads agree bit for bit |
+| Config and capabilities | `src/config/config.cpp`, `capabilities.cpp` | `tests/test_capabilities.cpp`: the parser accepts exactly what the document claims |
+| Artifact format 2 (32-bit hand-dictionary ids, PLO only) | `src/io/artifact_*`, `docs/artifact-format.md`, the C# reader | `tests/test_plo_artifact.cpp`, `backend/Tests/EnginePloArtifactReaderTests.cs`, fixture `tiny_plo_river.*` |
+| `engine spot` | `src/io/spot.{hpp,cpp}`, `engine/README.md` | `tests/test_spot.cpp`: every number against the artifact |
+
+### What it measured
+
+On this server (two Xeon E5-2630 v4, 20 cores and 40 threads between them; the AVX2 build), board `Ah Kd 7c 4s 2d`.
+
+**One showdown** (`tools/plo_showdown_bench`, one thread):
+
+| | hands | per showdown | per hand |
+|---|---|---|---|
+| PLO, full range | 178,365 | 8.41 ms | 47.2 ns |
+| hold'em, full range | 1,081 | 12.1 us | 11.2 ns |
+
+The time per hand is flat from 707 hands to 178,365, so the four-card sweep is O(H) as designed, at about 4.2 times the hold'em constant: fourteen running totals a hand (4 cards, 6 pairs, 4 triples) against two, and they no longer fit a cache line.
+Building one board's evaluator is 37.5 ms.
+A fold terminal's card-removal pass is 3.67 ms.
+
+**One full-range solve** (`configs/plo_river_fullrange.json`: 100% ranges on both seats, a 20bb pot with 80bb behind, bets of half pot and pot, a pot raise; 27 nodes, 10 of them decisions; 16 threads):
+
+| | |
+|---|---|
+| Iterations to 0.5% of the pot | 50 |
+| Exploitable at the stop | 0.299% of the pot |
+| Solve time | 3.50 s (14.3 iterations a second) |
+| Whole run, with setup and the artifact export | 3.92 s |
+| Peak memory (resident / commit) | 390 MB / 418 MB |
+| Estimate from `dry-run` | 1.05 GB |
+| Artifact | 65.4 MB |
+| Root EVs | 940.45 / 1059.55 chips, summing to the 2,000-chip pot |
+
+Other runs of the same spot.
+To 0.02% of the pot it is 300 iterations and 17.4 s (0.0177% at the stop, root EVs 942.13 / 1057.87).
+On one thread the 50 iterations take 9.9 s at 198 MB.
+On all 40 threads they take 4.2 s, no faster than on 16: a 27-node tree has nothing left to fork.
+A deeper tree (bets of 33, 66 and 100, raises of 50 and 100, four raises: 99 nodes, 34 of them decisions) reaches 0.20% in 100 iterations and 15.2 s on 40 threads, at 1.84 GB of commit.
+
+**The memory estimate was the one thing that had to change.**
+Its workspace term counted scratch arenas by the pool alone (threads x fork levels): 81 arenas of 33 MB for the 27-node tree, so 2.77 GB estimated against 0.42 GB measured, and 14.12 GB for the 99-node tree at 40 threads, which the default 12 GB limit refused although the solve peaks at 1.84 GB.
+A traversal cannot hold more arenas than the tree has forked children plus its own, so the estimator now takes the lower of the two bounds (`src/solver/memory.cpp`, gated in `tests/test_memory.cpp` against the arenas a solve really allocates): 1.05 GB and 5.42 GB.
+It is still a ceiling, about 2.5 to 3 times the measured peak, and it is unchanged on a flop tree, where the forked children run to thousands and the pool's bound still decides.
+
+### Decisions taken on the way
+
+- **Parallel PLO types, not a generalized `Combo`.** `PloHand`, `PloUniverse` and `PloRiverEvaluator` sit beside the hold'em ones. The hold'em hot paths and every hold'em artifact are byte-identical to before; the cost is that the two evaluators share an algorithm and no code.
+- **The game is named `plo`.** Four cards, pot-limit, high only. A five-card or hi-lo game is a different name and a different entry in `engine capabilities`.
+- **Pot-limit is a property of the game, not a config key.** `PloPostflopGame` sets `PostflopTreeParams::pot_limit`; a size in `bet_sizing` is still a percent of the pot and is capped at 100% of it. The cap is `bet + pot + call`, an all-in is offered only once the stack fits under it, and no hold'em `config_hash` moved because no key was added.
+- **Artifact format 2 is format 1 with 32-bit hand-dictionary ids, written only for PLO.** A version rather than a flag, because neither reader refuses a flag it does not know. Hold'em artifacts stay format 1.
+- **Equal stacks, for now.** `PloPostflopGame` refuses unequal stacks: the heads-up side-pot path was not traced for it. Heads-up they are equivalent to the effective stack anyway.
+- **No suit isomorphism on PLO yet.** A river has no chance node to collapse; it matters from the turn.
+- **The range format is a subset of GTO Wizard's filter syntax**, so it can grow into theirs: comma-separated entries, `:` for AND, `!` for AND-NOT, rank patterns by containment (`AA`, `AKQJ`), suit shapes over the variables `w x y z` (`xxyy` double-suited, `xx` at least one suit, `wxyz` rainbow), explicit hands (`AhKhQdJd`), `*` for everything, and a final `:weight`. Brackets, parentheses and `$` macros are refused as not supported yet rather than misread.
+- **The result is read through `engine spot`, in GTO Wizard's response shapes** (`engine/README.md`). There is no API endpoint and no page yet; when there is, this is the document they serve, and it is why the shape was chosen now rather than later.
+
+### What this pass did not do
+
+- **No comparison against MonkerSolver.** The river is gated on its own exact best response and on chip conservation, which is what "exact" needs; agreement with the external reference on identical spots is still owed (see "Validation").
+- **Nothing reaches a browser.** The htsolver worker's `PIPELINE_LIMITS` and the API's `EngineTreeValidator.Limits` still rule PLO out, and `/solver` draws it switched off naming those two layers.
+- **`engine plan` refuses PLO**: it has no rate model for it. `dry-run` gives the memory estimate.
 
 ## Ground rules that apply
 
@@ -60,8 +135,9 @@ Each of these needs a PLO counterpart or a generalization:
 PLO has 270,725 four-card starting hands against hold'em's 1,326, and 178,365 survive a five-card board.
 Per-hand state scales with that count:
 
-- **River, exact, vectorized core: feasible.**
-  Rough figure: 178k hands x ~3 actions x 8 bytes (regret + strategy sum) is about 4 MB per decision node, so a river tree of a hundred-odd decision nodes is under a gigabyte.
+- **River, exact, vectorized core: done, and cheap.**
+  Measured (above): 178k hands x ~2.5 actions x 8 bytes is 3.5 MB of regrets and strategy per decision node, so a river tree of a hundred-odd decision nodes is about 0.4 GB of solver state.
+  The per-thread workspace is the larger term on a small tree.
 - **Turn, exact: large but possibly feasible on a big box.**
   ~46 river subtrees per turn line multiplies the river figure; expect tens of gigabytes before suit isomorphism.
 - **Flop, exact: not feasible.**
@@ -140,9 +216,9 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 
 ## Suggested order
 
-1. PLO cards, universe, evaluator and range format, with unit tests against brute force.
-2. Exact PLO river on the vectorized core: pot-limit sizing, four-card showdown sweep, config and capabilities entry.
-   Gate on conservation and exploitability; compare with MonkerSolver on a few spots.
-3. Artifact format bump and a minimal way to look at a PLO result (`dump-json` first; the frontend view later).
+1. **Done 2026-12-04.** PLO cards, universe, evaluator and range format, with unit tests against brute force.
+2. **Done 2026-12-04, except the MonkerSolver comparison.** Exact PLO river on the vectorized core: pot-limit sizing, four-card showdown sweep, config and capabilities entry.
+   Gated on conservation and exploitability; comparing with MonkerSolver on a few spots is still to do.
+3. **Done 2026-12-04.** Artifact format bump and a minimal way to look at a PLO result (`dump-json`, and `engine spot` for one decision in GTO Wizard's shapes; the frontend view later).
 4. Bucketed PLO turn and flop on the sampled core, using `docs/plo-bucketing.md`: features first, checked against Monker's feature tables, then the equal-width strength rule, then the tiers.
 5. Node locking, built once for both games.

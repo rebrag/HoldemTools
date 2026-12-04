@@ -113,14 +113,15 @@ test.describe("controls come from the API's capabilities", () => {
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
     await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
 
-    // PLO is listed although nothing supports it yet, and says what is in the way.
+    // PLO is listed although this queue cannot carry it yet, and says what is in
+    // the way: the engine solves a PLO river, the worker and the upload do not.
     const plo = option(page, "games", "plo");
     await expect(plo).toHaveText("Pot-Limit Omaha");
     await expect(plo).toHaveAttribute("data-enabled", "false");
     await tapDisabled(page, "games", "plo");
     await expect(page.getByTestId("solver-games-reason")).toHaveText(
-      "Pot-Limit Omaha: The solver engine (0.1.0) has no Pot-Limit Omaha game. " +
-        "Still to change: the solver engine, the solver worker and the site."
+      "Pot-Limit Omaha: This queue's worker builds and publishes No-Limit Hold'em trees only. " +
+        "Still to change: the solver worker and the site."
     );
     // Tapping a disabled option explains it; it does not select it.
     await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");

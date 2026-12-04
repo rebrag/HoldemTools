@@ -13,6 +13,7 @@
 #include "config/schema.hpp"
 #include "game/nlhe_preflop.hpp"
 #include "game/nlhe_river.hpp"
+#include "game/plo_river.hpp"
 #include "game/toy/kuhn.hpp"
 #include "game/toy/leduc.hpp"
 #include "io/artifact_format.hpp"
@@ -21,6 +22,7 @@
 #include "io/checkpoint.hpp"
 #include "io/dump_json.hpp"
 #include "io/dump_streets.hpp"
+#include "io/spot.hpp"
 #include "solver/agents.hpp"
 #include "solver/best_response.hpp"
 #include "solver/cfr.hpp"
@@ -108,11 +110,14 @@ std::uint64_t runout_nodes(const PublicTree& tree, NodeId id) {
 }
 
 std::unique_ptr<Game> make_game(const SolveConfig& config) {
-
   if (config.game == "kuhn") return std::make_unique<toy::KuhnGame>();
   if (config.game == "leduc") return std::make_unique<toy::LeducGame>();
   if (config.game == "nlhe_preflop") return std::make_unique<NlhePreflopGame>(config);
-  return std::make_unique<NlhePostflopGame>(config);
+  if (config.game == "plo") return std::make_unique<PloPostflopGame>(config);
+  if (config.game == "nlhe") return std::make_unique<NlhePostflopGame>(config);
+  // Named, never defaulted: a game the parser learns before this does must
+  // not be solved as hold'em.
+  throw std::runtime_error("no game implementation for \"" + config.game + "\"");
 }
 
 int check_memory(const Game& game, const SolveConfig& config, bool print_always) {
@@ -933,6 +938,22 @@ int main(int argc, char** argv) {
           std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
       std::cerr << "wrote " << index.at("streets").size() << " streets to " << args.out_dir
                 << " in " << secs << " s\n";
+      return 0;
+    }
+    if (args.subcommand == "spot") {
+      LocalStore store;
+      const nlohmann::json spot = spot_json(store, args.input_path, args.spot);
+      const std::string text = args.compact ? spot.dump() : spot.dump(2);
+      if (args.out_path) {
+        std::ofstream out(*args.out_path, std::ios::binary);
+        if (!out) throw std::runtime_error("cannot open --out path: " + *args.out_path);
+        out << text << "\n";
+        out.close();
+        if (!out) throw std::runtime_error("failed writing --out path: " + *args.out_path);
+        std::cerr << "wrote " << *args.out_path << " (" << text.size() << " bytes)\n";
+      } else {
+        std::cout << text << "\n";
+      }
       return 0;
     }
     if (args.subcommand == "dump-json") {

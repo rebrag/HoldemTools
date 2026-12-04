@@ -1,0 +1,738 @@
+#include "io/spot.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "cards/cards.hpp"
+#include "io/artifact_reader.hpp"
+#include "io/hand_labels.hpp"
+
+namespace engine {
+
+namespace {
+
+using nlohmann::json;
+
+constexpr std::uint32_t kNone = 0xFFFFFFFFu;
+constexpr std::uint8_t kDecision = 0, kChance = 1, kTerminal = 2;
+constexpr std::uint8_t kFold = 1, kCheckCall = 2, kBet = 3;
+constexpr std::uint8_t kShowdown = 2;
+constexpr int kSeats = 2;
+
+const char* street_flag(std::uint8_t street) {
+  switch (street) {
+    case 1: return "--flop-actions";
+    case 2: return "--turn-actions";
+    case 3: return "--river-actions";
+    default: return "--preflop-actions";
+  }
+}
+
+const char* street_type(std::uint8_t street) {
+  switch (street) {
+    case 1: return "FLOP";
+    case 2: return "TURN";
+    case 3: return "RIVER";
+    default: return "PREFLOP";
+  }
+}
+
+// ---- conventions, one function each -----------------------------------
+// Everything below this block is arithmetic on the artifact. These five are
+// the choices about how a number is WRITTEN, kept apart so that learning one
+// of them wrong is a one-function change.
+
+// A chip amount inside `game`: a decimal string with three places ("4.000").
+std::string money_fixed(double units) {
+  char buf[64];
+  std::snprintf(buf, sizeof buf, "%.3f", units);
+  return buf;
+}
+
+// A size inside an action (its code and its `betsize`): the shortest decimal
+// ("3", "0.5", "1.125"). Six places is finer than any chip at any chip scale
+// a config can describe usefully, so two sizes never share a code.
+std::string money_short(double units) {
+  char buf[64];
+  std::snprintf(buf, sizeof buf, "%.6f", units);
+  std::string text = buf;
+  while (text.back() == '0') text.pop_back();
+  if (text.back() == '.') text.pop_back();
+  return text;
+}
+
+// The code of a bet or raise: `R` and the street total it raises TO.
+std::string raise_code(double street_total_units) { return "R" + money_short(street_total_units); }
+
+// The all-in size's other name, accepted on input only.
+constexpr const char* kAllInCode = "RAI";
+
+// An EV as it is shown: the artifact's conditional EV counts every chip the
+// seat has put in since the root as lost (Pio's calc_ev convention, which
+// the format keeps for the viewer's sake), so a fold there reads minus the
+// commitment. Adding the commitment back treats chips already in as sunk,
+// which is the convention in which a fold is worth exactly 0.
+double shown_ev(double conditional_ev_chips, std::int64_t committed_chips, double scale) {
+  return (conditional_ev_chips + static_cast<double>(committed_chips)) / scale;
+}
+
+// -----------------------------------------------------------------------
+
+std::vector<std::string> split_line(const std::string& line) {
+  std::vector<std::string> codes;
+  if (line.empty()) return codes;
+  std::size_t start = 0;
+  for (std::size_t at; (at = line.find('-', start)) != std::string::npos; start = at + 1) {
+    codes.push_back(line.substr(start, at - start));
+  }
+  codes.push_back(line.substr(start));
+  return codes;
+}
+
+// One edge of the tree, described from the two node records it joins.
+struct ActionInfo {
+  std::uint32_t child = kNone;
+  std::string code;
+  const char* type = "";
+  const char* display_name = "";
+  std::int64_t street_total = 0;  // the actor's commitment on this street after the action
+  std::optional<double> by_pot;   // bets and raises only
+  bool allin = false;
+  bool hand_end = false;
+  bool showdown = false;
+  bool next_street = false;
+  std::optional<int> next_seat;
+};
+
+class SpotView {
+ public:
+  SpotView(ArtifactStore& store, const std::string& path, const SpotOptions& options)
+      : reader_(store, path), options_(options), records_(reader_.nodes()) {
+    validate();
+    const json& meta = reader_.metadata();
+    universe_ = hand_universe_kind(meta);
+    scale_ = meta.value("chip_scale", 1.0);
+    if (!(scale_ > 0.0)) scale_ = 1.0;
+    for (int s = 0; s < kSeats; ++s) {
+      const std::size_t at = static_cast<std::size_t>(s);
+      seats_.push_back(meta.at("seats")[at].get<std::string>());
+      stacks_.push_back(meta.at("stacks")[at].get<std::int64_t>());
+    }
+    board_ = parse_cards(meta.value("board", ""));
+    node_ = resolve();
+  }
+
+  json run() const {
+    switch (options_.response) {
+      case SpotResponse::Solution: return solution();
+      case SpotResponse::Players: return players();
+      case SpotResponse::NextActions: break;
+    }
+    return next_actions();
+  }
+
+ private:
+  void validate() const {
+    const json& meta = reader_.metadata();
+    const auto refuse = [](const std::string& why) {
+      throw std::runtime_error("spot needs a heads-up artifact with real cards and per-hand "
+                               "exports: " + why);
+    };
+    if (reader_.hand_dicts().size() != static_cast<std::size_t>(kSeats)) {
+      refuse(std::to_string(reader_.hand_dicts().size()) + " seats");
+    }
+    if (!has_cards(hand_universe_kind(meta))) {
+      refuse("hand universe is '" + meta.value("hand_universe", "") + "'");
+    }
+    if (reader_.bucketed() || meta.value("export", "per_hand") != "per_hand") refuse("bucketed export");
+    if (!meta.value("per_hand_ev", true)) refuse("no per-hand EVs");
+    if (!meta.contains("seats") || meta.at("seats").size() != static_cast<std::size_t>(kSeats)) {
+      refuse("no seat labels");
+    }
+    if (!meta.contains("stacks") || meta.at("stacks").size() != static_cast<std::size_t>(kSeats)) {
+      refuse("no per-seat stacks");
+    }
+    if (records_.empty() || records_[0].kind != kDecision) refuse("no root decision");
+  }
+
+  const ArtifactNodeRecord& rec(std::uint32_t id) const { return records_[id]; }
+
+  double units(std::int64_t chips) const { return static_cast<double>(chips) / scale_; }
+
+  // The node a street's betting starts at: the nearest ancestor reached by a
+  // deal, or the root. Its commitments are what was already in when the
+  // street began, which is what "this street" is measured from.
+  std::uint32_t street_start(std::uint32_t id) const {
+    std::uint32_t at = id;
+    while (at != 0 && rec(at).street == rec(rec(at).parent_id).street) at = rec(at).parent_id;
+    return at;
+  }
+
+  std::int64_t level(const ArtifactNodeRecord& n) const {
+    return std::max<std::int64_t>(n.commit[0], n.commit[1]);
+  }
+
+  ActionInfo describe(std::uint32_t parent, std::uint32_t child) const {
+    const ArtifactNodeRecord& p = rec(parent);
+    const ArtifactNodeRecord& c = rec(child);
+    const std::size_t a = p.actor;
+    const ArtifactNodeRecord& start = rec(street_start(parent));
+    const std::int64_t to_call = level(p) - p.commit[a];
+    const bool street_has_bet = level(p) > std::max<std::int64_t>(start.commit[0], start.commit[1]);
+
+    ActionInfo info;
+    info.child = child;
+    switch (c.action_kind) {
+      case kFold:
+        info.code = "F";
+        info.type = info.display_name = "FOLD";
+        break;
+      case kCheckCall:
+        if (to_call > 0) {
+          info.code = "C";
+          info.type = info.display_name = "CALL";
+          info.street_total = c.commit[a] - start.commit[a];
+          info.allin = c.commit[a] >= stacks_[a];
+        } else {
+          info.code = "X";
+          info.type = info.display_name = "CHECK";
+        }
+        break;
+      case kBet: {
+        info.street_total = c.commit[a] - start.commit[a];
+        info.code = raise_code(units(info.street_total));
+        info.type = "RAISE";
+        info.display_name = street_has_bet ? "RAISE" : "BET";
+        // The raise on top of the call, over the pot once the call is in:
+        // the fraction a "pot-sized" bet or raise is 1 of.
+        info.by_pot = static_cast<double>(c.commit[a] - level(p)) /
+                      static_cast<double>(p.pot + to_call);
+        info.allin = c.commit[a] >= stacks_[a];
+        break;
+      }
+      default:
+        throw std::runtime_error("node " + std::to_string(child) + " is not reached by an action");
+    }
+
+    // What follows: skip any deal (every card leads to the same seat).
+    std::uint32_t after = child;
+    while (rec(after).kind == kChance && rec(after).num_children > 0) after = rec(after).first_child;
+    const ArtifactNodeRecord& f = rec(after);
+    if (f.kind == kTerminal) {
+      info.hand_end = true;
+      info.showdown = f.terminal_kind == kShowdown;
+    } else {
+      info.next_street = c.kind == kChance;
+      info.next_seat = static_cast<int>(f.actor);
+    }
+    return info;
+  }
+
+  std::vector<ActionInfo> actions_at(std::uint32_t id) const {
+    std::vector<ActionInfo> actions;
+    const ArtifactNodeRecord& n = rec(id);
+    if (n.kind != kDecision || n.first_child == kNone) return actions;
+    for (std::uint16_t c = 0; c < n.num_children; ++c) {
+      actions.push_back(describe(id, n.first_child + c));
+    }
+    return actions;
+  }
+
+  // The line so far, as it would be typed, for error messages.
+  std::string where(std::uint32_t id) const {
+    std::vector<std::string> codes;
+    for (std::uint32_t at = id; at != 0; at = rec(at).parent_id) {
+      const ArtifactNodeRecord& n = rec(at);
+      if (n.action_kind == kFold || n.action_kind == kCheckCall || n.action_kind == kBet) {
+        codes.push_back(describe(n.parent_id, at).code);
+      } else {
+        codes.push_back(card_to_string(static_cast<Card>(n.dealt_card)));
+      }
+    }
+    if (codes.empty()) return "the root";
+    std::string out;
+    for (auto it = codes.rbegin(); it != codes.rend(); ++it) out += (out.empty() ? "" : "-") + *it;
+    return "'" + out + "'";
+  }
+
+  std::uint32_t resolve() {
+    const std::uint8_t root_street = rec(0).street;
+    const std::string* lines[4] = {nullptr, &options_.flop_actions, &options_.turn_actions,
+                                   &options_.river_actions};
+    for (std::uint8_t street = 1; street < root_street && street <= 3; ++street) {
+      if (!lines[street]->empty()) {
+        throw std::runtime_error(std::string(street_flag(street)) + " addresses nothing: this "
+                                 "artifact's tree starts on the " + street_type(root_street));
+      }
+    }
+
+    // The cards --board adds to the artifact's own board, in deal order.
+    const std::vector<Card> wanted = parse_cards(options_.board);
+    if (!wanted.empty()) {
+      if (wanted.size() < board_.size() ||
+          cards_mask(std::vector<Card>(wanted.begin(),
+                                       wanted.begin() + static_cast<std::ptrdiff_t>(board_.size()))) !=
+              cards_mask(board_)) {
+        throw std::runtime_error("--board must begin with the artifact's own board (" +
+                                 reader_.metadata().value("board", "") + ")");
+      }
+    }
+    std::size_t next_card = board_.size();
+
+    std::uint32_t node = 0;
+    for (std::uint8_t street = std::max<std::uint8_t>(root_street, 1); street <= 3; ++street) {
+      for (const std::string& code : split_line(*lines[street])) {
+        const ArtifactNodeRecord& n = rec(node);
+        if (n.kind != kDecision || n.street != street) {
+          throw std::runtime_error(std::string(street_flag(street)) + ": no action '" + code +
+                                   "' after " + where(node) + ", the " + street_type(street) +
+                                   " betting is not open there");
+        }
+        std::uint32_t next = kNone;
+        std::string offered;
+        for (const ActionInfo& action : actions_at(node)) {
+          if (action.code == code || (code == kAllInCode && action.allin && action.by_pot)) {
+            next = action.child;
+          }
+          offered += (offered.empty() ? "" : ", ") + action.code;
+        }
+        if (next == kNone) {
+          throw std::runtime_error(std::string(street_flag(street)) + ": no action '" + code +
+                                   "' after " + where(node) + " (available: " + offered + ")");
+        }
+        node = next;
+      }
+      bool more = next_card < wanted.size();
+      for (std::uint8_t later = static_cast<std::uint8_t>(street + 1); later <= 3; ++later) {
+        more = more || !lines[later]->empty();
+      }
+      if (!more) break;
+      if (rec(node).kind != kChance) {
+        throw std::runtime_error("the line goes on past the " + std::string(street_type(street)) +
+                                 ", but its betting is not closed after " + where(node));
+      }
+      if (next_card >= wanted.size()) {
+        throw std::runtime_error("the line crosses a deal after " + where(node) +
+                                 ": --board must name the card");
+      }
+      const ArtifactNodeRecord& n = rec(node);
+      std::uint32_t next = kNone;
+      for (std::uint16_t c = 0; c < n.num_children && n.first_child != kNone; ++c) {
+        if (rec(n.first_child + c).dealt_card == wanted[next_card]) next = n.first_child + c;
+      }
+      if (next == kNone) {
+        throw std::runtime_error("the artifact has no " + card_to_string(wanted[next_card]) +
+                                 " dealt after " + where(node));
+      }
+      board_.push_back(wanted[next_card]);
+      ++next_card;
+      node = next;
+    }
+    if (rec(node).kind != kDecision) {
+      throw std::runtime_error(std::string("there is no decision after ") + where(node) +
+                               (rec(node).kind == kTerminal ? ": the hand is over"
+                                                            : ": a card is dealt next, name it "
+                                                              "with --board"));
+    }
+    return node;
+  }
+
+  // ---- the shared objects ----------------------------------------------
+
+  json action_json(const ActionInfo& a) const {
+    json out;
+    out["code"] = a.code;
+    out["position"] = seats_[rec(node_).actor];
+    out["type"] = a.type;
+    out["betsize"] = money_short(units(a.street_total));
+    out["betsize_by_pot"] = a.by_pot ? json(money_short(*a.by_pot)) : json(nullptr);
+    out["allin"] = a.allin;
+    out["is_hand_end"] = a.hand_end;
+    out["is_showdown"] = a.showdown;
+    out["next_street"] = a.next_street;
+    out["display_name"] = a.display_name;
+    out["next_position"] =
+        a.next_seat ? json(seats_[static_cast<std::size_t>(*a.next_seat)]) : json(nullptr);
+    return out;
+  }
+
+  bool folded(int seat) const {
+    for (std::uint32_t at = node_; at != 0; at = rec(at).parent_id) {
+      if (rec(at).action_kind == kFold && rec(rec(at).parent_id).actor == seat) return true;
+    }
+    return false;
+  }
+
+  json player_json(int seat) const {
+    const std::size_t s = static_cast<std::size_t>(seat);
+    const ArtifactNodeRecord& n = rec(node_);
+    const ArtifactNodeRecord& start = rec(street_start(node_));
+    json out;
+    out["position"] = seats_[s];
+    out["relative_postflop_position"] = seat == 0 ? "OOP" : "IP";
+    out["is_folded"] = folded(seat);
+    out["is_active"] = n.actor == seat;
+    // `stack` is the stack at the root of this tree, which for a postflop
+    // tree is what the seat had behind when the solve begins.
+    out["stack"] = money_fixed(units(stacks_[s]));
+    out["current_stack"] = money_fixed(units(stacks_[s] - n.commit[s]));
+    out["chips_on_table"] = money_fixed(units(n.commit[s] - start.commit[s]));
+    return out;
+  }
+
+  json game_json() const {
+    const ArtifactNodeRecord& n = rec(node_);
+    const ArtifactNodeRecord& start = rec(street_start(node_));
+    const std::size_t a = n.actor;
+    const std::int64_t to_call = level(n) - n.commit[a];
+    json out;
+    json players = json::array();
+    for (int s = 0; s < kSeats; ++s) players.push_back(player_json(s));
+    out["players"] = std::move(players);
+    out["current_street"] = {{"type", street_type(n.street)},
+                             {"start_pot", money_fixed(units(start.pot))},
+                             {"end_pot", money_fixed(units(n.pot))}};
+    out["pot"] = money_fixed(units(n.pot));
+    out["pot_odds"] = money_fixed(static_cast<double>(to_call) / static_cast<double>(n.pot + to_call));
+    out["active_position"] = seats_[a];
+    std::string board;
+    for (Card c : board_) board += card_to_string(c);
+    out["board"] = board;
+    out["bet_display_name"] =
+        level(n) > std::max<std::int64_t>(start.commit[0], start.commit[1]) ? "RAISE" : "BET";
+    return out;
+  }
+
+  // ---- next-actions ------------------------------------------------------
+
+  json next_actions() const {
+    json available = json::array();
+    for (const ActionInfo& a : actions_at(node_)) {
+      json entry;
+      entry["action"] = action_json(a);
+      entry["frequency"] = nullptr;  // this response carries no strategy, as theirs does not
+      entry["is_solution_end"] = a.hand_end;
+      entry["next_position"] =
+          a.next_seat ? json(seats_[static_cast<std::size_t>(*a.next_seat)]) : json(nullptr);
+      available.push_back(std::move(entry));
+    }
+    json out;
+    out["next_actions"] = {{"game", game_json()}, {"available_actions", std::move(available)}};
+    return out;
+  }
+
+  // ---- solutions ---------------------------------------------------------
+
+  json hand_name(int seat, std::uint32_t position) const {
+    return hand_label(universe_, reader_.hand_dicts()[static_cast<std::size_t>(seat)][position]);
+  }
+
+  json solution() const {
+    const ArtifactNodeData data = reader_.read_node(node_);
+    const std::vector<ActionInfo> actions = actions_at(node_);
+    const std::size_t num_actions = data.num_actions;
+    if (actions.size() != num_actions) {
+      throw std::runtime_error("node " + std::to_string(node_) + ": the blob and the node table "
+                               "disagree on the number of actions");
+    }
+    const int actor = data.actor;
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
+    const std::int64_t committed = rec(node_).commit[actor];
+    const std::size_t hands = seat.idx.size();
+
+    double total = 0.0, filtered = 0.0;
+    std::vector<double> total_by(num_actions, 0.0), filtered_by(num_actions, 0.0);
+    for (std::size_t i = 0; i < hands; ++i) {
+      const double w = seat.reach[i];
+      const bool kept = w >= options_.weight_from;
+      total += w;
+      if (kept) filtered += w;
+      for (std::size_t k = 0; k < num_actions; ++k) {
+        const double mass = w * static_cast<double>(data.strategy[i * num_actions + k]);
+        total_by[k] += mass;
+        if (kept) filtered_by[k] += mass;
+      }
+    }
+
+    json solutions = json::array();
+    std::vector<std::size_t> rows;
+    for (std::size_t k = 0; k < num_actions; ++k) {
+      rows.clear();
+      for (std::size_t i = 0; i < hands; ++i) {
+        if (static_cast<double>(seat.reach[i]) < options_.weight_from) continue;
+        if (!options_.show_zero_action_combos && !(data.strategy[i * num_actions + k] > 0.0f)) continue;
+        rows.push_back(i);
+      }
+      // Best hands for the action first; equal EVs in canonical hand order,
+      // so the listing does not depend on the sort.
+      std::sort(rows.begin(), rows.end(), [&](std::size_t x, std::size_t y) {
+        const float ex = data.action_ev[x * num_actions + k];
+        const float ey = data.action_ev[y * num_actions + k];
+        return ex != ey ? ex > ey : seat.idx[x] < seat.idx[y];
+      });
+      json listed = json::array();
+      const std::size_t limit =
+          std::min(rows.size(), static_cast<std::size_t>(std::max(options_.limit, 0)));
+      for (std::size_t r = 0; r < limit; ++r) {
+        const std::size_t i = rows[r];
+        const double ev = data.action_ev[i * num_actions + k];
+        json row;
+        row["hand"] = hand_name(actor, seat.idx[i]);
+        row["weight"] = seat.reach[i];
+        row["frequency"] = data.strategy[i * num_actions + k];
+        row["ev"] = shown_ev(ev, committed, scale_);
+        // OURS: this action's EV minus the best OTHER action's, so the best
+        // action is positive by its margin and every other one negative.
+        if (num_actions > 1) {
+          double best_other = 0.0;
+          bool any = false;
+          for (std::size_t j = 0; j < num_actions; ++j) {
+            if (j == k) continue;
+            const double other = data.action_ev[i * num_actions + j];
+            if (!any || other > best_other) best_other = other;
+            any = true;
+          }
+          row["ev_diff"] = (ev - best_other) / scale_;
+        } else {
+          row["ev_diff"] = nullptr;
+        }
+        listed.push_back(std::move(row));
+      }
+      json entry;
+      entry["action"] = action_json(actions[k]);
+      entry["overall_frequency"] = total > 0.0 ? total_by[k] / total : 0.0;
+      entry["filtered_frequency"] = filtered > 0.0 ? filtered_by[k] / filtered : 0.0;
+      entry["total_combos"] = total_by[k];
+      entry["filtered_combos"] = filtered_by[k];
+      entry["hands"] = std::move(listed);
+      entry["total_hands_rows_count"] = rows.size();
+      solutions.push_back(std::move(entry));
+    }
+
+    json out;
+    out["action_solutions"] = std::move(solutions);
+    out["combo_stats"] = {{"total_combos", total},
+                          {"filtered_combos", filtered},
+                          {"filtered_combos_ratio", total > 0.0 ? filtered / total : 0.0}};
+    out["game"] = game_json();
+    return out;
+  }
+
+  // ---- players -----------------------------------------------------------
+
+  // For each of `seat`'s hands at the node, the weight of the opponent's
+  // range it can be up against: the opponent's reach over the hands sharing
+  // no card with it. Exact, by inclusion-exclusion over the hand's own cards
+  // (opponent mass holding every card of a subset, signed by the subset's
+  // size), so it is one pass over each range whatever the hand size - no
+  // hand-against-hand loop, which at 178,365 PLO hands a side would not end.
+  std::vector<double> matchups(const ArtifactNodeData& data, int seat) const {
+    const auto cards_of = [&](int s, std::uint32_t position, int out[4]) {
+      const std::uint64_t mask =
+          hand_mask(universe_, reader_.hand_dicts()[static_cast<std::size_t>(s)][position]);
+      int n = 0;
+      for (int c = 0; c < kNumCards && n < 4; ++c) {
+        if (mask & (1ULL << c)) out[n++] = c;
+      }
+      return n;
+    };
+    const ArtifactSeatData& other = data.seats[static_cast<std::size_t>(1 - seat)];
+    double total = 0.0;
+    std::unordered_map<std::uint64_t, double> holding;  // card subset -> opponent mass holding all of it
+    int cards[4] = {0, 0, 0, 0};
+    for (std::size_t i = 0; i < other.idx.size(); ++i) {
+      const double w = other.reach[i];
+      total += w;
+      const int n = cards_of(1 - seat, other.idx[i], cards);
+      for (int subset = 1; subset < (1 << n); ++subset) {
+        std::uint64_t key = 0;
+        for (int b = 0; b < n; ++b) {
+          if (subset & (1 << b)) key |= 1ULL << cards[b];
+        }
+        holding[key] += w;
+      }
+    }
+    const ArtifactSeatData& mine = data.seats[static_cast<std::size_t>(seat)];
+    std::vector<double> out(mine.idx.size(), 0.0);
+    for (std::size_t i = 0; i < mine.idx.size(); ++i) {
+      const int n = cards_of(seat, mine.idx[i], cards);
+      double mass = total;
+      for (int subset = 1; subset < (1 << n); ++subset) {
+        std::uint64_t key = 0;
+        int size = 0;
+        for (int b = 0; b < n; ++b) {
+          if (subset & (1 << b)) {
+            key |= 1ULL << cards[b];
+            ++size;
+          }
+        }
+        const auto found = holding.find(key);
+        if (found != holding.end()) mass += (size % 2 == 1 ? -1.0 : 1.0) * found->second;
+      }
+      out[i] = std::max(mass, 0.0);
+    }
+    return out;
+  }
+
+  json players() const {
+    const ArtifactNodeData data = reader_.read_node(node_);
+    const std::vector<ActionInfo> actions = actions_at(node_);
+    const std::size_t num_actions = data.num_actions;
+    const int actor = data.actor;
+
+    json report = json::array();
+    for (int s = 0; s < kSeats; ++s) {
+      const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
+      const std::int64_t committed = rec(node_).commit[s];
+      const std::size_t hands = seat.idx.size();
+      const std::vector<double> facing = matchups(data, s);
+      double combos = 0.0, deals = 0.0, ev_mass = 0.0;
+      for (std::size_t i = 0; i < hands; ++i) {
+        combos += seat.reach[i];
+        const double w = static_cast<double>(seat.reach[i]) * facing[i];
+        deals += w;
+        ev_mass += w * shown_ev(seat.ev[i], committed, scale_);
+      }
+      json entry;
+      entry["player"] = player_json(s);
+      entry["num_combos"] = combos;
+      // OURS: the seat's EV at this node. Each hand counts by how often the
+      // seat holds it AND how much of the opponent's range it can face, which
+      // is the weighting under which the two seats' EVs add up to the pot.
+      entry["ev"] = deals > 0.0 ? json(ev_mass / deals) : json(nullptr);
+      entry["single_cards"] = json::array();
+      entry["ev_data"] = json::array();
+      entry["ev_diff_stats"] = nullptr;
+      if (s != actor || hands == 0) {
+        report.push_back(std::move(entry));
+        continue;
+      }
+
+      // One row per rank: the part of the range holding at least one card of
+      // it, and how that part plays.
+      const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(s)];
+      for (int rank = 0; rank < 13; ++rank) {
+        double mass = 0.0;
+        std::vector<double> by(num_actions, 0.0);
+        for (std::size_t i = 0; i < hands; ++i) {
+          const std::uint64_t cards = hand_mask(universe_, dict[seat.idx[i]]);
+          if (((cards >> (rank * 4)) & 0xFULL) == 0) continue;
+          mass += seat.reach[i];
+          for (std::size_t k = 0; k < num_actions; ++k) {
+            by[k] += static_cast<double>(seat.reach[i]) *
+                     static_cast<double>(data.strategy[i * num_actions + k]);
+          }
+        }
+        json frequencies = json::array();
+        for (std::size_t k = 0; k < num_actions; ++k) {
+          frequencies.push_back(
+              {{"action", actions[k].code}, {"frequency", mass > 0.0 ? by[k] / mass : 0.0}});
+        }
+        const std::string name(1, kRankChars[rank]);
+        entry["single_cards"].push_back({{"name", name},
+                                         {"filter_syntax", name},
+                                         {"range_ratio", combos > 0.0 ? mass / combos : 0.0},
+                                         {"num_combos", mass},
+                                         {"actions_frequencies", std::move(frequencies)}});
+      }
+
+      // The EV distribution: the hand at each percentile of the range's
+      // weight, worst first.
+      std::vector<std::size_t> order(hands);
+      for (std::size_t i = 0; i < hands; ++i) order[i] = i;
+      std::sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) {
+        return seat.ev[x] != seat.ev[y] ? seat.ev[x] < seat.ev[y] : seat.idx[x] > seat.idx[y];
+      });
+      std::vector<double> running(hands);
+      double sum = 0.0;
+      for (std::size_t r = 0; r < hands; ++r) {
+        sum += seat.reach[order[r]];
+        running[r] = sum;
+      }
+      for (int pct = 0; pct <= 100; ++pct) {
+        std::size_t r = hands - 1;
+        if (pct < 100) {
+          const double target = sum * static_cast<double>(pct) / 100.0;
+          r = static_cast<std::size_t>(std::lower_bound(running.begin(), running.end(), target) -
+                                       running.begin());
+          r = std::min(r, hands - 1);
+        }
+        const std::size_t i = order[r];
+        entry["ev_data"].push_back({{"hand", hand_name(s, seat.idx[i])},
+                                    {"ev", shown_ev(seat.ev[i], committed, scale_)},
+                                    {"percentile", pct}});
+      }
+
+      // How much the choice matters: per hand, the best action's EV over the
+      // second best's, as a ten-bin histogram of the range's weight.
+      if (num_actions > 1) {
+        std::vector<double> gap(hands);
+        double lo = 0.0, hi = 0.0;
+        for (std::size_t i = 0; i < hands; ++i) {
+          float best = data.action_ev[i * num_actions];
+          float second = data.action_ev[i * num_actions + 1];
+          if (second > best) std::swap(best, second);
+          for (std::size_t k = 2; k < num_actions; ++k) {
+            const float v = data.action_ev[i * num_actions + k];
+            if (v > best) {
+              second = best;
+              best = v;
+            } else if (v > second) {
+              second = v;
+            }
+          }
+          gap[i] = (static_cast<double>(best) - static_cast<double>(second)) / scale_;
+          lo = i == 0 ? gap[i] : std::min(lo, gap[i]);
+          hi = i == 0 ? gap[i] : std::max(hi, gap[i]);
+        }
+        constexpr int kBins = 10;
+        std::vector<double> height(kBins, 0.0);
+        const double width = (hi - lo) / kBins;
+        for (std::size_t i = 0; i < hands; ++i) {
+          int bin = width > 0.0 ? static_cast<int>((gap[i] - lo) / width) : 0;
+          bin = std::min(std::max(bin, 0), kBins - 1);
+          height[static_cast<std::size_t>(bin)] += seat.reach[i];
+        }
+        json points = json::array();
+        for (int b = 0; b < kBins; ++b) {
+          points.push_back({{"height_ratio", height[static_cast<std::size_t>(b)] / combos},
+                            {"min_value", lo + width * b},
+                            {"max_value", b == kBins - 1 ? hi : lo + width * (b + 1)}});
+        }
+        entry["ev_diff_stats"] = {{"total_min", lo}, {"total_max", hi}, {"data_points", std::move(points)}};
+      }
+      report.push_back(std::move(entry));
+    }
+
+    json out;
+    out["players_report"] = std::move(report);
+    out["game"] = game_json();
+    return out;
+  }
+
+  ArtifactReader reader_;
+  SpotOptions options_;
+  const std::vector<ArtifactNodeRecord>& records_;
+  HandUniverseKind universe_ = HandUniverseKind::Toy;
+  double scale_ = 1.0;
+  std::vector<std::string> seats_;
+  std::vector<std::int64_t> stacks_;
+  std::vector<Card> board_;  // the artifact's board plus every card the line dealt
+  std::uint32_t node_ = 0;
+};
+
+}  // namespace
+
+nlohmann::json spot_json(ArtifactStore& store, const std::string& path, const SpotOptions& options) {
+  return SpotView(store, path, options).run();
+}
+
+}  // namespace engine

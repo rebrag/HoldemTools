@@ -28,7 +28,12 @@ jobs:
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DFETCHCONTENT_BASE_DIR=${{ github.workspace }}/.deps-cache
       - name: Build
-        run: cmake --build engine/build -j
+        # A job count, always. A bare -j is `make -j` with no limit: every
+        # translation unit of engine_tests starts at once, and at around fifty
+        # of them the runner ran out of memory - it was shut down three
+        # minutes into one build ("The runner has received a shutdown signal")
+        # and sat in this step for 36 minutes in another.
+        run: cmake --build engine/build -j "$(nproc)"
       - name: Test (Kuhn + Leduc convergence, terminal eval, artifact round-trip)
         run: ctest --test-dir engine/build --output-on-failure
 

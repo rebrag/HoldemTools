@@ -87,11 +87,15 @@ test.describe("reading the API's capabilities response", () => {
   test("everything ruled out says which layers rule it out, and why", () => {
     const plo = game("plo");
     expect(plo.enabled).toBe(false);
-    expect(plo.restrictedBy).toEqual(["engine", "worker", "api"]);
+    // The engine solves a heads-up PLO river; the queue around it does not carry one.
+    expect(plo.restrictedBy).toEqual(["worker", "api"]);
     expect(whyDisabled(plo)).toBe(
-      "The solver engine (0.1.0) has no Pot-Limit Omaha game. " +
-        "Still to change: the solver engine, the solver worker and the site."
+      "This queue's worker builds and publishes No-Limit Hold'em trees only. " +
+        "Still to change: the solver worker and the site."
     );
+    expect(plo.players.map((p) => p.id)).toEqual(["2"]);
+    expect(plo.startingStreets.map((s) => s.id)).toEqual(["river"]);
+    expect(plo.startingStreets[0].restrictedBy).toEqual(["worker", "api"]);
 
     // The engine already solves three seats; the pipeline and the upload do not carry them.
     const three = game("nlhe").players.find((p) => p.id === "3")!;

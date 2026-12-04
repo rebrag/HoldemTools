@@ -614,6 +614,10 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // The 169-class rollup IS the push/fold chart, so it matters more preflop
   // than anywhere else.
   const bool nlhe = config.game == "nlhe" || config.game == "nlhe_preflop";
+  // PLO's hand ids run to 270,724, past format 1's sixteen bits; it is the one
+  // game written as format 2. See artifact_format.hpp.
+  const bool plo = config.game == "plo";
+  const std::uint32_t version = plo ? fmt::kFormatVersion : fmt::kFormatVersionNarrowIds;
   const bool bucketed = config.export_bucketed;
   // A bucketed artifact carries no rollup block: the reader recomputes the
   // rollup from the expanded rows and the derived reach (the spec's rule
@@ -680,10 +684,15 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
     const std::uint64_t off = store.tell();
     std::vector<std::uint8_t> bytes;
     fmt::put<std::uint32_t>(bytes, static_cast<std::uint32_t>(dicts[s].size()));
+    const bool wide_ids = fmt::dict_id_bytes(version) == sizeof(std::uint32_t);
     for (std::uint32_t id : dicts[s]) {
-      // Format 1 stores dictionary ids as u16. Every game it carries fits; a
-      // wider id here means a game the format has no room for yet, which must
-      // fail rather than wrap.
+      if (wide_ids) {
+        fmt::put<std::uint32_t>(bytes, id);
+        continue;
+      }
+      // Format 1 stores dictionary ids as u16. Every game written as format 1
+      // fits; a wider id here is a game that should have been format 2, and
+      // must fail rather than wrap.
       if (id > 0xFFFFu) {
         throw std::runtime_error("hand dictionary id " + std::to_string(id) +
                                  " does not fit artifact format 1's 16-bit ids");
@@ -850,7 +859,7 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   meta["solver_version"] = kSolverVersion;
   // Static across builds; engine_build is what tells two builds apart.
   meta["engine_build"] = engine_build_id();
-  meta["format_version"] = fmt::kFormatVersion;
+  meta["format_version"] = version;
   meta["config_hash"] = config_hash(config);
   // The spot's identity - what a checkpoint refuses to continue across. With
   // solve_id below it lets a consumer tell "the same lineage, further along"
@@ -1074,7 +1083,7 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   meta["pot"] = config.pot;
   meta["node_count"] = tree.size();
   meta["decision_node_count"] = tree.num_decision_nodes;
-  meta["hand_universe"] = nlhe ? "nlhe_combos_1326" : "toy";
+  meta["hand_universe"] = nlhe ? "nlhe_combos_1326" : plo ? "plo_hands_270725" : "toy";
   json seat_labels = json::array();
   for (const PlayerConfig& p : config.players) seat_labels.push_back(p.seat);
   if (seat_labels.empty()) {
@@ -1164,7 +1173,7 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // Patch the header.
   header.clear();
   fmt::put_bytes(header, fmt::kMagic, sizeof(fmt::kMagic));
-  fmt::put<std::uint32_t>(header, fmt::kFormatVersion);
+  fmt::put<std::uint32_t>(header, version);
   fmt::put<std::uint32_t>(header, fmt::kHeaderSize);
   fmt::put<std::uint32_t>(header, flags);
   fmt::put<std::uint32_t>(header, 0);

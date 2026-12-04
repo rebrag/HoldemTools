@@ -67,7 +67,7 @@ public sealed class EngineSolutionExporter
 
         // Colon-form node ids ("r:0:b1650:c") from the node table.
         var colonIds = BuildColonIds(reader.Nodes);
-        var handOrder = reader.HandDicts[0].Select(id => EngineCards.ComboToString(id)).ToArray();
+        var handOrder = reader.HandDicts[0].Select(id => EngineCards.ComboToString((int)id)).ToArray();
 
         var bundleNodes = new JsonObject();
         var bundleMeta = new JsonObject();
@@ -245,7 +245,7 @@ public sealed class EngineSolutionExporter
         var actorSeat = data.Seats[actor];
         for (var i = 0; i < actorSeat.Idx.Length; i++)
         {
-            var comboId = reader.HandDicts[actor][(int)actorSeat.Idx[i]];
+            var comboId = (int)reader.HandDicts[actor][(int)actorSeat.Idx[i]];
             var cls = EngineCards.ComboClass(comboId);
             if (!classes.TryGetValue(cls, out var agg))
                 classes[cls] = agg = new ClassAgg(labels.Count);
@@ -270,7 +270,7 @@ public sealed class EngineSolutionExporter
             var seat = data.Seats[s];
             for (var i = 0; i < seat.Idx.Length; i++)
             {
-                var cls = EngineCards.ComboClass(reader.HandDicts[s][(int)seat.Idx[i]]);
+                var cls = EngineCards.ComboClass((int)reader.HandDicts[s][(int)seat.Idx[i]]);
                 var cur = seatClassEv[s].TryGetValue(cls, out var v) ? v : (0.0, 0.0);
                 seatClassEv[s][cls] = (cur.Item1 + seat.Reach[i],
                                        cur.Item2 + seat.Reach[i] * seat.Ev[i]);
@@ -433,7 +433,7 @@ public sealed class EngineSolutionExporter
             var perCard = new double[52];
             for (var i = 0; i < b.Idx.Length; i++)
             {
-                var (hi, lo) = EngineCards.ComboCards(dict[(int)b.Idx[i]]);
+                var (hi, lo) = EngineCards.ComboCards((int)dict[(int)b.Idx[i]]);
                 totalB += b.Reach[i];
                 perCard[hi] += b.Reach[i];
                 perCard[lo] += b.Reach[i];
@@ -443,7 +443,7 @@ public sealed class EngineSolutionExporter
             var z = 0.0;
             for (var i = 0; i < a.Idx.Length; i++)
             {
-                var (hi, lo) = EngineCards.ComboCards(dict[(int)a.Idx[i]]);
+                var (hi, lo) = EngineCards.ComboCards((int)dict[(int)a.Idx[i]]);
                 z += a.Reach[i] * (totalB - perCard[hi] - perCard[lo] + reachB[a.Idx[i]]);
             }
             return z;

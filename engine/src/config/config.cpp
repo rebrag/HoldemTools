@@ -162,12 +162,16 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
   // grammar; only the tree above them differs.
   const bool nlhe = config.game == "nlhe" || config.game == "nlhe_preflop";
   const bool preflop = config.game == "nlhe_preflop";
+  // Pot-Limit Omaha shares the same three things; its range strings are read
+  // by its own grammar (ranges/plo_range.hpp) when the game is built.
+  const bool plo = config.game == "plo";
+  const bool seated = nlhe || plo;
 
-  if (nlhe) {
+  if (seated) {
     config.chip_scale = j.value("chip_scale", 100.0);
     if (config.chip_scale <= 0) fail("chip_scale must be positive");
 
-    if (!j.contains("players")) fail("nlhe solves need a players array");
+    if (!j.contains("players")) fail((plo ? "plo" : "nlhe") + std::string(" solves need a players array"));
     for (const json& p : j.at("players")) {
       PlayerConfig player;
       player.seat = p.value("seat", "");
@@ -223,6 +227,50 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     if (!bs.contains("river")) fail("nlhe solves need bet_sizing.river");
     config.river_sizing = parse_sizing(bs.at("river"), "bet_sizing.river");
+
+    const std::string aggressor = j.value("preflop_aggressor", "none");
+    if (aggressor == "ip") config.preflop_aggressor = Aggressor::Ip;
+    else if (aggressor == "oop") config.preflop_aggressor = Aggressor::Oop;
+    else if (aggressor == "none") config.preflop_aggressor = Aggressor::None;
+    else fail("preflop_aggressor must be ip | oop | none");
+  }
+
+  if (plo) {
+    // What this build solves is a heads-up river: PloPostflopGame has no
+    // chance nodes and its showdown pays one pot to one hand. Each refusal
+    // below is one of those limits, and config/capabilities.cpp states the
+    // same three (tests/test_capabilities.cpp holds the two together).
+    if (!j.contains("board")) fail("plo solves need a board");
+    config.board = j.at("board").get<std::string>();
+    const auto board_cards = parse_cards(config.board);
+    if (board_cards.size() != 5) {
+      fail("plo solves start on the river in this build: the board must have 5 cards, got " +
+           std::to_string(board_cards.size()));
+    }
+    if (static_cast<std::size_t>(std::popcount(cards_mask(board_cards))) != board_cards.size()) {
+      fail("board has duplicate cards");
+    }
+
+    if (!j.contains("pot")) fail("plo solves need a root pot");
+    config.pot = j.at("pot").get<Chips>();
+    if (config.pot <= 0) fail("pot must be positive");
+
+    if (config.players.size() != 2) {
+      fail("plo solves are heads-up in this build; got " +
+           std::to_string(config.players.size()) + " players");
+    }
+    if (config.players[0].stack != config.players[1].stack) {
+      // A shorter stack's call makes a side pot, and the PLO showdown has no
+      // layered form yet.
+      fail("plo solves need equal stacks in this build");
+    }
+
+    if (!j.contains("bet_sizing") || !j.at("bet_sizing").contains("river")) {
+      fail("plo solves need bet_sizing.river");
+    }
+    // Sizes are percentages of the pot as in hold'em, and the tree caps each
+    // one at the pot: pot-limit is the game's rule, not a sizing key.
+    config.river_sizing = parse_sizing(j.at("bet_sizing").at("river"), "bet_sizing.river");
 
     const std::string aggressor = j.value("preflop_aggressor", "none");
     if (aggressor == "ip") config.preflop_aggressor = Aggressor::Ip;
@@ -336,6 +384,10 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     if (mode == "off") config.sampling.enabled = false;
     else if (mode == "chance") config.sampling.enabled = true;
     else fail("algorithm.sampling.mode must be off | chance, got '" + mode + "'");
+    if (config.sampling.enabled && plo) {
+      fail("algorithm.sampling has nothing to do in game \"plo\" - a river tree has no "
+           "chance nodes");
+    }
     if (config.sampling.enabled && preflop) {
       // There are no chance nodes in a preflop tree to subsample, so this
       // would do exactly nothing while looking like it controlled the board
@@ -374,6 +426,12 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     } else {
       fail("algorithm.family must be vectorized | sampled | auto, got '" + family + "'");
     }
+  }
+  if (plo && config.sampled.enabled) {
+    // Before the sampled block is read, so this is the message a PLO config
+    // gets whatever else it set there.
+    fail("game \"plo\" runs on the vectorized core only in this build: the sampled core "
+         "has no PLO deal interface yet. Remove algorithm.family (and algorithm.sampled)");
   }
   if (j.contains("algorithm") && j.at("algorithm").contains("sampled")) {
     if (!config.sampled.enabled) {
@@ -518,6 +576,18 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
       fail("isomorphism is not supported on multiway postflop trees yet; set it false");
     }
     config.isomorphism = false;
+  }
+  if (plo) {
+    // A river tree has no runouts to collapse, so there is nothing for suit
+    // isomorphism to do, and nothing has checked it against four-card hands.
+    if (j.contains("isomorphism") && config.isomorphism) {
+      fail("isomorphism is not implemented for game \"plo\"; set it false or leave it out");
+    }
+    config.isomorphism = false;
+    if (j.contains("qre") && j.at("qre").value("mode", "nash") == "qre") {
+      fail("qre has not been validated on game \"plo\" yet; PLO solves are Nash solves in "
+           "this build");
+    }
   }
   if (config.sampled.enabled && config.game == "nlhe" && !config.sampled.range_deal_explicit) {
     // Postflop defaults to range-proportional opponent dealing: on a tight
@@ -697,7 +767,7 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     if (config.iterations == 0) fail("budget.iterations must be positive");
     if (config.max_seconds < 0) fail("budget.max_seconds cannot be negative");
     if (config.target_exploitable_pct < 0) fail("budget.target_exploitable_pct cannot be negative");
-    if (config.target_exploitable_pct > 0 && !nlhe) {
+    if (config.target_exploitable_pct > 0 && !seated) {
       fail("budget.target_exploitable_pct needs a pot to be a percent of; toy games "
            "use budget.target_nashconv (chips)");
     }
