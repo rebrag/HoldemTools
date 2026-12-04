@@ -1,0 +1,5478 @@
+{
+  "solves": {
+    "solves": [
+      {
+        "id": "tiny_plo_river",
+        "game": "plo",
+        "board": "AhKd7c4s2d",
+        "pot": "1.000",
+        "players": [
+          {
+            "position": "OOP",
+            "stack": "3.000",
+            "range": "AAQQ, 7766:xxyy, 5533:xxyy",
+            "num_hands": 75
+          },
+          {
+            "position": "IP",
+            "stack": "3.000",
+            "range": "KKJJ:xxyy, QJT9:xxyy, A553:xxyy",
+            "num_hands": 75
+          }
+        ],
+        "iterations": 500,
+        "exploitable_pct_pot": 0.0025852029774657836,
+        "decision_node_count": 4,
+        "engine_build": "dbac798aa31f-dirty",
+        "solved_at": "2026-12-04T00:00:00Z",
+        "size_bytes": 9216
+      }
+    ]
+  },
+  "spots": {
+    "": {
+      "next_actions": {
+        "next_actions": {
+          "available_actions": [
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0",
+                "betsize_by_pot": null,
+                "code": "X",
+                "display_name": "CHECK",
+                "is_hand_end": false,
+                "is_showdown": false,
+                "next_position": "IP",
+                "next_street": false,
+                "position": "OOP",
+                "type": "CHECK"
+              },
+              "frequency": null,
+              "is_solution_end": false,
+              "next_position": "IP"
+            },
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0.5",
+                "betsize_by_pot": "0.5",
+                "code": "R0.5",
+                "display_name": "BET",
+                "is_hand_end": false,
+                "is_showdown": false,
+                "next_position": "IP",
+                "next_street": false,
+                "position": "OOP",
+                "type": "RAISE"
+              },
+              "frequency": null,
+              "is_solution_end": false,
+              "next_position": "IP"
+            }
+          ],
+          "game": {
+            "active_position": "OOP",
+            "bet_display_name": "BET",
+            "board": "AhKd7c4s2d",
+            "current_street": {
+              "end_pot": "1.000",
+              "start_pot": "1.000",
+              "type": "RIVER"
+            },
+            "players": [
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": true,
+                "is_folded": false,
+                "position": "OOP",
+                "relative_postflop_position": "OOP",
+                "stack": "3.000"
+              },
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": false,
+                "is_folded": false,
+                "position": "IP",
+                "relative_postflop_position": "IP",
+                "stack": "3.000"
+              }
+            ],
+            "pot": "1.000",
+            "pot_odds": "0.000"
+          }
+        }
+      },
+      "solution": {
+        "action_solutions": [
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0",
+              "betsize_by_pot": null,
+              "code": "X",
+              "display_name": "CHECK",
+              "is_hand_end": false,
+              "is_showdown": false,
+              "next_position": "IP",
+              "next_street": false,
+              "position": "OOP",
+              "type": "CHECK"
+            },
+            "filtered_combos": 27.0,
+            "filtered_frequency": 1.0,
+            "hands": [
+              {
+                "ev": 1.012609634399414,
+                "ev_diff": 0.013196640014648438,
+                "frequency": 1.0,
+                "hand": "5s5d3s3d",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.012609634399414,
+                "ev_diff": 0.013196640014648438,
+                "frequency": 1.0,
+                "hand": "5s5c3s3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.012609634399414,
+                "ev_diff": 0.013196640014648438,
+                "frequency": 1.0,
+                "hand": "5d5c3d3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.000106964111328,
+                "ev_diff": 0.012874755859375,
+                "frequency": 1.0,
+                "hand": "5s5h3s3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.000106964111328,
+                "ev_diff": 0.012874755859375,
+                "frequency": 1.0,
+                "hand": "5h5d3h3d",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.000106964111328,
+                "ev_diff": 0.012874755859375,
+                "frequency": 1.0,
+                "hand": "5h5c3h3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQsQh",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQsQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQsQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQhQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQhQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAdQdQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQsQh",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQsQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQsQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQhQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQhQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AsAcQdQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQsQh",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQsQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQsQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQhQd",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQhQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.8333333587646484,
+                "ev_diff": 0.0009783935546875,
+                "frequency": 1.0,
+                "hand": "AdAcQdQc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.7081505584716797,
+                "ev_diff": 0.019182968139648437,
+                "frequency": 1.0,
+                "hand": "7s7h6s6h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.7081505584716797,
+                "ev_diff": 0.019182968139648437,
+                "frequency": 1.0,
+                "hand": "7s7d6s6d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.7081505584716797,
+                "ev_diff": 0.019182968139648437,
+                "frequency": 1.0,
+                "hand": "7h7d6h6d",
+                "weight": 1.0
+              }
+            ],
+            "overall_frequency": 1.0,
+            "total_combos": 27.0,
+            "total_hands_rows_count": 27
+          },
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0.5",
+              "betsize_by_pot": "0.5",
+              "code": "R0.5",
+              "display_name": "BET",
+              "is_hand_end": false,
+              "is_showdown": false,
+              "next_position": "IP",
+              "next_street": false,
+              "position": "OOP",
+              "type": "RAISE"
+            },
+            "filtered_combos": 0.0,
+            "filtered_frequency": 0.0,
+            "hands": [],
+            "overall_frequency": 0.0,
+            "total_combos": 0.0,
+            "total_hands_rows_count": 0
+          }
+        ],
+        "combo_stats": {
+          "filtered_combos": 27.0,
+          "filtered_combos_ratio": 1.0,
+          "total_combos": 27.0
+        },
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        }
+      },
+      "players": {
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        },
+        "players_report": [
+          {
+            "ev": 0.8626369249951708,
+            "ev_data": [
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7h7d6h6d",
+                "percentile": 0
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7h7d6h6d",
+                "percentile": 1
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7h7d6h6d",
+                "percentile": 2
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7h7d6h6d",
+                "percentile": 3
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7d6s6d",
+                "percentile": 4
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7d6s6d",
+                "percentile": 5
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7d6s6d",
+                "percentile": 6
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7d6s6d",
+                "percentile": 7
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7h6s6h",
+                "percentile": 8
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7h6s6h",
+                "percentile": 9
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7h6s6h",
+                "percentile": 10
+              },
+              {
+                "ev": 0.7081482696533203,
+                "hand": "7s7h6s6h",
+                "percentile": 11
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQdQc",
+                "percentile": 12
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQdQc",
+                "percentile": 13
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQdQc",
+                "percentile": 14
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQc",
+                "percentile": 15
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQc",
+                "percentile": 16
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQc",
+                "percentile": 17
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQc",
+                "percentile": 18
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQd",
+                "percentile": 19
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQd",
+                "percentile": 20
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQd",
+                "percentile": 21
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQhQd",
+                "percentile": 22
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQc",
+                "percentile": 23
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQc",
+                "percentile": 24
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQc",
+                "percentile": 25
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQd",
+                "percentile": 26
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQd",
+                "percentile": 27
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQd",
+                "percentile": 28
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQd",
+                "percentile": 29
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQh",
+                "percentile": 30
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQh",
+                "percentile": 31
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQh",
+                "percentile": 32
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AdAcQsQh",
+                "percentile": 33
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQdQc",
+                "percentile": 34
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQdQc",
+                "percentile": 35
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQdQc",
+                "percentile": 36
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQdQc",
+                "percentile": 37
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQc",
+                "percentile": 38
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQc",
+                "percentile": 39
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQc",
+                "percentile": 40
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQd",
+                "percentile": 41
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQd",
+                "percentile": 42
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQd",
+                "percentile": 43
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQhQd",
+                "percentile": 44
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQc",
+                "percentile": 45
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQc",
+                "percentile": 46
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQc",
+                "percentile": 47
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQc",
+                "percentile": 48
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQd",
+                "percentile": 49
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQd",
+                "percentile": 50
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQd",
+                "percentile": 51
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQh",
+                "percentile": 52
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQh",
+                "percentile": 53
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQh",
+                "percentile": 54
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAcQsQh",
+                "percentile": 55
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQdQc",
+                "percentile": 56
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQdQc",
+                "percentile": 57
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQdQc",
+                "percentile": 58
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQdQc",
+                "percentile": 59
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQc",
+                "percentile": 60
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQc",
+                "percentile": 61
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQc",
+                "percentile": 62
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQd",
+                "percentile": 63
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQd",
+                "percentile": 64
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQd",
+                "percentile": 65
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQhQd",
+                "percentile": 66
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQc",
+                "percentile": 67
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQc",
+                "percentile": 68
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQc",
+                "percentile": 69
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQc",
+                "percentile": 70
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQd",
+                "percentile": 71
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQd",
+                "percentile": 72
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQd",
+                "percentile": 73
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQd",
+                "percentile": 74
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQh",
+                "percentile": 75
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQh",
+                "percentile": 76
+              },
+              {
+                "ev": 0.8333332824707032,
+                "hand": "AsAdQsQh",
+                "percentile": 77
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5c3h3c",
+                "percentile": 78
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5c3h3c",
+                "percentile": 79
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5c3h3c",
+                "percentile": 80
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5c3h3c",
+                "percentile": 81
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5d3h3d",
+                "percentile": 82
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5d3h3d",
+                "percentile": 83
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5d3h3d",
+                "percentile": 84
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5h5d3h3d",
+                "percentile": 85
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5s5h3s3h",
+                "percentile": 86
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5s5h3s3h",
+                "percentile": 87
+              },
+              {
+                "ev": 1.000106964111328,
+                "hand": "5s5h3s3h",
+                "percentile": 88
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5d5c3d3c",
+                "percentile": 89
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5d5c3d3c",
+                "percentile": 90
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5d5c3d3c",
+                "percentile": 91
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5d5c3d3c",
+                "percentile": 92
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5c3s3c",
+                "percentile": 93
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5c3s3c",
+                "percentile": 94
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5c3s3c",
+                "percentile": 95
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5c3s3c",
+                "percentile": 96
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5d3s3d",
+                "percentile": 97
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5d3s3d",
+                "percentile": 98
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5d3s3d",
+                "percentile": 99
+              },
+              {
+                "ev": 1.012609634399414,
+                "hand": "5s5d3s3d",
+                "percentile": 100
+              }
+            ],
+            "ev_diff_stats": {
+              "data_points": [
+                {
+                  "height_ratio": 0.6666666666666666,
+                  "max_value": 0.0027988510131835937,
+                  "min_value": 0.0009783935546875
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.004619308471679687,
+                  "min_value": 0.0027988510131835937
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.00643976593017578,
+                  "min_value": 0.004619308471679687
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.008260223388671873,
+                  "min_value": 0.00643976593017578
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.010080680847167968,
+                  "min_value": 0.008260223388671873
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.01190113830566406,
+                  "min_value": 0.010080680847167968
+                },
+                {
+                  "height_ratio": 0.2222222222222222,
+                  "max_value": 0.013721595764160155,
+                  "min_value": 0.01190113830566406
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.015542053222656248,
+                  "min_value": 0.013721595764160155
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.01736251068115234,
+                  "min_value": 0.015542053222656248
+                },
+                {
+                  "height_ratio": 0.1111111111111111,
+                  "max_value": 0.019182968139648437,
+                  "min_value": 0.01736251068115234
+                }
+              ],
+              "total_max": 0.019182968139648437,
+              "total_min": 0.0009783935546875
+            },
+            "num_combos": 27.0,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            "single_cards": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "2",
+                "name": "2",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "3",
+                "name": "3",
+                "num_combos": 6.0,
+                "range_ratio": 0.2222222222222222
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "4",
+                "name": "4",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "5",
+                "name": "5",
+                "num_combos": 6.0,
+                "range_ratio": 0.2222222222222222
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "6",
+                "name": "6",
+                "num_combos": 3.0,
+                "range_ratio": 0.1111111111111111
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "7",
+                "name": "7",
+                "num_combos": 3.0,
+                "range_ratio": 0.1111111111111111
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "8",
+                "name": "8",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "9",
+                "name": "9",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "T",
+                "name": "T",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "J",
+                "name": "J",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "Q",
+                "name": "Q",
+                "num_combos": 18.0,
+                "range_ratio": 0.6666666666666666
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "K",
+                "name": "K",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "A",
+                "name": "A",
+                "num_combos": 18.0,
+                "range_ratio": 0.6666666666666666
+              }
+            ]
+          },
+          {
+            "ev": 0.13736305967392903,
+            "ev_data": [],
+            "ev_diff_stats": null,
+            "num_combos": 48.0,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            },
+            "single_cards": []
+          }
+        ]
+      }
+    },
+    "X": {
+      "next_actions": {
+        "next_actions": {
+          "available_actions": [
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0",
+                "betsize_by_pot": null,
+                "code": "X",
+                "display_name": "CHECK",
+                "is_hand_end": true,
+                "is_showdown": true,
+                "next_position": null,
+                "next_street": false,
+                "position": "IP",
+                "type": "CHECK"
+              },
+              "frequency": null,
+              "is_solution_end": true,
+              "next_position": null
+            },
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0.5",
+                "betsize_by_pot": "0.5",
+                "code": "R0.5",
+                "display_name": "BET",
+                "is_hand_end": false,
+                "is_showdown": false,
+                "next_position": "OOP",
+                "next_street": false,
+                "position": "IP",
+                "type": "RAISE"
+              },
+              "frequency": null,
+              "is_solution_end": false,
+              "next_position": "OOP"
+            }
+          ],
+          "game": {
+            "active_position": "IP",
+            "bet_display_name": "BET",
+            "board": "AhKd7c4s2d",
+            "current_street": {
+              "end_pot": "1.000",
+              "start_pot": "1.000",
+              "type": "RIVER"
+            },
+            "players": [
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": false,
+                "is_folded": false,
+                "position": "OOP",
+                "relative_postflop_position": "OOP",
+                "stack": "3.000"
+              },
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": true,
+                "is_folded": false,
+                "position": "IP",
+                "relative_postflop_position": "IP",
+                "stack": "3.000"
+              }
+            ],
+            "pot": "1.000",
+            "pot_odds": "0.000"
+          }
+        }
+      },
+      "solution": {
+        "action_solutions": [
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0",
+              "betsize_by_pot": null,
+              "code": "X",
+              "display_name": "CHECK",
+              "is_hand_end": true,
+              "is_showdown": true,
+              "next_position": null,
+              "next_street": false,
+              "position": "IP",
+              "type": "CHECK"
+            },
+            "filtered_combos": 37.02352952957153,
+            "filtered_frequency": 0.7713235318660736,
+            "hands": [
+              {
+                "ev": 0.11110358238220215,
+                "ev_diff": 0.11117255587596446,
+                "frequency": 1.0,
+                "hand": "KsKhJsJh",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.11110358238220215,
+                "ev_diff": 0.11117255587596446,
+                "frequency": 1.0,
+                "hand": "KsKcJsJc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.11110358238220215,
+                "ev_diff": 0.11117255587596446,
+                "frequency": 1.0,
+                "hand": "KhKcJhJc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJsTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJsTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJsTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJhTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJhTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJdTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJdTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJcTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QsJcTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJsTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJsTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJhTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJhTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJhTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJdTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJdTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJcTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QhJcTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJsTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJsTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJhTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJhTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJdTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJdTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJdTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJcTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QdJcTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJsTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJsTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJhTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJhTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJdTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJdTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJcTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJcTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 6.415804848074912e-05,
+                "frequency": 0.9450980424880981,
+                "hand": "QcJcTd9d",
+                "weight": 1.0
+              }
+            ],
+            "overall_frequency": 0.7713235318660736,
+            "total_combos": 37.02352952957153,
+            "total_hands_rows_count": 39
+          },
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0.5",
+              "betsize_by_pot": "0.5",
+              "code": "R0.5",
+              "display_name": "BET",
+              "is_hand_end": false,
+              "is_showdown": false,
+              "next_position": "OOP",
+              "next_street": false,
+              "position": "IP",
+              "type": "RAISE"
+            },
+            "filtered_combos": 10.976470604538918,
+            "filtered_frequency": 0.22867647092789412,
+            "hands": [
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "As5s5h3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "As5s5d3d",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "As5s5c3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ad5s5d3s",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ad5h5d3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ad5d5c3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ac5s5c3s",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ac5h5c3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.1500171661376952,
+                "ev_diff": 0.2000206756591797,
+                "frequency": 1.0,
+                "hand": "Ac5d5c3d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJsTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJsTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJsTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJhTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJhTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJdTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJdTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJcTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QsJcTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJsTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJsTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJhTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJhTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJhTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJdTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJdTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJcTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QhJcTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJsTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJsTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJhTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJhTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJdTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJdTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJdTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJcTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QdJcTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJsTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJsTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJhTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJhTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJdTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJdTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJcTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJcTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": -6.415804848074912e-05,
+                "ev_diff": -6.415804848074912e-05,
+                "frequency": 0.054901961237192154,
+                "hand": "QcJcTd9d",
+                "weight": 1.0
+              }
+            ],
+            "overall_frequency": 0.22867647092789412,
+            "total_combos": 10.976470604538918,
+            "total_hands_rows_count": 45
+          }
+        ],
+        "combo_stats": {
+          "filtered_combos": 48.0,
+          "filtered_combos_ratio": 1.0,
+          "total_combos": 48.0
+        },
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        }
+      },
+      "players": {
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        },
+        "players_report": [
+          {
+            "ev": 0.8626414934494602,
+            "ev_data": [],
+            "ev_diff_stats": null,
+            "num_combos": 26.998525142669678,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            "single_cards": []
+          },
+          {
+            "ev": 0.13735847969093876,
+            "ev_data": [
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTd9d",
+                "percentile": 0
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTd9d",
+                "percentile": 1
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTd9d",
+                "percentile": 2
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTh9h",
+                "percentile": 3
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTh9h",
+                "percentile": 4
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTs9s",
+                "percentile": 5
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJcTs9s",
+                "percentile": 6
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJdTc9d",
+                "percentile": 7
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJdTc9d",
+                "percentile": 8
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJdTd9c",
+                "percentile": 9
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJdTd9c",
+                "percentile": 10
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJhTc9h",
+                "percentile": 11
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJhTc9h",
+                "percentile": 12
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJhTh9c",
+                "percentile": 13
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJhTh9c",
+                "percentile": 14
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJsTc9s",
+                "percentile": 15
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJsTc9s",
+                "percentile": 16
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJsTs9c",
+                "percentile": 17
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QcJsTs9c",
+                "percentile": 18
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJcTc9d",
+                "percentile": 19
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJcTc9d",
+                "percentile": 20
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJcTd9c",
+                "percentile": 21
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJcTd9c",
+                "percentile": 22
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTc9c",
+                "percentile": 23
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTc9c",
+                "percentile": 24
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTc9c",
+                "percentile": 25
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTh9h",
+                "percentile": 26
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTh9h",
+                "percentile": 27
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTs9s",
+                "percentile": 28
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJdTs9s",
+                "percentile": 29
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJhTd9h",
+                "percentile": 30
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJhTd9h",
+                "percentile": 31
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJhTh9d",
+                "percentile": 32
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJhTh9d",
+                "percentile": 33
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJsTd9s",
+                "percentile": 34
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJsTd9s",
+                "percentile": 35
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJsTs9d",
+                "percentile": 36
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QdJsTs9d",
+                "percentile": 37
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJcTc9h",
+                "percentile": 38
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJcTc9h",
+                "percentile": 39
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJcTh9c",
+                "percentile": 40
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJcTh9c",
+                "percentile": 41
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJdTd9h",
+                "percentile": 42
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJdTd9h",
+                "percentile": 43
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJdTh9d",
+                "percentile": 44
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJdTh9d",
+                "percentile": 45
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTc9c",
+                "percentile": 46
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTc9c",
+                "percentile": 47
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTd9d",
+                "percentile": 48
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTd9d",
+                "percentile": 49
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTd9d",
+                "percentile": 50
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTs9s",
+                "percentile": 51
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJhTs9s",
+                "percentile": 52
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJsTh9s",
+                "percentile": 53
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJsTh9s",
+                "percentile": 54
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJsTs9h",
+                "percentile": 55
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QhJsTs9h",
+                "percentile": 56
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJcTc9s",
+                "percentile": 57
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJcTc9s",
+                "percentile": 58
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJcTs9c",
+                "percentile": 59
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJcTs9c",
+                "percentile": 60
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJdTd9s",
+                "percentile": 61
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJdTd9s",
+                "percentile": 62
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJdTs9d",
+                "percentile": 63
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJdTs9d",
+                "percentile": 64
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJhTh9s",
+                "percentile": 65
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJhTh9s",
+                "percentile": 66
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJhTs9h",
+                "percentile": 67
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJhTs9h",
+                "percentile": 68
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTc9c",
+                "percentile": 69
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTc9c",
+                "percentile": 70
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTd9d",
+                "percentile": 71
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTd9d",
+                "percentile": 72
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTh9h",
+                "percentile": 73
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTh9h",
+                "percentile": 74
+              },
+              {
+                "ev": -3.579945769160986e-06,
+                "hand": "QsJsTh9h",
+                "percentile": 75
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KhKcJhJc",
+                "percentile": 76
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KhKcJhJc",
+                "percentile": 77
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KsKcJsJc",
+                "percentile": 78
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KsKcJsJc",
+                "percentile": 79
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KsKhJsJh",
+                "percentile": 80
+              },
+              {
+                "ev": 0.1111029052734375,
+                "hand": "KsKhJsJh",
+                "percentile": 81
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5d5c3d",
+                "percentile": 82
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5d5c3d",
+                "percentile": 83
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5h5c3h",
+                "percentile": 84
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5h5c3h",
+                "percentile": 85
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5s5c3s",
+                "percentile": 86
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ac5s5c3s",
+                "percentile": 87
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5d5c3c",
+                "percentile": 88
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5d5c3c",
+                "percentile": 89
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5h5d3h",
+                "percentile": 90
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5h5d3h",
+                "percentile": 91
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5s5d3s",
+                "percentile": 92
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "Ad5s5d3s",
+                "percentile": 93
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5c3c",
+                "percentile": 94
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5c3c",
+                "percentile": 95
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5d3d",
+                "percentile": 96
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5d3d",
+                "percentile": 97
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5h3h",
+                "percentile": 98
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5h3h",
+                "percentile": 99
+              },
+              {
+                "ev": 1.1500171661376952,
+                "hand": "As5s5h3h",
+                "percentile": 100
+              }
+            ],
+            "ev_diff_stats": {
+              "data_points": [
+                {
+                  "height_ratio": 0.75,
+                  "max_value": 0.020059809809550643,
+                  "min_value": 6.415804848074912e-05
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.04005546157062054,
+                  "min_value": 0.020059809809550643
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.060051113331690435,
+                  "min_value": 0.04005546157062054
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.08004676509276033,
+                  "min_value": 0.060051113331690435
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.10004241685383022,
+                  "min_value": 0.08004676509276033
+                },
+                {
+                  "height_ratio": 0.0625,
+                  "max_value": 0.12003806861490013,
+                  "min_value": 0.10004241685383022
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.14003372037597,
+                  "min_value": 0.12003806861490013
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.1600293721370399,
+                  "min_value": 0.14003372037597
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.18002502389810981,
+                  "min_value": 0.1600293721370399
+                },
+                {
+                  "height_ratio": 0.1875,
+                  "max_value": 0.2000206756591797,
+                  "min_value": 0.18002502389810981
+                }
+              ],
+              "total_max": 0.2000206756591797,
+              "total_min": 6.415804848074912e-05
+            },
+            "num_combos": 48.0,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            },
+            "single_cards": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "2",
+                "name": "2",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "3",
+                "name": "3",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "4",
+                "name": "4",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "5",
+                "name": "5",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "6",
+                "name": "6",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "7",
+                "name": "7",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "8",
+                "name": "8",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.9450980424880981
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.054901961237192154
+                  }
+                ],
+                "filter_syntax": "9",
+                "name": "9",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.9450980424880981
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.054901961237192154
+                  }
+                ],
+                "filter_syntax": "T",
+                "name": "T",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.9493212699890137
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.05067873344971584
+                  }
+                ],
+                "filter_syntax": "J",
+                "name": "J",
+                "num_combos": 39.0,
+                "range_ratio": 0.8125
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.9450980424880981
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.054901961237192154
+                  }
+                ],
+                "filter_syntax": "Q",
+                "name": "Q",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "K",
+                "name": "K",
+                "num_combos": 3.0,
+                "range_ratio": 0.0625
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "A",
+                "name": "A",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "X-R0.5": {
+      "next_actions": {
+        "next_actions": {
+          "available_actions": [
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0",
+                "betsize_by_pot": null,
+                "code": "F",
+                "display_name": "FOLD",
+                "is_hand_end": true,
+                "is_showdown": false,
+                "next_position": null,
+                "next_street": false,
+                "position": "OOP",
+                "type": "FOLD"
+              },
+              "frequency": null,
+              "is_solution_end": true,
+              "next_position": null
+            },
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0.5",
+                "betsize_by_pot": null,
+                "code": "C",
+                "display_name": "CALL",
+                "is_hand_end": true,
+                "is_showdown": true,
+                "next_position": null,
+                "next_street": false,
+                "position": "OOP",
+                "type": "CALL"
+              },
+              "frequency": null,
+              "is_solution_end": true,
+              "next_position": null
+            }
+          ],
+          "game": {
+            "active_position": "OOP",
+            "bet_display_name": "RAISE",
+            "board": "AhKd7c4s2d",
+            "current_street": {
+              "end_pot": "1.500",
+              "start_pot": "1.000",
+              "type": "RIVER"
+            },
+            "players": [
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": true,
+                "is_folded": false,
+                "position": "OOP",
+                "relative_postflop_position": "OOP",
+                "stack": "3.000"
+              },
+              {
+                "chips_on_table": "0.500",
+                "current_stack": "2.500",
+                "is_active": false,
+                "is_folded": false,
+                "position": "IP",
+                "relative_postflop_position": "IP",
+                "stack": "3.000"
+              }
+            ],
+            "pot": "1.500",
+            "pot_odds": "0.250"
+          }
+        }
+      },
+      "solution": {
+        "action_solutions": [
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0",
+              "betsize_by_pot": null,
+              "code": "F",
+              "display_name": "FOLD",
+              "is_hand_end": true,
+              "is_showdown": false,
+              "next_position": null,
+              "next_street": false,
+              "position": "OOP",
+              "type": "FOLD"
+            },
+            "filtered_combos": 8.999270081509263,
+            "filtered_frequency": 0.33332450694821153,
+            "hands": [
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAdQdQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AsAcQdQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": -0.001647251695394516,
+                "frequency": 0.3333333432674408,
+                "hand": "AdAcQdQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.135062313079834,
+                "frequency": 1.0,
+                "hand": "7s7h6s6h",
+                "weight": 0.9998776316642761
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.135062313079834,
+                "frequency": 1.0,
+                "hand": "7s7d6s6d",
+                "weight": 0.9998776316642761
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.135062313079834,
+                "frequency": 1.0,
+                "hand": "7h7d6h6d",
+                "weight": 0.9998776316642761
+              }
+            ],
+            "overall_frequency": 0.33332450694821153,
+            "total_combos": 8.999270081509263,
+            "total_hands_rows_count": 21
+          },
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0.5",
+              "betsize_by_pot": null,
+              "code": "C",
+              "display_name": "CALL",
+              "is_hand_end": true,
+              "is_showdown": true,
+              "next_position": null,
+              "next_street": false,
+              "position": "OOP",
+              "type": "CALL"
+            },
+            "filtered_combos": 17.999255597569764,
+            "filtered_frequency": 0.6666755129198867,
+            "hands": [
+              {
+                "ev": 1.1676390075683594,
+                "ev_diff": 1.1676390075683594,
+                "frequency": 1.0,
+                "hand": "5s5d3s3d",
+                "weight": 0.9999968409538269
+              },
+              {
+                "ev": 1.1676390075683594,
+                "ev_diff": 1.1676390075683594,
+                "frequency": 1.0,
+                "hand": "5s5c3s3c",
+                "weight": 0.9999968409538269
+              },
+              {
+                "ev": 1.1676390075683594,
+                "ev_diff": 1.1676390075683594,
+                "frequency": 1.0,
+                "hand": "5d5c3d3c",
+                "weight": 0.9999968409538269
+              },
+              {
+                "ev": 1.001094741821289,
+                "ev_diff": 1.001094741821289,
+                "frequency": 1.0,
+                "hand": "5s5h3s3h",
+                "weight": 0.9999969005584717
+              },
+              {
+                "ev": 1.001094741821289,
+                "ev_diff": 1.001094741821289,
+                "frequency": 1.0,
+                "hand": "5h5d3h3d",
+                "weight": 0.9999969005584717
+              },
+              {
+                "ev": 1.001094741821289,
+                "ev_diff": 1.001094741821289,
+                "frequency": 1.0,
+                "hand": "5h5c3h3c",
+                "weight": 0.9999969005584717
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAdQdQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AsAcQdQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQsQh",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQsQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQsQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQhQd",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQhQc",
+                "weight": 0.999939501285553
+              },
+              {
+                "ev": 0.001647251695394516,
+                "ev_diff": 0.001647251695394516,
+                "frequency": 0.6666666865348816,
+                "hand": "AdAcQdQc",
+                "weight": 0.999939501285553
+              }
+            ],
+            "overall_frequency": 0.6666755129198867,
+            "total_combos": 17.999255597569764,
+            "total_hands_rows_count": 24
+          }
+        ],
+        "combo_stats": {
+          "filtered_combos": 26.998525142669678,
+          "filtered_combos_ratio": 1.0,
+          "total_combos": 26.998525142669678
+        },
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        }
+      },
+      "players": {
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        },
+        "players_report": [
+          {
+            "ev": 0.17961234779508267,
+            "ev_data": [
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7h7d6h6d",
+                "percentile": 0
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7h7d6h6d",
+                "percentile": 1
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7h7d6h6d",
+                "percentile": 2
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7h7d6h6d",
+                "percentile": 3
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7d6s6d",
+                "percentile": 4
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7d6s6d",
+                "percentile": 5
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7d6s6d",
+                "percentile": 6
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7d6s6d",
+                "percentile": 7
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7h6s6h",
+                "percentile": 8
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7h6s6h",
+                "percentile": 9
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7h6s6h",
+                "percentile": 10
+              },
+              {
+                "ev": -1.1625137267401443e-06,
+                "hand": "7s7h6s6h",
+                "percentile": 11
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQdQc",
+                "percentile": 12
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQdQc",
+                "percentile": 13
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQdQc",
+                "percentile": 14
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQc",
+                "percentile": 15
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQc",
+                "percentile": 16
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQc",
+                "percentile": 17
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQc",
+                "percentile": 18
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQd",
+                "percentile": 19
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQd",
+                "percentile": 20
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQd",
+                "percentile": 21
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQhQd",
+                "percentile": 22
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQc",
+                "percentile": 23
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQc",
+                "percentile": 24
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQc",
+                "percentile": 25
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQd",
+                "percentile": 26
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQd",
+                "percentile": 27
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQd",
+                "percentile": 28
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQd",
+                "percentile": 29
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQh",
+                "percentile": 30
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQh",
+                "percentile": 31
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQh",
+                "percentile": 32
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AdAcQsQh",
+                "percentile": 33
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQdQc",
+                "percentile": 34
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQdQc",
+                "percentile": 35
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQdQc",
+                "percentile": 36
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQdQc",
+                "percentile": 37
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQc",
+                "percentile": 38
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQc",
+                "percentile": 39
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQc",
+                "percentile": 40
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQd",
+                "percentile": 41
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQd",
+                "percentile": 42
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQd",
+                "percentile": 43
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQhQd",
+                "percentile": 44
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQc",
+                "percentile": 45
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQc",
+                "percentile": 46
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQc",
+                "percentile": 47
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQc",
+                "percentile": 48
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQd",
+                "percentile": 49
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQd",
+                "percentile": 50
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQd",
+                "percentile": 51
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQh",
+                "percentile": 52
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQh",
+                "percentile": 53
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQh",
+                "percentile": 54
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAcQsQh",
+                "percentile": 55
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQdQc",
+                "percentile": 56
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQdQc",
+                "percentile": 57
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQdQc",
+                "percentile": 58
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQdQc",
+                "percentile": 59
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQc",
+                "percentile": 60
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQc",
+                "percentile": 61
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQc",
+                "percentile": 62
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQd",
+                "percentile": 63
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQd",
+                "percentile": 64
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQd",
+                "percentile": 65
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQhQd",
+                "percentile": 66
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQc",
+                "percentile": 67
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQc",
+                "percentile": 68
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQc",
+                "percentile": 69
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQc",
+                "percentile": 70
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQd",
+                "percentile": 71
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQd",
+                "percentile": 72
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQd",
+                "percentile": 73
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQd",
+                "percentile": 74
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQh",
+                "percentile": 75
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQh",
+                "percentile": 76
+              },
+              {
+                "ev": 0.0010982603579759598,
+                "hand": "AsAdQsQh",
+                "percentile": 77
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5c3h3c",
+                "percentile": 78
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5c3h3c",
+                "percentile": 79
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5c3h3c",
+                "percentile": 80
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5c3h3c",
+                "percentile": 81
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5d3h3d",
+                "percentile": 82
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5d3h3d",
+                "percentile": 83
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5d3h3d",
+                "percentile": 84
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5h5d3h3d",
+                "percentile": 85
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5s5h3s3h",
+                "percentile": 86
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5s5h3s3h",
+                "percentile": 87
+              },
+              {
+                "ev": 1.001094741821289,
+                "hand": "5s5h3s3h",
+                "percentile": 88
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5d5c3d3c",
+                "percentile": 89
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5d5c3d3c",
+                "percentile": 90
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5d5c3d3c",
+                "percentile": 91
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5d5c3d3c",
+                "percentile": 92
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5c3s3c",
+                "percentile": 93
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5c3s3c",
+                "percentile": 94
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5c3s3c",
+                "percentile": 95
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5c3s3c",
+                "percentile": 96
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5d3s3d",
+                "percentile": 97
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5d3s3d",
+                "percentile": 98
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5d3s3d",
+                "percentile": 99
+              },
+              {
+                "ev": 1.1676390075683594,
+                "hand": "5s5d3s3d",
+                "percentile": 100
+              }
+            ],
+            "ev_diff_stats": {
+              "data_points": [
+                {
+                  "height_ratio": 0.6666627502068129,
+                  "max_value": 0.11824642728269101,
+                  "min_value": 0.001647251695394516
+                },
+                {
+                  "height_ratio": 0.11110358358990781,
+                  "max_value": 0.23484560286998749,
+                  "min_value": 0.11824642728269101
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.351444778457284,
+                  "min_value": 0.23484560286998749
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.4680439540445805,
+                  "min_value": 0.351444778457284
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.5846431296318769,
+                  "min_value": 0.4680439540445805
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.7012423052191734,
+                  "min_value": 0.5846431296318769
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.8178414808064699,
+                  "min_value": 0.7012423052191734
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.9344406563937664,
+                  "min_value": 0.8178414808064699
+                },
+                {
+                  "height_ratio": 0.11111683641318967,
+                  "max_value": 1.051039831981063,
+                  "min_value": 0.9344406563937664
+                },
+                {
+                  "height_ratio": 0.11111682979008959,
+                  "max_value": 1.1676390075683594,
+                  "min_value": 1.051039831981063
+                }
+              ],
+              "total_max": 1.1676390075683594,
+              "total_min": 0.001647251695394516
+            },
+            "num_combos": 26.998525142669678,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            "single_cards": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "2",
+                "name": "2",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "3",
+                "name": "3",
+                "num_combos": 5.999981224536896,
+                "range_ratio": 0.22223366620327925
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "4",
+                "name": "4",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "5",
+                "name": "5",
+                "num_combos": 5.999981224536896,
+                "range_ratio": 0.22223366620327925
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "6",
+                "name": "6",
+                "num_combos": 2.9996328949928284,
+                "range_ratio": 0.11110358358990781
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "7",
+                "name": "7",
+                "num_combos": 2.9996328949928284,
+                "range_ratio": 0.11110358358990781
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "8",
+                "name": "8",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "9",
+                "name": "9",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "T",
+                "name": "T",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "J",
+                "name": "J",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.3333333432674408
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.6666666865348816
+                  }
+                ],
+                "filter_syntax": "Q",
+                "name": "Q",
+                "num_combos": 17.998911023139954,
+                "range_ratio": 0.6666627502068129
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "K",
+                "name": "K",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.3333333432674408
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.6666666865348816
+                  }
+                ],
+                "filter_syntax": "A",
+                "name": "A",
+                "num_combos": 17.998911023139954,
+                "range_ratio": 0.6666627502068129
+              }
+            ]
+          },
+          {
+            "ev": 1.3203876304776656,
+            "ev_data": [],
+            "ev_diff_stats": null,
+            "num_combos": 11.008776884684266,
+            "player": {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            },
+            "single_cards": []
+          }
+        ]
+      }
+    },
+    "R0.5": {
+      "next_actions": {
+        "next_actions": {
+          "available_actions": [
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0",
+                "betsize_by_pot": null,
+                "code": "F",
+                "display_name": "FOLD",
+                "is_hand_end": true,
+                "is_showdown": false,
+                "next_position": null,
+                "next_street": false,
+                "position": "IP",
+                "type": "FOLD"
+              },
+              "frequency": null,
+              "is_solution_end": true,
+              "next_position": null
+            },
+            {
+              "action": {
+                "allin": false,
+                "betsize": "0.5",
+                "betsize_by_pot": null,
+                "code": "C",
+                "display_name": "CALL",
+                "is_hand_end": true,
+                "is_showdown": true,
+                "next_position": null,
+                "next_street": false,
+                "position": "IP",
+                "type": "CALL"
+              },
+              "frequency": null,
+              "is_solution_end": true,
+              "next_position": null
+            }
+          ],
+          "game": {
+            "active_position": "IP",
+            "bet_display_name": "RAISE",
+            "board": "AhKd7c4s2d",
+            "current_street": {
+              "end_pot": "1.500",
+              "start_pot": "1.000",
+              "type": "RIVER"
+            },
+            "players": [
+              {
+                "chips_on_table": "0.500",
+                "current_stack": "2.500",
+                "is_active": false,
+                "is_folded": false,
+                "position": "OOP",
+                "relative_postflop_position": "OOP",
+                "stack": "3.000"
+              },
+              {
+                "chips_on_table": "0.000",
+                "current_stack": "3.000",
+                "is_active": true,
+                "is_folded": false,
+                "position": "IP",
+                "relative_postflop_position": "IP",
+                "stack": "3.000"
+              }
+            ],
+            "pot": "1.500",
+            "pot_odds": "0.250"
+          }
+        }
+      },
+      "solution": {
+        "action_solutions": [
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0",
+              "betsize_by_pot": null,
+              "code": "F",
+              "display_name": "FOLD",
+              "is_hand_end": true,
+              "is_showdown": false,
+              "next_position": null,
+              "next_street": false,
+              "position": "IP",
+              "type": "FOLD"
+            },
+            "filtered_combos": 38.04705888032913,
+            "filtered_frequency": 0.7926470600068569,
+            "hands": [
+              {
+                "ev": 0.0,
+                "ev_diff": 0.002040373980998993,
+                "frequency": 0.6823529601097107,
+                "hand": "KsKhJsJh",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.002040373980998993,
+                "frequency": 0.6823529601097107,
+                "hand": "KsKcJsJc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.002040373980998993,
+                "frequency": 0.6823529601097107,
+                "hand": "KhKcJhJc",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJsTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJsTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJsTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJhTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJhTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJdTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJdTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJcTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QsJcTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJsTs9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJsTh9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJhTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJhTd9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJhTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJdTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJdTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJcTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QhJcTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJsTs9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJsTd9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJhTh9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJhTd9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJdTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJdTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJdTc9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJcTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QdJcTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJsTs9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJsTc9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJhTh9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJhTc9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJdTd9c",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJdTc9d",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJcTs9s",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJcTh9h",
+                "weight": 1.0
+              },
+              {
+                "ev": 0.0,
+                "ev_diff": 0.5,
+                "frequency": 1.0,
+                "hand": "QcJcTd9d",
+                "weight": 1.0
+              }
+            ],
+            "overall_frequency": 0.7926470600068569,
+            "total_combos": 38.04705888032913,
+            "total_hands_rows_count": 39
+          },
+          {
+            "action": {
+              "allin": false,
+              "betsize": "0.5",
+              "betsize_by_pot": null,
+              "code": "C",
+              "display_name": "CALL",
+              "is_hand_end": true,
+              "is_showdown": true,
+              "next_position": null,
+              "next_street": false,
+              "position": "IP",
+              "type": "CALL"
+            },
+            "filtered_combos": 9.952941209077835,
+            "filtered_frequency": 0.20735294185578823,
+            "hands": [
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "As5s5d3d",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "As5s5c3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "Ad5s5d3s",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "Ad5d5c3c",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "Ac5s5c3s",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4957363891601563,
+                "ev_diff": 1.4957363891601563,
+                "frequency": 1.0,
+                "hand": "Ac5d5c3d",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4956793212890624,
+                "ev_diff": 1.4956793212890624,
+                "frequency": 1.0,
+                "hand": "As5s5h3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4956793212890624,
+                "ev_diff": 1.4956793212890624,
+                "frequency": 1.0,
+                "hand": "Ad5h5d3h",
+                "weight": 1.0
+              },
+              {
+                "ev": 1.4956793212890624,
+                "ev_diff": 1.4956793212890624,
+                "frequency": 1.0,
+                "hand": "Ac5h5c3h",
+                "weight": 1.0
+              },
+              {
+                "ev": -0.002040373980998993,
+                "ev_diff": -0.002040373980998993,
+                "frequency": 0.3176470696926117,
+                "hand": "KsKhJsJh",
+                "weight": 1.0
+              },
+              {
+                "ev": -0.002040373980998993,
+                "ev_diff": -0.002040373980998993,
+                "frequency": 0.3176470696926117,
+                "hand": "KsKcJsJc",
+                "weight": 1.0
+              },
+              {
+                "ev": -0.002040373980998993,
+                "ev_diff": -0.002040373980998993,
+                "frequency": 0.3176470696926117,
+                "hand": "KhKcJhJc",
+                "weight": 1.0
+              }
+            ],
+            "overall_frequency": 0.20735294185578823,
+            "total_combos": 9.952941209077835,
+            "total_hands_rows_count": 12
+          }
+        ],
+        "combo_stats": {
+          "filtered_combos": 48.0,
+          "filtered_combos_ratio": 1.0,
+          "total_combos": 48.0
+        },
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        }
+      },
+      "players": {
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        },
+        "players_report": [
+          {
+            "ev": 1.278351784987519,
+            "ev_data": [],
+            "ev_diff_stats": null,
+            "num_combos": 0.0014747659445220052,
+            "player": {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            "single_cards": []
+          },
+          {
+            "ev": 0.22164823007059115,
+            "ev_data": [
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KhKcJhJc",
+                "percentile": 0
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KhKcJhJc",
+                "percentile": 1
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KhKcJhJc",
+                "percentile": 2
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KsKcJsJc",
+                "percentile": 3
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KsKcJsJc",
+                "percentile": 4
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KsKhJsJh",
+                "percentile": 5
+              },
+              {
+                "ev": -0.0006481851637363434,
+                "hand": "KsKhJsJh",
+                "percentile": 6
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTd9d",
+                "percentile": 7
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTd9d",
+                "percentile": 8
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTh9h",
+                "percentile": 9
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTh9h",
+                "percentile": 10
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTs9s",
+                "percentile": 11
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJcTs9s",
+                "percentile": 12
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJdTc9d",
+                "percentile": 13
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJdTc9d",
+                "percentile": 14
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJdTd9c",
+                "percentile": 15
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJdTd9c",
+                "percentile": 16
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJhTc9h",
+                "percentile": 17
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJhTc9h",
+                "percentile": 18
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJhTh9c",
+                "percentile": 19
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJhTh9c",
+                "percentile": 20
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJsTc9s",
+                "percentile": 21
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJsTc9s",
+                "percentile": 22
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJsTs9c",
+                "percentile": 23
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJsTs9c",
+                "percentile": 24
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QcJsTs9c",
+                "percentile": 25
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJcTc9d",
+                "percentile": 26
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJcTc9d",
+                "percentile": 27
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJcTd9c",
+                "percentile": 28
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJcTd9c",
+                "percentile": 29
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTc9c",
+                "percentile": 30
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTc9c",
+                "percentile": 31
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTh9h",
+                "percentile": 32
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTh9h",
+                "percentile": 33
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTs9s",
+                "percentile": 34
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJdTs9s",
+                "percentile": 35
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJhTd9h",
+                "percentile": 36
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJhTd9h",
+                "percentile": 37
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJhTh9d",
+                "percentile": 38
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJhTh9d",
+                "percentile": 39
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJsTd9s",
+                "percentile": 40
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJsTd9s",
+                "percentile": 41
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJsTs9d",
+                "percentile": 42
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QdJsTs9d",
+                "percentile": 43
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJcTc9h",
+                "percentile": 44
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJcTc9h",
+                "percentile": 45
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJcTh9c",
+                "percentile": 46
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJcTh9c",
+                "percentile": 47
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJdTd9h",
+                "percentile": 48
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJdTd9h",
+                "percentile": 49
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJdTd9h",
+                "percentile": 50
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJdTh9d",
+                "percentile": 51
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJdTh9d",
+                "percentile": 52
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTc9c",
+                "percentile": 53
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTc9c",
+                "percentile": 54
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTd9d",
+                "percentile": 55
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTd9d",
+                "percentile": 56
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTs9s",
+                "percentile": 57
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJhTs9s",
+                "percentile": 58
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJsTh9s",
+                "percentile": 59
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJsTh9s",
+                "percentile": 60
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJsTs9h",
+                "percentile": 61
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QhJsTs9h",
+                "percentile": 62
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJcTc9s",
+                "percentile": 63
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJcTc9s",
+                "percentile": 64
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJcTs9c",
+                "percentile": 65
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJcTs9c",
+                "percentile": 66
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJdTd9s",
+                "percentile": 67
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJdTd9s",
+                "percentile": 68
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJdTs9d",
+                "percentile": 69
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJdTs9d",
+                "percentile": 70
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJhTh9s",
+                "percentile": 71
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJhTh9s",
+                "percentile": 72
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJhTs9h",
+                "percentile": 73
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJhTs9h",
+                "percentile": 74
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJhTs9h",
+                "percentile": 75
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTc9c",
+                "percentile": 76
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTc9c",
+                "percentile": 77
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTd9d",
+                "percentile": 78
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTd9d",
+                "percentile": 79
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTh9h",
+                "percentile": 80
+              },
+              {
+                "ev": -1.5936166830599065e-11,
+                "hand": "QsJsTh9h",
+                "percentile": 81
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "Ac5h5c3h",
+                "percentile": 82
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "Ac5h5c3h",
+                "percentile": 83
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "Ad5h5d3h",
+                "percentile": 84
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "Ad5h5d3h",
+                "percentile": 85
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "As5s5h3h",
+                "percentile": 86
+              },
+              {
+                "ev": 1.4956793212890624,
+                "hand": "As5s5h3h",
+                "percentile": 87
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ac5d5c3d",
+                "percentile": 88
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ac5d5c3d",
+                "percentile": 89
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ac5s5c3s",
+                "percentile": 90
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ac5s5c3s",
+                "percentile": 91
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ad5d5c3c",
+                "percentile": 92
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ad5d5c3c",
+                "percentile": 93
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ad5s5d3s",
+                "percentile": 94
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "Ad5s5d3s",
+                "percentile": 95
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "As5s5c3c",
+                "percentile": 96
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "As5s5c3c",
+                "percentile": 97
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "As5s5d3d",
+                "percentile": 98
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "As5s5d3d",
+                "percentile": 99
+              },
+              {
+                "ev": 1.4957363891601563,
+                "hand": "As5s5d3d",
+                "percentile": 100
+              }
+            ],
+            "ev_diff_stats": {
+              "data_points": [
+                {
+                  "height_ratio": 0.0625,
+                  "max_value": 0.15140997549891472,
+                  "min_value": 0.002040373980998993
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.30077957701683045,
+                  "min_value": 0.15140997549891472
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.4501491785347462,
+                  "min_value": 0.30077957701683045
+                },
+                {
+                  "height_ratio": 0.75,
+                  "max_value": 0.5995187800526619,
+                  "min_value": 0.4501491785347462
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.7488883815705777,
+                  "min_value": 0.5995187800526619
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 0.8982579830884934,
+                  "min_value": 0.7488883815705777
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 1.0476275846064091,
+                  "min_value": 0.8982579830884934
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 1.196997186124325,
+                  "min_value": 1.0476275846064091
+                },
+                {
+                  "height_ratio": 0.0,
+                  "max_value": 1.3463667876422407,
+                  "min_value": 1.196997186124325
+                },
+                {
+                  "height_ratio": 0.1875,
+                  "max_value": 1.4957363891601563,
+                  "min_value": 1.3463667876422407
+                }
+              ],
+              "total_max": 1.4957363891601563,
+              "total_min": 0.002040373980998993
+            },
+            "num_combos": 48.0,
+            "player": {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            },
+            "single_cards": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "2",
+                "name": "2",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "3",
+                "name": "3",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "4",
+                "name": "4",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "5",
+                "name": "5",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "6",
+                "name": "6",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "7",
+                "name": "7",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "8",
+                "name": "8",
+                "num_combos": 0.0,
+                "range_ratio": 0.0
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "9",
+                "name": "9",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "T",
+                "name": "T",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.9755656123161316
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.024434389976354744
+                  }
+                ],
+                "filter_syntax": "J",
+                "name": "J",
+                "num_combos": 39.0,
+                "range_ratio": 0.8125
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "Q",
+                "name": "Q",
+                "num_combos": 36.0,
+                "range_ratio": 0.75
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.6823529601097107
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.3176470696926117
+                  }
+                ],
+                "filter_syntax": "K",
+                "name": "K",
+                "num_combos": 3.0,
+                "range_ratio": 0.0625
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "A",
+                "name": "A",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

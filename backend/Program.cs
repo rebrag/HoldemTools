@@ -145,6 +145,10 @@ builder.Services.AddSingleton<PokerRangeAPI2.Services.EngineArtifacts.EngineLoca
 // the binary once at startup: Engine:ExePath, the copy shipped beside the API,
 // or a dev checkout's build; without one, planning is left to the watcher.
 builder.Services.AddSingleton<PokerRangeAPI2.Services.EnginePlanner>();
+// `engine spot` over local artifacts, behind api/plo (Services/EngineSpots.cs).
+// No-op unless Engine:LocalArtifactsDir is configured; never set it on a
+// deployed instance.
+builder.Services.AddSingleton<PokerRangeAPI2.Services.EngineSpotLibrary>();
 
 // === EF Core: AppDbContext ===
 builder.Services.AddDbContext<AppDbContext>(options =>
