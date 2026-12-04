@@ -187,6 +187,8 @@ What a draft means, what blocks it and what it uploads are `lib/solver/ploStanda
   `plosolutions/{job_id}/spots/{line}/{next-actions|solutions-200|solutions-1000|players}.json.gz`, where `{line}` is the river action line (`X-R10`) and `_root` is the empty one, and last of all `plosolutions/{job_id}/solve.json`, the artifact's metadata, which is what the API lists the solve from.
   The strategy documents are asked exactly as `/plo` asks them (the top 200 or 1000 hands at a weight floor of 0.01), which is the whole set of requests the page makes.
   There is no schema-4 bundle, no manifest, no library index entry and no kept artifact: a PLO job never appears in `/solutions`, and a solve too big to walk (`plo_spots.MAX_DECISIONS`) is refused before it is solved.
+- **It is solved to 0.02% of the pot, ten times further than a hold'em flop** (`HT_PLO_ACCURACY_POT_PCT`; the worker's report says so under `pipeline.solve.per_game`).
+  At the hold'em target of 0.2% the root value was already right, but the frequencies were a point or more from where they settle and from MonkerSolver's; at 0.02% they agree to a tenth of a point, for about twenty seconds instead of eight (`engine/docs/plo-plan.md`, "Against MonkerSolver").
 - **A solve that stops early is published and labelled**, as a hold'em one is: `solve.json` carries the target and whether it was reached, the list row carries `target_exploitable_pct` and `converged`, and `/plo` prints "Stopped early" with the target.
 - The layout is a contract between the worker and the API, pinned by `watcher/tests/fixtures/plo_published.json`: real `engine spot` output through the worker's own publishing code, which the backend suite serves `api/plo` from. Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py` in `watcher/`.
 
@@ -235,7 +237,7 @@ That test needs an engine build and skips without one, which is CI's backend job
 After a deliberate change to `engine spot`, regenerate with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`, and the worker's published fixture too (the command is under "A Pot-Limit Omaha river").
 The published path needs no engine in the backend suite: `backend/Tests/PloSolveTests.cs` serves it from that worker fixture through a fake store, so it runs in CI.
 
-Not done: turn and flop PLO trees (the page cannot deal a card yet and says so on a next-street action), `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and the MonkerSolver comparison.
+Not done: turn and flop PLO trees (the page cannot deal a card yet and says so on a next-street action), `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and a MonkerSolver comparison on more than the one river that has had one.
 
 **Building the engine on Windows: always `engine/build.ps1`** (it bootstraps vcvars64 via VsDevCmd, then CMake+Ninja).
 Never call cl, cmake, or ninja directly - they are not on the ambient PATH.

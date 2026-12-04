@@ -184,6 +184,7 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_SLOT_AFFINITY` | unset | One CPU list per slot, `;` separated, for one solve per NUMA node |
 | `HT_MEMORY_LIMIT_GB` | 24 | A tree whose estimate exceeds this fails fast with a readable message |
 | `HT_ACCURACY_POT_PCT` | 0.2 | Accuracy target, percent of the pot. Same target the Pio watcher uses |
+| `HT_PLO_ACCURACY_POT_PCT` | 0.02 | The same for a Pot-Limit Omaha river. Tighter because it is cheap (about 20 s for the default spot) and because at 0.2% the frequencies are still a point or two from where they settle |
 | `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window |
 | `HT_SOLVE_TIMEOUT_SECS` | 1800 | Ceiling on one solve. A solve that has not reached the accuracy target by then is still published, marked: its manifest carries `engine.converged: false` and the accuracy it reached, and the viewer shows "Stopped early" with that number on the board. Only a solve that never measured its accuracy at all fails the job |
 

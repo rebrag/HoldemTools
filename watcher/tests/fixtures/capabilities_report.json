@@ -226,7 +226,12 @@
   "solve": {
    "target_exploitable_pct": 0.2,
    "timeout_secs": 1800.0,
-   "slots": 1
+   "slots": 1,
+   "per_game": {
+    "plo": {
+     "target_exploitable_pct": 0.02
+    }
+   }
   }
  }
 }

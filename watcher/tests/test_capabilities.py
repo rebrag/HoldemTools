@@ -122,7 +122,8 @@ def test_the_report_carries_the_engine_document_verbatim_beside_the_limits(tmp_p
     for key, value in PIPELINE_LIMITS.items():
         assert report["pipeline"][key] == value
     assert report["pipeline"]["solve"] == {
-        "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1}
+        "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1,
+        "per_game": {"plo": {"target_exploitable_pct": 0.02}}}
     # A copy, so a caller cannot edit the worker's own table through it.
     report["pipeline"]["players"]["allowed"].append(9)
     assert PIPELINE_LIMITS["players"]["allowed"] == [2]

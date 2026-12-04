@@ -211,6 +211,10 @@ class Settings:
     slot_affinity: List[Optional[List[int]]] = field(default_factory=list)
     memory_limit_gb: float = 24.0
     accuracy_pot_pct: float = 0.2
+    # A PLO river is solved further than a hold'em flop because it can be: it
+    # takes seconds, and at 0.2% its frequencies are still a point or two from
+    # where they settle (measured against MonkerSolver, engine/docs/plo-plan.md).
+    plo_accuracy_pot_pct: float = 0.02
     max_iterations: int = 2000
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
@@ -249,6 +253,7 @@ class Settings:
             slot_affinity=parse_slot_affinity(env.get("HT_SLOT_AFFINITY")),
             memory_limit_gb=_env_float(env, "HT_MEMORY_LIMIT_GB", 24.0),
             accuracy_pot_pct=_env_float(env, "HT_ACCURACY_POT_PCT", 0.2),
+            plo_accuracy_pot_pct=_env_float(env, "HT_PLO_ACCURACY_POT_PCT", 0.02),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
@@ -259,6 +264,10 @@ class Settings:
             drain_file=env.get("HT_DRAIN_FILE") or "",
             capabilities_report_secs=_env_float(env, "HT_CAPABILITIES_REPORT_SECS", 60.0),
         )
+
+    def accuracy_for(self, game: Optional[str]) -> float:
+        """The accuracy a solve of this game stops at, in percent of the pot."""
+        return self.plo_accuracy_pot_pct if game == PLO else self.accuracy_pot_pct
 
     def engine_max_seconds(self) -> float:
         """The engine's own time budget: the kill ceiling minus a margin to
@@ -313,7 +322,7 @@ def compose_solve_config(
     cfg["qre"] = {"mode": "nash"}
     budget: Dict[str, Any] = {
         "iterations": settings.max_iterations,
-        "target_exploitable_pct": settings.accuracy_pot_pct,
+        "target_exploitable_pct": settings.accuracy_for(cfg.get("game") or "nlhe"),
         "checkpoint_every": settings.checkpoint_every,
         "max_seconds": settings.engine_max_seconds(),
     }
@@ -440,7 +449,9 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
     `capabilities` command, which the API reads as "solver unavailable"), and
     this pipeline's limits. `solve` is how a job is solved here - the accuracy
     it stops at and its time ceiling - for the page to print; the client never
-    sets either. Pure."""
+    sets either. A game solved to a different accuracy says so under
+    `solve.per_game`, and the top level stays hold'em's, as the limits' does.
+    Pure."""
     return {
         "watcherId": settings.watcher_id,
         "solver": SOLVER,
@@ -451,6 +462,7 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
                 "target_exploitable_pct": settings.accuracy_pot_pct,
                 "timeout_secs": settings.solve_timeout_secs,
                 "slots": settings.solve_slots,
+                "per_game": {PLO: {"target_exploitable_pct": settings.accuracy_for(PLO)}},
             },
         },
     }
@@ -957,7 +969,7 @@ class Worker:
             t0 = time.perf_counter()
             self._solve(config_path, artifact, slot, timeout=self.settings.solve_timeout_secs,
                         on_line=ProgressReporter(
-                            self.api, job_id, target_pct=self.settings.accuracy_pot_pct))
+                            self.api, job_id, target_pct=self.settings.accuracy_for(PLO)))
             log(f"  solved in {time.perf_counter() - t0:.1f}s")
 
             self.api.report(job_id, status="Extracting")
