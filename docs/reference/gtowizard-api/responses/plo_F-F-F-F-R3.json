@@ -1,0 +1,357 @@
+{
+  "action_solutions": [
+    {
+      "action": {
+        "code": "F",
+        "position": "BB",
+        "type": "FOLD",
+        "betsize": "0",
+        "allin": false,
+        "is_hand_end": true,
+        "is_showdown": false,
+        "next_street": false,
+        "display_name": "FOLD",
+        "simple_group": "FOLD",
+        "advanced_group": "FOLD",
+        "betsize_by_pot": null,
+        "next_position": null
+      },
+      "filtered_frequency": 0.21583182542428542,
+      "overall_frequency": 0.21583183109760284,
+      "total_combos": 58430.460231604055,
+      "filtered_combos": 58430.460138758644,
+      "tournament_evs_converter": null,
+      "hands": [
+        {
+          "hand": "AcKd6h2s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.01900005340576172
+        },
+        {
+          "hand": "AcQd8h3s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.05050003528594971
+        },
+        {
+          "hand": "AcQd8h2s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.07299995422363281
+        },
+        {
+          "hand": "AcQd7h3s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.0635000467300415
+        },
+        {
+          "hand": "AcQd7h2s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.16999995708465576
+        },
+        {
+          "hand": "AcQd6h3s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.07700002193450928
+        },
+        {
+          "hand": "AcQd6h2s",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 0,
+          "ev_diff": 0.1885000467300415
+        },
+        {
+          "hand": "AcQd5h2s",
+          "weight": 1,
+          "frequency": 0.9950000047683716,
+          "ev": 0,
+          "ev_diff": 0.02349996566772461
+        }
+      ],
+      "total_hands_rows_count": 4081
+    },
+    {
+      "action": {
+        "code": "C",
+        "position": "BB",
+        "type": "CALL",
+        "betsize": "3",
+        "allin": false,
+        "is_hand_end": false,
+        "is_showdown": false,
+        "next_street": true,
+        "display_name": "CALL",
+        "simple_group": "CALL",
+        "advanced_group": "CALL",
+        "betsize_by_pot": null,
+        "next_position": null
+      },
+      "filtered_frequency": 0.678343154275694,
+      "overall_frequency": 0.6783431768417358,
+      "total_combos": 183642.53121052124,
+      "filtered_combos": 183642.53074200265,
+      "tournament_evs_converter": null,
+      "hands": [
+        {
+          "hand": "AdAc6h2s",
+          "weight": 1,
+          "frequency": 0.9950000047683716,
+          "ev": 2.8410000801086426,
+          "ev_diff": 0.07649993896484375
+        },
+        {
+          "hand": "KdKcQhTc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 2.632999897003174,
+          "ev_diff": 0.03099989891052246
+        },
+        {
+          "hand": "KdKcQcTh",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 2.6024999618530273,
+          "ev_diff": 0.02349996566772461
+        },
+        {
+          "hand": "KdKcJcTc",
+          "weight": 1,
+          "frequency": 0.9950000047683716,
+          "ev": 2.6005001068115234,
+          "ev_diff": 0.0885000228881836
+        },
+        {
+          "hand": "KdKcJhTh",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 2.5625,
+          "ev_diff": 0.0279998779296875
+        },
+        {
+          "hand": "KdKcQhTh",
+          "weight": 1,
+          "frequency": 0.9950000047683716,
+          "ev": 2.444000005722046,
+          "ev_diff": 0.06100010871887207
+        },
+        {
+          "hand": "AcKdKc6c",
+          "weight": 1,
+          "frequency": 0.9950000047683716,
+          "ev": 2.4040000438690186,
+          "ev_diff": 0.02950000762939453
+        },
+        {
+          "hand": "KdKcQcJc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 2.371999979019165,
+          "ev_diff": 0.1380000114440918
+        }
+      ],
+      "total_hands_rows_count": 11807
+    },
+    {
+      "action": {
+        "code": "R9",
+        "position": "BB",
+        "type": "RAISE",
+        "betsize": "9",
+        "allin": false,
+        "is_hand_end": false,
+        "is_showdown": false,
+        "next_street": false,
+        "display_name": "RAISE",
+        "simple_group": "RAISE",
+        "advanced_group": "BET_LARGE",
+        "betsize_by_pot": "1",
+        "next_position": null
+      },
+      "filtered_frequency": 0.1058253195265219,
+      "overall_frequency": 0.10582531988620758,
+      "total_combos": 28649.260154599324,
+      "filtered_combos": 28649.260144736618,
+      "tournament_evs_converter": null,
+      "hands": [
+        {
+          "hand": "AdAcTdTc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.991000175476074,
+          "ev_diff": 3.0865001678466797
+        },
+        {
+          "hand": "AdAcQdQc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.961000442504883,
+          "ev_diff": 2.9355006217956543
+        },
+        {
+          "hand": "AdAcJdJc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.941499710083008,
+          "ev_diff": 3.036499500274658
+        },
+        {
+          "hand": "AdAcKdKc",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.757499694824219,
+          "ev_diff": 2.672499656677246
+        },
+        {
+          "hand": "AdAcJcTd",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.503999710083008,
+          "ev_diff": 2.860499858856201
+        },
+        {
+          "hand": "AdAc9d9c",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.157999992370605,
+          "ev_diff": 2.7855000495910645
+        },
+        {
+          "hand": "AdAcTc9d",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.073999404907227,
+          "ev_diff": 2.6999993324279785
+        },
+        {
+          "hand": "AdAcQcTd",
+          "weight": 1,
+          "frequency": 1,
+          "ev": 8.059000015258789,
+          "ev_diff": 2.628499984741211
+        }
+      ],
+      "total_hands_rows_count": 2485
+    }
+  ],
+  "combo_stats": {
+    "total_combos": 270722.2515967246,
+    "filtered_combos": 270722.2510254979,
+    "filtered_combos_ratio": 0.9999999978899898
+  },
+  "game": {
+    "players": [
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "UTG",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "HJ",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "CO",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": true,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BTN",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "97",
+        "chips_on_table": "3",
+        "bounty": null,
+        "profile": null,
+        "position": "SB",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "IP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "99.000",
+        "chips_on_table": "1.000",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      }
+    ],
+    "current_street": {
+      "type": "PREFLOP",
+      "start_pot": "1.500",
+      "end_pot": "4.000"
+    },
+    "pot": "4.000",
+    "pot_odds": "0.333",
+    "active_position": "BB",
+    "board": "",
+    "bet_display_name": "RAISE",
+    "is_hand_spot_substitute": false
+  }
+}
