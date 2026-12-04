@@ -49,7 +49,8 @@ void roundtrip(bool strategy_u8, bool ev_float32, float strategy_tol, float ev_t
   write_artifact(store, path, game, solver, config, stats);
 
   ArtifactReader reader(store, path);
-  CHECK(reader.format_version() == artifact::kFormatVersion);
+  // Format 1, not the newest: only a game with wide hand ids is written as 2.
+  CHECK(reader.format_version() == artifact::kFormatVersionNarrowIds);
   CHECK(reader.metadata().at("mode") == "nash");
   CHECK(reader.metadata().at("iterations") == solver.iteration());
   CHECK(reader.nodes().size() == game.tree().size());
@@ -197,7 +198,7 @@ TEST_CASE("a 4-seat artifact round-trips without a format bump") {
   write_artifact(store, path, game, solver, config, stats);
 
   ArtifactReader reader(store, path);
-  CHECK(reader.format_version() == artifact::kFormatVersion);
+  CHECK(reader.format_version() == artifact::kFormatVersionNarrowIds);
   CHECK(reader.hand_dicts().size() == 4);
   CHECK(reader.metadata().at("ev_chips").size() == 4);
   CHECK(reader.metadata().at("seats").size() == 4);

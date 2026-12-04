@@ -13,6 +13,7 @@
 #include "config/schema.hpp"
 #include "game/nlhe_preflop.hpp"
 #include "game/nlhe_river.hpp"
+#include "game/plo_river.hpp"
 #include "game/toy/kuhn.hpp"
 #include "game/toy/leduc.hpp"
 #include "io/artifact_format.hpp"
@@ -108,11 +109,14 @@ std::uint64_t runout_nodes(const PublicTree& tree, NodeId id) {
 }
 
 std::unique_ptr<Game> make_game(const SolveConfig& config) {
-
   if (config.game == "kuhn") return std::make_unique<toy::KuhnGame>();
   if (config.game == "leduc") return std::make_unique<toy::LeducGame>();
   if (config.game == "nlhe_preflop") return std::make_unique<NlhePreflopGame>(config);
-  return std::make_unique<NlhePostflopGame>(config);
+  if (config.game == "plo") return std::make_unique<PloPostflopGame>(config);
+  if (config.game == "nlhe") return std::make_unique<NlhePostflopGame>(config);
+  // Named, never defaulted: a game the parser learns before this does must
+  // not be solved as hold'em.
+  throw std::runtime_error("no game implementation for \"" + config.game + "\"");
 }
 
 int check_memory(const Game& game, const SolveConfig& config, bool print_always) {

@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "cards/combos.hpp"
+#include "cards/plo_hands.hpp"
 
 namespace engine {
 
@@ -15,11 +16,13 @@ namespace engine {
 enum class HandUniverseKind {
   Toy,   // ids are 0..H-1 and mean nothing outside the game
   Nlhe,  // canonical 1326 combo indices
+  Plo,   // canonical 270,725 four-card hand indices (cards/plo_hands.hpp)
 };
 
 inline HandUniverseKind hand_universe_kind(const nlohmann::json& metadata) {
   const std::string name = metadata.value("hand_universe", "");
   if (name == "nlhe_combos_1326") return HandUniverseKind::Nlhe;
+  if (name == "plo_hands_270725") return HandUniverseKind::Plo;
   return HandUniverseKind::Toy;
 }
 
@@ -32,6 +35,8 @@ inline nlohmann::json hand_label(HandUniverseKind kind, std::uint32_t id) {
   switch (kind) {
     case HandUniverseKind::Nlhe:
       return combo_to_string(static_cast<int>(id));
+    case HandUniverseKind::Plo:
+      return plo_hand_to_string(static_cast<int>(id));
     case HandUniverseKind::Toy:
       break;
   }

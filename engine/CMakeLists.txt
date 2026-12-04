@@ -186,6 +186,7 @@ add_executable(engine_tests
   tests/test_plo_cards.cpp
   tests/test_plo_terminal.cpp
   tests/test_plo_river.cpp
+  tests/test_plo_artifact.cpp
 )
 target_link_libraries(engine_tests PRIVATE engine_core doctest::doctest)
 # PioViewer-generated tree scripts, committed beside the watcher that uses the

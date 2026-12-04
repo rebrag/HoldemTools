@@ -66,7 +66,7 @@ struct PreflopConfig {
 // values are accepted until those passes land.
 struct SolveConfig {
   int schema = 1;
-  std::string game = "nlhe";  // nlhe | nlhe_preflop | kuhn | leduc
+  std::string game = "nlhe";  // nlhe | nlhe_preflop | plo | kuhn | leduc
   std::string board;          // 3 cards = flop solve, 4 = turn, 5 = river
   Chips pot = 0;
   double chip_scale = 100.0;  // chips per display-money unit

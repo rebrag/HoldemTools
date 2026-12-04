@@ -114,20 +114,46 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void Plo_IsListedAndBlockedByEveryLayer_AndTheToyGamesAreNotListed()
+        public void Plo_IsListedAndBlockedByTheWorkerAndTheUpload_AndTheToyGamesAreNotListed()
         {
             var r = Build(Row(Report()));
 
+            // The engine solves a heads-up PLO river, so it is no longer one
+            // of the layers ruling the game out. The pipeline and the upload
+            // still are.
             var plo = Game(r, "plo");
             Assert.Equal("Pot-Limit Omaha", plo.Label);
             Assert.False(plo.Enabled);
-            Assert.Equal(new[] { "engine", "worker", "api" }, plo.RestrictedBy);
-            Assert.Contains("has no Pot-Limit Omaha game", plo.Reason);
-            Assert.Empty(plo.Players);
+            Assert.Equal(new[] { "worker", "api" }, plo.RestrictedBy);
+            Assert.Contains("No-Limit Hold'em", plo.Reason);                 // the worker's own words
+
+            // Heads-up is fine in every layer; the sampled core's empty seat
+            // list adds no count of its own.
+            Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
+            Assert.True(Seats(r, "plo", 2).Enabled);
+
+            // And the one street the engine starts a PLO tree on is one this
+            // queue does not start on.
+            Assert.Equal(new[] { "river" }, plo.StartingStreets.Select(s => s.Id));
+            Assert.Equal(new[] { "worker", "api" }, Street(r, "plo", "river").RestrictedBy);
 
             // The engine also reports kuhn, leduc and the jam/fold preflop
             // game. None is a postflop tree, so none is an option here.
             Assert.Equal(new[] { "nlhe", "plo" }, r.Games.Select(g => g.Id));
+        }
+
+        [Fact]
+        public void AnEngineBuildFromBeforePlo_IsNamedAsALayerThatRulesItOut()
+        {
+            var report = Report();
+            report["engine"]!["games"]!.AsObject().Remove("plo");
+            var r = Build(Row(report));
+
+            var plo = Game(r, "plo");
+            Assert.False(plo.Enabled);
+            Assert.Equal(new[] { "engine", "worker", "api" }, plo.RestrictedBy);
+            Assert.Contains("has no Pot-Limit Omaha game", plo.Reason);
+            Assert.Empty(plo.Players);
         }
 
         // ----------------------------------------- the response, as the page gets it

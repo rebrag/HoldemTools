@@ -48,7 +48,7 @@ struct ArtifactNodeData {
   std::vector<std::vector<float>> rollup_freq;  // [169][action]
 };
 
-// Reads a version-1 .hta artifact through an ArtifactStore. Bootstrap cost
+// Reads a version 1 or version 2 .hta artifact through an ArtifactStore. Bootstrap cost
 // is three range reads (header, metadata, index) plus the node table and
 // hand dictionaries; each node afterwards is a single range read.
 class ArtifactReader {

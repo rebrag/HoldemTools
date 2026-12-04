@@ -1,0 +1,33 @@
+{
+  // Generates the PLO fixture artifact committed at
+  // backend/Tests/Fixtures/engine/tiny_plo_river.hta and its dump-json golden:
+  // the format-2 counterpart of tiny_river (32-bit hand-dictionary ids).
+  // Regenerate both (from engine/) after any artifact format change:
+  //   ./build.ps1
+  //   ./build/engine.exe solve configs/fixtures/tiny_plo_river.json
+  //   ./build/engine.exe dump-json out/tiny_plo_river.hta > ../backend/Tests/Fixtures/engine/tiny_plo_river.golden.json
+  //   cp out/tiny_plo_river.hta ../backend/Tests/Fixtures/engine/tiny_plo_river.hta
+  // (dump-json writes UTF-8 without BOM; keep it that way for the C# test.)
+  //
+  // The ranges are small on purpose, and hold low-card hands on purpose: their
+  // canonical indices are far past 65,535, which is what format 2 is for.
+  "schema": 1,
+  "game": "plo",
+  "board": "Ah Kd 7c 4s 2d",
+  "pot": 100,
+  "chip_scale": 100,
+  "players": [
+    { "seat": "OOP", "stack": 300, "range": "AAQQ, 7766:xxyy, 5533:xxyy" },
+    { "seat": "IP",  "stack": 300, "range": "KKJJ:xxyy, QJT9:xxyy, A553:xxyy" }
+  ],
+  "bet_sizing": {
+    "river": { "bets": [50], "raises": [100], "allin_threshold": 0.9, "max_raises": 1 }
+  },
+  "algorithm": { "update": "dcfr" },
+  "budget": { "iterations": 500, "checkpoint_every": 100 },
+  "output": {
+    "path": "out/tiny_plo_river.hta",
+    "strategy_quantize_u8": true,
+    "ev_float32": true
+  }
+}

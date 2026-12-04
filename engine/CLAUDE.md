@@ -76,6 +76,12 @@ There is no Linux toolchain on this machine, so the GCC job is only ever verifie
 Spec: `docs/artifact-format.md`.
 Any layout change bumps the format version and updates - in one commit - the spec, `src/io/artifact_writer.cpp`, `src/io/artifact_reader.cpp`, the C# `backend/Services/EngineArtifacts/EngineArtifactReader.cs`, and regenerates the fixture pair `backend/Tests/Fixtures/engine/tiny_river.{hta,golden.json}` (commands in `configs/fixtures/tiny_river.json`).
 
+**Two versions are current and the game picks between them.**
+Version 2 is version 1 with 32-bit hand-dictionary ids, and the writer emits it only for `game: "plo"`, whose 270,725 hand ids do not fit sixteen bits; a hold'em or toy artifact is still version 1 and byte-identical, so `tiny_river.*` did not regenerate when version 2 landed.
+PLO has its own fixture pair, `tiny_plo_river.{hta,golden.json}` (commands in `configs/fixtures/tiny_plo_river.json`), and `tests/test_plo_artifact.cpp` holds the writer and the C++ reader to it.
+Both readers accept 1 and 2 and refuse anything else, which is why the wider id is a version and not a flag: neither reader refuses an unknown flag bit, and an older reader would have read each wide id as two narrow ones.
+What a dictionary id NAMES is `metadata.hand_universe`, and `src/io/hand_labels.hpp` is the one place a reader turns an id into a label.
+
 All storage goes through `ArtifactStore` (`src/io/artifact_store.hpp`) - open/write/seek/read-range/close over an opaque path.
 No filesystem calls in solver code; `LocalStore` is the only implementation, and an `AdlsStore` must be able to drop in without touching solver code.
 

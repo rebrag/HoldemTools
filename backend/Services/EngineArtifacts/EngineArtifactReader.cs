@@ -4,14 +4,18 @@ using System.Text.Json;
 namespace PokerRangeAPI2.Services.EngineArtifacts;
 
 /// <summary>
-/// Reads version-1 .hta engine artifacts directly from a byte source - no
+/// Reads version 1 and version 2 .hta engine artifacts directly from a byte source - no
 /// native interop. Bootstrap is three range reads (header, metadata, index)
 /// plus the node table and hand dictionaries; each node afterwards is one
 /// range read, which maps 1:1 onto ADLS Gen2 HTTP Range requests later.
 /// </summary>
 public sealed class EngineArtifactReader
 {
-    private const uint FormatVersion = 1;
+    // Version 2 is version 1 with 32-bit hand-dictionary ids, written only for
+    // a game whose ids do not fit sixteen bits (PLO). Anything newer is
+    // refused rather than misread.
+    private const uint FormatVersionNarrowIds = 1;
+    private const uint FormatVersionWideIds = 2;
     private const int HeaderSize = 64;
     private const int NodeRecordSize = 80;
     private const int IndexEntrySize = 24;
@@ -60,7 +64,7 @@ public sealed class EngineArtifactReader
         if (!header.AsSpan(0, 8).SequenceEqual(Magic))
             throw new InvalidDataException("Not an engine artifact (bad magic).");
         var version = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
-        if (version != FormatVersion)
+        if (version != FormatVersionNarrowIds && version != FormatVersionWideIds)
             throw new InvalidDataException($"Unsupported artifact format version {version}.");
         Header = new ArtifactHeader(
             version,
@@ -93,9 +97,12 @@ public sealed class EngineArtifactReader
             var length = dict.GetProperty("length").GetInt32();
             var bytes = (await _source.ReadRangeAsync(offset, length, ct)).ToArray();
             var n = BinaryPrimitives.ReadUInt32LittleEndian(bytes);
+            var wideIds = version >= FormatVersionWideIds;
             var ids = new uint[n];
             for (var i = 0; i < n; i++)
-                ids[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4 + i * 2));
+                ids[i] = wideIds
+                    ? BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4 + i * 4))
+                    : BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4 + i * 2));
             dicts.Add(ids);
         }
         HandDicts = dicts;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -28,7 +29,7 @@ ArtifactReader::ArtifactReader(ArtifactStore& store, std::string path)
     throw std::runtime_error("not an engine artifact (bad magic): " + path_);
   }
   version_ = fmt::get<std::uint32_t>(header.data() + 8);
-  if (version_ != fmt::kFormatVersion) {
+  if (!fmt::format_supported(version_)) {
     throw std::runtime_error("unsupported artifact format version " + std::to_string(version_));
   }
   flags_ = fmt::get<std::uint32_t>(header.data() + 16);
@@ -73,9 +74,13 @@ ArtifactReader::ArtifactReader(ArtifactStore& store, std::string path)
     const auto len = dict.at("length").get<std::uint64_t>();
     const auto bytes = store_.read_range(path_, off, len);
     const auto n = fmt::get<std::uint32_t>(bytes.data());
+    // u16 ids in format 1, u32 in format 2; nothing else differs.
+    const bool wide_ids = fmt::dict_id_bytes(version_) == sizeof(std::uint32_t);
     std::vector<std::uint32_t> ids(n);
     for (std::uint32_t i = 0; i < n; ++i) {
-      ids[i] = fmt::get<std::uint16_t>(bytes.data() + 4 + i * 2);
+      const std::uint8_t* at = bytes.data() + 4;
+      ids[i] = wide_ids ? fmt::get<std::uint32_t>(at + static_cast<std::size_t>(i) * 4)
+                        : fmt::get<std::uint16_t>(at + static_cast<std::size_t>(i) * 2);
     }
     dicts_.push_back(std::move(ids));
   }

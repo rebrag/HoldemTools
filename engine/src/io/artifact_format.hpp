@@ -5,14 +5,32 @@
 // reader, the C# EngineArtifactReader, and the committed fixture - all in
 // one commit.
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 namespace engine::artifact {
 
 inline constexpr char kMagic[8] = {'H', 'T', 'E', 'N', 'G', 'A', 'R', 'T'};
-inline constexpr std::uint32_t kFormatVersion = 1;
+// The newest version this build reads and writes. Version 2 is version 1 with
+// 32-bit hand-dictionary ids, and it is written ONLY for a game whose ids do
+// not fit sixteen bits (PLO: 270,725 hands). Every other game is still written
+// as version 1, byte for byte, so no existing artifact, fixture or deployed
+// reader sees a change. A version rather than a flag bit: neither reader
+// rejects a flag it does not know, so an older reader would have read a wide
+// dictionary as narrow ids and returned nonsense instead of refusing the file.
+inline constexpr std::uint32_t kFormatVersion = 2;
+inline constexpr std::uint32_t kFormatVersionNarrowIds = 1;
+
+constexpr bool format_supported(std::uint32_t version) {
+  return version == kFormatVersionNarrowIds || version == kFormatVersion;
+}
+// Bytes per hand-dictionary id in a file of this version.
+constexpr std::size_t dict_id_bytes(std::uint32_t version) {
+  return version >= 2 ? sizeof(std::uint32_t) : sizeof(std::uint16_t);
+}
 inline constexpr std::uint32_t kHeaderSize = 64;
 inline constexpr std::uint32_t kNodeRecordSize = 80;
 inline constexpr std::uint32_t kIndexEntrySize = 24;

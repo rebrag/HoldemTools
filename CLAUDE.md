@@ -147,7 +147,8 @@ Three layers each state their limit in one place:
 - **API**: `EngineTreeValidator.Limits` (exactly two players, a three-card board, `nlhe`), which the validator's own checks read.
 
 The worker runs `engine capabilities` at startup and posts it with its limits to `POST /api/solver/capabilities` (watcher key), repeating every `HT_CAPABILITIES_REPORT_SECS` as its liveness signal; the API keeps the latest report per worker in `SolverWorkerReports`.
-`GET /api/solver/capabilities` answers a signed-in user with the **intersection** (`SolverCapabilities`), and for every value ruled out names the layers that rule it out, so when the engine gains PLO or more seats the page shows what still blocks it.
+`GET /api/solver/capabilities` answers a signed-in user with the **intersection** (`SolverCapabilities`), and for every value ruled out names the layers that rule it out, so when the engine gains a game or more seats the page shows what still blocks it.
+Pot-Limit Omaha is the live example: the engine lists `plo` (heads-up, river start, vectorized core), so the page draws it switched off and names the worker and the upload, no longer the engine.
 No report, a stale one (`Solve:Capabilities:StaleSeconds`, 300), an engine with no document, or a schema the API does not know all mean the solver is unavailable.
 The page renders its game and player controls from that response (`lib/solver/capabilities.ts`): an unknown future value is a disabled, labelled option, never a crash, and submission is blocked while the solver is unavailable.
 The controls are a courtesy; the API validates every upload whatever the page allowed.
