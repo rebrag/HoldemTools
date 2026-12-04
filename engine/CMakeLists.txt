@@ -79,9 +79,11 @@ add_library(engine_core STATIC
   src/game/betting_tree.cpp
   src/game/nlhe_preflop.cpp
   src/game/nlhe_river.cpp
+  src/game/plo_river.cpp
   src/game/preflop_tree.cpp
   src/game/public_tree.cpp
   src/eval/hand_eval.cpp
+  src/eval/plo_terminal.cpp
   src/eval/terminal.cpp
   src/eval/terminal3.cpp
   src/solver/cfr.cpp
@@ -182,6 +184,8 @@ add_executable(engine_tests
   tests/test_dump_streets.cpp
   tests/test_capabilities.cpp
   tests/test_plo_cards.cpp
+  tests/test_plo_terminal.cpp
+  tests/test_plo_river.cpp
 )
 target_link_libraries(engine_tests PRIVATE engine_core doctest::doctest)
 # PioViewer-generated tree scripts, committed beside the watcher that uses the

@@ -71,8 +71,11 @@ class Game {
                               std::vector<float>& out) const = 0;
 
   // The seat's hand dictionary for artifact export: universe ids in hand
-  // order (canonical 1326 combo indices for hold'em, 0..H-1 for toy games).
-  virtual std::vector<std::uint16_t> hand_dictionary(int seat) const = 0;
+  // order (canonical 1326 combo indices for hold'em, canonical 270,725 hand
+  // indices for PLO, 0..H-1 for toy games). 32 bits because a PLO id does not
+  // fit in sixteen; whether the artifact stores them as u16 or u32 is the
+  // format version's business, not this interface's.
+  virtual std::vector<std::uint32_t> hand_dictionary(int seat) const = 0;
 
   // Bytes the game holds beyond its public tree - precomputed showdown
   // machinery, mostly. Reported by the memory estimator, which must not

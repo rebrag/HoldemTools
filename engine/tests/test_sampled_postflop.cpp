@@ -166,7 +166,7 @@ TEST_CASE("postflop DealGame contract on a flop tree, and the EV walk across two
   NlhePostflopGame game(config);
   const std::uint64_t root_mask = cards_mask(parse_cards(config.board));
   const int hands = game.num_hands(0);
-  const std::vector<std::uint16_t> dictionary = game.hand_dictionary(0);
+  const std::vector<std::uint32_t> dictionary = game.hand_dictionary(0);
 
   Deal deal;
   std::vector<std::uint32_t> strengths;
@@ -189,7 +189,7 @@ TEST_CASE("postflop DealGame contract on a flop tree, and the EV walk across two
       // In the universe iff some seat's range carries the combo.
       bool in_universe = false;
       for (int u = 0; u < hands; ++u) {
-        if (dictionary[static_cast<std::size_t>(u)] == idx) {
+        if (dictionary[static_cast<std::size_t>(u)] == static_cast<std::uint32_t>(idx)) {
           in_universe = true;
           REQUIRE(h == static_cast<std::uint16_t>(u));
         }

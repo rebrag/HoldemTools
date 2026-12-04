@@ -96,7 +96,7 @@ class NlhePostflopGame final : public Game, public DealGame {
   void compat_weights(int seat, const std::vector<std::vector<float>>& reach,
                       std::vector<float>& out) const override;
 
-  std::vector<std::uint16_t> hand_dictionary(int) const override;
+  std::vector<std::uint32_t> hand_dictionary(int) const override;
 
   std::size_t auxiliary_bytes() const override;
 

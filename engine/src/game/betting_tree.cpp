@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -273,6 +274,13 @@ struct Builder {
       return st;
     };
 
+    // Pot-limit: the largest total this seat may commit. Calling costs
+    // `facing`, the pot is then `pot + facing`, and that is the largest raise.
+    // No limit otherwise, and then every comparison against it below is a
+    // no-op, which is what keeps the no-limit tree bit-identical.
+    const Chips cap = params.pot_limit ? bet + total_pot(parent) + facing
+                                       : std::numeric_limits<Chips>::max();
+
     auto add_sizes = [&](const std::vector<double>& pcts, bool is_raise) {
       std::vector<Chips> totals;
       for (double pct : pcts) {
@@ -288,11 +296,12 @@ struct Builder {
           if (bet_add < 1) bet_add = 1;
           target = my_commit + bet_add;
         }
-        if (target >= static_cast<Chips>(sizing.allin_threshold *
-                                         static_cast<double>(my_stack)) ||
-            target > my_stack) {
-          target = my_stack;
-        }
+        if (target > cap) target = cap;
+        // Near-all-in sizes round up to all-in - but under a pot limit only
+        // where the all-in is itself a legal size.
+        const bool near_allin =
+            target >= static_cast<Chips>(sizing.allin_threshold * static_cast<double>(my_stack));
+        if (target > my_stack || (near_allin && my_stack <= cap)) target = my_stack;
         if (target <= bet) continue;  // must exceed a call
         totals.push_back(target);
       }
@@ -300,7 +309,7 @@ struct Builder {
       // quoted in: the pot for an opening bet, the pot after calling for a
       // raise (facing is 0 for a bet, so one expression covers both).
       const double sized_pot = pot_now + static_cast<double>(facing);
-      if (seat.add_allin && !pcts.empty() && my_stack > bet) {
+      if (seat.add_allin && !pcts.empty() && my_stack > bet && my_stack <= cap) {
         const double raise_by = static_cast<double>(my_stack - bet);
         if (sizing.add_allin_max_pot_ratio <= 0.0 ||
             raise_by <= sizing.add_allin_max_pot_ratio * sized_pot) {

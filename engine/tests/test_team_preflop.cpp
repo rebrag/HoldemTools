@@ -444,7 +444,7 @@ TEST_CASE("exact joint export: orbit rows key by real cards and marginalize back
   game.hand_classes(cls, ncls);
   REQUIRE(ncls == 169);
   const std::size_t H = static_cast<std::size_t>(game.num_hands(0));
-  const std::vector<std::uint16_t> dict = game.hand_dictionary(0);
+  const std::vector<std::uint32_t> dict = game.hand_dictionary(0);
   std::vector<int> compact_of(kNumCombos, -1);
   for (std::size_t h = 0; h < dict.size(); ++h) compact_of[dict[h]] = static_cast<int>(h);
   // Every representative pair maps back to its own orbit id.
