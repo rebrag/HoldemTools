@@ -67,7 +67,7 @@ class NlhePreflopGame final : public Game, public DealGame {
   bool hand_blocks_card(int, int hand, int card) const override {
     return (universe_.masks[static_cast<std::size_t>(hand)] & (1ULL << card)) != 0;
   }
-  const std::vector<std::uint16_t>& hands_blocking_card(int, int card) const override {
+  const std::vector<std::uint32_t>& hands_blocking_card(int, int card) const override {
     return blocking_[static_cast<std::size_t>(card)];
   }
   // There are no chance nodes in a jam/fold preflop tree. Reported honestly
@@ -208,7 +208,7 @@ class NlhePreflopGame final : public Game, public DealGame {
   int seats_ = 2;
   PublicTree tree_;
   HandUniverse universe_;
-  std::array<std::vector<std::uint16_t>, kNumCards> blocking_;
+  std::array<std::vector<std::uint32_t>, kNumCards> blocking_;
   std::vector<std::vector<float>> ranges_;  // compact, one per seat
   double profile_weight_ = 0.0;
 

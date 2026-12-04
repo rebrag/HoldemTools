@@ -108,16 +108,18 @@ json capabilities() {
       {"tree_options", {{"action_set", json::array({"jam_fold"})}}},
   };
 
-  // Pot-Limit Omaha, as far as it goes today: a heads-up river on the
-  // vectorized core, exact (every four-card hand its own row). The tree is
-  // the hold'em postflop builder with a pot-limit cap, so it reads the same
-  // sizing keys. The sampled core has no PLO deal interface, which is an
-  // empty seat list rather than a missing core: every game names both.
+  // Pot-Limit Omaha, as far as it goes today: a heads-up turn or river on
+  // the vectorized core, exact (every four-card hand its own row, under every
+  // river card). No flop: that is 1,176 runouts of the same per-hand state.
+  // The tree is the hold'em postflop builder with a pot-limit cap, so it
+  // reads the same sizing keys. The sampled core has no PLO deal interface,
+  // which is an empty seat list rather than a missing core: every game names
+  // both.
   games["plo"] = {
       {"cores",
        {{"vectorized", {{"seats", seat_range(2, 2)}}},
         {"sampled", {{"seats", json::array()}}}}},
-      {"starting_streets", json::array({"river"})},
+      {"starting_streets", json::array({"turn", "river"})},
       {"tree_options",
        {{"street", string_array(street_sizing_keys())},
         {"oop", string_array(oop_sizing_keys())},

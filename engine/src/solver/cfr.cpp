@@ -379,6 +379,25 @@ void CfrSolver::release_arena(Arena* arena) {
   free_arenas_.push_back(arena);
 }
 
+void CfrSolver::acquire_fork_children(int count, std::vector<ForkChild*>& into) {
+  into.reserve(static_cast<std::size_t>(count));
+  std::lock_guard<std::mutex> lock(fork_mu_);
+  for (int i = 0; i < count; ++i) {
+    if (free_fork_children_.empty()) {
+      fork_children_.push_back(std::make_unique<ForkChild>());
+      into.push_back(fork_children_.back().get());
+    } else {
+      into.push_back(free_fork_children_.back());
+      free_fork_children_.pop_back();
+    }
+  }
+}
+
+void CfrSolver::release_fork_children(const std::vector<ForkChild*>& from) {
+  std::lock_guard<std::mutex> lock(fork_mu_);
+  free_fork_children_.insert(free_fork_children_.end(), from.begin(), from.end());
+}
+
 std::vector<float>& CfrSolver::scratch(Arena& arena, int depth, int slot) {
   const std::size_t idx = static_cast<std::size_t>(depth) * kSlotsPerLevel + slot;
   assert(idx < arena.slots.size());  // pre-sized in the constructor; never grows here
@@ -651,20 +670,16 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   // Forked layout: every child gets its own reach copy and its own output
   // buffer, so the subtrees never touch each other. The parent then folds
   // them in IN CHILD ORDER below - identical arithmetic to the serial walk.
-  std::vector<std::vector<std::vector<float>>> forked_reach;
-  std::vector<std::vector<float>> forked_out;
-  if (fork) {
-    forked_reach.assign(static_cast<std::size_t>(children), {});
-    forked_out.assign(static_cast<std::size_t>(children), {});
-  }
+  // The buffers are pooled (see ForkChild); none is taken when not forking.
+  const ForkLease forked(*this, fork ? children : 0);
   const auto run_children = [&](const auto& prepare) {
     pool_->parallel_for(children, [&](int c) {
       ArenaLease child_arena(*this);
-      std::vector<std::vector<float>>& child_reach = forked_reach[static_cast<std::size_t>(c)];
-      child_reach = reach;
-      prepare(c, child_reach);
-      traverse_impl(node.first_child + static_cast<NodeId>(c), seat, depth + 1, child_reach,
-                    forked_out[static_cast<std::size_t>(c)], *child_arena);
+      ForkChild& mine = forked[static_cast<std::size_t>(c)];
+      mine.reach = reach;
+      prepare(c, mine.reach);
+      traverse_impl(node.first_child + static_cast<NodeId>(c), seat, depth + 1, mine.reach,
+                    mine.out, *child_arena);
     });
   };
 
@@ -674,7 +689,7 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
     // strategy averaging and terminal weighting below this card are exact.
     const auto mask_for_card = [&](int card, std::vector<std::vector<float>>& target) {
       for (int s = 0; s < seats; ++s) {
-        for (std::uint16_t h : game_.hands_blocking_card(s, card)) target[s][h] = 0.0f;
+        for (std::uint32_t h : game_.hands_blocking_card(s, card)) target[s][h] = 0.0f;
       }
     };
     // A child's contribution: zero the hero's blocked hands in its values,
@@ -683,7 +698,7 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
     // -0.0f, the one value that would change), and the branch-free loop is
     // one the compiler can vectorize where the per-hand blocking test was not.
     const auto zero_blocked = [&](int card, std::vector<float>& child_vals) {
-      for (std::uint16_t h : game_.hands_blocking_card(seat, card)) child_vals[h] = 0.0f;
+      for (std::uint32_t h : game_.hands_blocking_card(seat, card)) child_vals[h] = 0.0f;
     };
 
     // Suit isomorphism: a member child is never traversed; its contribution
@@ -804,14 +819,14 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
       pool_->parallel_for(static_cast<int>(full.size()), [&](int i) {
         const int c = full[static_cast<std::size_t>(i)];
         ArenaLease child_arena(*this);
-        std::vector<std::vector<float>>& child_reach = forked_reach[static_cast<std::size_t>(c)];
-        child_reach = reach;
-        mask_for_card(tree[node.first_child + static_cast<NodeId>(c)].dealt_card, child_reach);
-        traverse_impl(node.first_child + static_cast<NodeId>(c), seat, depth + 1, child_reach,
-                      forked_out[static_cast<std::size_t>(c)], *child_arena);
+        ForkChild& mine = forked[static_cast<std::size_t>(c)];
+        mine.reach = reach;
+        mask_for_card(tree[node.first_child + static_cast<NodeId>(c)].dealt_card, mine.reach);
+        traverse_impl(node.first_child + static_cast<NodeId>(c), seat, depth + 1, mine.reach,
+                      mine.out, *child_arena);
         // Slot writes are disjoint per child, so doing this inside the task
         // is race-free; the values it derives from are bit-deterministic.
-        finish_child(c, forked_out[static_cast<std::size_t>(c)]);
+        finish_child(c, mine.out);
       });
       for (int c = 0; c < children; ++c) {
         if (is_member(c) || (sampling_here && dropped(c))) continue;
@@ -821,8 +836,8 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
           accumulate(vals);
           fold_members(c, vals);
         } else {
-          accumulate(forked_out[static_cast<std::size_t>(c)]);
-          fold_members(c, forked_out[static_cast<std::size_t>(c)]);
+          accumulate(forked[static_cast<std::size_t>(c)].out);
+          fold_members(c, forked[static_cast<std::size_t>(c)].out);
         }
       }
       return;
@@ -926,7 +941,7 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
     if (fork) {
       // Own actions leave every seat's reach untouched on the way down.
       run_children([](int, std::vector<std::vector<float>>&) {});
-      for (std::uint16_t k = 0; k < actions; ++k) fold_in(k, forked_out[k]);
+      for (std::uint16_t k = 0; k < actions; ++k) fold_in(k, forked[k].out);
     } else {
       std::vector<float>& child_vals = scratch(arena, depth, kSlotChild);
       for (std::uint16_t k = 0; k < actions; ++k) {
@@ -994,7 +1009,7 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
       }
     });
     for (int c = 0; c < children; ++c) {
-      const std::vector<float>& vals = forked_out[static_cast<std::size_t>(c)];
+      const std::vector<float>& vals = forked[static_cast<std::size_t>(c)].out;
       for (std::uint32_t h = 0; h < my_hands; ++h) out[h] += vals[h];
     }
     return;

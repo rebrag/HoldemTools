@@ -101,6 +101,42 @@ const std::string& flop_artifact() {
   return path;
 }
 
+// A PLO tree that starts on the turn: a deal read with four-card hands. One
+// pot-sized bet a street that nobody can raise, a few hundred hands a seat.
+constexpr const char* kPloTurn = "Qs Jh 2h 8d";
+
+const std::string& plo_turn_artifact() {
+  static const std::string path = [] {
+    const json raw = {
+        {"schema", 1},
+        {"game", "plo"},
+        {"board", kPloTurn},
+        {"pot", 100},
+        {"chip_scale", 100},
+        {"players",
+         {{{"seat", "BB"}, {"stack", 400}, {"range", "AKQT, JJ99, 7766"}},
+          {{"seat", "BTN"}, {"stack", 400}, {"range", "KKTT, AT98, QQ66"}}}},
+        {"bet_sizing",
+         {{"turn", {{"bets", {100}}, {"raises", {100}}, {"max_raises", 1}}},
+          {"river", {{"bets", {100}}, {"raises", {100}}, {"max_raises", 1}}}}},
+        {"output", {{"strategy_quantize_u8", false}}},
+        {"budget", {{"iterations", 30}, {"checkpoint_every", 30}}},
+    };
+    const SolveConfig config = parse_config(raw);
+    const PloPostflopGame game(config);
+    CfrSolver solver(game, config.update, 4, config.recalc, config.sampling, config.qre);
+    solver.run(30);
+    SolveStats stats;
+    stats.iterations = solver.iteration();
+    const std::string p =
+        (std::filesystem::temp_directory_path() / "engine_spot_plo_turn.hta").string();
+    LocalStore store;
+    write_artifact(store, p, game, solver, config, stats);
+    return p;
+  }();
+  return path;
+}
+
 json spot(const std::string& path, SpotResponse response, const std::string& river = "",
           const SpotOptions& base = SpotOptions{}) {
   SpotOptions options = base;
@@ -533,6 +569,96 @@ TEST_CASE("spot: a line that crosses a deal needs the card, and gets the street"
   const json& hands = strategy.at("action_solutions")[0].at("hands");
   REQUIRE(!hands.empty());
   CHECK(hands[0].at("hand").get<std::string>().size() == 4);
+}
+
+TEST_CASE("spot: a PLO turn is read across the river card it deals") {
+  LocalStore store;
+  const ArtifactReader reader(store, plo_turn_artifact());
+
+  const json root = spot(plo_turn_artifact(), SpotResponse::NextActions);
+  const json& game = root.at("next_actions").at("game");
+  CHECK(game.at("board") == "QsJh2h8d");
+  CHECK(game.at("current_street").at("type") == "TURN");
+  CHECK(game.at("active_position") == "BB");
+  REQUIRE(codes(root).size() == 2);
+  CHECK(codes(root)[0] == "X");
+
+  // The check behind a check ends the street, and says so: that flag is how
+  // a walker of the tree knows a card comes next.
+  SpotOptions options;
+  options.turn_actions = "X";
+  const json behind = spot_json(store, plo_turn_artifact(), options);
+  const json& check = behind.at("next_actions").at("available_actions")[0].at("action");
+  CHECK(check.at("code") == "X");
+  CHECK(check.at("next_street") == true);
+  CHECK(check.at("is_hand_end") == false);
+  // The line on its own stops at the deal, which is refused by name.
+  options.turn_actions = "X-X";
+  CHECK(contains(error_of(plo_turn_artifact(), options), "name it with --board"));
+
+  // A PLO deal is every card the board leaves, 48 of them.
+  const std::uint32_t deal = walk(reader, "cc");
+  REQUIRE(reader.nodes()[deal].kind == 1);
+  REQUIRE(reader.nodes()[deal].num_children == 48);
+  const std::uint32_t river_node = reader.nodes()[deal].first_child;
+  const ArtifactNodeRecord& first = reader.nodes()[river_node];
+  const std::string card = card_to_string(static_cast<Card>(first.dealt_card));
+
+  // With the card named it is a river decision between the same two seats.
+  options.board = std::string(kPloTurn) + " " + card;
+  const json river = spot_json(store, plo_turn_artifact(), options);
+  const json& river_game = river.at("next_actions").at("game");
+  CHECK(river_game.at("board") == "QsJh2h8d" + card);
+  CHECK(river_game.at("current_street").at("type") == "RIVER");
+  CHECK(river_game.at("active_position") == "BB");
+  CHECK(river_game.at("pot") == "1.000");
+  CHECK(codes(river) == codes(root));
+
+  // The universe is the turn's, so the node still lists the hands that hold
+  // the river card - at no weight. The report counts the rest, and the two
+  // seats' EVs are the pot on this board as on any other.
+  const ArtifactNodeData data = reader.read_node(river_node);
+  options.response = SpotResponse::Players;
+  const json players = spot_json(store, plo_turn_artifact(), options);
+  const json& report = players.at("players_report");
+  REQUIRE(report.size() == 2);
+  for (int s = 0; s < 2; ++s) {
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
+    double combos = 0.0;
+    for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+      const std::uint64_t mask = plo_hand_mask(
+          static_cast<int>(reader.hand_dicts()[static_cast<std::size_t>(s)][seat.idx[i]]));
+      if ((mask >> first.dealt_card) & 1ULL) {
+        CHECK(seat.reach[i] == 0.0f);
+      }
+      combos += seat.reach[i];
+    }
+    CHECK(combos > 0.0);
+    CHECK(report[static_cast<std::size_t>(s)].at("num_combos").get<double>() ==
+          doctest::Approx(combos));
+  }
+  CHECK(report[0].at("ev").get<double>() + report[1].at("ev").get<double>() ==
+        doctest::Approx(1.0).epsilon(1e-4));
+
+  // And no hand that is listed holds it.
+  options.response = SpotResponse::Solution;
+  options.limit = 1000;
+  const json strategy = spot_json(store, plo_turn_artifact(), options);
+  std::size_t rows = 0;
+  for (const json& action : strategy.at("action_solutions")) {
+    for (const json& hand : action.at("hands")) {
+      ++rows;
+      CHECK(hand.at("hand").get<std::string>().find(card) == std::string::npos);
+    }
+  }
+  CHECK(rows > 0);
+
+  // A bet and a call on the turn carry into the river's pot.
+  options.response = SpotResponse::NextActions;
+  options.turn_actions = codes(root)[1] + "-C";
+  const json called = spot_json(store, plo_turn_artifact(), options);
+  CHECK(called.at("next_actions").at("game").at("pot") == "3.000");
+  CHECK(called.at("next_actions").at("game").at("current_street").at("start_pot") == "3.000");
 }
 
 TEST_CASE("spot refuses a line it cannot follow, and says where it stopped") {

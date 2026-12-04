@@ -51,9 +51,9 @@ NlhePostflopGame::NlhePostflopGame(const SolveConfig& config) {
   universe_ = HandUniverse::from_ranges(canonical);
   for (int h = 0; h < universe_.size(); ++h) {
     blocking_[universe_.combos[static_cast<std::size_t>(h)].hi].push_back(
-        static_cast<std::uint16_t>(h));
+        static_cast<std::uint32_t>(h));
     blocking_[universe_.combos[static_cast<std::size_t>(h)].lo].push_back(
-        static_cast<std::uint16_t>(h));
+        static_cast<std::uint32_t>(h));
   }
   ranges_.resize(static_cast<std::size_t>(num_seats_));
   for (int s = 0; s < num_seats_; ++s) ranges_[s] = universe_.compact(canonical[s]);

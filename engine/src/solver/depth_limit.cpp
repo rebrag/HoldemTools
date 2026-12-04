@@ -94,11 +94,11 @@ struct ProfileTraverser {
       const float w = static_cast<float>(game.chance_weight(id));
       const auto mask_for_card = [&](int card, std::vector<std::vector<float>>& target) {
         for (int s = 0; s < seats; ++s) {
-          for (std::uint16_t h : game.hands_blocking_card(s, card)) target[s][h] = 0.0f;
+          for (std::uint32_t h : game.hands_blocking_card(s, card)) target[s][h] = 0.0f;
         }
       };
       const auto fold_in = [&](int card, std::vector<float>& cev) {
-        for (std::uint16_t h : game.hands_blocking_card(seat, card)) cev[h] = 0.0f;
+        for (std::uint32_t h : game.hands_blocking_card(seat, card)) cev[h] = 0.0f;
         for (std::uint32_t h = 0; h < my_hands; ++h) ev[h] += w * cev[h];
       };
 

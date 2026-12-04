@@ -26,7 +26,30 @@ inline constexpr int kMaxSplitLevels = 16;
 //     tree's own total forks the root alone, which is slower still.
 //   - the floor stops a river tree being cut into tasks cheaper than the
 //     hand-off: one hand-visit is ~3 ns, so 1e4 is ~30 us of work.
+//
+// The ceiling is a count of hand-visits only up to a hold'em universe. Past
+// kForkCeilingHands it grows with the hand count, which holds it at the same
+// number of PASSES OVER THE HANDS (about 750; a plain node is one pass and
+// Game::visit_cost says how many a terminal is worth) however wide the hands
+// are - because what a fork costs grows with the hands too (each child's own
+// copy of every seat's reach, its own output, a scratch arena nobody has
+// touched lately), so a subtree of a few passes is no better a task at
+// 100,000 hands than at 1,000.
+// Measured on a Pot-Limit Omaha turn (5,739 nodes of about 49,000 hands, 20
+// threads, 30 iterations and one best response). A fixed 1e6 is 20 passes
+// there, less than half of one PLO showdown (50), so every node with two
+// children forked, down to the last decision of every river line:
+//
+//     threshold   1e6    2e6    4e6    8.8e6   2e7    5e7    2e8
+//     passes       20     41     82     179    408   1020   4080
+//     seconds    61-98    58     28      24     25     25     25
+//
+// The rule picks 3.7e7 there (754 passes; 25 s). No hold'em or toy tree has
+// more than 1,326 hands, so none of their plans moved. A wide PLO river's
+// threshold did move, from the old ceiling to its total / 32, which is still
+// under one showdown on the trees the worker solves.
 inline constexpr double kForkWorkCeiling = 1.0e6;
+inline constexpr double kForkCeilingHands = 1326.0;
 inline constexpr double kForkWorkFloor = 1.0e4;
 inline constexpr double kForkWorkShare = 32.0;
 

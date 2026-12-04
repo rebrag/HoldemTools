@@ -29,10 +29,10 @@ class KuhnGame final : public Game, public DealGame {
   // nodes), but the sampled core masks the hero universe against the other
   // seat's dealt card through these.
   bool hand_blocks_card(int, int hand, int card) const override { return hand == card; }
-  const std::vector<std::uint16_t>& hands_blocking_card(int, int card) const override {
-    static const std::vector<std::vector<std::uint16_t>> blocking = [] {
-      std::vector<std::vector<std::uint16_t>> v(3);
-      for (int c = 0; c < 3; ++c) v[c] = {static_cast<std::uint16_t>(c)};
+  const std::vector<std::uint32_t>& hands_blocking_card(int, int card) const override {
+    static const std::vector<std::vector<std::uint32_t>> blocking = [] {
+      std::vector<std::vector<std::uint32_t>> v(3);
+      for (int c = 0; c < 3; ++c) v[c] = {static_cast<std::uint32_t>(c)};
       return v;
     }();
     return blocking[static_cast<std::size_t>(card)];

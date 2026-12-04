@@ -86,6 +86,7 @@ json plo_river(int seats, std::size_t cards, const std::string& family) {
       {"pot", 100},
       {"players", players(seats)},
   };
+  if (cards <= 4) config["bet_sizing"]["turn"] = street();
   config["bet_sizing"]["river"] = street();
   if (!family.empty()) config["algorithm"]["family"] = family;
   return config;
@@ -245,7 +246,7 @@ TEST_CASE("capabilities: postflop seat counts and starting streets match the par
   CHECK(claimed > 0);
 }
 
-TEST_CASE("capabilities: PLO is a heads-up river on the vectorized core, and the parser agrees") {
+TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core, and the parser agrees") {
   const json game = capabilities().at("games").at("plo");
   const std::set<std::string> streets = strings_of(game.at("starting_streets"));
 
@@ -267,11 +268,13 @@ TEST_CASE("capabilities: PLO is a heads-up river on the vectorized core, and the
       }
     }
   }
-  // Exactly one cell today: two seats, five cards, vectorized. When that
-  // grows, this count is what says the document and the parser grew together.
-  CHECK(claimed == 1);
+  // Exactly two cells today: two seats, vectorized, four cards or five. When
+  // that grows, this count is what says the document and the parser grew
+  // together.
+  CHECK(claimed == 2);
   // With no algorithm block at all it is the vectorized core.
   CHECK(accepts(plo_river(2, 5, "")));
+  CHECK(accepts(plo_river(2, 4, "")));
 
   // The limits that are not a seat count or a street, each refused by name.
   std::string why;
@@ -297,6 +300,15 @@ TEST_CASE("capabilities: PLO is a heads-up river on the vectorized core, and the
   json no_river = plo_river(2, 5, "vectorized");
   no_river["bet_sizing"] = json::object();
   CHECK_FALSE(accepts(no_river));
+
+  // A turn tree bets on two streets and needs the sizing for both.
+  json no_turn = plo_river(2, 4, "vectorized");
+  no_turn["bet_sizing"].erase("turn");
+  CHECK_FALSE(accepts(no_turn, &why));
+  CHECK(why.find("bet_sizing.turn") != std::string::npos);
+  json turn_only = plo_river(2, 4, "vectorized");
+  turn_only["bet_sizing"].erase("river");
+  CHECK_FALSE(accepts(turn_only));
 
   // What the parser hands the game: no isomorphism, an accuracy target that
   // has a pot to be a percent of.
