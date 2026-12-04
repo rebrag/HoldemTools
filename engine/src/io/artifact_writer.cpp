@@ -482,7 +482,7 @@ struct BlobCursor {
 // reusing its capacity, so the caller can hand the same buffers back window
 // after window instead of allocating one per node.
 void encode_node_blob(const Game& game, const Node& node, const NodeSlice<const float>& data,
-                      const std::vector<std::vector<std::uint16_t>>& dicts, bool strategy_u8,
+                      const std::vector<std::vector<std::uint32_t>>& dicts, bool strategy_u8,
                       bool ev_f16, bool rollups, std::vector<std::uint8_t>& blob) {
   const int seats = game.num_seats();
   const int actor = node.actor;
@@ -558,7 +558,8 @@ void encode_node_blob(const Game& game, const Node& node, const NodeSlice<const 
     for (int h = 0; h < game.num_hands(actor); ++h) {
       // The rollup is by 169 hand class, which is a property of the CANONICAL
       // combo - so the dictionary entry, not the compact hand index.
-      const int cls = combo_class_index(dicts[actor][static_cast<std::size_t>(h)]);
+      const int cls =
+          combo_class_index(static_cast<int>(dicts[actor][static_cast<std::size_t>(h)]));
       const double w = data.reach(actor)[h];
       ++plain_count[cls];
       weight[cls] += w;
@@ -642,7 +643,7 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
 
   // Hand dictionaries: entry h is the universe id of solver hand h, so a
   // dictionary position and a solver hand index are the same number.
-  std::vector<std::vector<std::uint16_t>> dicts(game.num_seats());
+  std::vector<std::vector<std::uint32_t>> dicts(game.num_seats());
   for (int s = 0; s < game.num_seats(); ++s) {
     dicts[s] = game.hand_dictionary(s);
     if (dicts[s].size() != static_cast<std::size_t>(game.num_hands(s))) {
@@ -679,7 +680,16 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
     const std::uint64_t off = store.tell();
     std::vector<std::uint8_t> bytes;
     fmt::put<std::uint32_t>(bytes, static_cast<std::uint32_t>(dicts[s].size()));
-    for (std::uint16_t id : dicts[s]) fmt::put<std::uint16_t>(bytes, id);
+    for (std::uint32_t id : dicts[s]) {
+      // Format 1 stores dictionary ids as u16. Every game it carries fits; a
+      // wider id here means a game the format has no room for yet, which must
+      // fail rather than wrap.
+      if (id > 0xFFFFu) {
+        throw std::runtime_error("hand dictionary id " + std::to_string(id) +
+                                 " does not fit artifact format 1's 16-bit ids");
+      }
+      fmt::put<std::uint16_t>(bytes, static_cast<std::uint16_t>(id));
+    }
     store.write(bytes.data(), bytes.size());
     dict_meta.push_back({{"seat", s},
                          {"offset", off},

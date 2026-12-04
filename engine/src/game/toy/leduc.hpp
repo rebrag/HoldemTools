@@ -49,7 +49,7 @@ class LeducGame final : public Game, public DealGame {
     }
   }
 
-  std::vector<std::uint16_t> hand_dictionary(int) const override {
+  std::vector<std::uint32_t> hand_dictionary(int) const override {
     return {0, 1, 2, 3, 4, 5};
   }
 

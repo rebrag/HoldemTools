@@ -107,7 +107,9 @@ class NlhePreflopGame final : public Game, public DealGame {
                             const std::vector<std::uint32_t>& strengths,
                             std::vector<float>& out) const override;
 
-  std::vector<std::uint16_t> hand_dictionary(int) const override { return universe_.ids; }
+  std::vector<std::uint32_t> hand_dictionary(int) const override {
+    return {universe_.ids.begin(), universe_.ids.end()};
+  }
 
   std::size_t auxiliary_bytes() const override;
 

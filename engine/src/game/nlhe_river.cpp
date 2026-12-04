@@ -906,8 +906,8 @@ void NlhePostflopGame::set_leaf_matrices(std::vector<std::vector<float>> per_ter
   leaf_matrix_ = std::move(per_terminal);
 }
 
-std::vector<std::uint16_t> NlhePostflopGame::hand_dictionary(int) const {
-  return universe_.ids;
+std::vector<std::uint32_t> NlhePostflopGame::hand_dictionary(int) const {
+  return {universe_.ids.begin(), universe_.ids.end()};
 }
 
 }  // namespace engine

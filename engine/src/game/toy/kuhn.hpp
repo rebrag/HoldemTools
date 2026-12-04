@@ -51,7 +51,7 @@ class KuhnGame final : public Game, public DealGame {
     }
   }
 
-  std::vector<std::uint16_t> hand_dictionary(int) const override { return {0, 1, 2}; }
+  std::vector<std::uint32_t> hand_dictionary(int) const override { return {0, 1, 2}; }
 
   void sample_deal(std::uint64_t seed, std::uint64_t iter, Deal& out) const override {
     std::uint8_t cards[2];

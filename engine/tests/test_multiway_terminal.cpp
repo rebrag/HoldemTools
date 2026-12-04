@@ -48,7 +48,7 @@ SolveConfig tiny_config(const std::vector<Chips>& stacks) {
 
 std::vector<Combo> universe_combos(const NlhePreflopGame& game) {
   std::vector<Combo> out;
-  for (std::uint16_t id : game.hand_dictionary(0)) out.push_back(canonical_combos()[id]);
+  for (std::uint32_t id : game.hand_dictionary(0)) out.push_back(canonical_combos()[id]);
   return out;
 }
 

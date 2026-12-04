@@ -1372,7 +1372,7 @@ nlohmann::json SampledCfrSolver::team_joint_json() const {
   const std::size_t J = static_cast<std::size_t>(joint_classes_);
   // The compact universe is shared by every seat of a sampled solve, so seat
   // 0's dictionary names the cards behind every joint row's hands.
-  const std::vector<std::uint16_t> dict = game_.hand_dictionary(0);
+  const std::vector<std::uint32_t> dict = game_.hand_dictionary(0);
   if (dict.size() != H) return out;
   const std::vector<Combo>& combos = canonical_combos();
 
