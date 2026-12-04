@@ -86,6 +86,15 @@ struct PostflopTreeParams {
   // strategy, so truncating them would ask for a leaf value where the exact
   // one is already free.
   Street depth_limit = Street::None;
+  // Pot-limit betting (Omaha): no bet or raise may exceed the pot. The most a
+  // seat may commit is a call plus a raise of the pot as it stands after that
+  // call, so the cap on its total is `current bet + pot + amount to call`.
+  // A size that asks for more is cut to the cap, which makes a 100% bet and a
+  // 100% raise exactly "pot"; an all-in is offered only where the stack is
+  // within the cap. The GAME sets this, never a config key, so it is not a
+  // tree option and no hold'em config or config hash can see it. Default off,
+  // which builds the bit-identical tree (tools/tree_hash).
+  bool pot_limit = false;
   StreetSizing flop;
   StreetSizing turn;
   StreetSizing river;
