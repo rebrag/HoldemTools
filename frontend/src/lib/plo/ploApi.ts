@@ -35,8 +35,9 @@ async function fail(res: Response, what: string): Promise<never> {
 
 export type SolvesResult =
   | { state: "ok"; solves: PloSolve[] }
-  /** The route is not there: an API from before the page, or one with no
-   *  artifacts configured. The page says so instead of failing. */
+  /** The route is not there: an API from before the page. (A current one
+   *  always answers, with an empty list when the caller has no solves.) The
+   *  page says so instead of failing. */
   | { state: "off" }
   | { state: "error"; message: string };
 

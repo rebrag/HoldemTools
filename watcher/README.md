@@ -86,6 +86,7 @@ Hand-history uploads also carry an optional `Seats` list (pos, name, flop-time s
 | `cfr_registry.py` | The `.cfr` flavour of the registry (same file names and `registry.json` as always). |
 | `ht_solve_watcher.py` | The headless htsolver worker for the SolveJobs queue (see below). No Pio, no GUI. |
 | `ht_bundles.py` | The one adapter from `engine dump-streets` to `extraction.py`'s builders; also `python ht_bundles.py export` for local viewing. |
+| `plo_spots.py` | How a solved Pot-Limit Omaha river is published: the walk over its decisions, the documents asked of `engine spot` at each, and the storage layout the API serves them from. Pure apart from the `spot` callable it is handed. |
 | `engine_proc.py` | engine.exe child-process helpers (streamed output, deadline, cooperative stop, CPU affinity) shared by both htsolver watchers. |
 | `requirements-ht.txt` | Pio-free dependencies for the htsolver worker and the test suite. |
 | `deploy/` | Putting the htsolver worker on a Windows Server box: `install.ps1`, `update.ps1`, `bench.ps1` and the runbook (`deploy/README.md`). |
@@ -135,6 +136,23 @@ A solve that ran out of time or iterations short of its accuracy target is publi
 A rebuild from a pinned re-solve is measured against the ORIGINAL target out of `solve.json`, since a pinned solve has none of its own.
 Coordinates come from the blob path exactly as on the Pio path, and the manifest is built by the same `extraction.py` builders from the same blob, plus an `engine` block and a `cfr` block saying there is no `.cfr`.
 The worker never writes `piosolutions-index.json`; the API upserts the entries it reports into `enginesolutions-index.json`.
+
+A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
+After the solve the worker asks `engine spot` for every decision of the tree, starting at the root and following each action that stays on the street (`plo_spots.walk`), and uploads the engine's own bytes, gzipped, under the job's id:
+
+```
+plosolutions/{job_id}/spots/{line}/next-actions.json.gz     the tree at that decision
+plosolutions/{job_id}/spots/{line}/solutions-200.json.gz    each action's top 200 hands (weight floor 0.01)
+plosolutions/{job_id}/spots/{line}/solutions-1000.json.gz   the same, top 1000
+plosolutions/{job_id}/spots/{line}/players.json.gz          the range report
+plosolutions/{job_id}/solve.json                            the artifact's metadata; uploaded last
+```
+
+`{line}` is the river action line (`X-R10`), `_root` for the empty one.
+Those four requests are exactly the ones the `/plo` page makes, so the API serves a stored solve without an artifact or an engine; `solve.json` goes up last because it is what the API lists a solve from, and a failed upload therefore leaves a solve that is never listed rather than one with holes.
+Nothing else is written: no manifest, no index entry, no kept artifact (there is no river to serve on demand later), and the job's work directory is emptied.
+A tree with more than `plo_spots.MAX_DECISIONS` decisions is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
+The layout is a contract with `backend/Services/PloSolveStore.cs`, pinned by `tests/fixtures/plo_published.json` (real engine output through this code; the backend suite serves from it). Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py`.
 
 Rivers are on demand, from a Storage Queue of their own (`HT_NODEREQ_QUEUE_NAME`), on a thread separate from the solve slots.
 A held artifact is dumped for the one street.

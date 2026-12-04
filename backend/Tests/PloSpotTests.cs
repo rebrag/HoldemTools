@@ -1,14 +1,17 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PokerRangeAPI2.Controllers;
+using PokerRangeAPI2.Data;
 using PokerRangeAPI2.Services;
 using Xunit;
 
 namespace HoldemToolsAPI.Tests;
 
 /// <summary>
-/// api/plo: a directory of local artifacts, listed from their own metadata and
-/// read one decision at a time through `engine spot`.
+/// api/plo's LOCAL path: a directory of artifacts, listed from their own
+/// metadata and read one decision at a time through `engine spot`. (The
+/// deployed path, a finished job's published documents, is PloSolveTests.)
 ///
 /// Two halves. Everything about WHICH file may be read and WHAT may be passed
 /// to the engine is tested with no engine at all, because it is decided before
@@ -71,21 +74,38 @@ public class PloSpotTests : IDisposable
     private static PloController.SpotRequestDto Request(string solve, string riverActions = "") =>
         new() { Solve = solve, RiverActions = riverActions };
 
+    // The controller with nothing published and nobody signed in: only the
+    // directory is behind it, which is what these tests are about.
+    private static PloController Controller(EngineSpotLibrary library) =>
+        new(library,
+            new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options),
+            new PloSolveLibrary(new FakePloSolveStore()));
+
     // ------------------------------------------------------------ the gate
 
     [Fact]
-    public async Task WithoutADirectory_EveryActionIsNotFound()
+    public async Task WithoutADirectory_NothingLocalIsListedOrRead()
     {
         foreach (var root in new[] { null, "", Path.Combine(_dir, "no_such_directory") })
         {
             var library = new EngineSpotLibrary(root, EngineExe());
             Assert.False(library.Enabled);
-            var controller = new PloController(library);
-            Assert.IsType<NotFoundResult>(await controller.Solves(CancellationToken.None));
-            Assert.IsType<NotFoundResult>(
-                await controller.NextActions("tiny_plo_river", null, null, null, null, CancellationToken.None));
-            Assert.IsType<NotFoundResult>(await controller.Solutions(Request("tiny_plo_river"), CancellationToken.None));
-            Assert.IsType<NotFoundResult>(await controller.Players(Request("tiny_plo_river"), CancellationToken.None));
+            var controller = Controller(library);
+            // The list is an answer either way (a deployed instance has no
+            // directory and still lists what its caller has solved)...
+            Assert.Empty(Body(await controller.Solves(CancellationToken.None))["solves"]!.AsArray());
+            // ...and an artifact's name names nothing.
+            foreach (var result in new[]
+            {
+                await controller.NextActions("tiny_plo_river", null, null, null, null, CancellationToken.None),
+                await controller.Solutions(Request("tiny_plo_river"), CancellationToken.None),
+                await controller.Players(Request("tiny_plo_river"), CancellationToken.None),
+            })
+            {
+                Assert.Equal(404, Status(result));
+                Assert.Equal("no such solve", Body(result)["error"]!.GetValue<string>());
+            }
         }
     }
 
@@ -94,7 +114,7 @@ public class PloSpotTests : IDisposable
     [Fact]
     public async Task Solves_ListsThePloArtifactsFromTheirOwnMetadata()
     {
-        var controller = new PloController(new EngineSpotLibrary(_dir, null));
+        var controller = Controller(new EngineSpotLibrary(_dir, null));
         var solves = Body(await controller.Solves(CancellationToken.None))["solves"]!.AsArray();
 
         // The hold'em artifact is another game's, and the half-written file is
@@ -133,7 +153,7 @@ public class PloSpotTests : IDisposable
     {
         var library = new EngineSpotLibrary(_dir, EngineExe());
         Assert.Null(library.Resolve(id));
-        var result = await new PloController(library).Solutions(Request(id), CancellationToken.None);
+        var result = await Controller(library).Solutions(Request(id), CancellationToken.None);
         Assert.Equal(404, Status(result));
     }
 
@@ -147,7 +167,7 @@ public class PloSpotTests : IDisposable
     {
         var library = new EngineSpotLibrary(_dir, null);
         Assert.NotNull(library.Resolve(id));
-        var controller = new PloController(library);
+        var controller = Controller(library);
         Assert.Equal(404, Status(await controller.NextActions(id, "", "", "", "", CancellationToken.None)));
         Assert.Equal(404, Status(await controller.Solutions(Request(id), CancellationToken.None)));
         Assert.Equal(404, Status(await controller.Players(Request(id), CancellationToken.None)));
@@ -179,7 +199,7 @@ public class PloSpotTests : IDisposable
     public async Task ALineOrBoardThatIsNotOne_IsRefusedBeforeAnythingRuns(string line, string board, string names)
     {
         // No engine at all: the refusal cannot have come from one.
-        var controller = new PloController(new EngineSpotLibrary(_dir, null));
+        var controller = Controller(new EngineSpotLibrary(_dir, null));
         var request = Request("tiny_plo_river", line);
         request.Board = board;
         var result = await controller.Solutions(request, CancellationToken.None);
@@ -203,7 +223,7 @@ public class PloSpotTests : IDisposable
     [Fact]
     public async Task WithoutAnEngine_ASpotIsUnavailable_NotAnError()
     {
-        var controller = new PloController(new EngineSpotLibrary(_dir, null));
+        var controller = Controller(new EngineSpotLibrary(_dir, null));
         var result = await controller.Solutions(Request("tiny_plo_river"), CancellationToken.None);
         Assert.Equal(503, Status(result));
         Assert.Contains("solver", Body(result)["error"]!.GetValue<string>());
@@ -220,7 +240,7 @@ public class PloSpotTests : IDisposable
     {
         var exe = EngineExe();
         var library = new EngineSpotLibrary(_dir, exe);
-        var controller = new PloController(library);
+        var controller = Controller(library);
         var probe = await library.SpotAsync(new EngineSpotQuery("tiny_plo_river", "next-actions"), CancellationToken.None);
         if (exe == null || probe.Outcome == EngineSpotOutcome.EngineUnavailable)
         {

@@ -75,6 +75,19 @@ namespace HoldemToolsAPI.Tests
         }
     }
 
+    /// <summary>The blobs of published Pot-Limit Omaha solves, in memory.</summary>
+    public sealed class FakePloSolveStore : IPloSolveStore
+    {
+        public Dictionary<string, byte[]> Blobs { get; } = new();
+        public List<string> Reads { get; } = new();
+
+        public Task<byte[]?> ReadAsync(string path, CancellationToken ct)
+        {
+            Reads.Add(path);
+            return Task.FromResult(Blobs.TryGetValue(path, out var bytes) ? bytes : null);
+        }
+    }
+
     public sealed class FakeNodeRequestStore : INodeRequestStore
     {
         /// <summary>The solver each manifest names, keyed "stacks/node/board"; absent = no manifest.</summary>

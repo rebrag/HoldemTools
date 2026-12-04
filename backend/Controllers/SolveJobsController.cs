@@ -72,7 +72,7 @@ namespace PokerRangeAPI2.Controllers
             var dto = ToDto(job, queuePosition, activeAhead);
             // Only worth a query while someone is waiting on the answer.
             if (!SolveJobStatus.Terminal.Contains(job.Status))
-                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
+                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(dto);
@@ -133,7 +133,7 @@ namespace PokerRangeAPI2.Controllers
                 }
                 var dto = ToDto(job, queuePosition, activeAhead: null);
                 if (!SolveJobStatus.Terminal.Contains(job.Status))
-                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind);
+                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
                 dtos.Add(dto);
             }
 
@@ -227,6 +227,7 @@ namespace PokerRangeAPI2.Controllers
             Solver = job.Solver,
             Kind = job.Kind,
             Label = job.Label,
+            Game = job.Game,
             QueuePosition = queuePosition,
             ActiveAhead = activeAhead,
             Error = job.Error,
@@ -272,6 +273,10 @@ namespace PokerRangeAPI2.Controllers
             // SolveJobKind, and for a standalone job the name its author gave it.
             public string Kind { get; set; } = SolveJobKind.Sim;
             public string? Label { get; set; }
+            // SolveJobGame. It says where a finished job is read: a hold'em
+            // one in the /solutions library at ResultStacks / ResultNodeName /
+            // Board, a Pot-Limit Omaha one on /plo under its own Id.
+            public string Game { get; set; } = SolveJobGame.Nlhe;
             public int? QueuePosition { get; set; }
             public int? ActiveAhead { get; set; }
             // Median claim-to-Done seconds of recent solves of this solver and

@@ -89,6 +89,8 @@ export type UploadGameTreeResult = {
   resultStacks?: string | null;
   resultNodeName?: string | null;
   board?: string | null;
+  /** The game the job was queued as. Absent from an API older than PLO. */
+  game?: string;
 };
 
 /** localStorage key for the dev / admin A/B escape hatch. */
@@ -146,7 +148,8 @@ export async function uploadGameTree(body: UploadGameTreeBody): Promise<UploadGa
     let detail: any = undefined;
     try { detail = isJson ? await res.json() : await res.text(); } catch { /* ignore */ }
     console.error(`[uploadGameTree] HTTP ${res.status} after ${dur}ms`, detail);
-    // A 400 is a plain-text reason; a 429 is { error, code } (a per-user limit).
+    // A 400 is a plain-text reason; a 429 is { error, code } (a per-user limit)
+    // and so is a 403 (a game that is not open to this account yet).
     const said =
       typeof detail === "string" ? detail : typeof detail?.error === "string" ? detail.error : null;
     const code = typeof detail?.code === "string" ? detail.code : null;

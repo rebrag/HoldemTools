@@ -220,7 +220,7 @@
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts a three-card (flop) board only."
+              "reason": "The site\u0027s upload accepts a three-card (flop) board only for No-Limit Hold\u0027em."
             }
           ],
           "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
@@ -240,7 +240,7 @@
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts a three-card (flop) board only."
+              "reason": "The site\u0027s upload accepts a three-card (flop) board only for No-Limit Hold\u0027em."
             }
           ],
           "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
@@ -268,42 +268,18 @@
         {
           "id": "river",
           "label": "River",
-          "enabled": false,
-          "restrictedBy": [
-            "worker",
-            "api"
-          ],
-          "reasons": [
-            {
-              "layer": "worker",
-              "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts a three-card (flop) board only."
-            }
-          ],
-          "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
         }
       ],
       "id": "plo",
       "label": "Pot-Limit Omaha",
-      "enabled": false,
-      "restrictedBy": [
-        "worker",
-        "api"
-      ],
-      "reasons": [
-        {
-          "layer": "worker",
-          "reason": "This queue\u0027s worker builds and publishes No-Limit Hold\u0027em trees only."
-        },
-        {
-          "layer": "api",
-          "reason": "The site\u0027s upload accepts No-Limit Hold\u0027em trees only."
-        }
-      ],
-      "reason": "This queue\u0027s worker builds and publishes No-Limit Hold\u0027em trees only."
+      "enabled": true,
+      "restrictedBy": [],
+      "reasons": [],
+      "reason": null
     }
   ]
 }

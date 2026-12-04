@@ -1,7 +1,8 @@
 // src/pages/treeSolver/SolverPage.tsx
 //
-// /solver: build a postflop tree by hand and queue it on the solver. The
-// result opens in the /solutions viewer, like every other solved board.
+// /solver: build a postflop tree by hand and queue it on the solver. A
+// hold'em result opens in the /solutions viewer, like every other solved
+// board; a Pot-Limit Omaha river opens on /plo, one decision at a time.
 //
 // Three things on this page come from the running system rather than from this
 // file, and that is the point of it:
@@ -16,9 +17,12 @@
 //     and no time-to-finish: accuracy falls fast and then slowly, so either
 //     would be a promise the numbers do not make.
 //
-// The tree itself is edited in the shared TreeBuilding panel, on the same
-// one-view-plus-carry draft the solve modals use (treeParamsView.ts), and is
-// uploaded through the same SolveJobs path as every other solve.
+// A hold'em tree is edited in the shared TreeBuilding panel, on the same
+// one-view-plus-carry draft the solve modals use (treeParamsView.ts). A PLO
+// river has its own form (PloTreeForm) and its own draft, because a four-card
+// range is text and the tree is one street; switching the game switches the
+// form and keeps both drafts. Either way the upload goes through the same
+// SolveJobs path as every other solve.
 //
 // Access: Pro and admin. That is a gate in THIS UI ONLY. A user's tier lives
 // in Firestore and the API has no source for it, so the server-side protection
@@ -38,19 +42,27 @@ import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { useCurrentTier } from "@/context/TierContext";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import {
-  PAGE_BUILDS,
+  PAGE_GAMES,
   forPage,
+  pageBuilds,
   solveSettingsText,
   whyDisabled,
   type CapabilityOption,
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
+import {
+  buildPloUpload,
+  defaultPloDraft,
+  ploDraftBlocker,
+  readPloDraft,
+  type PloDraft,
+} from "@/lib/solver/ploStandalone";
 import { boardToCards } from "@/lib/solver/postflopNode";
 import { pioRangeCodec } from "@/lib/solver/rangeTokens";
 import {
+  gameSolveTimeHint,
   solveProgressText,
   solveProgressTitle,
-  solveTimeHint,
   type SolveJobDto,
 } from "@/lib/solver/solveJobs";
 import { fetchSolverCapabilities, fetchStandaloneJobs } from "@/lib/solver/solverApi";
@@ -64,6 +76,7 @@ import {
   elapsedText,
   ipChoicesFor,
   isOpenJob,
+  isPloJob,
   isViewable,
   jobSolutionUrl,
   jobStageText,
@@ -75,6 +88,7 @@ import {
 import { serializeRange } from "@/lib/solver/treeConfig";
 import { mergeTreeParams, splitTreeParams } from "@/lib/solver/treeParamsView";
 import { UploadGameTreeError, uploadGameTree } from "@/lib/solver/uploadGameTree";
+import PloTreeForm from "./PloTreeForm";
 
 /* How often the page re-asks while it is on screen. Capabilities move when a
    worker starts or stops, so a minute is plenty; the job list is what someone
@@ -83,6 +97,8 @@ const CAPABILITIES_REFRESH_MS = 60_000;
 const JOBS_POLL_MS = 4_000;
 
 const DRAFT_KEY = "ht.solver.draft.v1";
+const PLO_DRAFT_KEY = "ht.solver.plo.draft.v1";
+const GAME_KEY = "ht.solver.game.v1";
 
 interface Draft {
   label: string;
@@ -115,6 +131,34 @@ function loadDraft(): Draft {
     return freshDraft();
   }
 }
+
+function loadPloDraft(): PloDraft {
+  try {
+    const raw = window.localStorage.getItem(PLO_DRAFT_KEY);
+    return raw ? readPloDraft(JSON.parse(raw)) : defaultPloDraft();
+  } catch {
+    return defaultPloDraft();
+  }
+}
+
+/** The game the page was last left on. Only a preference: the capabilities
+ *  decide whether it can be offered (see `game` in the page). */
+function loadGame(): string {
+  try {
+    const saved = window.localStorage.getItem(GAME_KEY);
+    return saved && PAGE_GAMES.includes(saved) ? saved : PAGE_GAMES[0];
+  } catch {
+    return PAGE_GAMES[0];
+  }
+}
+
+const save = (key: string, value: string) => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* private mode or a full quota: it just does not persist */
+  }
+};
 
 const panel =
   "rounded-2xl border border-white/10 bg-slate-900/90 shadow-lg shadow-black/20 backdrop-blur-sm";
@@ -199,6 +243,8 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
   const open = isOpenJob(job);
   const failed = job.status === "Failed";
   const viewable = isViewable(job);
+  const plo = isPloJob(job);
+  const timeHint = open ? gameSolveTimeHint(job.game, job.solver, job.typicalSeconds) : null;
   // A measurement of THIS solve, shown only while solving: past that the
   // number is final and the row is about the publish.
   const progress = job.status === "Solving" ? solveProgressText(job.progress) : null;
@@ -217,13 +263,21 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
       className="flex items-center gap-3 px-3 py-2.5"
     >
       <div className="flex shrink-0 gap-0.5">
+        {/* Five river cards take the room three flop cards do. */}
         {boardToCards(job.board ?? "").map((code) => (
-          <PlayingCard key={code} code={code} width="26px" />
+          <PlayingCard key={code} code={code} width={plo ? "17px" : "26px"} />
         ))}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold text-slate-100" title={job.label ?? undefined}>
-          {job.label || "Custom solve"}
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-sm font-semibold text-slate-100" title={job.label ?? undefined}>
+            {job.label || "Custom solve"}
+          </span>
+          {plo && (
+            <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-bold uppercase tracking-wide text-slate-300">
+              PLO
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] leading-snug tabular-nums">
           <span
@@ -244,9 +298,7 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
               · {elapsed} {job.status === "Queued" ? "waiting" : "elapsed"}
             </span>
           )}
-          {open && (
-            <span className="text-slate-500">· {solveTimeHint(job.solver, job.typicalSeconds)}</span>
-          )}
+          {timeHint && <span className="text-slate-500">· {timeHint}</span>}
           {took != null && <span className="text-slate-500">· took {took} min</span>}
         </div>
         {progress && (
@@ -289,7 +341,7 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4">
     <h1 className="text-xl font-extrabold tracking-tight text-white">Solver</h1>
     <p className="mb-4 text-sm text-emerald-50/80">
-      Build a postflop tree, solve it, and study the result in Solutions.
+      Build a postflop tree, solve it, and study the result.
     </p>
     {children}
   </div>
@@ -312,22 +364,19 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   const [now, setNow] = useState(() => Date.now());
 
   const [draft, setDraft] = useState<Draft>(loadDraft);
-  const [gameId, setGameId] = useState<string>(PAGE_BUILDS.games[0]);
-  const [playersId, setPlayersId] = useState<string>(PAGE_BUILDS.players[0]);
-  const [streetId, setStreetId] = useState<string>(PAGE_BUILDS.startingStreets[0]);
+  const [ploDraft, setPloDraft] = useState<PloDraft>(loadPloDraft);
+  const [gameId, setGameId] = useState<string>(loadGame);
+  const [playersId, setPlayersId] = useState<string | null>(null);
+  const [streetId, setStreetId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /* ---- the draft ---- */
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-    } catch {
-      /* private mode or a full quota: the draft just does not persist */
-    }
-  }, [draft]);
+  /* ---- the drafts: one per game, both kept ---- */
+  useEffect(() => save(DRAFT_KEY, JSON.stringify(draft)), [draft]);
+  useEffect(() => save(PLO_DRAFT_KEY, JSON.stringify(ploDraft)), [ploDraft]);
+  useEffect(() => save(GAME_KEY, gameId), [gameId]);
 
   const setView = (view: TreeBuildingView) => setDraft((d) => ({ ...d, view }));
 
@@ -348,6 +397,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         if (untouched) view[key] = defaultRangeFor(seats[r], r);
       }
       return { ...d, seats, view };
+    });
+
+  /* A PLO range is typed for the spot, not looked up for the position, so
+     moving a seat there moves nothing else. */
+  const setPloSeat = (role: "oop" | "ip", pos: Position) =>
+    setPloDraft((d) => {
+      const seats: StandaloneSeats = { ...d.seats, [role]: pos };
+      return { ...d, seats: seatsValid(seats) ? seats : { oop: seats.oop, ip: ipChoicesFor(seats.oop)[0] } };
     });
 
   /* ---- capabilities: what a solve could be right now ---- */
@@ -411,25 +468,41 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   }, [signedIn, visible, anyOpen, refreshJobs]);
 
   /* ---- the controls the capabilities drive ---- */
-  const games = useMemo(
-    () => (caps?.games ?? []).map((g) => forPage(g, PAGE_BUILDS.games)),
-    [caps]
-  );
-  const rawGame = caps?.games.find((g) => g.id === gameId) ?? caps?.games.find((g) => g.enabled) ?? null;
+  const games = useMemo(() => (caps?.games ?? []).map((g) => forPage(g, PAGE_GAMES)), [caps]);
+  /* The game in play: the one chosen while it can be solved, otherwise the
+     first that can. The choice itself is kept, so a game that is switched off
+     today is the one on screen again the day it comes back. */
+  const game =
+    games.find((g) => g.id === gameId && g.enabled) ?? games.find((g) => g.enabled) ?? null;
+  /* Which form is on screen. With nothing solvable (the solver is down, or
+     the answer has not arrived) it is still the chosen game's, so a draft can
+     be worked on while waiting. */
+  const formGame = game?.id ?? gameId;
+  const isPlo = formGame === "plo";
+  const rawGame = caps?.games.find((g) => g.id === formGame) ?? null;
   const players = useMemo(
-    () => (rawGame?.players ?? []).map((p) => forPage(p, PAGE_BUILDS.players)),
-    [rawGame]
+    () => (rawGame?.players ?? []).map((p) => forPage(p, pageBuilds(formGame).players)),
+    [rawGame, formGame]
   );
   const streets = useMemo(
-    () => (rawGame?.startingStreets ?? []).map((s) => forPage(s, PAGE_BUILDS.startingStreets)),
-    [rawGame]
+    () => (rawGame?.startingStreets ?? []).map((s) => forPage(s, pageBuilds(formGame).startingStreets)),
+    [rawGame, formGame]
   );
-  const game = games.find((g) => g.id === gameId && g.enabled) ?? null;
-  const seatCount = players.find((p) => p.id === playersId && p.enabled) ?? null;
-  const street = streets.find((s) => s.id === streetId && s.enabled) ?? null;
+  /* The same rule one level down: a hold'em tree starts on the flop and a PLO
+     one on the river, so a street chosen for one game is not a choice the
+     other has. */
+  const seatCount =
+    players.find((p) => p.id === playersId && p.enabled) ?? players.find((p) => p.enabled) ?? null;
+  const street =
+    streets.find((s) => s.id === streetId && s.enabled) ?? streets.find((s) => s.enabled) ?? null;
 
   /* ---- the tree ---- */
-  const { view, seats, label } = draft;
+  const { view } = draft;
+  const seats = isPlo ? ploDraft.seats : draft.seats;
+  const label = isPlo ? ploDraft.label : draft.label;
+  const setLabel = (next: string) =>
+    isPlo ? setPloDraft((d) => ({ ...d, label: next })) : setDraft((d) => ({ ...d, label: next }));
+  const moveSeat = isPlo ? setPloSeat : setSeat;
   const flopCards = useMemo(() => parseBoardCards(view.board), [view.board]);
   const issues = useMemo(() => inspectTreeView(view, { requireLeadSizePerStreet: true }), [view]);
   const potChips = Math.round(Number(view.pot) * BASE.carry.chipScale);
@@ -449,6 +522,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     ? "Pick a street the solver can start on."
     : limits?.refusal
     ? limits.refusal
+    : isPlo
+    ? ploDraftBlocker(ploDraft)
     : flopCards.length !== 3 || new Set(flopCards).size !== 3
     ? "Pick the three flop cards."
     : Object.keys(view.oopRange).length === 0 || Object.keys(view.ipRange).length === 0
@@ -471,19 +546,28 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     setError(null);
     setNotice(null);
     try {
-      const { params, boardCards } = mergeTreeParams(BASE.carry, view);
-      const upload = buildStandaloneUpload({ params, flopCards: boardCards, seats, label });
-      const result = await uploadGameTree(upload.body);
+      let body;
+      if (isPlo) {
+        body = buildPloUpload(ploDraft).body;
+      } else {
+        const { params, boardCards } = mergeTreeParams(BASE.carry, view);
+        body = buildStandaloneUpload({ params, flopCards: boardCards, seats, label }).body;
+      }
+      const result = await uploadGameTree(body);
+      // Measured, or for hold'em the measured fallback; for a PLO river with
+      // no history yet there is no figure, and none is made up.
+      const hint = gameSolveTimeHint(isPlo ? "plo" : "nlhe", result.solver, result.typicalSeconds);
+      const took = hint ? ` (${hint})` : "";
       setNotice(
-        `Queued. It will be listed below and in your Solution Library (${solveTimeHint(
-          result.solver,
-          result.typicalSeconds
-        )}).`
+        isPlo
+          ? `Queued. It will be listed below, and opens on the PLO page when it is done${took}.`
+          : `Queued. It will be listed below and in your Solution Library${took}.`
       );
       await refreshJobs();
     } catch (e) {
-      // The API's own words when it gave any: a limit, or what is wrong with
-      // the tree. It validates every upload whatever this page allowed.
+      // The API's own words when it gave any: a limit, a game that is not
+      // open to this account, or what is wrong with the tree. It validates
+      // every upload whatever this page allowed.
       const said = e instanceof UploadGameTreeError ? e.detail : null;
       setError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
       void refreshJobs();
@@ -600,8 +684,10 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 type="text"
                 value={label}
                 maxLength={MAX_LABEL_CHARS}
-                placeholder="e.g. BTN vs BB, single-raised pot"
-                onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
+                placeholder={
+                  isPlo ? "e.g. BTN vs BB, river after two checks" : "e.g. BTN vs BB, single-raised pot"
+                }
+                onChange={(e) => setLabel(e.target.value)}
                 data-testid="solver-name"
                 className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-400/60 focus:outline-none"
               />
@@ -641,7 +727,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 <select
                   aria-label="Out of position"
                   value={seats.oop}
-                  onChange={(e) => setSeat("oop", e.target.value as Position)}
+                  onChange={(e) => moveSeat("oop", e.target.value as Position)}
                   className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
                 >
                   {OOP_CHOICES.map((p) => (
@@ -654,7 +740,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 <select
                   aria-label="In position"
                   value={seats.ip}
-                  onChange={(e) => setSeat("ip", e.target.value as Position)}
+                  onChange={(e) => moveSeat("ip", e.target.value as Position)}
                   className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
                 >
                   {ipChoicesFor(seats.oop).map((p) => (
@@ -668,22 +754,26 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
           </div>
 
           <div className="mt-4 border-t border-white/10 pt-3">
-            <TreeBuilding
-              value={view}
-              onChange={setView}
-              disabled={busy}
-              boardMaxCards={3}
-              boardVariant="slots"
-              boardParse="strict"
-              oopLabel={`${seats.oop} (OOP)`}
-              ipLabel={`${seats.ip} (IP)`}
-              moneyLabel="bb"
-              requireLeadSizePerStreet
-              /* Pio's 16-bit chip limits only bind when the job is routed to
-                 PioSOLVER, which is a rollback setting on the API. */
-              pioChipLimits={caps?.solver === "pio" ? { chipScale: BASE.carry.chipScale } : null}
-              rangeCodec={pioRangeCodec}
-            />
+            {isPlo ? (
+              <PloTreeForm value={ploDraft} onChange={setPloDraft} disabled={busy} />
+            ) : (
+              <TreeBuilding
+                value={view}
+                onChange={setView}
+                disabled={busy}
+                boardMaxCards={3}
+                boardVariant="slots"
+                boardParse="strict"
+                oopLabel={`${seats.oop} (OOP)`}
+                ipLabel={`${seats.ip} (IP)`}
+                moneyLabel="bb"
+                requireLeadSizePerStreet
+                /* Pio's 16-bit chip limits only bind when the job is routed to
+                   PioSOLVER, which is a rollback setting on the API. */
+                pioChipLimits={caps?.solver === "pio" ? { chipScale: BASE.carry.chipScale } : null}
+                rangeCodec={pioRangeCodec}
+              />
+            )}
           </div>
 
           {/* ── solve ─────────────────────────────────────────────── */}
@@ -742,7 +832,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
           {jobs.length === 0 ? (
             <p className="px-3 pb-4 pt-1 text-xs leading-relaxed text-slate-400" data-testid="solver-no-jobs">
               Nothing solved yet. A solve you queue shows up here with how far it has got, and
-              opens in Solutions when it is ready.
+              opens from here when it is ready.
             </p>
           ) : (
             <ul className="divide-y divide-white/10">

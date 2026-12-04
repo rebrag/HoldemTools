@@ -131,6 +131,7 @@ The API decides which solver gets a job, so nothing on the box selects it.
 - `Solve__Solver__HandHistory` (App Service application setting): `pio` or `htsolver`. This is the switch for the solve offered after a recorded hand.
 - `Solve__Solver__Sim`: the same for solves started from a preflop-sim line. Leave it `pio` until that path has been validated; ICM spots always stay on Pio.
 - `Solve__Solver__Standalone`: the same for trees built on the site's `/solver` page. This one defaults to `htsolver`; set it to `pio` to pull those back.
+- `Solve__Plo__Enabled`: `true` lets every account queue a Pot-Limit Omaha river from `/solver`. Unset or `false`, only admins can, which is how it is tried on the live site before it is opened. PLO is htsolver-only, so it is also off for everyone while `Solve__Solver__Standalone` is `pio`.
 
 ### What the `/solver` page knows about this box
 
@@ -139,8 +140,11 @@ At startup the worker runs `engine.exe capabilities` and posts the result, with 
 A healthy start logs one line for it:
 
 ```
-engine capabilities: 0.1.0 build 1848c5ecddd7, games kuhn, leduc, nlhe, nlhe_preflop; this pipeline carries ['nlhe'] at [2] players from the ['flop']
+engine capabilities: 0.1.0 build 1848c5ecddd7, games kuhn, leduc, nlhe, nlhe_preflop, plo; this pipeline carries nlhe at [2] players from the ['flop']; plo at [2] players from the ['river']
 ```
+
+Pot-Limit Omaha needs both halves of that line: `plo` among the engine's games (an engine built before it does not list it, and the page then names the engine as what is in the way) and `plo` in what the pipeline carries (a worker from before it reports hold'em only, and the page names the worker).
+`update.ps1` brings both.
 
 If the page says **"Solver unavailable"**, the API has no report from the last five minutes (`Solve__Capabilities__StaleSeconds`, default 300): the task is stopped, the box cannot reach the API, or the engine binary is older than the `capabilities` command (the log then says so, and the fix is `update.ps1`, or replacing a prebuilt `engine.exe` by hand).
 Solving itself does not depend on the report: a worker pointed at an API from before the report route logs a 404 for it every ten minutes and carries on.
@@ -193,6 +197,7 @@ The worker records the engine build beside every board, so the first river reque
 | A job fails with a memory message | The tree is bigger than `HT_MEMORY_LIMIT_GB` allows. Raise it if the box has the RAM |
 | Boards show "Stopped early" | The log's `not converged:` lines say how far each got. The solve ran out of `HT_SOLVE_TIMEOUT_SECS` before reaching `HT_ACCURACY_POT_PCT`; raise the timeout if the gap is small, and read the bench if it is not |
 | River clicks spin | The log's node-request lines. "resolving" means the artifact was evicted and is being re-solved, which takes one solve |
+| A Pot-Limit Omaha job fails | The job's error is on the `/solver` row. A range the engine cannot parse and a tree over the memory limit both come from `engine dry-run`, in its words; "fewer bet sizes or raises" is the cap on how many decisions one PLO solve may publish; "the engine needs updating" is an `engine.exe` without the `spot` command |
 | `/solver` says "Solver unavailable" | The reason is on the page. The log's `engine capabilities` line at startup and any `[capabilities]` lines after it; see "What the `/solver` page knows about this box" |
 | The task will not stay up | `logs\ht_solve_watcher.log`, then run `.venv-ht\Scripts\python.exe -u ht_solve_watcher.py` from `C:\HoldemTools\watcher` in a console to see the error directly |
 | Disk filling | `HT_ARTIFACT_MAX_GB` is the cap for `artifacts\`; `work\` is per-job scratch and is emptied after each job |

@@ -1,0 +1,269 @@
+// src/lib/solver/ploStandalone.ts
+//
+// A Pot-Limit Omaha river built by hand on /solver: the draft the form edits,
+// what stands between it and a solve, and the upload it becomes. Pure and
+// free of the API client, like standaloneSolve.ts, so the specs load it alone.
+//
+// It is the same kind of upload as a hold'em tree from this page (POST
+// /api/gametrees, `kind: "standalone"`), with three differences the game makes:
+//
+//   - There is no PioSOLVER text. Pio has no Omaha, so the engine tree is the
+//     whole description and `text` is empty.
+//   - The tree is a river: five board cards, and sizing for that street alone.
+//   - A range is text in the engine's PLO syntax (a subset of GTO Wizard's
+//     filter syntax), not a 13x13 grid: there are 270,725 four-card hands.
+//
+// What the result is differs too. A hold'em job becomes a board in the
+// Solution Library; a PLO job is read on /plo, one decision at a time.
+import {
+  DEFAULT_SEATS,
+  STANDALONE_CHIP_SCALE,
+  cleanLabel,
+  seatsValid,
+  type StandaloneSeats,
+} from "./standaloneSolve";
+import type { UploadGameTreeBody } from "./uploadGameTree";
+
+export interface PloSeatSizes {
+  /** Bet sizes, percent of the pot, space or comma separated. */
+  bet: string;
+  /** Raise sizes, the same way. Empty: this seat never raises. */
+  raise: string;
+}
+
+/** The form's state, as typed. Money is in big blinds. */
+export interface PloDraft {
+  label: string;
+  seats: StandaloneSeats;
+  board: string;
+  pot: string;
+  /** One effective stack: the engine's heads-up PLO river takes equal stacks. */
+  stack: string;
+  oopRange: string;
+  ipRange: string;
+  oop: PloSeatSizes;
+  ip: PloSeatSizes;
+  /** How many times a bet may be raised on the street. 0: a bet can only be
+   *  called or folded. Not the engine's `max_raises` - see engineMaxRaises. */
+  maxRaises: number;
+}
+
+export const PLO_BOARD_CARDS = 5;
+/** The most raises the form offers: bet, raise, re-raise, and one more. */
+export const PLO_MAX_RAISES = 3;
+
+/**
+ * The engine's `max_raises` for a number of raises. The engine counts every
+ * aggressive action on the street, the opening bet included
+ * (engine/src/game/betting_tree.cpp), so "a bet and one raise" is 2 there and
+ * its 1 means a bet that cannot be raised. The form says raises, because that
+ * is what someone reads the word as; this is the one place the two meet.
+ */
+export const engineMaxRaises = (raises: number): number =>
+  Math.max(0, Math.min(PLO_MAX_RAISES, Math.round(raises))) + 1;
+/** The API's cap on a range's length (EngineTreeValidator.MaxRangeChars). */
+export const PLO_MAX_RANGE_CHARS = 16 * 1024;
+/** A bet at or past this share of the stack is an all-in instead, where the
+ *  pot allows one. Fixed on this page, as the solve settings are. */
+export const PLO_ALLIN_THRESHOLD = 0.6;
+
+/**
+ * The spot the form opens on: every hand for both seats, a 20bb pot with 80bb
+ * behind, half-pot and pot bets and one pot raise. Everything but the board,
+ * so the first thing on screen is one card pick away from a tree that solves.
+ */
+export const defaultPloDraft = (): PloDraft => ({
+  label: "",
+  seats: DEFAULT_SEATS,
+  board: "",
+  pot: "20",
+  stack: "80",
+  oopRange: "*",
+  ipRange: "*",
+  oop: { bet: "50 100", raise: "100" },
+  ip: { bet: "50 100", raise: "100" },
+  maxRaises: 1,
+});
+
+/** The cards a board string names, in order, repeats and all. */
+export const ploBoardCards = (board: string): string[] =>
+  (board.match(/[2-9TJQKA][hdcs]/gi) ?? []).map((c) => c[0].toUpperCase() + c[1].toLowerCase());
+
+/** The characters the engine's PLO range syntax is written in. The API holds
+ *  an upload to the same set; whether a range PARSES is the engine's to say. */
+const RANGE_ALPHABET = /^[A-Za-z0-9:,.!* ]+$/;
+
+/** Why a range cannot be sent, or null. */
+export function ploRangeProblem(range: string): string | null {
+  const text = range.trim();
+  if (!text) return "needs a range.";
+  if (text.length > PLO_MAX_RANGE_CHARS) return "range is too long.";
+  if (!RANGE_ALPHABET.test(text)) {
+    return "range has a character the PLO range syntax does not use.";
+  }
+  return null;
+}
+
+/**
+ * Sizes as numbers, or null when the box holds something that is not one.
+ * Pot-limit: a bet or a raise is at most the pot, so a size is a percent in
+ * (0, 100] - there is no "a" for all-in here, because the pot decides whether
+ * one is allowed.
+ */
+export function ploSizes(text: string): number[] | null {
+  const out: number[] = [];
+  for (const raw of text.split(/[\s,]+/).filter(Boolean)) {
+    if (!/^\d+(\.\d+)?$/.test(raw)) return null;
+    const v = Number(raw);
+    if (!(v > 0 && v <= 100)) return null;
+    out.push(v);
+  }
+  return out.length <= 8 ? out : null;
+}
+
+const chips = (bb: string): number => Math.round(Number(bb) * STANDALONE_CHIP_SCALE);
+
+/**
+ * The first thing standing between a draft and a solve, in the order someone
+ * would fix them, or null. One line: the page shows it beside the button.
+ */
+export function ploDraftBlocker(draft: PloDraft): string | null {
+  const board = ploBoardCards(draft.board);
+  if (board.length !== PLO_BOARD_CARDS || new Set(board).size !== PLO_BOARD_CARDS) {
+    return "Pick the five board cards.";
+  }
+  for (const [seat, range] of [
+    [draft.seats.oop, draft.oopRange],
+    [draft.seats.ip, draft.ipRange],
+  ] as const) {
+    const problem = ploRangeProblem(range);
+    if (problem) return `${seat} ${problem}`;
+  }
+  const pot = chips(draft.pot);
+  if (!(Number.isFinite(pot) && pot > 0)) return "The pot has to be more than zero.";
+  const stack = chips(draft.stack);
+  if (!(Number.isFinite(stack) && stack > 0)) return "The stacks have to be more than zero.";
+  for (const sizes of [draft.oop, draft.ip]) {
+    if (ploSizes(sizes.bet) === null || ploSizes(sizes.raise) === null) {
+      return "A size is a percent of the pot, from 1 to 100: pot-limit allows no bigger bet.";
+    }
+  }
+  if (ploSizes(draft.oop.bet)!.length === 0 || ploSizes(draft.ip.bet)!.length === 0) {
+    return "Each player needs at least one bet size.";
+  }
+  return null;
+}
+
+/** One seat's river block, in the engine's keys. */
+interface PloSeatSizing {
+  bets: number[];
+  raises: number[];
+}
+
+/** htsolver's tree block for a PLO river: the contract the API whitelists. */
+export interface PloEngineTree {
+  schema: 1;
+  game: "plo";
+  board: string;
+  pot: number;
+  chip_scale: number;
+  players: { seat: string; stack: number; range: string }[];
+  bet_sizing: {
+    river: {
+      oop: PloSeatSizing;
+      ip: PloSeatSizing;
+      allin_threshold: number;
+      max_raises: number;
+    };
+  };
+  preflop_aggressor: "none";
+}
+
+export interface PloUpload {
+  body: UploadGameTreeBody;
+  engineTree: PloEngineTree;
+}
+
+/**
+ * The upload for a draft. Throws a readable Error when the draft is not a spot
+ * (ploDraftBlocker says the same thing first; this is the check that cannot be
+ * skipped). `folder`, `line`, `actingPos` and `alivePositions` are empty for
+ * the reason they are in buildStandaloneUpload: the API derives them.
+ */
+export function buildPloUpload(draft: PloDraft): PloUpload {
+  if (!seatsValid(draft.seats)) {
+    throw new Error(`${draft.seats.oop} does not act before ${draft.seats.ip} after the flop.`);
+  }
+  const blocker = ploDraftBlocker(draft);
+  if (blocker) throw new Error(blocker);
+
+  const stack = chips(draft.stack);
+  const sizing = (s: PloSeatSizes): PloSeatSizing => ({
+    bets: ploSizes(s.bet)!,
+    raises: ploSizes(s.raise)!,
+  });
+  const engineTree: PloEngineTree = {
+    schema: 1,
+    game: "plo",
+    board: ploBoardCards(draft.board).join(" "),
+    pot: chips(draft.pot),
+    chip_scale: STANDALONE_CHIP_SCALE,
+    players: [
+      { seat: draft.seats.oop, stack, range: draft.oopRange.trim() },
+      { seat: draft.seats.ip, stack, range: draft.ipRange.trim() },
+    ],
+    bet_sizing: {
+      river: {
+        oop: sizing(draft.oop),
+        ip: sizing(draft.ip),
+        allin_threshold: PLO_ALLIN_THRESHOLD,
+        max_raises: engineMaxRaises(draft.maxRaises),
+      },
+    },
+    preflop_aggressor: "none",
+  };
+  return {
+    engineTree,
+    body: {
+      kind: "standalone",
+      label: cleanLabel(draft.label),
+      folder: "",
+      line: [],
+      actingPos: "",
+      isICM: false,
+      // PioSOLVER has no Omaha: the engine tree is the whole description.
+      text: "",
+      alivePositions: [],
+      engineTree,
+    },
+  };
+}
+
+/** A saved draft read back: anything missing or malformed takes its default,
+ *  so a draft from an older build of the form is still a draft. */
+export function readPloDraft(raw: unknown): PloDraft {
+  const base = defaultPloDraft();
+  if (raw === null || typeof raw !== "object") return base;
+  const o = raw as Record<string, unknown>;
+  const text = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
+  const sizes = (v: unknown, fallback: PloSeatSizes): PloSeatSizes => {
+    const s = (v ?? {}) as Record<string, unknown>;
+    return { bet: text(s.bet, fallback.bet), raise: text(s.raise, fallback.raise) };
+  };
+  const seats = o.seats as StandaloneSeats | undefined;
+  return {
+    label: text(o.label, base.label),
+    seats: seats && typeof seats === "object" && seatsValid(seats) ? { oop: seats.oop, ip: seats.ip } : base.seats,
+    board: text(o.board, base.board),
+    pot: text(o.pot, base.pot),
+    stack: text(o.stack, base.stack),
+    oopRange: text(o.oopRange, base.oopRange),
+    ipRange: text(o.ipRange, base.ipRange),
+    oop: sizes(o.oop, base.oop),
+    ip: sizes(o.ip, base.ip),
+    maxRaises:
+      typeof o.maxRaises === "number" && Number.isInteger(o.maxRaises) && o.maxRaises >= 0 && o.maxRaises <= PLO_MAX_RAISES
+        ? o.maxRaises
+        : base.maxRaises,
+  };
+}

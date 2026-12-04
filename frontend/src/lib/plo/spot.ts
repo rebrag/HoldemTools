@@ -115,7 +115,15 @@ export interface PlayersResponse {
   game: SpotGame;
 }
 
-/** A row of GET api/plo/solves: one solved spot, from its artifact's metadata. */
+/**
+ * A row of GET api/plo/solves: one solved spot, from its artifact's metadata.
+ *
+ * There are two kinds of row and they differ only at the edges. A solve queued
+ * from /solver is the caller's own: its id is the job's, and it carries the
+ * name they typed and what the solve was aiming for. An artifact in a
+ * developer's local directory has a file size instead, and its id is the file
+ * stem.
+ */
 export interface PloSolve {
   id: string;
   game: string;
@@ -127,7 +135,31 @@ export interface PloSolve {
   decision_node_count: number | null;
   engine_build: string | null;
   solved_at: string;
-  size_bytes: number;
+  /** Local artifacts only. */
+  size_bytes?: number;
+  /** Solves from /solver only: the name its author gave it. */
+  label?: string | null;
+  /** "solver" for a solve queued from /solver; absent for a local artifact. */
+  source?: string;
+  /** The accuracy the solve was aiming for, percent of the pot. */
+  target_exploitable_pct?: number | null;
+  /** False when the solve ran out of time before reaching that target. The
+   *  result is still the solver's best strategy; it is labelled, not hidden. */
+  converged?: boolean | null;
+}
+
+/** What a solve is called in a list: its author's name for it, else its id
+ *  (a file stem says something; a queued solve's id is a GUID and does not). */
+export const solveName = (solve: PloSolve): string =>
+  solve.label?.trim() || (solve.source === "solver" ? "Custom solve" : solve.id);
+
+/** A solve that stopped short of its target, as a sentence; null otherwise. */
+export function stoppedEarlyText(solve: PloSolve): string | null {
+  if (solve.converged !== false) return null;
+  const target = solve.target_exploitable_pct;
+  return target != null
+    ? `Stopped early: the target was ${Number(target.toFixed(3))}% of the pot.`
+    : "Stopped early, before reaching its accuracy target.";
 }
 
 /* ───────────────────────────── the address ─────────────────────────────── */

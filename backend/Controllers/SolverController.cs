@@ -122,8 +122,13 @@ namespace PokerRangeAPI2.Controllers
             var standaloneSolver =
                 SolveJobSolver.Normalize(_config[SolverCapabilities.StandaloneSolverKey]) ?? SolveJobSolver.HtSolver;
 
+            // The one part of the answer that depends on who asks: Pot-Limit
+            // Omaha is open to admins before it is open to everyone.
+            var ploRefusal = PloSolves.Refusal(_config, this.IsAdmin(_config))?.Reason;
+
             Response.Headers.CacheControl = "no-cache";
-            return Ok(SolverCapabilities.Build(rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver));
+            return Ok(SolverCapabilities.Build(
+                rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver, ploRefusal));
         }
 
         private int StaleSeconds() =>

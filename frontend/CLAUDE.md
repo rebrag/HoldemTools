@@ -41,8 +41,11 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
 - `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
   Its game and player controls are rendered from `GET /api/solver/capabilities`
   (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo
-  `CLAUDE.md`. Keep `capabilities.ts` and `standaloneSolve.ts` free of the API client so the
-  pure-logic specs can import them; the fetchers are in `solverApi.ts`.
+  `CLAUDE.md`. Keep `capabilities.ts`, `standaloneSolve.ts` and `ploStandalone.ts` free of the
+  API client so the pure-logic specs can import them; the fetchers are in `solverApi.ts`.
+  It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
+  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, whose result opens on `/plo`
+  (`src/pages/plo/`), not in Solutions.
 
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.

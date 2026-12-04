@@ -7,7 +7,7 @@ import type { SolverKind } from "./uploadGameTree";
 
 import type { SolveJobProgress } from "./solveProgress";
 
-export { formatTypicalSolveTime, solveTimeHint } from "./solveTimeHint";
+export { formatTypicalSolveTime, gameSolveTimeHint, solveTimeHint } from "./solveTimeHint";
 export { solveProgressText, solveProgressTitle, type SolveJobProgress } from "./solveProgress";
 
 export type SolveJobStatus =
@@ -48,6 +48,10 @@ export type SolveJobDto = {
   kind?: "sim" | "handHistory" | "standalone";
   /** The name its author gave a standalone solve. */
   label?: string | null;
+  /** The game the tree is of ("nlhe" | "plo"). It decides where a finished
+   *  job is read: a hold'em board in Solutions, a PLO spot on /plo. Absent
+   *  from an API older than Pot-Limit Omaha, where every job is hold'em. */
+  game?: string;
   /** Median claim-to-Done seconds of recent solves of this solver and kind,
    *  measured by the API from the queue's own history. Null when there is no
    *  history yet or the job is finished; absent from an older API. */

@@ -180,22 +180,40 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set([
 export const isOpenJob = (job: Pick<SolveJobDto, "status">): boolean =>
   OPEN_STATUSES.has(job.status);
 
-/** The board is published flop first: once the job is past extraction its
- *  manifest and library entry exist, minutes before the turns finish. */
-export const isViewable = (job: Pick<SolveJobDto, "status" | "resultStacks" | "resultNodeName" | "board">): boolean =>
-  (job.status === "Uploading" || job.status === "Done") &&
-  !!job.resultStacks &&
-  !!job.resultNodeName &&
-  !!job.board;
+/** A Pot-Limit Omaha job: read on /plo rather than in Solutions. */
+export const isPloJob = (job: Pick<SolveJobDto, "game">): boolean => job.game === "plo";
 
-/** The /solutions deep link for a job's board (same key as solutionOpenUrl). */
+/**
+ * Whether a job has something to open yet.
+ *
+ * A hold'em board is published flop first: once the job is past extraction
+ * its manifest and library entry exist, minutes before the turns finish. A PLO
+ * solve is published as a set of per-decision documents and is served only
+ * once all of them are there, which is Done.
+ */
+export const isViewable = (
+  job: Pick<SolveJobDto, "status" | "resultStacks" | "resultNodeName" | "board" | "game">
+): boolean =>
+  isPloJob(job)
+    ? job.status === "Done"
+    : (job.status === "Uploading" || job.status === "Done") &&
+      !!job.resultStacks &&
+      !!job.resultNodeName &&
+      !!job.board;
+
+/** Where a job's result opens: the /solutions deep link for a hold'em board
+ *  (same key as solutionOpenUrl), or the solved spot on /plo, whose id is the
+ *  job's. */
 export const jobSolutionUrl = (
-  job: Pick<SolveJobDto, "resultStacks" | "resultNodeName" | "board">
+  job: Pick<SolveJobDto, "resultStacks" | "resultNodeName" | "board"> &
+    Partial<Pick<SolveJobDto, "id" | "game">>
 ): string =>
-  `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
+  job.game === "plo" && job.id
+    ? `/plo?solve=${encodeURIComponent(job.id)}`
+    : `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
 
 /** What a job row says about where the job is. */
-export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition">): string {
+export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition" | "game">): string {
   switch (job.status) {
     case "Queued":
       return job.queuePosition && job.queuePosition > 1
@@ -206,7 +224,8 @@ export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition">)
     case "Solving":
       return "Solving";
     case "Extracting":
-      return "Preparing turns";
+      // A river has no turns: the worker is reading every decision out.
+      return isPloJob(job) ? "Reading the decisions" : "Preparing turns";
     case "Uploading":
       return "Publishing";
     case "Done":

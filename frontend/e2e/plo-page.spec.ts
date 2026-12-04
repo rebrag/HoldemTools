@@ -11,6 +11,11 @@ import fixture from "./fixtures/plo-spots.json" with { type: "json" };
  * solved PLO river. So what is asserted below - who is to act, the pot, the
  * frequencies - is asserted about a solve, not about a hand-written mock, and a
  * change to the response shape breaks this spec rather than the page.
+ *
+ * That fixture's solve is a local artifact. A solve queued from /solver is the
+ * same three documents (the worker runs the same `engine spot` and the API
+ * serves its bytes), so only its row in the list differs - a name, no file
+ * size, what it was aiming for - and those rows are the fixture's, edited.
  */
 
 type Spot = { next_actions: unknown; solution: unknown; players: unknown };
@@ -31,8 +36,9 @@ async function open(
   opts: {
     url?: string;
     signedIn?: boolean;
-    /** How GET api/plo/solves answers: the fixture's list, none, or a status. */
-    solves?: "ok" | "empty" | number;
+    /** How GET api/plo/solves answers: the fixture's list, none, a status, or
+     *  rows of the caller's own. */
+    solves?: "ok" | "empty" | number | Record<string, unknown>[];
   } = {}
 ): Promise<PloStub> {
   const { url = "/plo", signedIn = true, solves = "ok" } = opts;
@@ -59,6 +65,7 @@ async function open(
 
     if (pathname.endsWith("/api/plo/solves")) {
       if (typeof solves === "number") return route.fulfill({ status: solves, body: "" });
+      if (Array.isArray(solves)) return route.fulfill({ json: { solves } });
       return route.fulfill({ json: solves === "empty" ? { solves: [] } : fixture.solves });
     }
 
@@ -100,9 +107,10 @@ test.describe("who gets the page", () => {
     await expect(page.getByTestId("plo-error")).toContainText("could not be loaded (500)");
   });
 
-  test("no solved spots: says there are none", async ({ page }) => {
+  test("no solved spots: says there are none, and where one comes from", async ({ page }) => {
     const { calls } = await open(page, { solves: "empty" });
     await expect(page.getByTestId("plo-empty")).toBeVisible();
+    await expect(page.getByTestId("plo-to-solver")).toHaveAttribute("href", "/solver");
     // Nothing to ask a spot of. (The list itself is asked twice in dev, where
     // StrictMode mounts every effect twice.)
     expect(calls.filter((c) => !c.path.endsWith("/api/plo/solves"))).toEqual([]);
@@ -246,6 +254,50 @@ test.describe("a solved river", () => {
     await open(page, { url: "/plo?solve=no_such_solve&river_actions=X" });
     await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${SOLVE}$`));
     await expect(page.getByTestId("plo-active")).toHaveText("OOP");
+  });
+});
+
+test.describe("a solve queued from the Solver", () => {
+  /** The row api/plo/solves returns for a published job: the artifact's own
+   *  metadata under the job's id, with the name its author typed. */
+  const { size_bytes: _localOnly, ...base } = fixture.solves.solves[0] as Record<string, unknown>;
+  void _localOnly;
+  const published = (extra: Record<string, unknown> = {}) => ({
+    ...base,
+    label: "BTN vs BB, river",
+    source: "solver",
+    target_exploitable_pct: 0.2,
+    converged: true,
+    ...extra,
+  });
+
+  test("is headed by the name its author gave it, and reads like any other", async ({ page }) => {
+    await open(page, { solves: [published()] });
+    await expect(page.getByTestId("plo-solve-name")).toHaveText("BTN vs BB, river");
+    await expect(page.getByTestId("plo-stopped-early")).toHaveCount(0);
+    await expect(page.getByTestId("plo-active")).toHaveText("OOP");
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+  });
+
+  test("several are told apart by name, never by a job id", async ({ page }) => {
+    const other = "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f";
+    await open(page, { solves: [published(), published({ id: other, label: null })] });
+    const options = page.getByTestId("plo-solve-picker").locator("option");
+    await expect(options).toHaveText(["AhKd7c4s2d - BTN vs BB, river", "AhKd7c4s2d - Custom solve"]);
+    await page.getByTestId("plo-solve-picker").selectOption(other);
+    await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${other}$`));
+    // No name was given, so no heading is invented for it.
+    await expect(page.getByTestId("plo-solve-name")).toHaveCount(0);
+  });
+
+  test("one that ran out of time is shown, and labelled with what it was aiming for", async ({ page }) => {
+    await open(page, { solves: [published({ converged: false, exploitable_pct_pot: 0.47 })] });
+    await expect(page.getByTestId("plo-stopped-early")).toContainText(
+      "Stopped early: the target was 0.2% of the pot."
+    );
+    await expect(page.getByTestId("plo-accuracy")).toContainText("0.47% of pot");
+    // Still the solver's strategy, still readable.
+    await expect(frequency(page, "X")).toHaveText("100.0%");
   });
 });
 

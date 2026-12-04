@@ -168,17 +168,29 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
 }
 
 /**
- * What THIS BUILD of the page can put into a tree. The API's answer is what
- * the system can solve; the builder below it is one more layer, with a limit
- * of its own: it draws two range cards and a three-card board. If the API one
- * day enables a third seat before this page learns to build one, the option
- * has to stay off here rather than queue a tree the page cannot describe.
+ * What THIS BUILD of the page can put into a tree, per game. The API's answer
+ * is what the system can solve; the builder below it is one more layer, with a
+ * limit of its own: for hold'em it draws two range cards and a three-card
+ * board, for Pot-Limit Omaha two range boxes and a five-card one. If the API
+ * one day enables a third seat or a PLO turn before this page learns to build
+ * one, the option has to stay off here rather than queue a tree the page
+ * cannot describe.
  */
-export const PAGE_BUILDS = {
-  games: ["nlhe"],
-  players: ["2"],
-  startingStreets: ["flop"],
-} as const;
+export const PAGE_BUILDS: Readonly<
+  Record<string, { players: readonly string[]; startingStreets: readonly string[] }>
+> = {
+  nlhe: { players: ["2"], startingStreets: ["flop"] },
+  plo: { players: ["2"], startingStreets: ["river"] },
+};
+
+/** The games this build has a form for. */
+export const PAGE_GAMES: readonly string[] = Object.keys(PAGE_BUILDS);
+
+/** What the page can build of one game; nothing, for a game it has no form for. */
+export const pageBuilds = (gameId: string) =>
+  Object.prototype.hasOwnProperty.call(PAGE_BUILDS, gameId)
+    ? PAGE_BUILDS[gameId]
+    : { players: [] as readonly string[], startingStreets: [] as readonly string[] };
 
 const PAGE_REASON = "This version of the page cannot build it yet.";
 

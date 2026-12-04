@@ -525,6 +525,13 @@ namespace GTOLiteAPI.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("Game")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("nlhe");
+
                     b.Property<int?>("HandHistoryId")
                         .HasColumnType("int");
 

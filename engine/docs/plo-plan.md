@@ -88,8 +88,11 @@ It is still a ceiling, about 2.5 to 3 times the measured peak, and it is unchang
 ### What this pass did not do
 
 - **No comparison against MonkerSolver.** The river is gated on its own exact best response and on chip conservation, which is what "exact" needs; agreement with the external reference on identical spots is still owed (see "Validation").
-- **Nothing can be QUEUED from a browser.** The htsolver worker's `PIPELINE_LIMITS` and the API's `EngineTreeValidator.Limits` still rule PLO out, and `/solver` draws it switched off naming those two layers.
-  A solved river can be READ in one since the pass after this one: `api/plo` passes `engine spot`'s three documents through and `/plo` walks them, local-only behind `Engine:LocalArtifactsDir` (the monorepo `CLAUDE.md`, "`/plo`"). Measured there on the full-range river over HTTP: the tree in about 70 ms, the strategy with its top 200 hands in about 150 ms, the range report in about 650 ms.
+- **Nothing could be QUEUED from a browser** in this pass. Two later ones, both the same day, closed that:
+  first a solved river could be READ in one - `api/plo` passes `engine spot`'s three documents through and `/plo` walks them, from a local directory of artifacts (`Engine:LocalArtifactsDir`). Measured there on the full-range river over HTTP: the tree in about 70 ms, the strategy with its top 200 hands in about 150 ms, the range report in about 650 ms.
+  Then the production path: `/solver` builds a PLO river and queues it as a `SolveJobs` row, the htsolver worker solves it and publishes `engine spot`'s documents for every decision under `plosolutions/{job_id}/`, and the deployed API serves those stored bytes to `/plo` with no artifact and no engine on its side (the monorepo `CLAUDE.md`, "A Pot-Limit Omaha river" and "`/plo`").
+  It rolls out behind `Solve:Plo:Enabled`, admins first.
+  Two things that pass learned about this engine: `bet_sizing.<street>.max_raises` counts the opening bet (1 is a bet nobody can raise, so the page sends raises + 1), and the page's default spot - every hand for both seats, 20bb pot, 80bb behind, 50% and 100% bets, one pot raise - is the 27-node, 10-decision tree measured above at 1.05 GB.
 - **`engine plan` refuses PLO**: it has no rate model for it. `dry-run` gives the memory estimate.
 
 ## Ground rules that apply

@@ -111,6 +111,12 @@ namespace PokerRangeAPI2.Data
                     .HasDefaultValue(SolveJobKind.Sim);
                 entity.Property(e => e.Label).HasMaxLength(80);
 
+                // Default 'nlhe' in the database too: every row from before the
+                // column, and every row an older API build inserts, is one.
+                entity.Property(e => e.Game)
+                    .HasMaxLength(16)
+                    .HasDefaultValue(SolveJobGame.Nlhe);
+
                 entity.HasIndex(e => e.UserId);
 
                 // The stale-claim sweep (Status only).

@@ -53,6 +53,51 @@ const job = (status: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const PLO_JOB_ID = "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f";
+const PLO_NODE = "102000_sa=fedcba9876543210_line=Root_pos=BTN_icm=0";
+const ploJob = (status: string, extra: Record<string, unknown> = {}) =>
+  job(status, {
+    id: PLO_JOB_ID,
+    game: "plo",
+    label: "BTN vs BB, river",
+    board: "AhKd7c4s2d",
+    folder: "80BB_80BTN",
+    resultStacks: "80BB_80BTN",
+    resultNodeName: PLO_NODE,
+    typicalSeconds: null,
+    ...extra,
+  });
+
+const PLO_UPLOAD_OK = {
+  body: {
+    ok: true,
+    path: `gametrees/2026/12/04/dev-user/folder=80BB_80BTN/${PLO_NODE}.json`,
+    jobId: PLO_JOB_ID,
+    deduped: false,
+    solver: "htsolver",
+    typicalSeconds: null,
+    kind: "standalone",
+    game: "plo",
+    label: "BTN vs BB, river",
+    resultStacks: "80BB_80BTN",
+    resultNodeName: PLO_NODE,
+    board: "AhKd7c4s2d",
+  },
+};
+
+/** What the API answers a non-admin while Solve:Plo:Enabled is off (PloSolves.OffReason). */
+const PLO_OFF = "Pot-Limit Omaha solves are not open to every account yet.";
+const ploClosed = () => {
+  const closed = structuredClone(capabilities) as { games: Record<string, unknown>[] } & Record<string, unknown>;
+  Object.assign(closed.games.find((g) => g.id === "plo")!, {
+    enabled: false,
+    restrictedBy: ["api"],
+    reasons: [{ layer: "api", reason: PLO_OFF }],
+    reason: PLO_OFF,
+  });
+  return closed;
+};
+
 const UPLOAD_OK = {
   body: {
     ok: true,
@@ -101,7 +146,7 @@ const tapDisabled = (page: Page, groupId: string, id: string) =>
 const pickFlop = (page: Page, cards = "Ks 7d 2c") => page.getByLabel("Board").fill(cards);
 
 test.describe("controls come from the API's capabilities", () => {
-  test("NLHE heads-up from the flop is on; everything else is drawn, off, with its reason", async ({ page }) => {
+  test("NLHE heads-up from the flop is on; what is ruled out is drawn, off, with its reason", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
 
     await expect(page.getByTestId("solver-status")).toHaveAttribute("data-available", "true");
@@ -113,18 +158,13 @@ test.describe("controls come from the API's capabilities", () => {
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
     await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
 
-    // PLO is listed although this queue cannot carry it yet, and says what is in
-    // the way: the engine solves a PLO river, the worker and the upload do not.
+    // PLO is offered too - every layer carries a heads-up river - but the
+    // page opens on hold'em, and on hold'em's form.
     const plo = option(page, "games", "plo");
     await expect(plo).toHaveText("Pot-Limit Omaha");
-    await expect(plo).toHaveAttribute("data-enabled", "false");
-    await tapDisabled(page, "games", "plo");
-    await expect(page.getByTestId("solver-games-reason")).toHaveText(
-      "Pot-Limit Omaha: This queue's worker builds and publishes No-Limit Hold'em trees only. " +
-        "Still to change: the solver worker and the site."
-    );
-    // Tapping a disabled option explains it; it does not select it.
-    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+    await expect(plo).toHaveAttribute("data-enabled", "true");
+    await expect(plo).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("plo-form")).toHaveCount(0);
 
     // Three seats: the engine can, the worker and the upload cannot.
     await tapDisabled(page, "players", "3");
@@ -136,6 +176,22 @@ test.describe("controls come from the API's capabilities", () => {
 
     await tapDisabled(page, "streets", "turn");
     await expect(page.getByTestId("solver-streets-reason")).toContainText("start on the flop");
+    // Tapping a disabled option explains it; it does not select it.
+    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a game closed to this account is drawn off, with the API's reason", async ({ page }) => {
+    await open(page, { capabilities: ploClosed(), standalone: { jobs: [], limits: LIMITS } });
+
+    const plo = option(page, "games", "plo");
+    await expect(plo).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "games", "plo");
+    await expect(page.getByTestId("solver-games-reason")).toHaveText(`Pot-Limit Omaha: ${PLO_OFF}`);
+    // It explains; it does not select, and hold'em is untouched.
+    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("plo-form")).toHaveCount(0);
+    await pickFlop(page);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });
 
   test("an unknown future value is a disabled labelled option, never a crash", async ({ page }) => {
@@ -366,6 +422,178 @@ test.describe("queueing a solve", () => {
     await expect(rows.nth(0)).toContainText(/\d+:\d\d waiting/);
     await expect(rows.nth(1)).toContainText("Failed");
     await expect(rows.nth(1)).toContainText("tree needs 31.2 GB");
+  });
+});
+
+test.describe("a Pot-Limit Omaha river", () => {
+  test("picking the game swaps in the river form, with the river as its only street", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await option(page, "games", "plo").click();
+
+    await expect(option(page, "games", "plo")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("plo-form")).toBeVisible();
+    // The controls under the game are that game's: one seat count, one street.
+    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(1);
+    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
+    await expect(group(page, "players").locator("[data-option]")).toHaveCount(1);
+    await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
+
+    // Every hand for both seats until someone types otherwise; only the board is missing.
+    await expect(page.getByTestId("plo-range-oop")).toHaveValue("*");
+    await expect(page.getByTestId("plo-range-ip")).toHaveValue("*");
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+
+    // And back: hold'em's form and its own blocker, untouched.
+    await option(page, "games", "nlhe").click();
+    await expect(page.getByTestId("plo-form")).toHaveCount(0);
+    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+  });
+
+  test("the board is picked card by card, and what is wrong with a box is said", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await option(page, "games", "plo").click();
+
+    // Typed, like the flop is.
+    await page.getByLabel("Board").fill("Ah Kd 7c 4s");
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
+    await expect(page.getByTestId("plo-board").getByTitle(/^Remove /)).toHaveCount(4);
+    await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
+    await expect(page.getByTestId("plo-board").getByTitle(/^Remove /)).toHaveCount(5);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    // A range the syntax cannot be: the box is marked and the line says whose.
+    await page.getByTestId("plo-range-ip").fill("[KK-TT]");
+    await expect(page.getByTestId("plo-range-ip")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(
+      "BTN range has a character the PLO range syntax does not use."
+    );
+    await page.getByTestId("plo-range-ip").fill("AA, KK:xxyy");
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+
+    // Pot-limit: nothing over the pot.
+    await page.getByTestId("plo-oop-bet").fill("50 150");
+    await expect(page.getByTestId("plo-oop-bet")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("solver-blocker")).toContainText("pot-limit allows no bigger bet");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+  });
+
+  test("the upload is a PLO river with no Pio text, and the solved job opens on /plo", async ({ page }) => {
+    let jobs: unknown[] = [];
+    const api = await open(page, {
+      capabilities,
+      standalone: () => ({ jobs, limits: LIMITS }),
+      upload: PLO_UPLOAD_OK,
+    });
+    await option(page, "games", "plo").click();
+    await page.getByTestId("solver-name").fill("BTN vs BB, river");
+    await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
+    await page.getByTestId("plo-range-oop").fill("AA:xxyy, KK!AA:0.5");
+    await page.getByTestId("plo-ip-raise").fill("");
+    await page.getByTestId("plo-max-raises").selectOption("2");
+
+    jobs = [ploJob("Extracting")];
+    await page.getByTestId("solver-submit").click();
+    // No PLO solve has been measured yet, so no time is promised.
+    await expect(page.getByTestId("solver-notice")).toHaveText(
+      "Queued. It will be listed below, and opens on the PLO page when it is done."
+    );
+
+    expect(api.gameTrees).toHaveLength(1);
+    const sent = api.gameTrees[0] as Record<string, unknown>;
+    expect(sent.kind).toBe("standalone");
+    expect(sent.label).toBe("BTN vs BB, river");
+    expect(sent.text).toBe("");
+    expect(sent).not.toHaveProperty("solver");
+    expect(sent.engineTree).toEqual({
+      schema: 1,
+      game: "plo",
+      board: "Ah Kd 7c 4s 2d",
+      pot: 2000,
+      chip_scale: 100,
+      players: [
+        { seat: "BB", stack: 8000, range: "AA:xxyy, KK!AA:0.5" },
+        { seat: "BTN", stack: 8000, range: "*" },
+      ],
+      bet_sizing: {
+        river: {
+          oop: { bets: [50, 100], raises: [100] },
+          ip: { bets: [50, 100], raises: [] },
+          allin_threshold: 0.6,
+          // Two raises after a bet, as the engine counts them: the bet is one.
+          max_raises: 3,
+        },
+      },
+      preflop_aggressor: "none",
+    });
+
+    // The row: five cards, the game, and a stage that fits a river. Nothing to
+    // open until every decision is published.
+    const row = page.getByTestId("solver-job");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("BTN vs BB, river");
+    await expect(row).toContainText("PLO");
+    await expect(row).toContainText("Reading the decisions");
+    await expect(row).not.toContainText("usually");
+    await expect(page.getByTestId("solver-job-open")).toHaveCount(0);
+
+    jobs = [ploJob("Done")];
+    const link = page.getByTestId("solver-job-open");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", `/plo?solve=${PLO_JOB_ID}`);
+  });
+
+  test("a refusal at upload (the game is not open to this account) is shown in the API's words", async ({ page }) => {
+    // The capabilities said yes a minute ago; the upload is the check.
+    await open(page, {
+      capabilities,
+      standalone: { jobs: [], limits: LIMITS },
+      upload: { status: 403, body: { error: PLO_OFF, code: "plo_off" } },
+    });
+    await option(page, "games", "plo").click();
+    await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("solver-error")).toHaveText(PLO_OFF);
+    await expect(page.getByTestId("solver-notice")).toHaveCount(0);
+  });
+
+  test("the game and both drafts survive a reload, and a game that goes away falls back", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await pickFlop(page, "Ah Kd 9c");
+    await option(page, "games", "plo").click();
+    await page.getByTestId("solver-name").fill("Bluff-catch river");
+    await page.getByLabel("Board").fill("Qs Jh 8d 5c 3s");
+    await page.getByTestId("plo-range-oop").fill("AA, KK");
+    await page.getByLabel("Out of position").selectOption("SB");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    await page.reload();
+    await expect(option(page, "games", "plo")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("solver-name")).toHaveValue("Bluff-catch river");
+    await expect(page.getByLabel("Board")).toHaveValue("Qs Jh 8d 5c 3s");
+    await expect(page.getByTestId("plo-range-oop")).toHaveValue("AA, KK");
+    await expect(page.getByLabel("Out of position")).toHaveValue("SB");
+
+    // The hold'em draft was never touched by any of that.
+    await option(page, "games", "nlhe").click();
+    await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 9c");
+    await expect(page.getByTestId("solver-name")).toHaveValue("");
+    await expect(page.getByLabel("Out of position")).toHaveValue("BB");
+  });
+
+  test("a remembered game that is switched off opens on one that is not", async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem("ht.solver.game.v1", "plo");
+      } catch {
+        /* not the app's document yet */
+      }
+    });
+    await open(page, { capabilities: ploClosed(), standalone: { jobs: [], limits: LIMITS } });
+    await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("plo-form")).toHaveCount(0);
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
   });
 });
 
