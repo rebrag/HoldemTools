@@ -1,0 +1,9 @@
+{
+  "preflop_actions": "F-F-F-F-R3",
+  "gametype": "PLO4Cash6m500zSimpleAI",
+  "board": "",
+  "depth": 100,
+  "limit": 200,
+  "show_zero_action_combos": false,
+  "weight_from": 0.01
+}

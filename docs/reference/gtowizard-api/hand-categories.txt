@@ -1,0 +1,119 @@
+# GTO Wizard PLO4 preflop hand-category tree, as returned in
+# POST /v4/solutions/plo/players/ -> players_report[].hand_categories
+# (captured 2026-12-03, spot PLO4Cash6m500zSimpleAI / 100bb / F-F-F-F-R3).
+#
+# Format: name | filter_syntax   (indentation = subcategories nesting).
+# The full `name` in the API is the slash-joined path, e.g.
+# "unpaired_double_suited/ace_high/connected_broadway".
+# The last entry was cut off by the capture tool and is filled in from the
+# pattern of its two siblings; it is marked (inferred).
+#
+# Filter-syntax notes (read from the data, not from any GTO Wizard docs):
+#   RONP      four distinct ranks ("no pair"); RR!RROO one pair; RROO two pair
+#   xxyy      double-suited; xx!xxyy single-suited; wxyz rainbow
+#   Axx       ace is in the suited pair; Ayxx ace is off-suit
+#   [KK-TT]   rank range; [99-] 99 and below; [TJQ+] connected run and up
+#   !         excludes;  :  narrows (AND);  ( , )  OR-group
+#   $0g,$1g   rundown with 0 or 1 gaps
+
+unpaired_double_suited  |  RONP:xxyy
+  ace_high  |  RONP:xxyy:A
+    connected_broadway  |  RONP:xxyy:A:([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)
+    connected_non_broadway  |  RONP:xxyy:A:([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])
+    disconnected_two_card_broadway  |  RONP:xxyy:A!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-]):[K-T]
+    ragged-ace  |  RONP:xxyy:A!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])![K-T]
+  connected-0_pair  |  RONP:xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    rundown  |  RONP:xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:($0g,$1g)
+    near_broadway  |  RONP:xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T]!($0g,$1g))
+    three_low_with_broadway  |  RONP:xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T]![A-T][A-T]!($0g,$1g))
+    non_broadway  |  RONP:xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T]!($0g,$1g)
+  disconnected-0_pair  |  RONP:xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    kqj_high_two_card_broadway  |  RONP:xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T])
+    ragged-disconnected  |  RONP:xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T][A-T]
+unpaired_single_suited  |  RONP:xx!xxyy
+  suited_ace  |  RONP:xx!xxyy:Axx
+    connected_broadway  |  RONP:xx!xxyy:Axx:([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)
+    connected_non_broadway  |  RONP:xx!xxyy:Axx:([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])
+    disconnected_two_card_broadway  |  RONP:xx!xxyy:Axx!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-]):[K-T]
+    ragged-ace  |  RONP:xx!xxyy:Axx!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])![K-T]
+  off_suit_ace  |  RONP:xx!xxyy:Ayxx
+    connected_broadway  |  RONP:xx!xxyy:Ayxx:([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)
+    connected_non_broadway  |  RONP:xx!xxyy:Ayxx:([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])
+    disconnected_two_card_broadway  |  RONP:xx!xxyy:Ayxx!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-]):[K-T]
+    ragged-ace  |  RONP:xx!xxyy:Ayxx!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])![K-T]
+  connected-0_pair  |  RONP:xx!xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    rundown  |  RONP:xx!xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:($0g,$1g)
+    near_broadway  |  RONP:xx!xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T]!($0g,$1g))
+    three_low_with_broadway  |  RONP:xx!xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T]![A-T][A-T]!($0g,$1g))
+    non_broadway  |  RONP:xx!xxyy:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T]!($0g,$1g)
+  disconnected-0_pair  |  RONP:xx!xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    kqj_high_two_card_broadway  |  RONP:xx!xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T])
+    ragged-disconnected  |  RONP:xx!xxyy!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T][A-T]
+unpaired_rainbow  |  RONP:wxyz
+  ace_high  |  RONP:wxyz:A
+    connected_broadway  |  RONP:wxyz:A:([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)
+    connected_non_broadway  |  RONP:wxyz:A:([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])
+    disconnected_two_card_broadway  |  RONP:wxyz:A!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-]):[K-T]
+    ragged-ace  |  RONP:wxyz:A!([TJQ+],[TQK+],[TJK+],TJA,TKA,TQA)!([T98-],[J98-],[T97-],[T96-],[J97-],[Q98-])![K-T]
+  connected-0_pair  |  RONP:wxyz:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    rundown  |  RONP:wxyz:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:($0g,$1g)
+    near_broadway  |  RONP:wxyz:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T]!($0g,$1g))
+    three_low_with_broadway  |  RONP:wxyz:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T]![A-T][A-T]!($0g,$1g))
+    non_broadway  |  RONP:wxyz:([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T]!($0g,$1g)
+  disconnected-0_pair  |  RONP:wxyz!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A
+    kqj_high_two_card_broadway  |  RONP:wxyz!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A:([A-T][A-T])
+    ragged-disconnected  |  RONP:wxyz!([AKQ-],[AKJ-],[AQJ-],[AKT-],[AQT-],[AJT-])!A![A-T][A-T]
+one_pair_double_suited  |  RR!RROO:xxyy
+  aces  |  RR!RROO:xxyy:AA
+  broadway_pair  |  RR!RROO:xxyy:[KK-TT]
+    ace_high  |  RR!RROO:xxyy:[KK-TT]:A
+    kkxx_qqxx  |  RR!RROO:xxyy:[KK-TT]:([KK-QQ]!A)
+    jjxx_ttxx  |  RR!RROO:xxyy:[KK-TT]:([JJ-TT]!A)
+  mid_low_pair  |  RR!RROO:xxyy:[99-]
+    ace_high_with_broadway  |  RR!RROO:xxyy:[99-]:A[K-T]
+    ace_high_without_broadway  |  RR!RROO:xxyy:[99-]:A[9-][9-][9-]
+    broadway  |  RR!RROO:xxyy:[99-]:[K-T][K-T]
+    connected  |  RR!RROO:xxyy:[99-]:([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A
+    disconnected  |  RR!RROO:xxyy:[99-]!([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A![K-T][K-T][9-][9-]
+one_pair_single_suited  |  RR!RROO:xx!xxyy
+  aces  |  RR!RROO:xx!xxyy:AA
+  broadway_pair  |  RR!RROO:xx!xxyy:[KK-TT]
+    ace_high_suited_ace-broadway_pair  |  RR!RROO:xx!xxyy:[KK-TT]:Axx
+    ace_high_off_suit_ace-broadway_pair  |  RR!RROO:xx!xxyy:[KK-TT]:Ayxx
+    kkxx_qqxx  |  RR!RROO:xx!xxyy:[KK-TT]:([KK-QQ]!A)
+    jjxx_ttxx  |  RR!RROO:xx!xxyy:[KK-TT]:([JJ-TT]!A)
+  mid_low_pair  |  RR!RROO:xx!xxyy:[99-]
+    suited_ace_with_broadway  |  RR!RROO:xx!xxyy:[99-]:Axx:[K-T]
+    off_suit_ace_with_broadway  |  RR!RROO:xx!xxyy:[99-]:Ayxx:[K-T]
+    ace_high_suited_ace-mid_low_pair  |  RR!RROO:xx!xxyy:[99-]:Axx![K-T]
+    ace_high_off_suit_ace-mid_low_pair  |  RR!RROO:xx!xxyy:[99-]:Ayxx![K-T]
+    broadway  |  RR!RROO:xx!xxyy:[99-]:[K-T][K-T]
+    connected  |  RR!RROO:xx!xxyy:[99-]:([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A
+    disconnected  |  RR!RROO:xx!xxyy:[99-]!([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A![K-T][K-T][9-][9-]
+one_pair_rainbow  |  RR!RROO:wxyz
+  aces  |  RR!RROO:wxyz:AA
+  broadway_pair  |  RR!RROO:wxyz:[KK-TT]
+    ace_high  |  RR!RROO:wxyz:[KK-TT]:A
+    kkxx_qqxx  |  RR!RROO:wxyz:[KK-TT]:([KK-QQ]!A)
+    jjxx_ttxx  |  RR!RROO:wxyz:[KK-TT]:([JJ-TT]!A)
+  mid_low_pair  |  RR!RROO:wxyz:[99-]
+    ace_high_with_broadway  |  RR!RROO:wxyz:[99-]:A[K-T]
+    ace_high_without_broadway  |  RR!RROO:wxyz:[99-]:A[9-][9-][9-]
+    broadway  |  RR!RROO:wxyz:[99-]:[K-T][K-T]
+    connected  |  RR!RROO:wxyz:[99-]:([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A
+    disconnected  |  RR!RROO:wxyz:[99-]!([T998-],[T988-],[T977-],[T997-],[J998-],[J988-],[T996-],[T966-],[J977-],[J997-],[Q998-],[Q988-])!A![K-T][K-T][9-][9-]
+two_pair_double_suited  |  RROO:xxyy
+  aces  |  RROO:xxyy:AA
+  kkxx_ttxx  |  RROO:xxyy:[KK-TT]!AA
+  connected-2_pair  |  RROO:xxyy:([9988-],[9977-],[9966-])
+  disconnected-2_pair  |  RROO:xxyy![AA-TT]!([9988-],[9977-],[9966-])
+two_pair_single_suited  |  RROO:xx!xxyy
+  aces  |  RROO:xx!xxyy:AA
+  kkxx_ttxx  |  RROO:xx!xxyy:[KK-TT]!AA
+  connected-2_pair  |  RROO:xx!xxyy:([9988-],[9977-],[9966-])
+  disconnected-2_pair  |  RROO:xx!xxyy![AA-TT]!([9988-],[9977-],[9966-])
+two_pair_rainbow  |  RROO:wxyz
+  aces  |  RROO:wxyz:AA
+  kkxx_ttxx  |  RROO:wxyz:[KK-TT]!AA
+  connected-2_pair  |  RROO:wxyz:([9988-],[9977-],[9966-])
+  disconnected-2_pair  |  RROO:wxyz![AA-TT]!([9988-],[9977-],[9966-])   (inferred)
