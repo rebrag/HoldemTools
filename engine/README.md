@@ -154,7 +154,7 @@ A bucketed export (a sampled PLO flop) is read per hand through its bucket maps,
 The file is `{"requests": [{"response": ..., "out": "<file name>", ...}]}` with the same keys as the flags (`flop_actions`, `turn_actions`, `river_actions`, `board`, `limit`, `weight_from`, `show_zero_action_combos`), and each document is written to `<dir>/<out>`, byte for byte what the single form prints for the same request (newline included, so CRLF on Windows).
 `out` is a plain file name, so a batch writes nowhere but its own directory.
 The artifact's metadata and node table are read once for the whole batch, and a request that does not resolve stops it with exit 1 naming the request, so a caller publishes all of a tree or none of it.
-Measured on the default PLO turn (2026-12-05): reading back its 6,360 documents went from 231-242 s with one process a document to 82-90 s, eight readers at a time either way (`docs/plo-plan.md`, "Reading a turn back in one process").
+Measured on the default PLO turn solved to the worker's target (2026-12-05, 200 iterations): reading back its 6,360 documents went from 132-134 s with one process a document on the deployed engine to 60 s through `--batch`, eight readers at a time either way (`docs/plo-plan.md`, "Reading a turn back in one process").
 
 ## Config reference
 
