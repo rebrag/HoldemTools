@@ -109,11 +109,13 @@ nlohmann::json abstraction_json(const SampledConfig& sc) {
 // threads, the way the hold'em ones above are expressed:
 //   exact   2026-12-05: the default PLO turn (frontend/e2e/fixtures/
 //           solver-plo-turn-upload.json, every hand for both seats, 1,590
-//           decisions x 194,580 hands), 200 iterations in 537 s;
+//           decisions x 194,580 hands), 200 iterations in 598.5 s on twenty
+//           threads pinned to one socket, as a worker slot runs (723.7 s
+//           before the paired terminals; 424.9 s on all forty);
 //   pinned  2026-12-05: the 100bb SRP flop (configs/plo_flop_srp.json,
 //           proxy ranges ~46%/42%, medium tree, monker_plo), 453,832
 //           deals/s at 524 log entries per deal (ceiling), 97,425 hands.
-constexpr double kPloExactSecondsPerNodeHandSeat = 20.0 * 537.0 / (200.0 * 1590.0 * 194580.0 * 2.0);
+constexpr double kPloExactSecondsPerNodeHandSeat = 20.0 * 598.5 / (200.0 * 1590.0 * 194580.0 * 2.0);
 constexpr double kPloPinnedExternalSecondsPerEntry = 20.0 / (453832.0 * 524.0);
 
 nlohmann::json plo_plan(const SolveConfig& config, const Game& game, const PlanRequest& request,
