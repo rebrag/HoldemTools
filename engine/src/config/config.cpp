@@ -236,17 +236,19 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
   }
 
   if (plo) {
-    // What this build solves is a heads-up turn or river: PloPostflopGame
-    // keeps every four-card hand's own row under every runout, which a turn's
-    // 48 river cards can afford and a flop's 1,176 runouts cannot, and its
-    // showdown pays one pot to one hand. Each refusal below is one of those
-    // limits, and config/capabilities.cpp states the same three
-    // (tests/test_capabilities.cpp holds the two together).
+    // What this build solves is heads-up: a turn or a river exactly on the
+    // vectorized core, which keeps every four-card hand's own row under every
+    // runout (a turn's 48 river cards can afford that and a flop's 1,176
+    // runouts cannot), and a flop on the sampled core over hand classes or
+    // buckets; its showdown pays one pot to one hand. Each refusal below is
+    // one of those limits, and config/capabilities.cpp states the same
+    // (tests/test_capabilities.cpp holds the two together). Which core a
+    // board size needs is checked once algorithm.family is read, below.
     if (!j.contains("board")) fail("plo solves need a board");
     config.board = j.at("board").get<std::string>();
     const auto board_cards = parse_cards(config.board);
-    if (board_cards.size() != 4 && board_cards.size() != 5) {
-      fail("plo solves start on the turn or the river in this build: the board must have 4 or "
+    if (board_cards.size() < 3 || board_cards.size() > 5) {
+      fail("plo solves start on the flop, the turn or the river: the board must have 3, 4 or "
            "5 cards, got " +
            std::to_string(board_cards.size()));
     }
@@ -273,8 +275,15 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     // Sizes are percentages of the pot as in hold'em, and the tree caps each
     // one at the pot: pot-limit is the game's rule, not a sizing key.
-    if (board_cards.size() == 4) {
-      if (!j.at("bet_sizing").contains("turn")) fail("a plo turn solve needs bet_sizing.turn");
+    if (board_cards.size() == 3) {
+      if (!j.at("bet_sizing").contains("flop")) fail("a plo flop solve needs bet_sizing.flop");
+      config.flop_sizing = parse_sizing(j.at("bet_sizing").at("flop"), "bet_sizing.flop");
+    }
+    if (board_cards.size() <= 4) {
+      if (!j.at("bet_sizing").contains("turn")) {
+        fail(std::string("a plo ") + (board_cards.size() == 3 ? "flop" : "turn") +
+             " solve needs bet_sizing.turn");
+      }
       config.turn_sizing = parse_sizing(j.at("bet_sizing").at("turn"), "bet_sizing.turn");
     }
     config.river_sizing = parse_sizing(j.at("bet_sizing").at("river"), "bet_sizing.river");
@@ -434,11 +443,38 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
       fail("algorithm.family must be vectorized | sampled | auto, got '" + family + "'");
     }
   }
-  if (plo && config.sampled.enabled) {
-    // Before the sampled block is read, so this is the message a PLO config
-    // gets whatever else it set there.
-    fail("game \"plo\" runs on the vectorized core only in this build: the sampled core "
-         "has no PLO deal interface yet. Remove algorithm.family (and algorithm.sampled)");
+  if (plo) {
+    // Before the sampled block is read, so these are the messages a PLO
+    // config gets whatever else it set there. The cores split the streets:
+    // the exact core cannot hold a flop and the sampled one is not offered
+    // where the exact one fits.
+    const std::size_t plo_board = parse_cards(config.board).size();
+    if (plo_board == 3 && !config.sampled.enabled) {
+      fail("a plo flop runs on the sampled core: set algorithm.family \"sampled\" (the pinned "
+           "hero with external sampling and hand classes or buckets, e.g. abstraction preset "
+           "\"monker_plo\"). The vectorized core keeps every four-card hand's own row under "
+           "all 1,176 runouts, which is terabytes");
+    }
+    if (plo_board != 3 && config.sampled.enabled) {
+      fail("a plo turn or river runs on the vectorized core, exactly; the sampled core takes a "
+           "plo flop only. Remove algorithm.family (and algorithm.sampled)");
+    }
+    if (config.family_auto) {
+      fail("algorithm.family \"auto\" has no plo rate model; a plo flop is \"sampled\" and a "
+           "turn or river \"vectorized\"");
+    }
+    if (config.sampled.enabled) {
+      // The pinned hero with external sampling is the only walk that pays at
+      // four-card widths: the vectorized hero carries every one of up to
+      // 211,876 hands through every node of every deal. The default for a
+      // PLO flop, then, and the only one accepted.
+      const json* s = nullptr;
+      if (j.contains("algorithm") && j.at("algorithm").contains("sampled")) {
+        s = &j.at("algorithm").at("sampled");
+      }
+      if (s == nullptr || !s->contains("hero")) config.sampled.hero = HeroMode::Pinned;
+      if (s == nullptr || !s->contains("update")) config.sampled.update = UpdateScheme::External;
+    }
   }
   if (j.contains("algorithm") && j.at("algorithm").contains("sampled")) {
     if (!config.sampled.enabled) {
@@ -497,31 +533,60 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
         ab.turn = 30;
         ab.river = 30;
         ab.tiers = 4;
+      } else if (ab.preset == "monker_plo") {
+        ab.method = "levels";
+        ab.flop = 30;
+        ab.turn = 30;
+        ab.river = 30;
+        ab.tiers = 4;
       } else if (!ab.preset.empty()) {
-        fail("algorithm.sampled.abstraction.preset must be \"monker\", got '" + ab.preset + "'");
+        fail("algorithm.sampled.abstraction.preset must be \"monker\" or \"monker_plo\", got '" +
+             ab.preset + "'");
       }
       ab.method = a.value("method", ab.method);
       ab.tiers = a.value("tiers", ab.tiers);
-      ab.flop = a.value("flop", ab.flop);
-      ab.turn = a.value("turn", ab.turn);
-      ab.river = a.value("river", ab.river);
+      // A street is a bucket count, 0 (per hand) or "classes" (the game's own
+      // hand classes on each board, unclustered).
+      const auto street = [&](const char* key, int current) {
+        if (!a.contains(key)) return current;
+        const json& v = a.at(key);
+        if (v.is_string()) {
+          if (v.get<std::string>() != "classes") {
+            fail(std::string("algorithm.sampled.abstraction.") + key +
+                 " must be a bucket count or \"classes\"");
+          }
+          return AbstractionConfig::kClasses;
+        }
+        return v.get<int>();
+      };
+      ab.flop = street("flop", ab.flop);
+      ab.turn = street("turn", ab.turn);
+      ab.river = street("river", ab.river);
       ab.bins = a.value("bins", ab.bins);
       ab.seed = a.value("seed", ab.seed);
       ab.board_isomorphism = a.value("board_isomorphism", ab.board_isomorphism);
-      if (ab.method != "equity" && ab.method != "histogram" && ab.method != "moments") {
-        fail("algorithm.sampled.abstraction.method must be equity | histogram | moments, got '" +
-             ab.method + "'");
+      if (ab.method != "equity" && ab.method != "histogram" && ab.method != "moments" &&
+          ab.method != "levels") {
+        fail("algorithm.sampled.abstraction.method must be equity | histogram | moments | "
+             "levels, got '" + ab.method + "'");
       }
       if (ab.tiers < 1 || ab.tiers > 64) {
         fail("algorithm.sampled.abstraction.tiers must be in [1, 64]");
       }
-      if (ab.tiers > 1 && ab.method != "moments") {
-        fail("algorithm.sampled.abstraction.tiers applies to method \"moments\" only");
+      if (ab.tiers > 1 && ab.method != "moments" && ab.method != "levels") {
+        fail("algorithm.sampled.abstraction.tiers applies to methods \"moments\" and "
+             "\"levels\" only");
       }
       for (int b : {ab.flop, ab.turn, ab.river}) {
+        if (b == AbstractionConfig::kClasses) continue;
         if (b < 0 || b > 65535) {
           fail("algorithm.sampled.abstraction.{flop,turn,river} must be in [0, 65535] "
-               "(0 = per-hand rows on that street)");
+               "(0 = per-hand rows on that street) or \"classes\"");
+        }
+      }
+      for (int b : {ab.flop, ab.turn, ab.river}) {
+        if (b > 0 && ab.method == "levels" && b * ab.tiers > 65535) {
+          fail("algorithm.sampled.abstraction: levels x tiers must fit sixteen bits");
         }
       }
       if (ab.flop == 0 && ab.turn == 0 && ab.river == 0) {
@@ -531,11 +596,25 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
       if (ab.bins < 2 || ab.bins > 256) {
         fail("algorithm.sampled.abstraction.bins must be in [2, 256]");
       }
-      if (config.game != "nlhe") {
+      if (config.game != "nlhe" && config.game != "plo") {
         // Buckets are per public board. A preflop tree has none (its
         // lossless quotient is algorithm.sampled.symmetry) and the toys have
         // nothing to abstract.
-        fail("algorithm.sampled.abstraction applies to postflop \"nlhe\" trees only");
+        fail("algorithm.sampled.abstraction applies to postflop \"nlhe\" and \"plo\" trees "
+             "only");
+      }
+      if (config.game == "plo" && ab.method == "histogram") {
+        // A histogram needs every completion's equity per hand: 990 per hand
+        // on a PLO flop, half a gigabyte of floats, for features the PLO
+        // layout does not use.
+        fail("algorithm.sampled.abstraction.method \"histogram\" is not offered for \"plo\"; use "
+             "\"levels\" (preset \"monker_plo\") or \"moments\"");
+      }
+      if (config.game != "plo" &&
+          (ab.method == "levels" || ab.flop == AbstractionConfig::kClasses ||
+           ab.turn == AbstractionConfig::kClasses || ab.river == AbstractionConfig::kClasses)) {
+        fail("algorithm.sampled.abstraction: method \"levels\" and \"classes\" streets are the "
+             "PLO layout; a hold'em tree uses equity | histogram | moments");
       }
     }
   }
@@ -597,7 +676,12 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
            "this build");
     }
   }
-  if (config.sampled.enabled && config.game == "nlhe" && !config.sampled.range_deal_explicit) {
+  if (plo && config.sampled.enabled && config.sampled.hero != HeroMode::Pinned) {
+    fail("a plo flop runs with algorithm.sampled.hero \"pinned\": the vectorized hero carries "
+         "every one of up to 211,876 four-card hands through every node of every deal");
+  }
+  if (config.sampled.enabled && (config.game == "nlhe" || plo) &&
+      !config.sampled.range_deal_explicit) {
     // Postflop defaults to range-proportional opponent dealing: on a tight
     // range the uniform deal lands every opponent in range about never, and
     // each miss weighs the hero's whole traversal by zero. Unbiased (an
@@ -772,6 +856,17 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     config.max_seconds = budget.value("max_seconds", config.max_seconds);
     config.stop_file = budget.value("stop_file", config.stop_file);
+    if (budget.contains("best_response")) {
+      config.best_response = budget.at("best_response").get<bool>();
+      if (!config.best_response && !config.sampled.enabled) {
+        fail("budget.best_response applies to the sampled core; the vectorized loop's best "
+             "response is its stopping rule");
+      }
+      if (!config.best_response && !config.measure_at_seconds.empty()) {
+        fail("budget.measure_at_seconds asks for best responses that budget.best_response "
+             "false turns off");
+      }
+    }
     if (config.iterations == 0) fail("budget.iterations must be positive");
     if (config.max_seconds < 0) fail("budget.max_seconds cannot be negative");
     if (config.target_exploitable_pct < 0) fail("budget.target_exploitable_pct cannot be negative");

@@ -13,6 +13,12 @@
 //   3. constant  - against the hold'em sweep, per hand.
 //   4. reference - against the O(H^2) walk, on a universe it can finish.
 //
+// `plo_showdown_bench --turn-load [threads]` instead measures what a turn
+// solve's terminals look like: the 48 river tables of one turn board over its
+// whole universe (194,580 hands), called from many threads at once, each
+// thread moving from board to board. One hot board, as above, keeps its table
+// in cache; a solve's 48 do not fit, and that is a different cost.
+//
 // Correctness is gated separately, in tests/test_plo_terminal.cpp.
 
 #include <chrono>
@@ -20,7 +26,10 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <random>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "cards/cards.hpp"
@@ -59,9 +68,66 @@ double time_calls(int reps, const F& f) {
   return seconds_since(t0) / static_cast<double>(reps);
 }
 
+// Showdowns and card-removal passes per second over a turn's 48 river tables,
+// `threads` at once.
+void turn_load(int threads) {
+  const std::vector<Card> turn = parse_cards("Ah Kd 7c 4s");
+  const std::uint64_t turn_mask = cards_mask(turn);
+  std::vector<PloHand> universe;
+  for (const PloHand& h : canonical_plo_hands()) {
+    if ((plo_hand_mask(h) & turn_mask) == 0) universe.push_back(h);
+  }
+  std::vector<std::unique_ptr<PloRiverEvaluator>> evals;
+  for (int c = 0; c < kNumCards; ++c) {
+    if (turn_mask & (1ULL << c)) continue;
+    std::vector<Card> board = turn;
+    board.push_back(static_cast<Card>(c));
+    evals.push_back(std::make_unique<PloRiverEvaluator>(board, universe));
+  }
+  const std::size_t n = universe.size();
+  const std::vector<float> reach = random_reach(n, 7);
+  std::size_t table_bytes = 0;
+  for (const auto& e : evals) table_bytes += e->bytes();
+  std::cout << "turn load: " << evals.size() << " river tables over " << n << " hands ("
+            << (table_bytes >> 20) << " MB of tables), " << threads << " threads\n";
+  // Per mode, what one call costs on one thread's share. `pair` values TWO
+  // terminals, a fold and a showdown against the same reach, so it compares
+  // with showdown + fold_2p.
+  const char* names[] = {"showdown", "compat  ", "fold_2p ", "pair    "};
+  for (int mode = 0; mode < 4; ++mode) {
+    const int calls = mode == 1 || mode == 2 ? 48 : 24;
+    std::vector<std::thread> pool;
+    std::vector<double> sinks(static_cast<std::size_t>(threads), 0.0);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int t = 0; t < threads; ++t) {
+      pool.emplace_back([&, t] {
+        std::vector<float> out(n), out2(n);
+        for (int i = 0; i < calls; ++i) {
+          const auto& e = *evals[static_cast<std::size_t>(t * 7 + i * 5) % evals.size()];
+          if (mode == 0) e.showdown_2p(reach.data(), 300.0, 40.0, out.data());
+          else if (mode == 1) e.compat_reach(reach.data(), out.data());
+          else if (mode == 2) e.fold_2p(reach.data(), -40.0, out.data());
+          else e.fold_and_showdown_2p(reach.data(), -40.0, out2.data(), 300.0, 40.0, out.data());
+          sinks[static_cast<std::size_t>(t)] += out[n / 2] + out2[n / 3];
+        }
+      });
+    }
+    for (auto& th : pool) th.join();
+    const double s = seconds_since(t0);
+    const double total = static_cast<double>(threads) * calls;
+    std::cout << "  " << names[mode] << std::fixed << std::setprecision(2) << "  "
+              << (total / s) << " a second, " << (s * 1e3 * threads / total)
+              << " ms a call on one thread's share\n";
+  }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc >= 2 && std::string(argv[1]) == "--turn-load") {
+    turn_load(argc >= 3 ? std::stoi(argv[2]) : 20);
+    return 0;
+  }
   const std::vector<Card> board = parse_cards("Ah Kd 7c 4s 2d");
   double sink = 0.0;
 

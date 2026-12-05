@@ -74,6 +74,15 @@ std::string starting_street_for(std::size_t cards) {
   return "";
 }
 
+std::vector<std::string> core_starting_streets(const json& game, const std::string& core) {
+  const json& entry = game.at("cores").at(core);
+  const json& list = entry.contains("starting_streets") ? entry.at("starting_streets")
+                                                         : game.at("starting_streets");
+  std::vector<std::string> out;
+  for (const json& v : list) out.push_back(v.get<std::string>());
+  return out;
+}
+
 json capabilities() {
   json doc;
   doc["schema"] = kCapabilitiesSchema;
@@ -108,17 +117,20 @@ json capabilities() {
       {"tree_options", {{"action_set", json::array({"jam_fold"})}}},
   };
 
-  // Pot-Limit Omaha, as far as it goes today: a heads-up turn or river on
-  // the vectorized core, exact (every four-card hand its own row, under every
-  // river card). No flop: that is 1,176 runouts of the same per-hand state.
-  // The tree is the hold'em postflop builder with a pot-limit cap, so it
-  // reads the same sizing keys. The sampled core has no PLO deal interface,
-  // which is an empty seat list rather than a missing core: every game names
-  // both.
+  // Pot-Limit Omaha, heads-up. A turn or a river on the vectorized core,
+  // exact (every four-card hand its own row, under every river card); a flop
+  // on the sampled core only, over hand classes or buckets with the pinned
+  // hero, since 1,176 runouts of the same per-hand state is terabytes on the
+  // exact one. The two cores start on different streets, so the sampled core
+  // names its own `starting_streets` (see capabilities.hpp): a reader that
+  // does not know that key reads the game's list, which stays true of the
+  // core that does not name one - the vectorized core, the one the solve
+  // queue runs. The tree is the hold'em postflop builder with a pot-limit
+  // cap, so it reads the same sizing keys.
   games["plo"] = {
       {"cores",
        {{"vectorized", {{"seats", seat_range(2, 2)}}},
-        {"sampled", {{"seats", json::array()}}}}},
+        {"sampled", {{"seats", seat_range(2, 2)}, {"starting_streets", json::array({"flop"})}}}}},
       {"starting_streets", json::array({"turn", "river"})},
       {"tree_options",
        {{"street", string_array(street_sizing_keys())},

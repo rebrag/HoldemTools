@@ -111,8 +111,13 @@ class Spot:
         return self.river or "the root"
 
 
+#: One document to ask for: (response, where, limit, weight_from).
+SpotAsk = Tuple[str, Spot, Optional[int], Optional[float]]
 #: spot(response, where, limit, weight_from) -> what `engine spot` printed.
 SpotFn = Callable[[str, Spot, Optional[int], Optional[float]], bytes]
+#: batch([ask, ...]) -> what `engine spot` printed for each, in order: one
+#: process for all of them (`engine spot --batch`), the same bytes.
+BatchFn = Callable[[List[SpotAsk]], List[bytes]]
 
 
 class SpotWalkError(Exception):
@@ -229,17 +234,25 @@ def pack(document: bytes) -> bytes:
     return gzip.compress(document, mtime=0)
 
 
-def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
+def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
+         max_decisions: Optional[int] = None, workers: int = 4,
          packed: bool = False) -> Dict[str, Dict[str, bytes]]:
     """Every decision's documents, {key: {document name: bytes}}, breadth
-    first from the root ("" is the root's key). `spot` is called from up to
-    `workers` threads. `max_decisions` is the most decisions to publish and
-    defaults to what the street the tree starts on allows.
-    With `packed` the documents are returned gzipped, ready to upload - a turn
-    tree's are a gigabyte otherwise."""
+    first from the root ("" is the root's key). `max_decisions` is the most
+    decisions to publish and defaults to what the street the tree starts on
+    allows. With `packed` the documents are returned gzipped, ready to upload
+    - a turn tree's are a gigabyte otherwise.
 
-    def documents(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
-        docs = {name: spot(response, where, limit, weight) for name, response, limit, weight in REQUESTS}
+    The documents come from one of two callables, and are the same bytes
+    either way. `spot` asks for one document at a time, from up to `workers`
+    threads: one engine process a document. `batch` asks for a whole
+    breadth-first level at once, split into up to `workers` batches that run
+    side by side: one engine process a batch, which reads the artifact once
+    rather than once a document. Given both, `batch` is used."""
+    if spot is None and batch is None:
+        raise ValueError("walk needs spot or batch")
+
+    def finish(where: Spot, docs: Dict[str, bytes]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
         try:
             tree = json.loads(docs["next-actions"])
         except ValueError as e:
@@ -247,6 +260,35 @@ def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
         if packed:
             docs = {name: pack(document) for name, document in docs.items()}
         return docs, tree
+
+    def one(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+        assert spot is not None
+        return finish(where, {name: spot(response, where, limit, weight)
+                              for name, response, limit, weight in REQUESTS})
+
+    def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
+        assert batch is not None
+        asks: List[SpotAsk] = [(response, where, limit, weight)
+                               for where in spots for _, response, limit, weight in REQUESTS]
+        printed = batch(asks)
+        if len(printed) != len(asks):
+            raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
+        per = len(REQUESTS)
+        return [finish(where, {name: printed[i * per + k] for k, (name, _, _, _) in enumerate(REQUESTS)})
+                for i, where in enumerate(spots)]
+
+    def level_documents(pool: ThreadPoolExecutor, level: List[Spot]):
+        if batch is None:
+            return list(pool.map(one, level))
+        # Contiguous slices, one batch each, as even as they come; results
+        # are put back in the level's order.
+        n = min(max(1, workers), len(level))
+        bounds = [len(level) * i // n for i in range(n + 1)]
+        slices = [level[bounds[i]:bounds[i + 1]] for i in range(n)]
+        out: List[Tuple[Dict[str, bytes], Dict[str, Any]]] = []
+        for part in pool.map(group, slices):
+            out.extend(part)
+        return out
 
     out: Dict[str, Dict[str, bytes]] = {}
     level = [Spot()]
@@ -259,7 +301,7 @@ def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
                     f"the tree has more than {cap} decisions, which is more than this "
                     "worker publishes for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
             nxt: List[Spot] = []
-            for where, (docs, tree) in zip(level, pool.map(documents, level)):
+            for where, (docs, tree) in zip(level, level_documents(pool, level)):
                 if not out:
                     rivers = _river_cards(tree)
                     if cap is None:

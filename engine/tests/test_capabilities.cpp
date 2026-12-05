@@ -86,6 +86,7 @@ json plo_river(int seats, std::size_t cards, const std::string& family) {
       {"pot", 100},
       {"players", players(seats)},
   };
+  if (cards <= 3) config["bet_sizing"]["flop"] = street();
   if (cards <= 4) config["bet_sizing"]["turn"] = street();
   config["bet_sizing"]["river"] = street();
   if (!family.empty()) config["algorithm"]["family"] = family;
@@ -226,6 +227,8 @@ TEST_CASE("capabilities: postflop seat counts and starting streets match the par
   int claimed = 0;
   for (const std::string& family : kFamilies) {
     const std::set<int> seats = seats_of(game, family);
+    // Both hold'em cores start where the game does; neither names its own.
+    CHECK_FALSE(game.at("cores").at(family).contains("starting_streets"));
     for (int n : seats) CHECK((n >= 1 && n <= kMaxSeats));
     for (int n = 1; n <= kMaxSeats + 1; ++n) {
       for (std::size_t cards = 2; cards <= 6; ++cards) {
@@ -246,13 +249,22 @@ TEST_CASE("capabilities: postflop seat counts and starting streets match the par
   CHECK(claimed > 0);
 }
 
-TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core, and the parser agrees") {
+TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core and a heads-up "
+          "flop on the sampled one, and the parser agrees") {
   const json game = capabilities().at("games").at("plo");
-  const std::set<std::string> streets = strings_of(game.at("starting_streets"));
+  // The game's list is the vectorized core's, which names none of its own:
+  // what a reader from before per-core streets pairs with the seats of the
+  // core it runs. The sampled core's own list replaces it.
+  CHECK(strings_of(game.at("starting_streets")) == std::set<std::string>{"turn", "river"});
+  CHECK_FALSE(game.at("cores").at("vectorized").contains("starting_streets"));
+  CHECK(strings_of(game.at("cores").at("sampled").at("starting_streets")) ==
+        std::set<std::string>{"flop"});
 
   int claimed = 0;
   for (const std::string& family : kFamilies) {
     const std::set<int> seats = seats_of(game, family);
+    const std::vector<std::string> own = core_starting_streets(game, family);
+    const std::set<std::string> streets(own.begin(), own.end());
     for (int n = 1; n <= kMaxSeats + 1; ++n) {
       for (std::size_t cards = 2; cards <= 6; ++cards) {
         const bool claims =
@@ -268,10 +280,10 @@ TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core,
       }
     }
   }
-  // Exactly two cells today: two seats, vectorized, four cards or five. When
-  // that grows, this count is what says the document and the parser grew
-  // together.
-  CHECK(claimed == 2);
+  // Exactly three cells today: two seats, vectorized, four cards or five;
+  // and two seats, sampled, three cards. When that grows, this count is what
+  // says the document and the parser grew together.
+  CHECK(claimed == 3);
   // With no algorithm block at all it is the vectorized core.
   CHECK(accepts(plo_river(2, 5, "")));
   CHECK(accepts(plo_river(2, 4, "")));

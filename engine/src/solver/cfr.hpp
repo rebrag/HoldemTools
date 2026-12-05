@@ -325,6 +325,16 @@ class CfrSolver {
   // cold, optional field either way.)
   SamplingConfig sampling_;
   std::atomic<std::uint64_t> sampling_skips_{0};
+
+  // ---- paired terminals -------------------------------------------------
+  // By decision_index: the child positions of a fold and a showdown the game
+  // values in one call (Game::fold_and_showdown_values), or -1 where the node
+  // has no such pair or the game pairs nothing. Empty unless it does.
+  struct TerminalPair {
+    std::int8_t fold = -1;
+    std::int8_t showdown = -1;
+  };
+  std::vector<TerminalPair> term_pair_;
 };
 
 }  // namespace engine

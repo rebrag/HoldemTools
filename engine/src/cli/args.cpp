@@ -36,6 +36,11 @@ const char* usage() {
          "                                  line is dash-joined codes per street: F fold, X check, C call,\n"
          "                                  R<size> bet or raise to that street total (X-R0.5-C); --board\n"
          "                                  names the cards when the line crosses a deal\n"
+         "  engine spot <file.hta> --batch <requests.json> --out-dir <dir> [--compact]\n"
+         "                                  many decisions of one artifact in one process: each request\n"
+         "                                  ({\"requests\": [{\"response\", the lines, \"board\", \"limit\",\n"
+         "                                  \"weight_from\", \"out\"}]}) writes <dir>/<out> with exactly\n"
+         "                                  the bytes the single form prints\n"
          "  engine capabilities             JSON on stdout: what this build can solve - per game, the\n"
          "                                  seat counts each core takes, the streets a tree may start\n"
          "                                  on and the tree options it reads\n"
@@ -123,8 +128,10 @@ CliArgs parse_args(int argc, const char* const* argv) {
       args.time_budget_s = std::strtod(argv[++i], nullptr);
     } else if (flag == "--target-pct" && i + 1 < argc && args.subcommand == "plan") {
       args.target_pct = std::strtod(argv[++i], nullptr);
-    } else if (flag == "--out-dir" && i + 1 < argc && args.subcommand == "dump-streets") {
+    } else if (flag == "--out-dir" && i + 1 < argc && (args.subcommand == "dump-streets" || spot)) {
       args.out_dir = argv[++i];
+    } else if (flag == "--batch" && i + 1 < argc && spot) {
+      args.spot_batch = argv[++i];
     } else if (flag == "--through" && i + 1 < argc && args.subcommand == "dump-streets") {
       args.through = argv[++i];
       if (*args.through != "flop" && *args.through != "turn") {
@@ -143,7 +150,25 @@ CliArgs parse_args(int argc, const char* const* argv) {
       return args;
     }
   }
-  if (spot && !args.spot_response_given) {
+  if (spot && !args.spot_batch.empty()) {
+    // A batch names every request in its file; a flag that shapes ONE
+    // request beside it would silently apply to none.
+    const SpotOptions defaults;
+    if (args.spot_response_given || args.out_path || !args.spot.flop_actions.empty() ||
+        !args.spot.turn_actions.empty() || !args.spot.river_actions.empty() ||
+        !args.spot.board.empty() || args.spot.limit != defaults.limit ||
+        args.spot.weight_from != defaults.weight_from || args.spot.show_zero_action_combos) {
+      args.error = "spot --batch takes its requests from the file: only --out-dir and --compact go beside it";
+      return args;
+    }
+    if (args.out_dir.empty()) {
+      args.error = "spot --batch needs --out-dir";
+      return args;
+    }
+  } else if (spot && !args.out_dir.empty()) {
+    args.error = "spot --out-dir goes with --batch; one request writes to --out";
+    return args;
+  } else if (spot && !args.spot_response_given) {
     args.error = "spot needs --response next-actions, plo, or players";
     return args;
   }

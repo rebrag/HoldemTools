@@ -56,8 +56,13 @@ const char* kIp = "QQ:0.5, 22, 66, J8xx, T9xx, AKT";
 }  // namespace
 
 TEST_CASE("PLO river game refuses what it cannot solve") {
+  // A flop is the sampled core's (tests/test_plo_flop.cpp): the game takes
+  // one, and the parser is what keeps it off the vectorized core. Two cards
+  // are no street at all.
   SolveConfig flop = plo_river_config(kOop, kIp);
   flop.board = "Qs Jh 2h";
+  CHECK(PloPostflopGame{flop}.flop_root());
+  flop.board = "Qs Jh";
   CHECK_THROWS_AS(PloPostflopGame{flop}, std::runtime_error);
 
   SolveConfig three = plo_river_config(kOop, kIp);

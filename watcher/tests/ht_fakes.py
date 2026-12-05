@@ -331,6 +331,8 @@ class FakeEngine:
         self.plo_turn_tree: Optional[Dict[str, List[Dict[str, Any]]]] = None
         self.spot_error: Optional[Exception] = None
         self.spots: List[Dict[str, Any]] = []
+        # The size of every `spot_batch` call, in the order they were made.
+        self.batches: List[int] = []
         self._spot_lock = threading.Lock()
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
@@ -388,6 +390,13 @@ class FakeEngine:
         else:
             doc = {"asked": asked}
         return (json.dumps(doc, separators=(",", ":")) + "\n").encode("utf-8")
+
+    def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
+        """`engine spot --batch`: the same answers `spot` gives, asked all at
+        once, as the engine's batch form is held to."""
+        with self._spot_lock:
+            self.batches.append(len(requests))
+        return [self.spot(artifact, **request) for request in requests]
 
     def solve(self, config_path: str, *, timeout: float, affinity=None, on_line=None) -> ChildResult:
         self.calls.append("solve")

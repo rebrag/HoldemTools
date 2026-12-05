@@ -594,6 +594,9 @@ class EngineCli:
 
     def __init__(self, exe: str) -> None:
         self.exe = exe
+        # Set once an engine from before `spot --batch` has said so; every
+        # later batch then goes one process a document, as before.
+        self._no_spot_batch = False
 
     def dry_run(self, config_path: str) -> Tuple[bool, str]:
         ok, message, _ = self.dry_run_report(config_path)
@@ -671,6 +674,60 @@ class EngineCli:
             raise JobFailed(f"engine spot failed on {where or 'the root'} "
                             f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
         return proc.stdout
+
+    def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
+        """`engine spot --batch`: many decisions of one artifact in ONE
+        process, which opens the artifact once instead of once a document.
+        Each request is `spot`'s keyword arguments plus `response`; each
+        answer is the bytes `spot` returns for the same request (the engine's
+        tests hold the two forms to that). An engine from before the flag
+        rejects it as a usage error (exit 2), and the batch is then asked one
+        document at a time."""
+        import subprocess
+        import tempfile
+
+        if not requests:
+            return []
+        if self._no_spot_batch:
+            return [self.spot(artifact, **request) for request in requests]
+        os.makedirs(work_dir, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix="spots-", dir=work_dir)
+        try:
+            body = []
+            for i, request in enumerate(requests):
+                entry: Dict[str, Any] = {"response": request["response"], "out": f"{i:06d}.json"}
+                for key in ("turn_actions", "board", "river_actions"):
+                    if request.get(key):
+                        entry[key] = request[key]
+                if request.get("limit") is not None:
+                    entry["limit"] = int(request["limit"])
+                if request.get("weight_from") is not None:
+                    entry["weight_from"] = float(request["weight_from"])
+                body.append(entry)
+            asked = os.path.join(tmp, "requests.json")
+            with open(asked, "w", encoding="utf-8") as f:
+                json.dump({"requests": body}, f)
+            out_dir = os.path.join(tmp, "out")
+            argv = [self.exe, "spot", artifact, "--batch", asked, "--out-dir", out_dir, "--compact"]
+            try:
+                proc = subprocess.run(argv, capture_output=True, timeout=300 + 5 * len(requests))
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise JobFailed(f"engine spot did not run: {e}")
+            if proc.returncode == 2:
+                self._no_spot_batch = True
+                return [self.spot(artifact, **request) for request in requests]
+            if proc.returncode != 0:
+                text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
+                       (proc.stdout or b"").decode("utf-8", "replace")
+                raise JobFailed(f"engine spot failed on a batch of {len(requests)} "
+                                f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
+            answers = []
+            for i in range(len(requests)):
+                with open(os.path.join(out_dir, f"{i:06d}.json"), "rb") as f:
+                    answers.append(f.read())
+            return answers
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
         """`engine capabilities` as a dict, or None when this build cannot say
@@ -1073,15 +1130,20 @@ class Worker:
             t0 = time.perf_counter()
             own_board = plo_spots.board_cards(tree.get("board"))
 
-            def read(response: str, where: plo_spots.Spot, limit: Optional[int],
-                     weight: Optional[float]) -> bytes:
-                return self.engine.spot(
-                    artifact, response, turn_actions=where.turn,
-                    board=" ".join(own_board + [where.card]) if where.card else "",
-                    river_actions=where.river, limit=limit, weight_from=weight)
+            def request(response: str, where: plo_spots.Spot, limit: Optional[int],
+                        weight: Optional[float]) -> Dict[str, Any]:
+                return {"response": response, "turn_actions": where.turn,
+                        "board": " ".join(own_board + [where.card]) if where.card else "",
+                        "river_actions": where.river, "limit": limit, "weight_from": weight}
+
+            def read_level(asks: List[plo_spots.SpotAsk]) -> List[bytes]:
+                # One engine process for a slice of a breadth-first level.
+                return self.engine.spot_batch(artifact, [request(*ask) for ask in asks],
+                                              work_dir=run_dir)
 
             try:
-                spots = plo_spots.walk(read, workers=max(1, self.settings.spot_workers), packed=True)
+                spots = plo_spots.walk(batch=read_level, workers=max(1, self.settings.spot_workers),
+                                       packed=True)
             except plo_spots.SpotWalkError as e:
                 raise JobFailed(str(e))
             expected = metadata.get("decision_node_count")
@@ -1092,6 +1154,7 @@ class Worker:
             log(f"  read {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
 
             self.api.report(job_id, status="Uploading")
+            t_upload = time.perf_counter()
             uploads = [(plo_spots.spot_path(job_id, key, name), document)
                        for key, docs in spots.items() for name, document in docs.items()]
 
@@ -1116,8 +1179,11 @@ class Worker:
                 solved_utc=datetime.now(timezone.utc).isoformat())
             if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                 raise JobFailed("could not upload solve.json (the solve would not be listed)")
+            # The time is what HT_UPLOAD_WORKERS is tuned against: each document
+            # is a few kilobytes, so the upload is round trips, not bandwidth.
             log(f"  published {len(uploads)} document(s), {sum(len(d) for _, d in uploads)} bytes gzipped, "
-                f"under {plo_spots.solve_base(job_id)}")
+                f"under {plo_spots.solve_base(job_id)} in {time.perf_counter() - t_upload:.1f}s "
+                f"({self.settings.upload_workers} uploader(s))")
 
     def slot_loop(self, slot: int) -> None:
         log(f"slot {slot} up (threads {self.settings.threads_for_slot(slot) or 'auto'}, "

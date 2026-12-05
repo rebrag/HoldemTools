@@ -1031,7 +1031,7 @@ void NlhePreflopGame::sample_deal(std::uint64_t seed, std::uint64_t iter, Deal& 
     // this iteration. Sentinel rather than a throw - an unlucky deal is not
     // an error.
     out.hand[static_cast<std::size_t>(s)] =
-        idx < 0 ? std::numeric_limits<std::uint16_t>::max() : static_cast<std::uint16_t>(idx);
+        idx < 0 ? kNoDealHand : static_cast<std::uint32_t>(idx);
   }
   for (int b = 0; b < 5; ++b) out.board[static_cast<std::size_t>(b)] = cards[hole + b];
 }

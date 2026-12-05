@@ -134,7 +134,12 @@
   "plo": {
    "cores": {
     "sampled": {
-     "seats": []
+     "seats": [
+      2
+     ],
+     "starting_streets": [
+      "flop"
+     ]
     },
     "vectorized": {
      "seats": [

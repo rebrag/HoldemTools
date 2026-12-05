@@ -135,9 +135,10 @@ TEST_CASE("PLO turn game deals 48 rivers under one shared universe") {
     CHECK(river_game.hands_blocking_card(0, card).empty());
   }
 
-  // A flop is still refused.
+  // A flop deals a turn and a river, and is the sampled core's
+  // (tests/test_plo_flop.cpp); six cards are no street at all.
   SolveConfig flop = plo_turn_config(kOop, kIp, true);
-  flop.board = "Qs Jh 2h";
+  flop.board = "Qs Jh 2h 8d 6c 5s";
   CHECK_THROWS_AS(PloPostflopGame{flop}, std::runtime_error);
 }
 

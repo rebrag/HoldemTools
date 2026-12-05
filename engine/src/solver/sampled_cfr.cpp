@@ -16,7 +16,7 @@ namespace engine {
 
 namespace {
 
-constexpr std::uint16_t kNoHand = std::numeric_limits<std::uint16_t>::max();
+constexpr std::uint32_t kNoHand = kNoDealHand;
 constexpr std::uint32_t kNoJointRow = std::numeric_limits<std::uint32_t>::max();
 // Small fixed bound on actions per node so the pinned-seat hot loop never
 // allocates; every current tree is far below it.
@@ -318,7 +318,7 @@ void SampledCfrSolver::run_iteration(std::uint64_t t, Lane& lane) {
     if (!range_dealt) {
       for (int q = 0; q < seats; ++q) {
         if (q == hero) continue;
-        const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
+        const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
         w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
       }
     }
@@ -342,7 +342,7 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
     deals_.sample_deal(config_.seed, t, lane.deal);
     w = 1.0;
     for (int q = 0; q < seats; ++q) {
-      const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
+      const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
       w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
     }
   }
@@ -383,7 +383,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   const int actor = node.actor;
   const std::uint16_t actions = node.num_children;
   const std::uint32_t d = node.decision_index;
-  const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
+  const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
   if (hq == kNoHand) return 0.0;  // outside the universe: the deal weighs nothing anyway
 
   // The actor's current strategy from its ROW: frozen rows for a frozen
@@ -585,7 +585,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
 
   if (actor != hero) {
     out.assign(my_hands, 0.0f);
-    const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
+    const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
     if (hq == kNoHand) return;
     if (agents_.teammate_of[actor] == hero) {
       // THE HERO'S OWN PARTNER. Its policy conditions on the hero's hand,
@@ -702,7 +702,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
       std::size_t hrow;
       const int amate = agents_.teammate_of[actor];
       if (amate >= 0) {
-        const std::uint16_t hm = lane.deal.hand[static_cast<std::size_t>(amate)];
+        const std::uint32_t hm = lane.deal.hand[static_cast<std::size_t>(amate)];
         if (hm == kNoHand) return;
         const std::uint32_t jc =
             joint_class_[static_cast<std::size_t>(hq) *
@@ -742,7 +742,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
   // terminal values, and therefore deltas are all exactly zero.
   const int mate = agents_.teammate_of[hero];
   if (mate >= 0) {
-    const std::uint16_t hm = lane.deal.hand[static_cast<std::size_t>(mate)];
+    const std::uint32_t hm = lane.deal.hand[static_cast<std::size_t>(mate)];
     if (hm == kNoHand) {
       out.assign(my_hands, 0.0f);
       return;
@@ -1120,7 +1120,7 @@ void SampledCfrSolver::pinned_sigma(NodeId id, int actor, const Deal& deal,
   // everyone else reads the class row.
   const Node& node = game_.tree()[id];
   const std::uint16_t actions = node.num_children;
-  const std::uint16_t hq = deal.hand[static_cast<std::size_t>(actor)];
+  const std::uint32_t hq = deal.hand[static_cast<std::size_t>(actor)];
   const float uniform = 1.0f / static_cast<float>(actions);
   if (frozen_seat_[static_cast<std::size_t>(actor)] &&
       !frozen_rows_[static_cast<std::size_t>(id)].empty()) {
@@ -1221,7 +1221,7 @@ std::vector<double> SampledCfrSolver::sampled_ev(std::uint64_t num_deals,
       // dealt hand. A combo outside a range weighs 0 and the deal is skipped
       // whole, so it never enters the denominator either.
       for (int q = 0; q < seats; ++q) {
-        const std::uint16_t hq = deal.hand[static_cast<std::size_t>(q)];
+        const std::uint32_t hq = deal.hand[static_cast<std::size_t>(q)];
         w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
       }
     }

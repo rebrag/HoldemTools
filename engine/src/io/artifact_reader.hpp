@@ -101,6 +101,7 @@ class ArtifactReader {
   std::vector<std::uint32_t> decision_index_;   // per node id (0xFFFFFFFF = not a decision)
   std::vector<std::vector<float>> root_reach_;  // per seat
   bool nlhe_ = false;
+  bool plo_ = false;
   mutable std::map<std::uint32_t, std::vector<float>> strategy_cache_;
   mutable std::map<std::uint32_t, std::vector<std::vector<float>>> reach_cache_;
 };

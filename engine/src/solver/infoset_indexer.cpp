@@ -41,19 +41,68 @@ struct SplitMix64 {
   double unit() { return static_cast<double>(next() >> 11) * (1.0 / 9007199254740992.0); }
 };
 
-std::uint32_t buckets_for(const AbstractionConfig& ab, Street street) {
+// The street's setting: buckets, 0 (per hand) or AbstractionConfig::kClasses.
+int street_setting(const AbstractionConfig& ab, Street street) {
   switch (street) {
-    case Street::Flop: return static_cast<std::uint32_t>(ab.flop);
-    case Street::Turn: return static_cast<std::uint32_t>(ab.turn);
-    case Street::River: return static_cast<std::uint32_t>(ab.river);
+    case Street::Flop: return ab.flop;
+    case Street::Turn: return ab.turn;
+    case Street::River: return ab.river;
     default: return 0;
   }
 }
 
-// Second-feature tiers on this street: "moments" on flop and turn only.
+// Second-feature tiers on this street: "moments" and "levels" on flop and
+// turn only.
 std::uint32_t tiers_for(const AbstractionConfig& ab, Street street) {
-  if (ab.method != "moments" || street == Street::River) return 1;
+  if ((ab.method != "moments" && ab.method != "levels") || street == Street::River) return 1;
   return static_cast<std::uint32_t>(std::max(1, ab.tiers));
+}
+
+// Monker's PLO strength levels: `levels` equal-width bins of E[HS] - over
+// [lo, hi], the board's own range, on the flop; over [0, 1] on the turn and
+// river - and inside each level `tiers` equal-count cuts of E[HS^2] (ties
+// kept whole), bucket = tiers * level + tier. Invalid hands map to row 0.
+void bucket_levels(const std::vector<double>& mean, const std::vector<double>& second,
+                   const std::vector<std::uint8_t>& valid, bool board_relative,
+                   std::uint32_t levels, std::uint32_t tiers, std::uint16_t* out) {
+  const std::size_t hands = mean.size();
+  double lo = 0.0;
+  double hi = 1.0;
+  if (board_relative) {
+    bool any = false;
+    for (std::size_t h = 0; h < hands; ++h) {
+      if (!valid[h]) continue;
+      if (!any || mean[h] < lo) lo = mean[h];
+      if (!any || mean[h] > hi) hi = mean[h];
+      any = true;
+    }
+  }
+  const double span = hi - lo;
+  std::vector<std::uint32_t> level(hands, 0);
+  std::vector<std::vector<std::uint32_t>> members(levels);
+  for (std::size_t h = 0; h < hands; ++h) {
+    out[h] = 0;
+    if (!valid[h]) continue;
+    double x = span > 0.0 ? (mean[h] - lo) / span : 0.0;
+    std::int64_t l = static_cast<std::int64_t>(std::floor(static_cast<double>(levels) * x));
+    if (l < 0) l = 0;
+    if (l >= static_cast<std::int64_t>(levels)) l = static_cast<std::int64_t>(levels) - 1;
+    level[h] = static_cast<std::uint32_t>(l);
+    members[level[h]].push_back(static_cast<std::uint32_t>(h));
+  }
+  for (std::uint32_t l = 0; l < levels; ++l) {
+    std::vector<std::uint32_t>& m = members[l];
+    if (m.empty()) continue;
+    std::stable_sort(m.begin(), m.end(),
+                     [&](std::uint32_t a, std::uint32_t b) { return second[a] < second[b]; });
+    const std::size_t n = m.size();
+    std::size_t group_start = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (i > 0 && second[m[i]] != second[m[i - 1]]) group_start = i;
+      const std::size_t tier = std::min<std::size_t>(group_start * tiers / n, tiers - 1);
+      out[m[i]] = static_cast<std::uint16_t>(l * tiers + tier);
+    }
+  }
 }
 
 // The board's pointwise stabilizer applied to every hand: rep[h] is the
@@ -395,11 +444,11 @@ InfosetIndexer InfosetIndexer::plan(const Game& game, const DealGame& deals,
   std::unordered_map<std::uint64_t, std::uint32_t> canonical_map;
   std::map<std::pair<std::uint64_t, int>, std::uint32_t> composed_map;
   const auto canonical_map_index = [&](std::uint64_t key, Street street, std::uint32_t buckets,
-                                       std::uint32_t tiers) {
+                                       std::uint32_t tiers, bool classes) {
     auto it = canonical_map.find(key);
     if (it != canonical_map.end()) return it->second;
     const std::uint32_t index = ix.num_maps++;
-    ix.board_maps.push_back(BoardMap{key, street, buckets, tiers, index});
+    ix.board_maps.push_back(BoardMap{key, street, buckets, tiers, index, classes});
     canonical_map.emplace(key, index);
     return index;
   };
@@ -422,6 +471,7 @@ InfosetIndexer InfosetIndexer::plan(const Game& game, const DealGame& deals,
   std::vector<std::uint32_t> group_cells;
   std::vector<std::uint16_t> line;
   std::vector<std::uint8_t> runout;
+  std::unordered_map<std::uint64_t, std::uint32_t> class_count;
 
   const auto walk = [&](auto& self, NodeId id) -> void {
     const Node& node = tree[id];
@@ -440,11 +490,33 @@ InfosetIndexer InfosetIndexer::plan(const Game& game, const DealGame& deals,
     }
     const std::uint32_t d = node.decision_index;
     const std::uint32_t hands = static_cast<std::uint32_t>(game.num_hands(node.actor));
-    const std::uint32_t tiers = tiers_for(ab, node.street);
+    const int setting = street_setting(ab, node.street);
+    const bool classes = setting == AbstractionConfig::kClasses;
+    std::uint32_t tiers = classes ? 1 : tiers_for(ab, node.street);
     // Strength buckets, capped so buckets x tiers never exceeds the hands.
-    std::uint32_t buckets = std::min(buckets_for(ab, node.street), hands);
+    std::uint32_t buckets = classes ? 0 : std::min(static_cast<std::uint32_t>(setting), hands);
     if (buckets > 0 && tiers > 1) buckets = std::max<std::uint32_t>(1, std::min(buckets, hands / tiers));
+    if (classes) {
+      // One row per class of the board's hands: a count the game knows per
+      // board, cached because every line on a board asks for the same one.
+      const std::uint64_t board = deals.abstraction_key(id);
+      auto it = class_count.find(board);
+      if (it == class_count.end()) {
+        it = class_count.emplace(board, deals.abstraction_class_count(board)).first;
+      }
+      buckets = it->second;
+      if (buckets == 0 || buckets > 65536) {
+        throw std::runtime_error("hand abstraction: a board's class count must be in [1, 65536]");
+      }
+    }
     const std::uint32_t rows = buckets * tiers;
+    if (buckets == 0 && hands > 65536) {
+      // The per-hand map is the identity in sixteen bits.
+      throw std::runtime_error(
+          "hand abstraction: per-hand rows on a street need at most 65,536 hands (this "
+          "universe has " + std::to_string(hands) + "); set that street to buckets or "
+          "\"classes\"");
+    }
     if (buckets == 0) {
       // Per-hand rows on this street: a group of its own, the identity map.
       const std::uint32_t g = ix.num_groups++;
@@ -491,7 +563,8 @@ InfosetIndexer InfosetIndexer::plan(const Game& game, const DealGame& deals,
       // equities do not depend on the order), keyed by the canonical
       // runout's set; the relabeling is the one that identifies the two
       // ordered public states, so a member's rows read consistently.
-      const std::uint32_t cmap = canonical_map_index(canonical_mask, node.street, buckets, tiers);
+      const std::uint32_t cmap =
+          canonical_map_index(canonical_mask, node.street, buckets, tiers, classes);
       if (info.symmetry < 0) {
         ix.map_of[d] = cmap;
       } else {
@@ -551,7 +624,22 @@ void InfosetIndexer::fit(const DealGame& deals, const SampledConfig& config, Thr
     // on different sides of a quantile boundary through rounding.
     std::vector<std::uint32_t> rep;
     canonical_hands(deals, bm.key, H, rep);
-    if (bm.street == Street::River) {
+    if (bm.classes) {
+      // The game's classes, unclustered: the map IS the class id.
+      std::vector<std::uint16_t> class_of;
+      deals.abstraction_classes(bm.key, class_of, valid);
+      for (std::size_t h = 0; h < H; ++h) out[h] = valid[h] ? class_of[h] : 0;
+    } else if (ab.method == "levels") {
+      std::vector<double> mean;
+      std::vector<double> second;
+      deals.abstraction_moments(bm.key, mean, second, valid);
+      for (std::size_t h = 0; h < H; ++h) {
+        valid[h] = valid[rep[h]];
+        mean[h] = mean[rep[h]];
+        second[h] = second[rep[h]];
+      }
+      bucket_levels(mean, second, valid, bm.street == Street::Flop, bm.buckets, bm.tiers, out);
+    } else if (bm.street == Street::River) {
       std::vector<std::uint32_t> strength;
       deals.abstraction_strengths(bm.key, strength);
       std::vector<double> score(H, 0.0);
@@ -561,25 +649,34 @@ void InfosetIndexer::fit(const DealGame& deals, const SampledConfig& config, Thr
       }
       bucket_by_score(score, valid, bm.buckets, out);
     } else {
+      // Equities per completion only for the histogram; the other methods
+      // read two moments, which a game may compute without materializing
+      // every completion (DealGame::abstraction_moments).
       std::vector<float> equity;
       int per_hand = 0;
-      deals.abstraction_equities(bm.key, equity, per_hand, valid);
-      for (std::size_t h = 0; h < H; ++h) valid[h] = valid[rep[h]];
-      std::vector<double> mean(H, 0.0);
-      std::vector<double> second(H, 0.0);
-      for (std::size_t h = 0; h < H; ++h) {
-        if (!valid[h] || rep[h] != h) continue;
-        double sum = 0.0;
-        double sum2 = 0.0;
-        const float* row = equity.data() + h * static_cast<std::size_t>(per_hand);
-        for (int j = 0; j < per_hand; ++j) {
-          const double e = static_cast<double>(row[j]);
-          sum += e;
-          sum2 += e * e;
+      std::vector<double> mean;
+      std::vector<double> second;
+      if (ab.method == "histogram") {
+        deals.abstraction_equities(bm.key, equity, per_hand, valid);
+        mean.assign(H, 0.0);
+        second.assign(H, 0.0);
+        for (std::size_t h = 0; h < H; ++h) {
+          if (!valid[rep[h]] || rep[h] != h) continue;
+          double sum = 0.0;
+          double sum2 = 0.0;
+          const float* row = equity.data() + h * static_cast<std::size_t>(per_hand);
+          for (int j = 0; j < per_hand; ++j) {
+            const double e = static_cast<double>(row[j]);
+            sum += e;
+            sum2 += e * e;
+          }
+          mean[h] = sum / static_cast<double>(per_hand);
+          second[h] = sum2 / static_cast<double>(per_hand);
         }
-        mean[h] = sum / static_cast<double>(per_hand);
-        second[h] = sum2 / static_cast<double>(per_hand);
+      } else {
+        deals.abstraction_moments(bm.key, mean, second, valid);
       }
+      for (std::size_t h = 0; h < H; ++h) valid[h] = valid[rep[h]];
       for (std::size_t h = 0; h < H; ++h) {
         if (rep[h] == h) continue;
         mean[h] = mean[rep[h]];

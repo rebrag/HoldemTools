@@ -150,11 +150,12 @@ std::size_t pinned_log_entries_per_lane(const Game& game, const SampledConfig& s
 
 MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
                                Precision precision, const SampledConfig* sampled,
-                               bool export_bucketed) {
+                               bool export_bucketed, bool best_response) {
   MemoryEstimate est;
   est.regret_strategy_bytes = CfrSolver::state_bytes(game, precision);
   est.tree_bytes = game.tree().size() * sizeof(Node);
   est.showdown_bytes = game.auxiliary_bytes();
+  if (best_response) est.showdown_bytes += game.deferred_exact_bytes();
   est.export_bytes = export_pass_bytes(game);
 
   est.recalc_bytes = CfrSolver::recalc_state_bytes(game, recalc);
@@ -250,8 +251,11 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
   // once. There is no value slot - actor decision nodes accumulate into the
   // caller's `out` buffer. The compat slot is counted whether or not QRE is
   // on, because the arena is sized by kSlotsPerLevel, not by a runtime flag.
+  // A game that pairs a fold with its showdown (Game::pairs_terminals) adds
+  // one more: the second child's values.
+  const std::size_t pair_slots = game.pairs_terminals() && game.num_seats() == 2 ? 1 : 0;
   const std::size_t per_level =
-      max_hands * max_actions + (3 + game.num_seats()) * max_hands;
+      max_hands * max_actions + (3 + pair_slots + game.num_seats()) * max_hands;
   const std::size_t arena =
       static_cast<std::size_t>(max_depth + 2) * per_level * sizeof(float);
   const int resolved_threads = resolve_thread_count(threads);
@@ -275,6 +279,16 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
       std::min(static_cast<std::size_t>(max_live_arenas(resolved_threads, plan.max_levels())),
                forked_children + 1);
   est.workspace_bytes = arena * live_arenas;
+  if (sampled != nullptr && sampled->enabled && sampled->hero == HeroMode::Pinned) {
+    // The pinned hero walks one hand per seat and checks out no arena; the
+    // only vectorized walk in the solve is the best response, whose buffers
+    // are one path of per-level vectors per worker (and the caller's). The
+    // pool-nesting ceiling above is the vectorized core's and, at PLO's
+    // 125,000-hand universe, sixty gigabytes of arenas no pinned solve ever
+    // touches.
+    est.workspace_bytes =
+        best_response ? arena * static_cast<std::size_t>(resolved_threads + 1) : 0;
+  }
   return est;
 }
 

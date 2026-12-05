@@ -105,16 +105,146 @@ nlohmann::json abstraction_json(const SampledConfig& sc) {
   return j;
 }
 
+// PLO's own constants, measured on M13001 (2x Xeon E5-2630 v4, AVX2), 20
+// threads, the way the hold'em ones above are expressed:
+//   exact   2026-12-05: the default PLO turn (frontend/e2e/fixtures/
+//           solver-plo-turn-upload.json, every hand for both seats, 1,590
+//           decisions x 194,580 hands), 200 iterations in 537 s;
+//   pinned  2026-12-05: the 100bb SRP flop (configs/plo_flop_srp.json,
+//           proxy ranges ~46%/42%, medium tree, monker_plo), 453,832
+//           deals/s at 524 log entries per deal (ceiling), 97,425 hands.
+constexpr double kPloExactSecondsPerNodeHandSeat = 20.0 * 537.0 / (200.0 * 1590.0 * 194580.0 * 2.0);
+constexpr double kPloPinnedExternalSecondsPerEntry = 20.0 / (453832.0 * 524.0);
+
+nlohmann::json plo_plan(const SolveConfig& config, const Game& game, const PlanRequest& request,
+                        double setup_seconds) {
+  // PLO has one core per street: a turn or a river is exact on the
+  // vectorized core, and a flop runs on the sampled core with the pinned
+  // hero and external sampling over classes or buckets (config.cpp refuses
+  // every other pairing). So there is nothing to choose between, only a
+  // memory and a rate to predict, and the recommendation is the one core.
+  const PublicTree& tree = game.tree();
+  const int threads = resolve_thread_count(request.threads != 0 ? request.threads : config.threads);
+  const double td = static_cast<double>(threads);
+  const double memory_limit_gb =
+      request.memory_limit_gb > 0.0 ? request.memory_limit_gb : config.memory_limit_gb;
+  const std::size_t memory_limit = static_cast<std::size_t>(memory_limit_gb * 1024.0 * 1024.0 * 1024.0);
+  const std::size_t hands = static_cast<std::size_t>(game.num_hands(0));
+  const bool flop = config.sampled.enabled;
+
+  nlohmann::json out;
+  out["game"] = config.game;
+  out["seats"] = game.num_seats();
+  out["nodes"] = tree.size();
+  out["decision_nodes"] = tree.num_decision_nodes;
+  out["terminal_nodes"] = tree.num_terminal_nodes;
+  out["universe_hands"] = hands;
+  out["runouts"] = showdown_runouts(tree, tree.root());
+  out["threads"] = threads;
+  out["setup_seconds"] = setup_seconds;
+  out["memory_limit_gb"] = memory_limit_gb;
+  out["time_budget_seconds"] = request.time_budget_s;
+  out["target_exploitable_pct"] = request.target_pct;
+  out["rate_model"] =
+      "PLO: measured 2026-12-05 on M13001 (20 threads, AVX2, 2x E5-2630 v4); factor-of-two estimates";
+
+  nlohmann::json cores = nlohmann::json::object();
+  nlohmann::json rec;
+  if (!flop) {
+    nlohmann::json c;
+    c["supported"] = true;
+    const MemoryEstimate est = estimate_memory(game, threads, config.recalc.enabled,
+                                               config.update.precision, nullptr, false);
+    c["memory_bytes"] = est.total();
+    c["fits_memory"] = est.total() <= memory_limit;
+    const double per_iter = static_cast<double>(tree.num_decision_nodes) * static_cast<double>(hands) *
+                            2.0 * kPloExactSecondsPerNodeHandSeat / td;
+    const double rate = per_iter > 0.0 ? 1.0 / per_iter : 0.0;
+    c["predicted_iterations_per_second"] = rate;
+    c["exact_best_response"] = true;
+    c["hand_abstraction"] = false;
+    cores["vectorized"] = c;
+    rec["family"] = "vectorized";
+    rec["reason"] = "a PLO turn or river is exact on the vectorized core";
+    rec["predicted_iterations_per_second"] = rate;
+    rec["iterations"] = request.time_budget_s > 0.0
+                            ? std::max<std::uint64_t>(25, static_cast<std::uint64_t>(rate * request.time_budget_s))
+                            : config.iterations;
+    rec["checkpoint_every"] = 25;
+  } else {
+    cores["vectorized"] = {{"supported", false},
+                           {"reason", "a PLO flop is every four-card hand under 1,176 runouts on the "
+                                      "exact core: terabytes"}};
+    // The config's own abstraction where it names one, Monker's otherwise.
+    SampledConfig sc = config.sampled;
+    sc.hero = HeroMode::Pinned;
+    sc.update = UpdateScheme::External;
+    if (!sc.abstraction.enabled) {
+      sc.abstraction.enabled = true;
+      sc.abstraction.preset = "monker_plo";
+      sc.abstraction.method = "levels";
+      sc.abstraction.flop = 30;
+      sc.abstraction.turn = 30;
+      sc.abstraction.river = 30;
+      sc.abstraction.tiers = 4;
+    }
+    nlohmann::json c;
+    c["hero"] = "pinned";
+    c["update"] = "external";
+    c["abstraction"] = abstraction_json(sc);
+    bool ok = true;
+    try {
+      // Without the exact best response: on a PLO flop its tables are most
+      // of the memory and its pass is tens of minutes (memory.cpp), so it is
+      // a gate run on purpose, not a default (`exact_best_response_bytes`).
+      const MemoryEstimate est = estimate_memory(game, threads, false, Precision::F32, &sc, true, false);
+      const MemoryEstimate with_br = estimate_memory(game, threads, false, Precision::F32, &sc, true, true);
+      c["memory_bytes"] = est.total();
+      c["memory_bytes_with_best_response"] = with_br.total();
+      c["fits_memory"] = est.total() <= memory_limit;
+    } catch (const std::exception& e) {
+      ok = false;
+      c["reason"] = e.what();
+    }
+    const std::size_t entries = entries_per_deal(game, HeroMode::Pinned, UpdateScheme::External);
+    c["log_entries_per_deal"] = entries;
+    const double rate =
+        entries > 0 ? td / (static_cast<double>(entries) * kPloPinnedExternalSecondsPerEntry) : 0.0;
+    c["predicted_deals_per_second"] = rate;
+    c["supported"] = ok;
+    c["exact_best_response"] = true;
+    cores["sampled_pinned_external"] = c;
+    rec["family"] = "sampled";
+    rec["hero"] = "pinned";
+    rec["update"] = "external";
+    rec["abstraction"] = c["abstraction"];
+    rec["lanes"] = threads;
+    std::uint64_t batch = static_cast<std::uint64_t>(rate * 0.01);
+    batch = std::max<std::uint64_t>(256, std::min<std::uint64_t>(65536, batch));
+    batch = std::max<std::uint64_t>(1, batch / static_cast<std::uint64_t>(threads)) *
+            static_cast<std::uint64_t>(threads);
+    rec["batch"] = batch;
+    rec["predicted_deals_per_second"] = rate;
+    rec["iterations"] = request.time_budget_s > 0.0
+                            ? std::max<std::uint64_t>(batch, static_cast<std::uint64_t>(rate * request.time_budget_s))
+                            : config.iterations;
+    rec["checkpoint_every"] = rec["iterations"];
+    rec["best_response"] = false;
+    rec["reason"] = "a PLO flop runs on the sampled core only; the exact best response is a "
+                    "separate gate (budget.best_response)";
+  }
+  out["cores"] = cores;
+  rec["memory_limit_gb"] = memory_limit_gb;
+  if (request.time_budget_s > 0.0) rec["max_seconds"] = request.time_budget_s;
+  out["recommendation"] = rec;
+  return out;
+}
+
 }  // namespace
 
 nlohmann::json make_plan(const SolveConfig& config, const Game& game, const PlanRequest& request,
                          double setup_seconds) {
-  if (config.game == "plo") {
-    // Every constant in the rate model below was measured on hold'em hands,
-    // and the recommendation it produces can name a core PLO does not have.
-    throw std::runtime_error("engine plan has no rate model for game \"plo\" yet; "
-                             "`engine dry-run` prints its memory estimate");
-  }
+  if (config.game == "plo") return plo_plan(config, game, request, setup_seconds);
   const PublicTree& tree = game.tree();
   const int threads = resolve_thread_count(request.threads != 0 ? request.threads : config.threads);
   const int seats = game.num_seats();

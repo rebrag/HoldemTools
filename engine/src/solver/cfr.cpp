@@ -35,7 +35,11 @@ constexpr int kSlotHandScratch = 2;
 // work when QRE is on; the slot exists unconditionally so the arena sizing
 // (and memory.cpp's per_level term) does not depend on a runtime flag.
 constexpr int kSlotCompat = 3;
-constexpr int kSlotSavedBase = 4;  // + seat index
+// The second child's values of a paired fold and showdown
+// (Game::fold_and_showdown_values). Only ever sized for a game that pairs
+// terminals; memory.cpp counts it then.
+constexpr int kSlotPairValues = 4;
+constexpr int kSlotSavedBase = 5;  // + seat index
 constexpr int kSlotsPerLevel = kSlotSavedBase + kMaxSeats;
 // There is deliberately no per-level "value" slot: an actor decision node
 // accumulates its node value directly into the caller's `out` buffer, so the
@@ -282,6 +286,28 @@ CfrSolver::CfrSolver(const Game& game, UpdateConfig update, int threads, RecalcC
   }
   recalc_.resize(slots);
   recalc_aggress_ = static_cast<double>(recalc_config_.margin);
+
+  // Fold and showdown siblings the game values in one call. Only for a game
+  // that offers it, heads-up, and never inside an iso member subtree (those
+  // are never traversed).
+  if (game.pairs_terminals() && game.num_seats() == 2) {
+    term_pair_.assign(layout_.node_offset.size(), TerminalPair{});
+    for (NodeId id = 0; id < tree.size(); ++id) {
+      const Node& n = tree[id];
+      if (n.kind != NodeKind::Decision || game.iso_rep(id).rep != id) continue;
+      int fold = -1, showdown = -1;
+      for (int c = 0; c < n.num_children && c < 127; ++c) {
+        const Node& child = tree[n.first_child + static_cast<NodeId>(c)];
+        if (child.kind != NodeKind::Terminal) continue;
+        if (child.terminal_kind == TerminalKind::Fold && fold < 0) fold = c;
+        if (child.terminal_kind == TerminalKind::Showdown && showdown < 0) showdown = c;
+      }
+      if (fold >= 0 && showdown >= 0) {
+        term_pair_[n.decision_index] = {static_cast<std::int8_t>(fold),
+                                        static_cast<std::int8_t>(showdown)};
+      }
+    }
+  }
 
   // Suit-isomorphism fold lists: which member children fold from each rep
   // child, and through which hand gather.
@@ -944,7 +970,35 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
       for (std::uint16_t k = 0; k < actions; ++k) fold_in(k, forked[k].out);
     } else {
       std::vector<float>& child_vals = scratch(arena, depth, kSlotChild);
+      // A fold and a showdown below this node face the same opponent reach
+      // (the hero's own action leaves it alone), so the game may value both
+      // from one sweep (Game::fold_and_showdown_values). Folded in at their own positions in child order, so
+      // the arithmetic is the serial walk's.
+      const TerminalPair pair = term_pair_.empty() ? TerminalPair{} : term_pair_[node.decision_index];
+      const int first = std::min<int>(pair.fold, pair.showdown);
+      const int second = std::max<int>(pair.fold, pair.showdown);
+      bool paired = false;
       for (std::uint16_t k = 0; k < actions; ++k) {
+        if (first >= 0 && k == first) {
+          std::vector<float>& later = scratch(arena, depth, kSlotPairValues);
+          child_vals.resize(my_hands);
+          later.resize(my_hands);
+          const bool fold_first = pair.fold < pair.showdown;
+          paired = game_.fold_and_showdown_values(
+              node.first_child + static_cast<NodeId>(pair.fold),
+              node.first_child + static_cast<NodeId>(pair.showdown), seat,
+              reach[static_cast<std::size_t>(1 - seat)].data(),
+              fold_first ? child_vals.data() : later.data(),
+              fold_first ? later.data() : child_vals.data());
+          if (paired) {
+            fold_in(k, child_vals);
+            continue;
+          }
+        }
+        if (paired && k == second) {
+          fold_in(k, scratch(arena, depth, kSlotPairValues));
+          continue;
+        }
         traverse_impl(node.first_child + k, seat, depth + 1, reach, child_vals, arena);
         fold_in(k, child_vals);
       }
@@ -1018,6 +1072,10 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   std::vector<float>& child_vals = scratch(arena, depth, kSlotChild);
   std::vector<float>& saved = scratch(arena, depth, kSlotSavedBase + actor);
   saved = reach[actor];
+  // No pairing here: the fold and the showdown below an opponent's decision
+  // face different reach (each weighted by the opponent's own probability of
+  // taking it), and one sweep for two reach vectors measured slower than two
+  // (PloRiverEvaluator::fold_and_showdown_2p).
   for (std::uint16_t k = 0; k < actions; ++k) {
     const float* sigma_col = sigma.data() + static_cast<std::size_t>(k) * hands;
     for (std::uint32_t h = 0; h < hands; ++h) reach[actor][h] = saved[h] * sigma_col[h];

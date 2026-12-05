@@ -398,6 +398,124 @@ def test_the_walk_stops_at_its_cap():
     assert list(plo_spots.walk(spot)) == PLO_LINES
 
 
+def _fake_spot(engine, artifact=__file__, board=PLO_TURN_BOARD):
+    """`walk`'s two callables over one fake engine: one document a call, and
+    a level's slice a call."""
+    def request(response, where, limit, weight):
+        return {"response": response, "turn_actions": where.turn,
+                "board": " ".join(board.split() + [where.card]) if where.card else "",
+                "river_actions": where.river, "limit": limit, "weight_from": weight}
+
+    def one(response, where, limit, weight):
+        return engine.spot(artifact, **request(response, where, limit, weight))
+
+    def many(asks):
+        return engine.spot_batch(artifact, [request(*ask) for ask in asks], work_dir="")
+
+    return one, many
+
+
+@pytest.mark.parametrize("make", [FakeEngine, turn_engine], ids=["river", "turn"])
+@pytest.mark.parametrize("workers", [1, 3, 8])
+def test_a_batched_walk_publishes_what_a_walk_a_document_at_a_time_does(make, workers):
+    single, batched = make(), make()
+    one, _ = _fake_spot(single)
+    _, many = _fake_spot(batched)
+    by_one = plo_spots.walk(one, workers=workers, packed=True)
+    by_batch = plo_spots.walk(batch=many, workers=workers, packed=True)
+    assert list(by_batch) == list(by_one)
+    assert by_batch == by_one
+    # The same documents were asked for, each once.
+    key = lambda a: json.dumps(a, sort_keys=True)  # noqa: E731
+    assert sorted(map(key, batched.spots)) == sorted(map(key, single.spots))
+    # Each batch is whole decisions (four documents each), never more batches
+    # than decisions, and with one reader a level is one batch.
+    assert all(n % len(plo_spots.REQUESTS) == 0 for n in batched.batches)
+    assert sum(batched.batches) == len(plo_spots.REQUESTS) * len(by_one)
+    assert len(batched.batches) <= len(by_one)
+    if workers == 1:
+        assert len(batched.batches) < len(by_one)
+
+
+def test_a_batched_walk_stops_at_its_cap_too():
+    _, many = _fake_spot(FakeEngine())
+    with pytest.raises(plo_spots.SpotWalkError, match="more than 3 decisions"):
+        plo_spots.walk(batch=many, max_decisions=3)
+    with pytest.raises(ValueError):
+        plo_spots.walk()
+
+
+def test_a_plo_job_reads_its_documents_a_level_at_a_time(tmp_path):
+    worker, fs = _worker(tmp_path, spot_workers=1)
+    worker.process_job(_job(fs))
+    assert worker.api.statuses()[-1] == "Done"
+    engine = worker.engine
+    assert engine.batches and sum(engine.batches) == len(plo_spots.REQUESTS) * len(PLO_LINES)
+    # One process a breadth-first level, not one a document.
+    assert len(engine.batches) < len(PLO_LINES)
+
+
+def test_an_engine_from_before_spot_batch_is_asked_a_document_at_a_time(tmp_path, monkeypatch):
+    """`--batch` on an engine that does not know it is a usage error, exit 2:
+    the worker then asks each document on its own, and keeps doing so."""
+    import subprocess
+
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(list(argv))
+        if "--batch" in argv:
+            return subprocess.CompletedProcess(argv, 2, b"", b"unexpected argument '--batch'")
+        return subprocess.CompletedProcess(argv, 0, b'{"one":1}\n', b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    cli = EngineCli("engine.exe")
+    asks = [{"response": "next-actions", "river_actions": ""},
+            {"response": "plo", "river_actions": "X", "limit": 200, "weight_from": 0.01}]
+    assert cli.spot_batch("a.hta", asks, work_dir=str(tmp_path)) == [b'{"one":1}\n'] * 2
+    assert sum("--batch" in c for c in calls) == 1
+    assert cli.spot_batch("a.hta", asks, work_dir=str(tmp_path)) == [b'{"one":1}\n'] * 2
+    assert sum("--batch" in c for c in calls) == 1  # not asked again
+    single = [c for c in calls if "--batch" not in c]
+    assert single[1][single[1].index("--limit") + 1] == "200"
+    assert single[1][single[1].index("--weight-from") + 1] == "0.01"
+    assert os.listdir(tmp_path) == []  # the request file and its directory are gone
+
+
+def test_a_batch_the_engine_refuses_fails_the_job_with_its_sentence(tmp_path, monkeypatch):
+    import subprocess
+
+    def run(argv, **kw):
+        return subprocess.CompletedProcess(
+            argv, 1, b"", b"error: spot batch request 3 (000003.json): --river-actions: no action 'R9'\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(JobFailed, match="no action 'R9'"):
+        EngineCli("engine.exe").spot_batch("a.hta", [{"response": "plo"}], work_dir=str(tmp_path))
+
+
+@pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
+def test_a_real_engines_batch_publishes_the_bytes_one_process_a_document_does(tmp_path):
+    """Every document of a real river solve, published through `spot --batch`
+    and again one process a document: byte for byte the same. The engine is
+    deterministic at a fixed iteration count, so the two solves are one."""
+    exe = os.environ["HT_ENGINE_EXE"]
+    published = []
+    for batch in (True, False):
+        settings = _settings(tmp_path / ("batch" if batch else "single"), threads=2, max_iterations=200)
+        settings.engine_exe = exe
+        engine = EngineCli(exe)
+        engine._no_spot_batch = not batch
+        fs = FakeFs()
+        worker = Worker(fs=fs, api=FakeApi(), engine=engine,
+                        registry=ArtifactRegistry(settings.artifact_dir, max_gb=1, ext=".hta"),
+                        settings=settings)
+        worker.process_job(_job(fs))
+        assert worker.api.statuses()[-1] == "Done", worker.api.reports[-1]
+        published.append({p: fs.files[p] for p in _published(fs) if "/spots/" in p})
+    assert published[0] and published[0] == published[1]
+
+
 def test_dry_run_states_the_decision_count():
     assert plo_spots.decisions_in_dry_run(
         "estimated peak memory: 205.8 MB\ntree: 27 nodes (10 decision, 17 terminal)\n") == 10

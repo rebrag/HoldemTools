@@ -27,7 +27,7 @@ using namespace engine;
 
 namespace {
 
-constexpr std::uint16_t kSentinel = std::numeric_limits<std::uint16_t>::max();
+constexpr std::uint32_t kSentinel = kNoDealHand;
 
 std::string full_range() {
   static const char* kRanks = "AKQJT98765432";
@@ -185,7 +185,7 @@ TEST_CASE("postflop DealGame contract on a flop tree, and the EV walk across two
       const Card a = deal.hole[static_cast<std::size_t>(2 * s)];
       const Card b = deal.hole[static_cast<std::size_t>(2 * s) + 1];
       const int idx = combo_index(a, b);
-      const std::uint16_t h = deal.hand[static_cast<std::size_t>(s)];
+      const std::uint32_t h = deal.hand[static_cast<std::size_t>(s)];
       // In the universe iff some seat's range carries the combo.
       bool in_universe = false;
       for (int u = 0; u < hands; ++u) {

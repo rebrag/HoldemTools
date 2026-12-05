@@ -58,10 +58,15 @@ struct MemoryEstimate {
 // `export_bucketed` sizes the export term for output.export "bucketed"
 // (one strategy blob per storage group, no per-node records) instead of the
 // per-hand export pass.
+// `best_response` says whether the solve will run an exact best response.
+// The vectorized core always does; on the sampled core it is the only
+// vectorized walk there is, so a pinned solve that never measures itself
+// (a time budget and no marks) is charged neither its scratch nor the
+// showdown tables a game builds only for it (Game::deferred_exact_bytes).
 MemoryEstimate estimate_memory(const Game& game, int threads = 1, bool recalc = true,
                                Precision precision = Precision::F32,
                                const SampledConfig* sampled = nullptr,
-                               bool export_bucketed = false);
+                               bool export_bucketed = false, bool best_response = true);
 
 // PINNED hero (SampledConfig::hero): the most log entries one lane can hold
 // at a fold - ceil(batch / lanes) deals, each walking every training seat's

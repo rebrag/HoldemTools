@@ -475,7 +475,7 @@ void NlhePostflopGame::sample_deal(std::uint64_t seed, std::uint64_t iter, Deal&
     out.hole[static_cast<std::size_t>(2 * s) + 1] = b;
     const int idx = universe_.compact_index(a, b);
     out.hand[static_cast<std::size_t>(s)] =
-        idx < 0 ? std::numeric_limits<std::uint16_t>::max() : static_cast<std::uint16_t>(idx);
+        idx < 0 ? kNoDealHand : static_cast<std::uint32_t>(idx);
   }
   for (int b = 0; b < runout_count_; ++b) {
     out.board[static_cast<std::size_t>(b)] = live_deck_[drawn[hole + b]];
@@ -513,7 +513,7 @@ bool NlhePostflopGame::deal_in_range(std::uint64_t seed, std::uint64_t iter, int
   out.hole_per_seat = 2;
   out.board_count = runout_count_;
   for (int s = 0; s < num_seats_; ++s) {
-    out.hand[static_cast<std::size_t>(s)] = std::numeric_limits<std::uint16_t>::max();
+    out.hand[static_cast<std::size_t>(s)] = kNoDealHand;
   }
 
   // Seats are dealt in order, each in proportion to its own range and
@@ -564,7 +564,7 @@ bool NlhePostflopGame::deal_in_range(std::uint64_t seed, std::uint64_t iter, int
     }
     w *= mass;
     const Combo& c = universe_.combos[static_cast<std::size_t>(hand)];
-    out.hand[si] = static_cast<std::uint16_t>(hand);
+    out.hand[si] = static_cast<std::uint32_t>(hand);
     out.hole[2 * si] = c.hi;
     out.hole[2 * si + 1] = c.lo;
     used |= universe_.masks[static_cast<std::size_t>(hand)];
@@ -595,7 +595,7 @@ bool NlhePostflopGame::deal_in_range(std::uint64_t seed, std::uint64_t iter, int
       out.hole[2 * si + 1] = b;
       const int idx = universe_.compact_index(a, b);
       out.hand[si] =
-          idx < 0 ? std::numeric_limits<std::uint16_t>::max() : static_cast<std::uint16_t>(idx);
+          idx < 0 ? kNoDealHand : static_cast<std::uint32_t>(idx);
     }
     for (int b = 0; b < runout_count_; ++b) {
       out.board[static_cast<std::size_t>(b)] = remaining[drawn[extra + b]];
@@ -629,11 +629,11 @@ void NlhePostflopGame::deal_showdown_values(NodeId id, int seat, const Deal& dea
   std::array<std::uint32_t, kMaxSeats> str{};
   for (int s = 0; s < num_seats_; ++s) {
     if (s == seat) continue;
-    const std::uint16_t h = deal.hand[static_cast<std::size_t>(s)];
+    const std::uint32_t h = deal.hand[static_cast<std::size_t>(s)];
     // A pinned seat outside its range: the caller multiplies this row by its
     // zero reach, so the values never surface; return the commitment row
     // rather than index the sentinel.
-    if (h == std::numeric_limits<std::uint16_t>::max()) return;
+    if (h == kNoDealHand) return;
     str[static_cast<std::size_t>(s)] = strengths[h];
   }
 
