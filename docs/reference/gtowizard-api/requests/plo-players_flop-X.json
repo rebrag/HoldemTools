@@ -1,0 +1,8 @@
+{
+  "gametype": "PLO4Cash6m500zSimpleAI",
+  "depth": 100,
+  "preflop_actions": "F-F-F-R3.5-F-C",
+  "flop_actions": "X",
+  "board": "QsJh3d",
+  "acting_player_only": true
+}

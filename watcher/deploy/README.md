@@ -185,6 +185,9 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_MEMORY_LIMIT_GB` | 24 | A tree whose estimate exceeds this fails fast with a readable message |
 | `HT_ACCURACY_POT_PCT` | 0.2 | Accuracy target, percent of the pot. Same target the Pio watcher uses |
 | `HT_PLO_ACCURACY_POT_PCT` | 0.02 | The same for a Pot-Limit Omaha river. Tighter because it is cheap (about 20 s for the default spot) and because at 0.2% the frequencies are still a point or two from where they settle |
+| `HT_PLO_TURN_ACCURACY_POT_PCT` | 0.1 | The same for a Pot-Limit Omaha turn, which is the expensive case: the default full-range turn takes about nine minutes to reach 0.1% on twenty threads, and 0.02% would be most of the time budget |
+| `HT_PLO_MEMORY_LIMIT_GB` | auto | The refusal threshold for a PLO tree, in place of `HT_MEMORY_LIMIT_GB`. A full-range turn is estimated at 77 GB on twenty threads and 123 GB on forty (the estimate grows with the thread count; the measured peak at twenty was 27 GB). Unset, it is three quarters of the machine's RAM divided by `HT_SOLVE_SLOTS`, never below `HT_MEMORY_LIMIT_GB` |
+| `HT_SPOT_WORKERS` | 8 | `engine spot` processes run at once while a solved PLO tree is read back for publishing. Eight read the default turn's 1,590 decisions in about two minutes |
 | `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window |
 | `HT_SOLVE_TIMEOUT_SECS` | 1800 | Ceiling on one solve. A solve that has not reached the accuracy target by then is still published, marked: its manifest carries `engine.converged: false` and the accuracy it reached, and the viewer shows "Stopped early" with that number on the board. Only a solve that never measured its accuracy at all fails the job |
 

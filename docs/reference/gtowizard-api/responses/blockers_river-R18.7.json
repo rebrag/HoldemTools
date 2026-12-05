@@ -1,0 +1,258 @@
+{
+  "sizes": [
+    {
+      "focused_action": "R74.8",
+      "player": {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "72.2",
+        "chips_on_table": "18.7",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      },
+      "baseline": [
+        {
+          "action": "F",
+          "frequency": 0.5938469073796484
+        },
+        {
+          "action": "C",
+          "frequency": 0.13016971920773332
+        },
+        {
+          "action": "R90.9",
+          "frequency": 0.2759833741973792
+        }
+      ],
+      "rows": [
+        {
+          "label": "2s",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -0.05730834273640628
+            },
+            {
+              "action": "C",
+              "delta": 0.0037091988482895744
+            },
+            {
+              "action": "R90.9",
+              "delta": 0.05359913642243308
+            }
+          ],
+          "surviving_range_ratio": 0.9830455092098286,
+          "insufficient_range": false
+        },
+        {
+          "label": "2d",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -0.09721600154228849
+            },
+            {
+              "action": "C",
+              "delta": -0.03447207499448213
+            },
+            {
+              "action": "R90.9",
+              "delta": 0.1316880714699875
+            }
+          ],
+          "surviving_range_ratio": 0.9828351374979997,
+          "insufficient_range": false
+        },
+        {
+          "label": "2c",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -0.10379894210953422
+            },
+            {
+              "action": "C",
+              "delta": -0.3296413307365742
+            },
+            {
+              "action": "R90.9",
+              "delta": 0.4334402797887049
+            }
+          ],
+          "surviving_range_ratio": 0.9804264466277053,
+          "insufficient_range": false
+        },
+        {
+          "label": "3s",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -2.5438339234264418
+            },
+            {
+              "action": "C",
+              "delta": 0.6832332505193855
+            },
+            {
+              "action": "R90.9",
+              "delta": 1.8606006527274899
+            }
+          ],
+          "surviving_range_ratio": 0.8980749368812136,
+          "insufficient_range": false
+        },
+        {
+          "label": "3h",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -2.6805711884789085
+            },
+            {
+              "action": "C",
+              "delta": 0.5768009901501697
+            },
+            {
+              "action": "R90.9",
+              "delta": 2.1037701458802904
+            }
+          ],
+          "surviving_range_ratio": 0.8944289173556971,
+          "insufficient_range": false
+        },
+        {
+          "label": "3c",
+          "deltas": [
+            {
+              "action": "F",
+              "delta": -2.718775049352107
+            },
+            {
+              "action": "C",
+              "delta": 0.6139250190891843
+            },
+            {
+              "action": "R90.9",
+              "delta": 2.104850023465754
+            }
+          ],
+          "surviving_range_ratio": 0.8928783609407682,
+          "insufficient_range": false
+        }
+      ],
+      "game": {
+        "players": [
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "UTG",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "HJ",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "CO",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": "IP",
+            "hand": null,
+            "is_dealer": true,
+            "is_folded": false,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "16.1",
+            "chips_on_table": "74.8",
+            "bounty": null,
+            "profile": null,
+            "position": "BTN",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "99.500",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "SB",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": "OOP",
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": false,
+            "is_hero": false,
+            "is_active": true,
+            "stack": "100",
+            "current_stack": "72.2",
+            "chips_on_table": "18.7",
+            "bounty": null,
+            "profile": null,
+            "position": "BB",
+            "bounty_in_bb": null
+          }
+        ],
+        "current_street": {
+          "type": "RIVER",
+          "start_pot": "18.700",
+          "end_pot": "112.200"
+        },
+        "pot": "112.200",
+        "pot_odds": "0.333",
+        "active_position": "BB",
+        "board": "QsJh3d8c2h",
+        "bet_display_name": "RAISE",
+        "is_hand_spot_substitute": false
+      }
+    }
+  ],
+  "any": null
+}

@@ -1,0 +1,43 @@
+# GTO Wizard postflop hand-category tree (river, board QsJh3d8c2h), as returned in players/ hand_categories.
+# One line per node: name, then filter_syntax. Only categories present in the range are returned, so the tree varies a little by node.
+# Captured 2026-12-04 from the river root (BB to act) node.
+
+straight  STR
+  straight/nut_straight  STRN
+    straight/nut_straight/no_draw_no_blocker  STRN:ND
+set  SET
+  set/top_set  SETT
+    set/top_set/straight_blocker  SETT:=SB
+    set/top_set/no_draw_no_blocker  SETT:ND
+  set/middle_set  SETM
+    set/middle_set/straight_blocker  SETM:=SB
+    set/middle_set/no_draw_no_blocker  SETM:ND
+  set/bottom_set  SETB
+    set/bottom_set/straight_blocker  SETB:=SB
+    set/bottom_set/no_draw_no_blocker  SETB:ND
+two_pair  2P
+  two_pair/top_two_pair  2PTT
+    two_pair/top_two_pair/straight_blocker  2PTT:=SB
+    two_pair/top_two_pair/no_draw_no_blocker  2PTT:ND
+  two_pair/two_pair_with_top_pair  2PTB
+    two_pair/two_pair_with_top_pair/straight_blocker  2PTB:=SB
+    two_pair/two_pair_with_top_pair/no_draw_no_blocker  2PTB:ND
+  two_pair/other_two_pair  =2P
+    two_pair/other_two_pair/straight_blocker  =2P:=SB
+    two_pair/other_two_pair/no_draw_no_blocker  =2P:ND
+pair  PAIR
+  pair/over_pair  OP
+    pair/over_pair/straight_blocker  OP:=SB
+    pair/over_pair/no_draw_no_blocker  OP:ND
+  pair/top_pair  TP
+    pair/top_pair/straight_blocker  TP:=SB
+    pair/top_pair/no_draw_no_blocker  TP:ND
+  pair/middle_pair  MP
+    pair/middle_pair/straight_blocker  MP:=SB
+    pair/middle_pair/no_draw_no_blocker  MP:ND
+  pair/bottom_pair  BP
+    pair/bottom_pair/straight_blocker  BP:=SB
+    pair/bottom_pair/no_draw_no_blocker  BP:ND
+high_card  AIR
+  high_card/straight_blocker  AIR:=SB
+  high_card/no_draw_no_blocker  AIR:ND

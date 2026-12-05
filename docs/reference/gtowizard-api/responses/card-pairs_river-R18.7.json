@@ -1,0 +1,300 @@
+{
+  "player": {
+    "relative_postflop_position": "IP",
+    "hand": null,
+    "is_dealer": true,
+    "is_folded": false,
+    "is_hero": false,
+    "is_active": true,
+    "stack": "100",
+    "current_stack": "90.9",
+    "chips_on_table": "0",
+    "bounty": null,
+    "profile": null,
+    "position": "BTN",
+    "bounty_in_bb": null
+  },
+  "pairs": [
+    {
+      "name": "2s,2d",
+      "filter_syntax": "2s:2d",
+      "range_ratio": 0.007413087900809842,
+      "relative_range_ratio_player": 0.34,
+      "relative_range_ratio_report": 0.34,
+      "num_combos": 199.1416144454166,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.0004525000540399e-08
+        },
+        {
+          "action": "C",
+          "frequency": 0.9993016918701412
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.000698298125333799
+        }
+      ]
+    },
+    {
+      "name": "2s,2c",
+      "filter_syntax": "2s:2c",
+      "range_ratio": 0.006177665849205466,
+      "relative_range_ratio_player": 0.28,
+      "relative_range_ratio_report": 0.28,
+      "num_combos": 165.95383289340137,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.0000553395203687e-08
+        },
+        {
+          "action": "C",
+          "frequency": 0.9993153107620143
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0006846792374324157
+        }
+      ]
+    },
+    {
+      "name": "2s,3s",
+      "filter_syntax": "2s:3s",
+      "range_ratio": 0.002200762183182645,
+      "relative_range_ratio_player": 0.1,
+      "relative_range_ratio_report": 0.1,
+      "num_combos": 59.120212795741104,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.46619390017060713
+        },
+        {
+          "action": "C",
+          "frequency": 0.5330875566227979
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0007185432065949642
+        }
+      ]
+    },
+    {
+      "name": "2s,3h",
+      "filter_syntax": "2s:3h",
+      "range_ratio": 0.0025398602632620065,
+      "relative_range_ratio_player": 0.12,
+      "relative_range_ratio_report": 0.12,
+      "num_combos": 68.22957990778737,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.47368839808663266
+        },
+        {
+          "action": "C",
+          "frequency": 0.5257689290426814
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0005426728706860699
+        }
+      ]
+    },
+    {
+      "name": "2s,3c",
+      "filter_syntax": "2s:3c",
+      "range_ratio": 0.002426473346719591,
+      "relative_range_ratio_player": 0.11,
+      "relative_range_ratio_report": 0.11,
+      "num_combos": 65.18360852320718,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.31761259168842637
+        },
+        {
+          "action": "C",
+          "frequency": 0.6820137911015152
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.00037361721005833365
+        }
+      ]
+    },
+    {
+      "name": "2s,4s",
+      "filter_syntax": "2s:4s",
+      "range_ratio": 0.0029718431410359547,
+      "relative_range_ratio_player": 0.14,
+      "relative_range_ratio_report": 0.14,
+      "num_combos": 79.8341593817854,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.5933416253760269
+        },
+        {
+          "action": "C",
+          "frequency": 0.40639342417280705
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0002649504511660828
+        }
+      ]
+    },
+    {
+      "name": "2s,4h",
+      "filter_syntax": "2s:4h",
+      "range_ratio": 0.0029755373792590602,
+      "relative_range_ratio_player": 0.14,
+      "relative_range_ratio_report": 0.14,
+      "num_combos": 79.93339961389096,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.6397420652853139
+        },
+        {
+          "action": "C",
+          "frequency": 0.3599708018551327
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0002871328595534135
+        }
+      ]
+    },
+    {
+      "name": "2s,4d",
+      "filter_syntax": "2s:4d",
+      "range_ratio": 0.0028750870768149187,
+      "relative_range_ratio_player": 0.13,
+      "relative_range_ratio_report": 0.13,
+      "num_combos": 77.23495118485351,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.642926641356448
+        },
+        {
+          "action": "C",
+          "frequency": 0.35677088058236117
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.00030247806119084104
+        }
+      ]
+    }
+  ],
+  "game": {
+    "players": [
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "UTG",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "HJ",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "CO",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "IP",
+        "hand": null,
+        "is_dealer": true,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "90.9",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BTN",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "99.500",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "SB",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "72.2",
+        "chips_on_table": "18.7",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      }
+    ],
+    "current_street": {
+      "type": "RIVER",
+      "start_pot": "18.700",
+      "end_pot": "37.400"
+    },
+    "pot": "37.400",
+    "pot_odds": "0.333",
+    "active_position": "BTN",
+    "board": "QsJh3d8c2h",
+    "bet_display_name": "RAISE",
+    "is_hand_spot_substitute": false
+  }
+}

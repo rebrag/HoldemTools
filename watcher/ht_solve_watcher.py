@@ -23,11 +23,12 @@ Per job (one solve slot):
 The worker never writes piosolutions-index.json (the Pio watcher's): the API
 owns enginesolutions-index.json and upserts whatever entry a report carries.
 
-A Pot-Limit Omaha job (engine tree `game: "plo"`, a river) takes the same
-claim and the same stages and publishes something else: no bundles, no
-manifest, no index entry and no kept artifact, but `engine spot`'s documents
+A Pot-Limit Omaha job (engine tree `game: "plo"`, a river or a turn) takes
+the same claim and the same stages and publishes something else: no bundles,
+no manifest, no index entry and no kept artifact, but `engine spot`'s documents
 for every decision of the tree, under plosolutions/{job id}/ (plo_spots.py).
-The API serves those to the job's owner on /plo.
+A turn's rivers are read once for each of the 48 cards, so whichever card the
+page deals is already there. The API serves those to the job's owner on /plo.
 
 Node requests (rivers): a thread drains the `HT_NODEREQ_QUEUE_NAME` queue. A
 held artifact is dumped for the one street; an evicted one is re-solved first,
@@ -157,10 +158,11 @@ PIPELINE_LIMITS: Dict[str, Any] = {
                           "for two seats, so this queue carries heads-up trees only.",
             },
             "starting_streets": {
-                "allowed": ["river"],
+                "allowed": ["turn", "river"],
                 "reason": "The worker publishes every decision of a Pot-Limit Omaha tree "
-                          "when it is solved, which it can do for a river; it has no way "
-                          "to deal a turn or a river card on demand yet.",
+                          "when it is solved: a river's, or a turn's with its river after "
+                          "each of the 48 cards. A flop's turns and rivers are too many to "
+                          "publish that way.",
             },
         },
     },
@@ -169,6 +171,49 @@ _STREET_OF_BOARD_CARDS = {3: "flop", 4: "turn", 5: "river"}
 PLO = "plo"
 # Games the engine has no suit isomorphism for: it refuses the key set true.
 _NO_ISOMORPHISM = frozenset({PLO})
+
+
+def street_of(engine_tree: Mapping[str, Any]) -> Optional[str]:
+    """The street a tree starts on, read off its board ("Ah Kd 7c 4s")."""
+    return _STREET_OF_BOARD_CARDS.get(len(str(engine_tree.get("board") or "").split()))
+
+
+def physical_memory_gb() -> Optional[float]:
+    """This machine's physical memory, or None when it cannot be read."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            total = int(status.ullTotalPhys)
+        else:
+            total = int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+    except Exception:  # noqa: BLE001 - an unreadable machine keeps the plain limit
+        return None
+    return total / float(2 ** 30) if total > 0 else None
+
+
+def auto_plo_memory_limit_gb(memory_limit_gb: float, solve_slots: int,
+                             physical_gb: Optional[float]) -> float:
+    """The memory limit a Pot-Limit Omaha solve gets when none is set: three
+    quarters of the machine shared between the slots, and never less than the
+    plain limit. The engine refuses a solve whose ESTIMATE is over the limit,
+    and its estimate for a full-range turn is 89 GB where the solve commits
+    34 (engine/docs/plo-plan.md), so the hold'em limit would refuse a solve
+    this machine runs comfortably. Pure."""
+    if not physical_gb or physical_gb <= 0:
+        return memory_limit_gb
+    return max(memory_limit_gb, math.floor(0.75 * physical_gb / max(1, solve_slots)))
 
 
 def limits_for(game: str) -> Dict[str, Any]:
@@ -215,6 +260,15 @@ class Settings:
     # takes seconds, and at 0.2% its frequencies are still a point or two from
     # where they settle (measured against MonkerSolver, engine/docs/plo-plan.md).
     plo_accuracy_pot_pct: float = 0.02
+    # A PLO turn is the opposite case: a full-range one takes nine minutes to
+    # reach 0.1% and twenty-five to reach 0.02% on twenty threads, and the
+    # second figure is the whole time budget.
+    plo_turn_accuracy_pot_pct: float = 0.1
+    # 0 = the plain limit. from_env sizes it from the machine instead
+    # (auto_plo_memory_limit_gb) unless HT_PLO_MEMORY_LIMIT_GB names one.
+    plo_memory_limit_gb: float = 0.0
+    # `engine spot` processes run at once while a PLO solve is read.
+    spot_workers: int = 8
     max_iterations: int = 2000
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
@@ -240,6 +294,8 @@ class Settings:
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
         env = os.environ if env is None else env
         work_dir = env.get("HT_WORK_DIR") or os.path.join(WATCHER_DIR, "ht_work")
+        memory_limit_gb = _env_float(env, "HT_MEMORY_LIMIT_GB", 24.0)
+        solve_slots = _env_int(env, "HT_SOLVE_SLOTS", 1)
         return cls(
             engine_exe=os.path.abspath(
                 env.get("ENGINE_EXE") or os.path.join(WATCHER_DIR, "..", "engine", "build", "engine.exe")
@@ -248,12 +304,17 @@ class Settings:
             work_dir=work_dir,
             watcher_id=env.get("WATCHER_ID") or socket.gethostname(),
             artifact_max_gb=_env_float(env, "HT_ARTIFACT_MAX_GB", 200.0),
-            solve_slots=_env_int(env, "HT_SOLVE_SLOTS", 1),
+            solve_slots=solve_slots,
             threads=_env_int(env, "HT_THREADS", 0),
             slot_affinity=parse_slot_affinity(env.get("HT_SLOT_AFFINITY")),
-            memory_limit_gb=_env_float(env, "HT_MEMORY_LIMIT_GB", 24.0),
+            memory_limit_gb=memory_limit_gb,
             accuracy_pot_pct=_env_float(env, "HT_ACCURACY_POT_PCT", 0.2),
             plo_accuracy_pot_pct=_env_float(env, "HT_PLO_ACCURACY_POT_PCT", 0.02),
+            plo_turn_accuracy_pot_pct=_env_float(env, "HT_PLO_TURN_ACCURACY_POT_PCT", 0.1),
+            plo_memory_limit_gb=(_env_float(env, "HT_PLO_MEMORY_LIMIT_GB", 0.0)
+                                 or auto_plo_memory_limit_gb(memory_limit_gb, solve_slots,
+                                                             physical_memory_gb())),
+            spot_workers=_env_int(env, "HT_SPOT_WORKERS", 8),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
@@ -265,9 +326,18 @@ class Settings:
             capabilities_report_secs=_env_float(env, "HT_CAPABILITIES_REPORT_SECS", 60.0),
         )
 
-    def accuracy_for(self, game: Optional[str]) -> float:
-        """The accuracy a solve of this game stops at, in percent of the pot."""
-        return self.plo_accuracy_pot_pct if game == PLO else self.accuracy_pot_pct
+    def accuracy_for(self, game: Optional[str], street: Optional[str] = None) -> float:
+        """The accuracy a solve of this game stops at, in percent of the pot.
+        `street` is the one the tree starts on; no street is a PLO river."""
+        if game != PLO:
+            return self.accuracy_pot_pct
+        return self.plo_turn_accuracy_pot_pct if street == "turn" else self.plo_accuracy_pot_pct
+
+    def memory_limit_for(self, game: Optional[str]) -> float:
+        """The memory limit the engine holds a solve of this game to."""
+        if game == PLO and self.plo_memory_limit_gb > 0:
+            return self.plo_memory_limit_gb
+        return self.memory_limit_gb
 
     def engine_max_seconds(self) -> float:
         """The engine's own time budget: the kill ceiling minus a margin to
@@ -314,22 +384,23 @@ def compose_solve_config(
     anything a tree block might carry. Pure: no I/O.
     """
     cfg = copy.deepcopy(engine_tree)
+    game = cfg.get("game") or "nlhe"
     cfg["algorithm"] = {"update": "dcfr", "recalc": {"enabled": True}}
-    if (cfg.get("game") or "nlhe") in _NO_ISOMORPHISM:
+    if game in _NO_ISOMORPHISM:
         cfg.pop("isomorphism", None)
     else:
         cfg["isomorphism"] = True
     cfg["qre"] = {"mode": "nash"}
     budget: Dict[str, Any] = {
         "iterations": settings.max_iterations,
-        "target_exploitable_pct": settings.accuracy_for(cfg.get("game") or "nlhe"),
+        "target_exploitable_pct": settings.accuracy_for(game, street_of(cfg)),
         "checkpoint_every": settings.checkpoint_every,
         "max_seconds": settings.engine_max_seconds(),
     }
     if stop_file:
         budget["stop_file"] = stop_file.replace("\\", "/")
     cfg["budget"] = budget
-    cfg["memory_limit_gb"] = settings.memory_limit_gb
+    cfg["memory_limit_gb"] = settings.memory_limit_for(game)
     cfg["threads"] = settings.threads if threads is None else threads
     cfg["output"] = {
         "path": artifact_path.replace("\\", "/"),
@@ -436,7 +507,7 @@ def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
     if seats not in limits["players"]["allowed"]:
         return f"{seats} players: {limits['players']['reason']}"
     cards = len(str(engine_tree.get("board") or "").split())
-    street = _STREET_OF_BOARD_CARDS.get(cards)
+    street = street_of(engine_tree)
     if street not in limits["starting_streets"]["allowed"]:
         return (f"board {engine_tree.get('board')!r} ({cards} cards): "
                 f"{limits['starting_streets']['reason']}")
@@ -450,7 +521,8 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
     this pipeline's limits. `solve` is how a job is solved here - the accuracy
     it stops at and its time ceiling - for the page to print; the client never
     sets either. A game solved to a different accuracy says so under
-    `solve.per_game`, and the top level stays hold'em's, as the limits' does.
+    `solve.per_game`, and a street of it solved to another under that game's
+    `per_street`; the top level stays hold'em's, as the limits' does.
     Pure."""
     return {
         "watcherId": settings.watcher_id,
@@ -462,7 +534,12 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
                 "target_exploitable_pct": settings.accuracy_pot_pct,
                 "timeout_secs": settings.solve_timeout_secs,
                 "slots": settings.solve_slots,
-                "per_game": {PLO: {"target_exploitable_pct": settings.accuracy_for(PLO)}},
+                "per_game": {PLO: {
+                    "target_exploitable_pct": settings.accuracy_for(PLO),
+                    "per_street": {
+                        "turn": {"target_exploitable_pct": settings.accuracy_for(PLO, "turn")},
+                    },
+                }},
             },
         },
     }
@@ -559,14 +636,20 @@ class EngineCli:
             raise JobFailed("the solved artifact's metadata is not an object")
         return doc
 
-    def spot(self, artifact: str, response: str, *, river_actions: str = "",
-             limit: Optional[int] = None, weight_from: Optional[float] = None) -> bytes:
+    def spot(self, artifact: str, response: str, *, turn_actions: str = "", board: str = "",
+             river_actions: str = "", limit: Optional[int] = None,
+             weight_from: Optional[float] = None) -> bytes:
         """`engine spot`: one decision of a solved artifact, as the bytes
         the engine printed. They are published as they are (plo_spots.py), so
-        nothing here decodes them."""
+        nothing here decodes them. `board` is the whole board once a card has
+        been dealt past the artifact's own (a turn tree's river)."""
         import subprocess
 
         argv = [self.exe, "spot", artifact, "--response", response, "--compact"]
+        if turn_actions:
+            argv += ["--turn-actions", turn_actions]
+        if board:
+            argv += ["--board", board]
         if river_actions:
             argv += ["--river-actions", river_actions]
         if limit is not None:
@@ -583,7 +666,9 @@ class EngineCli:
         if proc.returncode != 0:
             text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
                    (proc.stdout or b"").decode("utf-8", "replace")
-            raise JobFailed(f"engine spot failed on {river_actions or 'the root'} "
+            where = ", ".join(f"{name} {value}" for name, value in (
+                ("turn", turn_actions), ("board", board), ("river", river_actions)) if value)
+            raise JobFailed(f"engine spot failed on {where or 'the root'} "
                             f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
         return proc.stdout
 
@@ -943,11 +1028,13 @@ class Worker:
         return {"stacks": publisher.stacks, "node_name": publisher.node_name, "board": board}, entry
 
     def _solve_and_publish_plo(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int) -> None:
-        """A Pot-Limit Omaha river: solve it, then publish `engine spot`'s
-        documents for every decision (plo_spots.py). Nothing is kept here
+        """A Pot-Limit Omaha river or turn: solve it, then publish `engine
+        spot`'s documents for every decision (plo_spots.py) - a turn's river
+        decisions once for each card that can come. Nothing is kept here
         afterwards - the documents are the whole published solve, so the
         artifact lives and dies in the job's run directory - and nothing is
         indexed: the solve is listed for its owner from the job row."""
+        street = street_of(tree)
         artifact = os.path.join(run_dir, "solve.hta")
         config = compose_solve_config(
             tree, artifact_path=artifact, settings=self.settings,
@@ -959,17 +1046,21 @@ class Worker:
         if not ok:
             raise JobFailed(f"the engine refused this tree: {message}")
         decisions = plo_spots.decisions_in_dry_run(printed)
-        if decisions is not None and decisions > plo_spots.MAX_DECISIONS:
+        cap = plo_spots.max_decisions_for(street)
+        if decisions is not None and decisions > cap:
             raise JobFailed(
-                f"the tree has {decisions} decisions, and this worker publishes at most "
-                f"{plo_spots.MAX_DECISIONS} for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
+                f"the tree has {decisions} decisions, and this worker publishes at most {cap} for one "
+                f"Pot-Limit Omaha solve that starts on the {street}"
+                + (" (a turn's count holds its river decisions once for each of the 48 cards)"
+                   if street == "turn" else "")
+                + "; use fewer bet sizes or raises")
 
         self.api.report(job_id, status="Solving")
         with self.api.Heartbeat(job_id):
             t0 = time.perf_counter()
             self._solve(config_path, artifact, slot, timeout=self.settings.solve_timeout_secs,
                         on_line=ProgressReporter(
-                            self.api, job_id, target_pct=self.settings.accuracy_for(PLO)))
+                            self.api, job_id, target_pct=self.settings.accuracy_for(PLO, street)))
             log(f"  solved in {time.perf_counter() - t0:.1f}s")
 
             self.api.report(job_id, status="Extracting")
@@ -980,11 +1071,17 @@ class Worker:
             if shortfall:
                 log(f"  not converged: {shortfall}; publishing it marked as such")
             t0 = time.perf_counter()
+            own_board = plo_spots.board_cards(tree.get("board"))
+
+            def read(response: str, where: plo_spots.Spot, limit: Optional[int],
+                     weight: Optional[float]) -> bytes:
+                return self.engine.spot(
+                    artifact, response, turn_actions=where.turn,
+                    board=" ".join(own_board + [where.card]) if where.card else "",
+                    river_actions=where.river, limit=limit, weight_from=weight)
+
             try:
-                spots = plo_spots.walk(
-                    lambda response, line, limit, weight: self.engine.spot(
-                        artifact, response, river_actions=line, limit=limit, weight_from=weight),
-                    workers=min(4, max(1, self.settings.upload_workers)))
+                spots = plo_spots.walk(read, workers=max(1, self.settings.spot_workers), packed=True)
             except plo_spots.SpotWalkError as e:
                 raise JobFailed(str(e))
             expected = metadata.get("decision_node_count")
@@ -995,8 +1092,8 @@ class Worker:
             log(f"  read {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
 
             self.api.report(job_id, status="Uploading")
-            uploads = [(plo_spots.spot_path(job_id, line, name), plo_spots.pack(document))
-                       for line, docs in spots.items() for name, document in docs.items()]
+            uploads = [(plo_spots.spot_path(job_id, key, name), document)
+                       for key, docs in spots.items() for name, document in docs.items()]
 
             def put(item: Tuple[str, bytes]) -> Optional[str]:
                 path, data = item
@@ -1400,6 +1497,9 @@ def main() -> int:
         f"{settings.solve_slots} slot(s), artifacts {settings.artifact_dir} "
         f"(budget {settings.artifact_max_gb:.0f} GB), queue {settings.noderequest_queue_name}, "
         f"drain file {settings.drain_file}")
+    log(f"Pot-Limit Omaha: a river to {settings.accuracy_for(PLO)}% of the pot, a turn to "
+        f"{settings.accuracy_for(PLO, 'turn')}%, memory limit {settings.memory_limit_for(PLO):g} GB "
+        f"(hold'em {settings.memory_limit_gb:g} GB), {settings.spot_workers} spot reader(s)")
     worker = Worker(fs=fs, api=api_client, engine=EngineCli(settings.engine_exe),
                     registry=registry, settings=settings, queue=queue, poison=poison)
     caps = worker.engine_capabilities()

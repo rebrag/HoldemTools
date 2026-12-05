@@ -325,6 +325,10 @@ class FakeEngine:
         self.dry_text = "tree: 15 nodes (6 decision, 9 terminal)\n"
         self.plo_metadata: Dict[str, Any] = copy.deepcopy(PLO_METADATA)
         self.plo_tree: Dict[str, List[Dict[str, Any]]] = copy.deepcopy(PLO_SPOT_TREE)
+        # Set (PLO_TURN_SPOT_TREE) to play an artifact that starts on the
+        # turn: these are its turn decisions, and `plo_tree` is the river it
+        # reaches after every card.
+        self.plo_turn_tree: Optional[Dict[str, List[Dict[str, Any]]]] = None
         self.spot_error: Optional[Exception] = None
         self.spots: List[Dict[str, Any]] = []
         self._spot_lock = threading.Lock()
@@ -346,25 +350,43 @@ class FakeEngine:
         assert os.path.exists(artifact), "metadata of a missing artifact"
         return copy.deepcopy(self.plo_metadata)
 
-    def spot(self, artifact: str, response: str, *, river_actions: str = "",
-             limit: Optional[int] = None, weight_from: Optional[float] = None) -> bytes:
+    def spot(self, artifact: str, response: str, *, turn_actions: str = "", board: str = "",
+             river_actions: str = "", limit: Optional[int] = None,
+             weight_from: Optional[float] = None) -> bytes:
         """One decision of the toy tree. `next-actions` is shaped as the
         engine's; the other two echo what they were asked, which is what a
-        test of the publishing wants to see."""
+        test of the publishing wants to see. A turn artifact answers a turn
+        line until `board` names the river card, as the engine does."""
         assert os.path.exists(artifact), "spot on a missing artifact"
+        asked: Dict[str, Any] = {"response": response, "line": river_actions,
+                                 "limit": limit, "weight_from": weight_from}
+        if turn_actions:
+            asked["turn"] = turn_actions
+        if board:
+            asked["board"] = board
         with self._spot_lock:
-            self.spots.append({"response": response, "line": river_actions,
-                               "limit": limit, "weight_from": weight_from})
+            self.spots.append(dict(asked))
         if self.spot_error is not None:
             raise self.spot_error
+        if self.plo_turn_tree is None:
+            assert not turn_actions and not board, "a river artifact has no turn line and deals no card"
+            actions, game = self.plo_tree[river_actions], {"board": PLO_BOARD_KEY}
+        elif board:
+            cards = board.split()
+            assert cards[:4] == PLO_TURN_BOARD.split() and len(cards) == 5, board
+            assert any(a["code"] == turn_actions.split("-")[-1] and a["next_street"]
+                       for a in self.plo_turn_tree[turn_actions.rpartition("-")[0]]), turn_actions
+            actions = self.plo_tree[river_actions]
+            game = {"board": "".join(cards), "current_street": {"type": "RIVER"}}
+        else:
+            assert not river_actions, "a river line before its card"
+            actions = self.plo_turn_tree[turn_actions]
+            game = {"board": PLO_TURN_BOARD.replace(" ", ""), "current_street": {"type": "TURN"}}
         if response == "next-actions":
             doc: Dict[str, Any] = {"next_actions": {
-                "available_actions": [{"action": dict(a)} for a in self.plo_tree[river_actions]],
-                "game": {"board": PLO_BOARD_KEY},
-            }}
+                "available_actions": [{"action": dict(a)} for a in actions], "game": game}}
         else:
-            doc = {"asked": {"response": response, "line": river_actions,
-                             "limit": limit, "weight_from": weight_from}}
+            doc = {"asked": asked}
         return (json.dumps(doc, separators=(",", ":")) + "\n").encode("utf-8")
 
     def solve(self, config_path: str, *, timeout: float, affinity=None, on_line=None) -> ChildResult:
@@ -419,8 +441,8 @@ PLO_BLOB_PATH = ("gametrees/2026/12/04/uid1/folder=80BB_80BTN/"
                  "101500_sa=0123456789abcdef_line=Root_pos=BTN_icm=0.json")
 
 
-def _plo_action(code: str, *, ends: bool = False) -> Dict[str, Any]:
-    return {"code": code, "is_hand_end": ends, "next_street": False}
+def _plo_action(code: str, *, ends: bool = False, deals: bool = False) -> Dict[str, Any]:
+    return {"code": code, "is_hand_end": ends, "next_street": deals}
 
 
 # line -> the actions there. Six decisions: the root, a check, a bet after
@@ -445,6 +467,42 @@ PLO_METADATA = {
     "solved": {"target_exploitable_pct": 0.2, "reached": True, "stopped_reason": "budget",
                "last_exploitable_pct_pot": 0.11},
 }
+
+
+# The same spot one street earlier: a tree that starts on the turn. Six turn
+# decisions, three of whose lines see a river (check-check, bet-call and
+# check-bet-call), and the river above after each of the 48 cards, which the
+# engine's tree holds as one subtree a card: 6 + 3 x 48 x 6 = 870 decisions.
+# Calling the raise is all-in, which ends the hand with no river decision.
+PLO_TURN_BOARD = "Ah Kd 7c 4s"
+PLO_TURN_TREE = {
+    **PLO_TREE, "board": PLO_TURN_BOARD,
+    "bet_sizing": {"turn": {"oop": {"bets": [50], "raises": [100]},
+                            "ip": {"bets": [50], "raises": [100]},
+                            "allin_threshold": 0.9, "max_raises": 1},
+                   "river": PLO_TREE["bet_sizing"]["river"]},
+}
+PLO_TURN_SPOT_TREE: Dict[str, List[Dict[str, Any]]] = {
+    "": [_plo_action("X"), _plo_action("R10")],
+    "X": [_plo_action("X", deals=True), _plo_action("R10")],
+    "R10": [_plo_action("F", ends=True), _plo_action("C", deals=True), _plo_action("R40")],
+    "X-R10": [_plo_action("F", ends=True), _plo_action("C", deals=True), _plo_action("R40")],
+    "R10-R40": [_plo_action("F", ends=True), _plo_action("C", ends=True)],
+    "X-R10-R40": [_plo_action("F", ends=True), _plo_action("C", ends=True)],
+}
+PLO_TURN_LINES = ["", "X", "R10", "X-R10", "R10-R40", "X-R10-R40"]
+PLO_TURN_DEALS = ["X-X", "R10-C", "X-R10-C"]
+PLO_TURN_NODES = len(PLO_TURN_LINES) + len(PLO_TURN_DEALS) * 48 * len(PLO_LINES)
+PLO_TURN_METADATA = {**PLO_METADATA, "board": PLO_TURN_BOARD, "decision_node_count": PLO_TURN_NODES}
+
+
+def turn_engine(**kw: Any) -> "FakeEngine":
+    """A FakeEngine whose artifact starts on the turn."""
+    engine = FakeEngine(**kw)
+    engine.plo_turn_tree = copy.deepcopy(PLO_TURN_SPOT_TREE)
+    engine.plo_metadata = copy.deepcopy(PLO_TURN_METADATA)
+    engine.dry_text = f"tree: 2180 nodes ({PLO_TURN_NODES} decision, 1307 terminal)\n"
+    return engine
 
 
 # ---------------------------------------------------------------------------

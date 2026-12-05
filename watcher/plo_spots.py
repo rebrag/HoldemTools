@@ -1,4 +1,4 @@
-"""A solved Pot-Limit Omaha river, published one decision at a time.
+"""A solved Pot-Limit Omaha tree, published one decision at a time.
 
 A hold'em board is published as schema-4 street bundles, a whole 13x13 grid a
 node. A PLO node cannot be: a full-range river is 178,365 hands a seat, so the
@@ -9,28 +9,45 @@ looking at (engine/README.md; the monorepo CLAUDE.md, "/plo").
 The deployed API has no engine and no artifact. So the worker runs `engine
 spot` for EVERY decision of the tree at solve time and uploads what it printed;
 the API then serves a stored document where the local path runs the engine.
-That is affordable because a river tree is small: measured on the full-range
-river, ten decisions are 8 seconds and 150 KB gzipped, thirty-four are 23
-seconds and 700 KB.
+That is how GTO Wizard's own API reads to a client (docs/reference/
+gtowizard-api/): a decision is addressed by its line and its board, and after
+an action that ends a street the client picks a card, adds it to the board and
+asks again - any card answers at once. A river tree is small (ten decisions
+are 8 seconds and 150 KB gzipped). A tree that starts on the turn is the turn's
+decisions and then, after every turn line that sees a river, that river's
+decisions once for each of the 48 cards - which is how the engine's own tree
+holds them, one subtree a card, so a decision published is still a decision
+node of the tree. There are thousands, and minutes of `engine spot` across a
+pool of processes.
 
 Layout, under one prefix per job (the job id is the solve's id on /plo):
 
   plosolutions/{job_id}/solve.json
-  plosolutions/{job_id}/spots/{line}/next-actions.json.gz
-  plosolutions/{job_id}/spots/{line}/solutions-200.json.gz
-  plosolutions/{job_id}/spots/{line}/solutions-1000.json.gz
-  plosolutions/{job_id}/spots/{line}/players.json.gz
+  plosolutions/{job_id}/spots/{key}/next-actions.json.gz
+  plosolutions/{job_id}/spots/{key}/solutions-200.json.gz
+  plosolutions/{job_id}/spots/{key}/solutions-1000.json.gz
+  plosolutions/{job_id}/spots/{key}/players.json.gz
 
-`{line}` is the river action line as the documents spell it (dash-joined codes,
-"X-R20"), and `_root` for the empty line - an underscore is outside the
-alphabet of a line, so no request can name it by accident.
+`{key}` names the decision:
+
+  _root                              the root, whichever street it is on
+  {river line}                       a river tree's decision past its root
+  _turn/{turn line}                  a turn tree's turn decision past its root
+  _turn/{turn line}/{card}/_root     the river after that line and that card
+  _turn/{turn line}/{card}/{river line}
+
+A line is the action line as the documents spell it (dash-joined codes,
+"X-R20") and a card is the river card ("2h"). `_root` and `_turn` start with
+an underscore, which is outside the alphabet of a line, so no request can name
+either by accident and a turn tree's keys cannot collide with a river tree's.
 
 The documents are the engine's bytes, gzipped and nothing else: the shape has
 one definition, engine/src/io/spot.cpp. The parameters they were asked with
 are the ones /plo sends (frontend/src/pages/plo/PloSolutions.tsx) and the ones
 the API will serve a stored solve for (backend/Services/PloSolveStore.cs); the
-three agree through tests/fixtures/plo_published.json, which this module's
-tests write and the backend's read.
+three agree through tests/fixtures/plo_published.json and
+plo_turn_published.json, which this module's tests write and the backend's
+read.
 
 Pure apart from the `spot` callable it is handed: no Azure, no subprocess.
 """
@@ -41,12 +58,15 @@ import gzip
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PREFIX = "plosolutions"
 #: Version of the layout above; written into solve.json.
 LAYOUT = 1
 ROOT_LINE = "_root"
+#: The directory a turn tree's decisions past its root are kept under.
+TURN_DIR = "_turn"
 #: How many hands a strategy document lists. The page asks for the first and
 #: offers the second behind "show more".
 HAND_LIMITS: Tuple[int, ...] = (200, 1000)
@@ -54,11 +74,17 @@ HAND_LIMITS: Tuple[int, ...] = (200, 1000)
 #: Wizard's own client asks. The range report is asked without it.
 WEIGHT_FROM = 0.01
 #: A tree with more decisions than this is refused before it is solved: the
-#: documents are computed for every one, at up to a second each.
+#: documents are computed for every one, at up to a second each. A river
+#: tree's cap, and a turn tree's - whose count already holds 48 rivers after
+#: every line that deals one, so a turn with a single bet size is thousands.
 MAX_DECISIONS = 400
+MAX_TURN_DECISIONS = 6000
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9.]{1,12}$")
+_CARD_RE = re.compile(r"^[2-9TJQKA][shdc]$")
 _DRY_RUN_TREE_RE = re.compile(r"tree:\s*\d+\s*nodes\s*\((\d+)\s*decision")
+#: Every card, in the order a turn tree's rivers are walked and listed.
+DECK: Tuple[str, ...] = tuple(r + s for r in "23456789TJQKA" for s in "cdhs")
 
 #: (document name, `engine spot --response`, --limit, --weight-from)
 REQUESTS: Tuple[Tuple[str, str, Optional[int], Optional[float]], ...] = (
@@ -67,8 +93,26 @@ REQUESTS: Tuple[Tuple[str, str, Optional[int], Optional[float]], ...] = (
     ("players", "players", None, None),
 )
 
-#: spot(response, line, limit, weight_from) -> what `engine spot` printed.
-SpotFn = Callable[[str, str, Optional[int], Optional[float]], bytes]
+
+@dataclass(frozen=True)
+class Spot:
+    """Where one decision is: its line on each street the tree has, and the
+    river card once a turn tree has dealt one. A river tree uses `river`
+    alone; all three empty is the root of either."""
+    turn: str = ""
+    card: str = ""
+    river: str = ""
+
+    def describe(self) -> str:
+        if self.card:
+            return f"turn {self.turn}, river card {self.card}, river {self.river or '(first to act)'}"
+        if self.turn:
+            return f"turn {self.turn}"
+        return self.river or "the root"
+
+
+#: spot(response, where, limit, weight_from) -> what `engine spot` printed.
+SpotFn = Callable[[str, Spot, Optional[int], Optional[float]], bytes]
 
 
 class SpotWalkError(Exception):
@@ -79,8 +123,34 @@ def solve_base(job_id: str) -> str:
     return f"{PREFIX}/{job_id}"
 
 
-def spot_path(job_id: str, line: str, document: str) -> str:
-    return f"{solve_base(job_id)}/spots/{line or ROOT_LINE}/{document}.json.gz"
+def key_of(where: Spot) -> str:
+    """The decision's key in the layout; "" is the root."""
+    if where.card:
+        return f"{TURN_DIR}/{where.turn}/{where.card}/{where.river or ROOT_LINE}"
+    if where.turn:
+        return f"{TURN_DIR}/{where.turn}"
+    return where.river
+
+
+def spot_of(key: str) -> Spot:
+    """The decision a key names: `key_of`, read back."""
+    parts = (key or "").split("/")
+    if parts[0] != TURN_DIR:
+        return Spot(river=key or "")
+    if len(parts) < 4:
+        return Spot(turn=parts[1] if len(parts) > 1 else "")
+    return Spot(turn=parts[1], card=parts[2], river="" if parts[3] == ROOT_LINE else parts[3])
+
+
+def spot_path(job_id: str, key: str, document: str) -> str:
+    return f"{solve_base(job_id)}/spots/{key or ROOT_LINE}/{document}.json.gz"
+
+
+def max_decisions_for(street: Optional[str]) -> int:
+    """The most decisions a tree that starts on this street may have: the
+    number `engine dry-run` prints, the artifact's metadata carries and a
+    walk publishes."""
+    return MAX_TURN_DECISIONS if street == "turn" else MAX_DECISIONS
 
 
 def decisions_in_dry_run(text: str) -> Optional[int]:
@@ -90,47 +160,68 @@ def decisions_in_dry_run(text: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
+def board_cards(board: Any) -> List[str]:
+    """The cards of a board as a document or a config spells it ("QsJh2h8d"
+    or "Qs Jh 2h 8d")."""
+    text = str(board or "").replace(" ", "")
+    return [text[i:i + 2] for i in range(0, len(text), 2)]
+
+
+def _actions(next_actions: Dict[str, Any]) -> List[Dict[str, Any]]:
+    entries = ((next_actions.get("next_actions") or {}).get("available_actions")) or []
+    return [(entry or {}).get("action") or {} for entry in entries]
+
+
+def _code(action: Dict[str, Any]) -> str:
+    code = action.get("code")
+    if not isinstance(code, str) or not _CODE_RE.match(code):
+        raise SpotWalkError(f"the solver named an action this pipeline cannot address: {code!r}")
+    return code
+
+
 def child_lines(line: str, next_actions: Dict[str, Any]) -> List[str]:
     """The lines one step past `line` that are themselves decisions on this
     street: every action that neither ends the hand nor deals a card."""
-    actions = ((next_actions.get("next_actions") or {}).get("available_actions")) or []
-    out: List[str] = []
-    for entry in actions:
-        action = (entry or {}).get("action") or {}
-        if action.get("is_hand_end") or action.get("next_street"):
+    return [f"{line}-{_code(a)}" if line else _code(a)
+            for a in _actions(next_actions)
+            if not (a.get("is_hand_end") or a.get("next_street"))]
+
+
+def children(where: Spot, next_actions: Dict[str, Any], rivers: Optional[List[str]]) -> List[Spot]:
+    """The decisions one action past `where`. `rivers` is the cards a turn
+    tree can deal (None for a river tree): an action that ends the turn
+    without ending the hand is followed by one river per card."""
+    on_turn = rivers is not None and not where.card
+    out: List[Spot] = []
+    for action in _actions(next_actions):
+        if action.get("is_hand_end"):
             continue
-        code = action.get("code")
-        if not isinstance(code, str) or not _CODE_RE.match(code):
-            raise SpotWalkError(f"the solver named an action this pipeline cannot address: {code!r}")
-        out.append(f"{line}-{code}" if line else code)
+        code = _code(action)
+        if on_turn:
+            line = f"{where.turn}-{code}" if where.turn else code
+            if action.get("next_street"):
+                out.extend(Spot(turn=line, card=card) for card in rivers or [])
+            else:
+                out.append(Spot(turn=line))
+        elif not action.get("next_street"):
+            out.append(Spot(turn=where.turn, card=where.card,
+                            river=f"{where.river}-{code}" if where.river else code))
     return out
 
 
-def _documents(spot: SpotFn, line: str) -> Dict[str, bytes]:
-    return {name: spot(response, line, limit, weight) for name, response, limit, weight in REQUESTS}
-
-
-def walk(spot: SpotFn, *, max_decisions: int = MAX_DECISIONS, workers: int = 4) -> Dict[str, Dict[str, bytes]]:
-    """Every decision's documents, {line: {document name: bytes}}, breadth
-    first from the root. `spot` is called from up to `workers` threads."""
-    out: Dict[str, Dict[str, bytes]] = {}
-    level = [""]
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        while level:
-            if len(out) + len(level) > max_decisions:
-                raise SpotWalkError(
-                    f"the tree has more than {max_decisions} decisions, which is more than this "
-                    "worker publishes for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
-            nxt: List[str] = []
-            for line, docs in zip(level, pool.map(lambda l: _documents(spot, l), level)):
-                out[line] = docs
-                try:
-                    doc = json.loads(docs["next-actions"])
-                except ValueError as e:
-                    raise SpotWalkError(f"the solver's tree document for {line or 'the root'} is not JSON: {e}")
-                nxt.extend(child_lines(line, doc))
-            level = nxt
-    return out
+def _river_cards(root: Dict[str, Any]) -> Optional[List[str]]:
+    """What the root's own tree document says the tree is: None for a river
+    tree, the 48 cards its board leaves for a turn tree."""
+    game = (root.get("next_actions") or {}).get("game") or {}
+    street = str((game.get("current_street") or {}).get("type") or "").upper()
+    board = board_cards(game.get("board"))
+    if street == "RIVER" or (not street and len(board) == 5):
+        return None
+    if street != "TURN" or len(board) != 4 or not all(_CARD_RE.match(c) for c in board):
+        raise SpotWalkError(
+            f"the solve starts on a street this worker does not publish ({street or 'unknown'}, "
+            f"board {game.get('board')!r})")
+    return [card for card in DECK if card not in board]
 
 
 def pack(document: bytes) -> bytes:
@@ -138,11 +229,53 @@ def pack(document: bytes) -> bytes:
     return gzip.compress(document, mtime=0)
 
 
+def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
+         packed: bool = False) -> Dict[str, Dict[str, bytes]]:
+    """Every decision's documents, {key: {document name: bytes}}, breadth
+    first from the root ("" is the root's key). `spot` is called from up to
+    `workers` threads. `max_decisions` is the most decisions to publish and
+    defaults to what the street the tree starts on allows.
+    With `packed` the documents are returned gzipped, ready to upload - a turn
+    tree's are a gigabyte otherwise."""
+
+    def documents(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+        docs = {name: spot(response, where, limit, weight) for name, response, limit, weight in REQUESTS}
+        try:
+            tree = json.loads(docs["next-actions"])
+        except ValueError as e:
+            raise SpotWalkError(f"the solver's tree document for {where.describe()} is not JSON: {e}")
+        if packed:
+            docs = {name: pack(document) for name, document in docs.items()}
+        return docs, tree
+
+    out: Dict[str, Dict[str, bytes]] = {}
+    level = [Spot()]
+    rivers: Optional[List[str]] = None
+    cap = max_decisions
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while level:
+            if cap is not None and len(out) + len(level) > cap:
+                raise SpotWalkError(
+                    f"the tree has more than {cap} decisions, which is more than this "
+                    "worker publishes for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
+            nxt: List[Spot] = []
+            for where, (docs, tree) in zip(level, pool.map(documents, level)):
+                if not out:
+                    rivers = _river_cards(tree)
+                    if cap is None:
+                        cap = max_decisions_for("turn" if rivers is not None else "river")
+                out[key_of(where)] = docs
+                nxt.extend(children(where, tree, rivers))
+            level = nxt
+    return out
+
+
 def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str, Any],
                  watcher_id: str, solved_utc: str) -> Dict[str, Any]:
     """solve.json: what the API lists the solve from (the artifact's own
     metadata, which is all that is left of the artifact once the documents are
-    up) and what the documents beside it were asked with."""
+    up) and what the documents beside it were asked with. `lines` are the
+    decisions' keys."""
     return {
         "layout": LAYOUT,
         "game": metadata.get("game"),

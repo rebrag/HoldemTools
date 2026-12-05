@@ -1,7 +1,8 @@
 // Pure-function tests for the React-free halves of /solver:
 // lib/solver/capabilities.ts (reading what the solver can run),
 // lib/solver/standaloneSolve.ts (the hold'em spot, the upload, the job rows)
-// and lib/solver/ploStandalone.ts (the Pot-Limit Omaha river and its upload).
+// and lib/solver/ploStandalone.ts (the Pot-Limit Omaha river or turn and its
+// upload).
 // No browser; same harness as engine-tree.spec.ts.
 //
 // Three files tie this page to the rest of the system, and all are real output
@@ -25,6 +26,10 @@
 //     file (PloSolveTests) and the worker's suite builds a solve config from
 //     its tree and runs the real engine over it (test_plo_job), so the three
 //     layers agree about one set of bytes. Written by the same variable.
+//
+//   fixtures/solver-plo-turn-upload.json  and for a PLO turn: the form's
+//     default turn spot, four board cards and sizing for two streets. Read by
+//     the same two suites, for the same reason, and written the same way.
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,18 +43,25 @@ import {
   pageBuilds,
   readCapabilities,
   solveSettingsText,
+  solveTargetPct,
   whyDisabled,
 } from "../src/lib/solver/capabilities";
 import {
   PLO_MAX_RANGE_CHARS,
+  asPloStreet,
   buildPloUpload,
   engineMaxRaises,
   defaultPloDraft,
   ploBoardCards,
+  ploBoardCount,
   ploDraftBlocker,
   ploRangeProblem,
   ploSizes,
+  ploStreetSizes,
+  ploStreetsFrom,
   readPloDraft,
+  withPloStreet,
+  withPloStreetSizes,
   type PloDraft,
 } from "../src/lib/solver/ploStandalone";
 import {
@@ -75,6 +87,7 @@ test.skip(({ isMobile }) => !!isMobile, "pure logic - desktop project only");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-default-upload.json");
 const PLO_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-upload.json");
+const PLO_TURN_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-turn-upload.json");
 
 /** The spot the upload fixture is: the page's defaults on a dry king-high flop. */
 const DEFAULT_FLOP = ["Ks", "7d", "2c"];
@@ -93,7 +106,7 @@ test.describe("reading the API's capabilities response", () => {
   const caps = readCapabilities(capabilitiesFixture);
   const game = (id: string) => caps.games.find((g) => g.id === id)!;
 
-  test("today: heads-up No-Limit Hold'em from the flop, and a heads-up Pot-Limit Omaha river", () => {
+  test("today: heads-up No-Limit Hold'em from the flop, and heads-up Pot-Limit Omaha from the turn or the river", () => {
     expect(caps.available).toBe(true);
     expect(caps.unavailableReason).toBeNull();
     expect(caps.solver).toBe("htsolver");
@@ -106,14 +119,15 @@ test.describe("reading the API's capabilities response", () => {
     // Every seat count the engine knows is still drawn, so the page can say why not.
     expect(nlhe.players.map((p) => p.id)).toEqual(["2", "3", "4", "5", "6", "7", "8", "9"]);
 
-    // The engine, the worker and the upload all carry a heads-up PLO river.
+    // The engine, the worker and the upload all carry a heads-up PLO river,
+    // and a turn with its river. No layer names a PLO flop, so none is drawn.
     const plo = game("plo");
     expect(plo).toMatchObject({ label: "Pot-Limit Omaha", enabled: true, restrictedBy: [] });
     expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([["2", true]]);
-    // The engine solves a PLO turn as well; the worker and the upload do not
-    // carry one yet, so it is listed, off, and says who is behind.
-    expect(plo.startingStreets.map((s) => [s.id, s.enabled])).toEqual([["turn", false], ["river", true]]);
-    expect(plo.startingStreets.find((s) => s.id === "turn")!.restrictedBy).toEqual(["worker", "api"]);
+    expect(plo.startingStreets.map((s) => [s.id, s.enabled, s.restrictedBy])).toEqual([
+      ["turn", true, []],
+      ["river", true, []],
+    ]);
   });
 
   test("everything ruled out says which layers rule it out, and why", () => {
@@ -140,16 +154,18 @@ test.describe("reading the API's capabilities response", () => {
     expect(forPage(turn, pageBuilds("nlhe").startingStreets)).toBe(turn);
   });
 
-  test("what the page can build is per game: a flop for hold'em, a river for PLO", () => {
+  test("what the page can build is per game: a flop for hold'em, a turn or a river for PLO", () => {
     expect(PAGE_GAMES).toEqual(["nlhe", "plo"]);
     expect(PAGE_BUILDS.nlhe).toEqual({ players: ["2"], startingStreets: ["flop"] });
-    expect(PAGE_BUILDS.plo).toEqual({ players: ["2"], startingStreets: ["river"] });
+    expect(PAGE_BUILDS.plo).toEqual({ players: ["2"], startingStreets: ["turn", "river"] });
 
-    // The day the whole system carries a PLO turn, this build still has a river form.
+    // The day the whole system carries a PLO flop, this build still has no form for one.
     const ploRiver = game("plo").startingStreets.find((s) => s.id === "river")!;
-    const ploTurn = { ...ploRiver, id: "turn", label: "Turn" };
-    expect(forPage(ploTurn, pageBuilds("plo").startingStreets).restrictedBy).toEqual(["page"]);
-    expect(forPage(ploRiver, pageBuilds("plo").startingStreets).enabled).toBe(true);
+    const ploTurn = game("plo").startingStreets.find((s) => s.id === "turn")!;
+    const ploFlop = { ...ploRiver, id: "flop", label: "Flop" };
+    expect(forPage(ploFlop, pageBuilds("plo").startingStreets).restrictedBy).toEqual(["page"]);
+    expect(forPage(ploRiver, pageBuilds("plo").startingStreets)).toBe(ploRiver);
+    expect(forPage(ploTurn, pageBuilds("plo").startingStreets)).toBe(ploTurn);
 
     // A game with no form builds nothing - and a name borrowed from Object
     // (a response can say anything) is not a game.
@@ -179,9 +195,40 @@ test.describe("reading the API's capabilities response", () => {
       "A solve stops at 0.2% of the pot or after 30 min, whichever comes first."
     );
     expect(solveSettingsText({ ...caps, solve: null })).toBeNull();
-    expect(solveSettingsText({ ...caps, solve: { targetExploitablePct: null, timeoutSeconds: 600 } })).toBe(
-      "A solve stops after 10 min, whichever comes first."
+    expect(
+      solveSettingsText({ ...caps, solve: { targetExploitablePct: null, timeoutSeconds: 600, perGame: [] } })
+    ).toBe("A solve stops after 10 min, whichever comes first.");
+  });
+
+  test("a game and a street that are solved to their own accuracy say so", () => {
+    // The worker solves a PLO river ten times further than a hold'em flop,
+    // and a PLO turn - hundreds of times the work - less far than its river.
+    expect(solveTargetPct(caps, "nlhe", "flop")).toBe(0.2);
+    expect(solveTargetPct(caps, "plo", "river")).toBe(0.02);
+    expect(solveTargetPct(caps, "plo", "turn")).toBe(0.1);
+    expect(solveSettingsText(caps, "plo", "river")).toBe(
+      "A solve stops at 0.02% of the pot or after 30 min, whichever comes first."
     );
+    expect(solveSettingsText(caps, "plo", "turn")).toBe(
+      "A solve stops at 0.1% of the pot or after 30 min, whichever comes first."
+    );
+    // A game nobody named is solved to the one target, and so is a name
+    // borrowed from Object.
+    expect(solveTargetPct(caps, "plo5", "river")).toBe(0.2);
+    expect(solveTargetPct(caps, "constructor", "toString")).toBe(0.2);
+
+    // An API or a worker from before the key: one target stands for everything.
+    const older = structuredClone(capabilitiesFixture) as { solve: Record<string, unknown> };
+    delete older.solve.perGame;
+    expect(readCapabilities(older).solve).toEqual({ targetExploitablePct: 0.2, timeoutSeconds: 1800, perGame: [] });
+    expect(solveTargetPct(readCapabilities(older), "plo", "turn")).toBe(0.2);
+    // Junk in it is dropped, not thrown on.
+    older.solve.perGame = { plo: { targetExploitablePct: "tiny", perStreet: { turn: null, river: { targetExploitablePct: 0.05 } } }, x: 7 };
+    expect(readCapabilities(older).solve!.perGame).toEqual([
+      { game: "plo", targetExploitablePct: null, perStreet: [{ street: "river", targetExploitablePct: 0.05 }] },
+      { game: "x", targetExploitablePct: null, perStreet: [] },
+    ]);
+    expect(solveTargetPct(readCapabilities(older), "plo", "turn")).toBe(0.2);
   });
 
   test("layers are named in plain words, and an unknown one as the API named it", () => {
@@ -491,6 +538,150 @@ test.describe("a Pot-Limit Omaha river", () => {
     expect(partial.seats).toEqual({ oop: "BB", ip: "BTN" });
     expect(partial.maxRaises).toBe(1);
     expect(partial.oop).toEqual({ bet: "25", raise: "100" });
+    // It was written before the form had a turn: it is a river, with the
+    // turn's defaults waiting.
+    expect(partial.street).toBe("river");
+    expect(partial.turn).toEqual(defaultPloDraft().turn);
+  });
+});
+
+/* ───────────────────────────── a PLO turn ──────────────────────────────── */
+
+test.describe("a Pot-Limit Omaha turn", () => {
+  /** The spot the PLO turn upload fixture is: the form's turn defaults. */
+  const TURN_BOARD = "Ah Kd 7c 4s";
+  const TURN_LABEL = "BTN vs BB, turn";
+  const draft = (extra: Partial<PloDraft> = {}): PloDraft => ({
+    ...defaultPloDraft(),
+    street: "turn",
+    board: TURN_BOARD,
+    label: TURN_LABEL,
+    ...extra,
+  });
+
+  test("a turn is four board cards, and the streets it plays are its own and the river", () => {
+    expect(ploBoardCount("turn")).toBe(4);
+    expect(ploBoardCount("river")).toBe(5);
+    expect(ploStreetsFrom("turn")).toEqual(["turn", "river"]);
+    expect(ploStreetsFrom("river")).toEqual(["river"]);
+    expect(asPloStreet("turn")).toBe("turn");
+    expect(asPloStreet("flop")).toBeNull();
+    expect(asPloStreet(null)).toBeNull();
+
+    expect(ploDraftBlocker(draft())).toBeNull();
+    const four = "Pick the four board cards: the flop and the turn.";
+    expect(ploDraftBlocker(draft({ board: "" }))).toBe(four);
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c" }))).toBe(four);
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c 4s 2d" }))).toBe(four);
+    expect(ploDraftBlocker(draft({ board: "Ah Kd 7c Ah" }))).toBe(four);
+  });
+
+  test("the default turn is exactly the committed fixture the other layers read", () => {
+    const json = JSON.stringify(buildPloUpload(draft()).body, null, 1) + "\n";
+    if (process.env.WRITE_SOLVER_FIXTURE === "1") {
+      fs.writeFileSync(PLO_TURN_UPLOAD_FIXTURE, json);
+      return;
+    }
+    expect(json).toBe(fs.readFileSync(PLO_TURN_UPLOAD_FIXTURE, "utf8").replace(/\r\n/g, "\n"));
+  });
+
+  test("the tree sizes the turn and the river, in the order they are played", () => {
+    const { body, engineTree } = buildPloUpload(draft());
+    expect(body).toMatchObject({ kind: "standalone", label: TURN_LABEL, text: "" });
+    expect(engineTree).toEqual({
+      schema: 1,
+      game: "plo",
+      board: TURN_BOARD,
+      pot: 2000,
+      chip_scale: 100,
+      players: [
+        { seat: "BB", stack: 8000, range: "*" },
+        { seat: "BTN", stack: 8000, range: "*" },
+      ],
+      bet_sizing: {
+        // One size and one raise: a turn holds a river for each of 48 cards.
+        turn: {
+          oop: { bets: [75], raises: [100] },
+          ip: { bets: [75], raises: [100] },
+          allin_threshold: 0.6,
+          max_raises: 2,
+        },
+        river: {
+          oop: { bets: [50, 100], raises: [100] },
+          ip: { bets: [50, 100], raises: [100] },
+          allin_threshold: 0.6,
+          max_raises: 2,
+        },
+      },
+      preflop_aggressor: "none",
+    });
+    expect(Object.keys(engineTree.bet_sizing)).toEqual(["turn", "river"]);
+
+    // A river tree has no turn block at all, whatever the draft holds for one:
+    // the API holds an upload to exactly the streets its board plays.
+    const river = buildPloUpload({ ...draft(), street: "river", board: "Ah Kd 7c 4s 2d" }).engineTree;
+    expect(Object.keys(river.bet_sizing)).toEqual(["river"]);
+  });
+
+  test("each street keeps its own sizes, and each is checked", () => {
+    const typed = withPloStreetSizes(draft(), "turn", {
+      oop: { bet: "33 66", raise: "" },
+      ip: { bet: "100", raise: "50" },
+      maxRaises: 0,
+    });
+    // The river's are untouched by an edit to the turn's.
+    expect(ploStreetSizes(typed, "river")).toEqual(ploStreetSizes(draft(), "river"));
+    const { bet_sizing } = buildPloUpload(typed).engineTree;
+    expect(bet_sizing.turn).toEqual({
+      oop: { bets: [33, 66], raises: [] },
+      ip: { bets: [100], raises: [50] },
+      allin_threshold: 0.6,
+      max_raises: 1,
+    });
+    expect(bet_sizing.river.max_raises).toBe(2);
+    const river = withPloStreetSizes(draft(), "river", { ...ploStreetSizes(draft(), "river"), maxRaises: 3 });
+    expect(river.maxRaises).toBe(3);
+    expect(river.turn).toEqual(draft().turn);
+
+    const turn = (sizes: Partial<PloDraft["turn"]>) => draft({ turn: { ...draft().turn, ...sizes } });
+    expect(ploDraftBlocker(turn({ oop: { bet: "150", raise: "" } }))).toMatch(/pot-limit allows no bigger bet/);
+    expect(ploDraftBlocker(turn({ ip: { bet: "", raise: "100" } }))).toBe(
+      "Each player needs at least one bet size on each street."
+    );
+    expect(ploDraftBlocker(draft({ ip: { bet: "", raise: "100" } }))).toBe(
+      "Each player needs at least one bet size on each street."
+    );
+    // A turn's sizes are not read, or checked, for a tree that starts on the river.
+    expect(
+      ploDraftBlocker({ ...turn({ oop: { bet: "junk", raise: "" } }), street: "river", board: "Ah Kd 7c 4s 2d" })
+    ).toBeNull();
+  });
+
+  test("moving the street moves the board with it, and nothing else", () => {
+    const river = { ...draft(), street: "river" as const, board: "Ah Kd 7c 4s 2d" };
+    // Back to the turn: the first four cards of a river board are a turn board.
+    const back = withPloStreet(river, "turn");
+    expect(back).toEqual({ ...river, street: "turn", board: TURN_BOARD });
+    expect(ploDraftBlocker(back)).toBeNull();
+    // On to the river: one card short, and the form says so.
+    const on = withPloStreet(draft(), "river");
+    expect(on).toEqual({ ...draft(), street: "river" });
+    expect(ploDraftBlocker(on)).toBe("Pick the five board cards.");
+    // The street it is already on is the same draft.
+    const same = draft();
+    expect(withPloStreet(same, "turn")).toBe(same);
+  });
+
+  test("a saved turn draft is read back whole, and a street the form has not got is a river", () => {
+    const saved = draft({ turn: { oop: { bet: "50", raise: "" }, ip: { bet: "66 100", raise: "100" }, maxRaises: 2 } });
+    expect(readPloDraft(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(readPloDraft({ street: "flop" }).street).toBe("river");
+    expect(readPloDraft({ street: 4, turn: "x" }).turn).toEqual(defaultPloDraft().turn);
+    expect(readPloDraft({ turn: { maxRaises: 9, oop: { bet: "40" } } }).turn).toEqual({
+      oop: { bet: "40", raise: "100" },
+      ip: { bet: "75", raise: "100" },
+      maxRaises: 1,
+    });
   });
 });
 

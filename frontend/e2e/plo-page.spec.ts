@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
 import fixture from "./fixtures/plo-spots.json" with { type: "json" };
+import turnFixture from "./fixtures/plo-turn-spots.json" with { type: "json" };
 
 /**
  * /plo, against a stubbed API.
@@ -16,14 +17,26 @@ import fixture from "./fixtures/plo-spots.json" with { type: "json" };
  * same three documents (the worker runs the same `engine spot` and the API
  * serves its bytes), so only its row in the list differs - a name, no file
  * size, what it was aiming for - and those rows are the fixture's, edited.
+ *
+ * A solve that starts on the turn has its own file, fixtures/plo-turn-spots.json:
+ * what the API serves for a turn the worker published (PloSolveTests writes it
+ * from the worker's own upload of a real solve). Its spots are keyed
+ * "turn line|river card|river line", and it holds two river cards after one
+ * turn line, which is what dealing a card and then another needs.
  */
 
 type Spot = { next_actions: unknown; solution: unknown; players: unknown };
 const SPOTS = fixture.spots as Record<string, Spot>;
 const SOLVE = fixture.solves.solves[0].id;
+const TURN_SPOTS = turnFixture.spots as Record<string, Spot>;
+const TURN_SOLVE = turnFixture.solves.solves[0].id;
+const TURN_BOARD = "AhKd7c4s";
 
 /** What `engine spot` says to a line that is not in the tree, as the API relays it. */
 const REFUSAL = "--river-actions: no action 'Q' after the root (available: X, R0.5)";
+
+/** What the API says to a line a published turn has no documents for. */
+const TURN_REFUSAL = 'turn "X-X" is not a decision in this solve';
 
 type PloStub = {
   api: ApiStub;
@@ -39,9 +52,11 @@ async function open(
     /** How GET api/plo/solves answers: the fixture's list, none, a status, or
      *  rows of the caller's own. */
     solves?: "ok" | "empty" | number | Record<string, unknown>[];
+    /** Serve the solve that starts on the turn instead of the river one. */
+    turn?: boolean;
   } = {}
 ): Promise<PloStub> {
-  const { url = "/plo", signedIn = true, solves = "ok" } = opts;
+  const { url = "/plo", signedIn = true, solves = "ok", turn = false } = opts;
   await page.addInitScript((isSignedIn) => {
     try {
       window.localStorage.setItem("tourSeen", "1");
@@ -66,11 +81,22 @@ async function open(
     if (pathname.endsWith("/api/plo/solves")) {
       if (typeof solves === "number") return route.fulfill({ status: solves, body: "" });
       if (Array.isArray(solves)) return route.fulfill({ json: { solves } });
+      if (turn) return route.fulfill({ json: turnFixture.solves });
       return route.fulfill({ json: solves === "empty" ? { solves: [] } : fixture.solves });
     }
 
-    const line = String(body ? (body.river_actions ?? "") : (searchParams.get("river_actions") ?? ""));
-    const spot = SPOTS[line];
+    const field = (name: string) => String(body ? (body[name] ?? "") : (searchParams.get(name) ?? ""));
+    const line = field("river_actions");
+    let spot: Spot | undefined;
+    if (turn) {
+      // The river card is whatever the board holds after the solve's own four.
+      const board = field("board");
+      const card = board.startsWith(TURN_BOARD) ? board.slice(TURN_BOARD.length) : board ? "?" : "";
+      spot = TURN_SPOTS[`${field("turn_actions")}|${card}|${line}`];
+      if (!spot) return route.fulfill({ status: 400, json: { error: TURN_REFUSAL } });
+    } else {
+      spot = SPOTS[line];
+    }
     if (!spot) return route.fulfill({ status: 400, json: { error: REFUSAL } });
     if (pathname.endsWith("/api/plo/next-actions")) return route.fulfill({ json: spot.next_actions });
     if (pathname.endsWith("/api/plo/solutions")) return route.fulfill({ json: spot.solution });
@@ -87,6 +113,10 @@ const frequency = (page: Page, code: string) => action(page, code).getByTestId("
 const play = (page: Page, code: string) => action(page, code).getByTestId("plo-play");
 const step = (page: Page, n: number) => page.locator(`[data-testid="plo-line-step"][data-step="${n}"]`);
 const riverLine = (page: Page) => new URL(page.url()).searchParams.get("river_actions");
+const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
+/** A card in the picker that deals the next street. */
+const dealCard = (page: Page, code: string) =>
+  page.getByTestId("plo-deal").getByRole("button", { name: code, exact: true });
 
 test.describe("who gets the page", () => {
   test("signed out: a sign-in prompt, and no request for anyone's solves", async ({ page }) => {
@@ -254,6 +284,157 @@ test.describe("a solved river", () => {
     await open(page, { url: "/plo?solve=no_such_solve&river_actions=X" });
     await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${SOLVE}$`));
     await expect(page.getByTestId("plo-active")).toHaveText("OOP");
+  });
+});
+
+test.describe("a solved turn", () => {
+  test("opens on the turn, on its four cards", async ({ page }) => {
+    const { api } = await open(page, { turn: true });
+
+    await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${TURN_SOLVE}$`));
+    await expect(page.getByTestId("plo-solve-name")).toHaveText("AK74 turn");
+    await expect(page.getByTestId("plo-board")).toHaveAttribute("aria-label", `Board ${TURN_BOARD}`);
+    await expect(page.getByTestId("plo-board").locator("> *")).toHaveCount(4);
+    // The line starts where the solve does.
+    await expect(step(page, 0)).toHaveText("Turn");
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(frequency(page, "X")).toHaveText("66.8%");
+    await expect(frequency(page, "R10")).toHaveText("33.2%");
+    // Nothing here ends the street yet: both actions lead to the other seat.
+    await expect(play(page, "X")).toHaveText("Play this");
+    await expect(page.getByTestId("plo-deal")).toHaveCount(0);
+    expect(api.unhandled).toEqual([]);
+  });
+
+  test("an action that ends the turn deals the river: pick a card, and the river is that card's", async ({ page }) => {
+    const { calls } = await open(page, { turn: true });
+    await play(page, "X").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    await expect(frequency(page, "X")).toHaveText("21.4%");
+    // Checking behind ends the turn. That is not the end of the line: a card comes.
+    await expect(play(page, "X")).toBeEnabled();
+    await expect(play(page, "X")).toHaveText("Deal the river");
+    await expect(play(page, "R10")).toHaveText("Play this");
+
+    await play(page, "X").click();
+    const deal = page.getByTestId("plo-deal");
+    await expect(deal).toContainText("Deal the river");
+    await expect(deal).toContainText("BTN checks, and the betting is over.");
+    // No decision is on screen, and none was asked for: the line has no card yet.
+    await expect(page.getByTestId("plo-strategy")).toHaveCount(0);
+    await expect(page.getByTestId("plo-report")).toHaveCount(0);
+    await expect(page.getByTestId("plo-spot-error")).toHaveCount(0);
+    expect(param(page, "turn_actions")).toBe("X-X");
+    expect(param(page, "board")).toBeNull();
+    const askedOf = (turnLine: string, board: string) =>
+      calls.filter((c) => (c.body?.turn_actions ?? c.query.turn_actions) === turnLine && (c.body?.board ?? c.query.board) === board);
+    expect(askedOf("X-X", "")).toEqual([]);
+
+    // The whole deck, with the board's four cards already out.
+    await expect(deal.getByRole("button")).toHaveCount(52);
+    await expect(deal.locator('button[aria-pressed="true"]')).toHaveCount(4);
+    await dealCard(page, "Ah").click();
+    await expect(deal).toBeVisible();
+    expect(param(page, "board")).toBeNull();
+
+    // The card goes on the end of the board, in the request and in the URL.
+    await dealCard(page, "2h").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    expect(param(page, "board")).toBe(`${TURN_BOARD}2h`);
+    expect(riverLine(page)).toBeNull();
+    await expect(page.getByTestId("plo-board")).toHaveAttribute("aria-label", `Board ${TURN_BOARD}2h`);
+    await expect(page.getByTestId("plo-board-dealt")).toHaveCount(1);
+    await expect(page.getByTestId("plo-deal")).toHaveCount(0);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    // The line: two checks, then the card, which is where it stands now.
+    await expect(step(page, 1)).toContainText("BB");
+    await expect(step(page, 2)).toContainText("BTN");
+    await expect(step(page, 2)).toContainText("Check");
+    await expect(step(page, 3)).toHaveAttribute("data-card", "2h");
+    await expect(step(page, 3)).toContainText("River");
+    await expect(step(page, 3)).toHaveAttribute("aria-current", "step");
+    expect(askedOf("X-X", `${TURN_BOARD}2h`).length).toBeGreaterThan(0);
+
+    // And down the river, which ends in a showdown as any river does.
+    await play(page, "X").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    expect(riverLine(page)).toBe("X");
+    await expect(play(page, "X")).toHaveText("Showdown");
+    await expect(play(page, "X")).toBeDisabled();
+    const next = calls.filter((c) => c.path.endsWith("/api/plo/next-actions")).at(-1);
+    expect(next?.query).toEqual({
+      solve: TURN_SOLVE,
+      flop_actions: "",
+      turn_actions: "X-X",
+      river_actions: "X",
+      board: `${TURN_BOARD}2h`,
+    });
+  });
+
+  test("back from a river is the choice of its card, and another card is another river", async ({ page }) => {
+    await open(page, { turn: true, url: `/plo?solve=${TURN_SOLVE}&turn_actions=X-X&board=${TURN_BOARD}2h` });
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+
+    await page.getByTestId("plo-back").click();
+    await expect(page.getByTestId("plo-deal")).toBeVisible();
+    expect(param(page, "board")).toBeNull();
+    expect(param(page, "turn_actions")).toBe("X-X");
+    await expect(page.getByTestId("plo-board-dealt")).toHaveCount(0);
+
+    // An ace pairs the board: a different river, played differently.
+    await dealCard(page, "Ad").click();
+    await expect(frequency(page, "X")).toHaveText("3.3%");
+    await expect(frequency(page, "R10")).toHaveText("96.7%");
+    await expect(step(page, 3)).toHaveAttribute("data-card", "Ad");
+
+    // The action that ended the turn is the step to pick the card from again...
+    await step(page, 2).click();
+    await expect(page.getByTestId("plo-deal")).toBeVisible();
+    // ...and the one before it is a turn decision, with no card in sight.
+    await step(page, 1).click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    expect(param(page, "turn_actions")).toBe("X");
+    expect(param(page, "board")).toBeNull();
+    await expect(frequency(page, "R10")).toHaveText("78.6%");
+  });
+
+  test("a river decision is a link: the line names the turn's actions and the card", async ({ page }) => {
+    await open(page, { turn: true, url: `/plo?solve=${TURN_SOLVE}&turn_actions=R10-C&board=${TURN_BOARD}2h` });
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(page.getByTestId("plo-pot")).toContainText("40 bb");
+    await expect(step(page, 1)).toContainText("Bet 10");
+    await expect(step(page, 2)).toContainText("BTN");
+    await expect(step(page, 2)).toContainText("Call");
+    await expect(step(page, 3)).toHaveAttribute("data-card", "2h");
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+  });
+
+  test("a link to a line waiting for its card opens the picker, and asks for no decision that is not there", async ({ page }) => {
+    const { calls } = await open(page, { turn: true, url: `/plo?solve=${TURN_SOLVE}&turn_actions=X-X` });
+    await expect(page.getByTestId("plo-deal")).toBeVisible();
+    await expect(page.getByTestId("plo-spot-error")).toHaveCount(0);
+    // The two decisions before it were read, to name the line; the line itself was not.
+    const asked = calls.filter((c) => !c.path.endsWith("/api/plo/solves"));
+    expect(asked.map((c) => c.query.turn_actions).sort()).toEqual(["", "X"]);
+  });
+
+  test("a turn line that never ended the turn has no river: the API's sentence, and a way out", async ({ page }) => {
+    await open(page, { turn: true, url: `/plo?solve=${TURN_SOLVE}&turn_actions=X&board=${TURN_BOARD}2h` });
+    await expect(page.getByTestId("plo-spot-error")).toContainText(TURN_REFUSAL);
+    await page.getByRole("button", { name: "Back to the start" }).click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(frequency(page, "X")).toHaveText("66.8%");
+  });
+
+  test("the card picker fits a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await open(page, { turn: true, url: `/plo?solve=${TURN_SOLVE}&turn_actions=X-X` });
+    await expect(page.getByTestId("plo-deal")).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await dealCard(page, "2h").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
   });
 });
 

@@ -44,7 +44,8 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `CLAUDE.md`. Keep `capabilities.ts`, `standaloneSolve.ts` and `ploStandalone.ts` free of the
   API client so the pure-logic specs can import them; the fetchers are in `solverApi.ts`.
   It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
-  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, whose result opens on `/plo`
+  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river or turn (one draft; its `street` is
+  what the page's "Starts on" control sets for that game), whose result opens on `/plo`
   (`src/pages/plo/`), not in Solutions.
 
 ## The navbar

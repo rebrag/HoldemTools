@@ -60,8 +60,9 @@ namespace PokerRangeAPI2.Controllers
         public class SpotRequestDto
         {
             [JsonPropertyName("solve")] public string Solve { get; set; } = "";
-            // Accepted and unused: a river artifact has no preflop line, and
-            // sending one is what a client written against their API does.
+            // Accepted and unused: a solve starts on the turn or the river and
+            // has no preflop line, and sending one is what a client written
+            // against their API does.
             [JsonPropertyName("preflop_actions")] public string? PreflopActions { get; set; }
             [JsonPropertyName("flop_actions")] public string? FlopActions { get; set; }
             [JsonPropertyName("turn_actions")] public string? TurnActions { get; set; }
@@ -179,16 +180,19 @@ namespace PokerRangeAPI2.Controllers
             var refusal = EngineSpotLibrary.Validate(query) ?? PloPublished.Refusal(query);
             if (refusal != null) return Error(StatusCodes.Status400BadRequest, refusal);
 
-            var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, query), ct);
+            // Which decision the lines and the board name, in a solve whose
+            // own board is on the job's row (a river's five cards or a turn's
+            // four, to which the request adds the river card it dealt).
+            var (key, unnamed) = PloPublished.DecisionKey(query, job.Board);
+            if (key == null) return Error(StatusCodes.Status400BadRequest, unnamed);
+
+            var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, key, query), ct);
             if (bytes == null)
             {
                 // Every decision of the tree was published, so a line with no
                 // document is a line that is not a decision: it names no
                 // action there, or the hand is already over.
-                return Error(StatusCodes.Status400BadRequest,
-                    string.IsNullOrEmpty(query.RiverActions)
-                        ? "this solve's documents are missing"
-                        : $"\"{query.RiverActions}\" is not a decision in this solve");
+                return Error(StatusCodes.Status400BadRequest, PloPublished.NotADecision(query));
             }
 
             // Stored gzipped and served as stored: the engine's bytes, and the

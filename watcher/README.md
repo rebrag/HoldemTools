@@ -137,8 +137,8 @@ A rebuild from a pinned re-solve is measured against the ORIGINAL target out of 
 Coordinates come from the blob path exactly as on the Pio path, and the manifest is built by the same `extraction.py` builders from the same blob, plus an `engine` block and a `cfr` block saying there is no `.cfr`.
 The worker never writes `piosolutions-index.json`; the API upserts the entries it reports into `enginesolutions-index.json`.
 
-A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
-After the solve the worker asks `engine spot` for every decision of the tree, starting at the root and following each action that stays on the street (`plo_spots.walk`), and uploads the engine's own bytes, gzipped, under the job's id:
+A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river or turn) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
+After the solve the worker asks `engine spot` for every decision of the tree, starting at the root and following each action that stays on the street - and, in a tree that starts on the turn, each action that ends the turn once for every river card (`plo_spots.walk`) - and uploads the engine's own bytes, gzipped, under the job's id:
 
 ```
 plosolutions/{job_id}/spots/{line}/next-actions.json.gz     the tree at that decision
@@ -149,10 +149,13 @@ plosolutions/{job_id}/solve.json                            the artifact's metad
 ```
 
 `{line}` is the river action line (`X-R10`), `_root` for the empty one.
+A tree that starts on the turn has its root at `_root` too, its other turn decisions at `_turn/{turn line}`, and the river after a turn line and a card at `_turn/{turn line}/{card}/_root` and `_turn/{turn line}/{card}/{river line}`.
+It is solved to its own target (`HT_PLO_TURN_ACCURACY_POT_PCT`, 0.1% of the pot), under PLO's own memory limit (`HT_PLO_MEMORY_LIMIT_GB`), and read back by `HT_SPOT_WORKERS` engine processes at once: the `/solver` form's default turn is 1,590 decisions, about nine minutes to solve on twenty threads, two to read and 27 MB to publish.
 Those four requests are exactly the ones the `/plo` page makes, so the API serves a stored solve without an artifact or an engine; `solve.json` goes up last because it is what the API lists a solve from, and a failed upload therefore leaves a solve that is never listed rather than one with holes.
 Nothing else is written: no manifest, no index entry, no kept artifact (there is no river to serve on demand later), and the job's work directory is emptied.
-A tree with more than `plo_spots.MAX_DECISIONS` decisions is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
+A tree with more than `plo_spots.MAX_DECISIONS` decisions (`MAX_TURN_DECISIONS` when it starts on the turn) is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
 The layout is a contract with `backend/Services/PloSolveStore.cs`, pinned by `tests/fixtures/plo_published.json` (real engine output through this code; the backend suite serves from it). Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py`.
+A turn has its own, `tests/fixtures/plo_turn_published.json`, which keeps the rivers of two cards; the same command writes both, and `-k turn` only that one.
 
 Rivers are on demand, from a Storage Queue of their own (`HT_NODEREQ_QUEUE_NAME`), on a thread separate from the solve slots.
 A held artifact is dumped for the one street.

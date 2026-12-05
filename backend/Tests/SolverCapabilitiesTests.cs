@@ -76,6 +76,14 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal("0.1.0", r.Engine!.Version);
             Assert.Equal(0.2, r.Solve!.TargetExploitablePct);
             Assert.Equal(1800, r.Solve.TimeoutSeconds);
+            // A game solved to its own accuracy says so, and so does a street
+            // of it: a PLO river ten times further than a flop, its turn less far.
+            var ploSolve = Assert.Single(r.Solve.PerGame);
+            Assert.Equal("plo", ploSolve.Key);
+            Assert.Equal(0.02, ploSolve.Value.TargetExploitablePct);
+            var turnSolve = Assert.Single(ploSolve.Value.PerStreet);
+            Assert.Equal("turn", turnSolve.Key);
+            Assert.Equal(0.1, turnSolve.Value.TargetExploitablePct);
 
             var nlhe = Game(r, "nlhe");
             Assert.True(nlhe.Enabled);
@@ -132,15 +140,15 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
             Assert.True(Seats(r, "plo", 2).Enabled);
 
-            // A river, and that is the game's own limit: the river is exactly
-            // what a hold'em tree still may not start on. The engine solves a
-            // turn too, so the turn is listed, and it names the two layers
-            // that have not caught up with it.
+            // A turn or a river, and those are the game's own limits: they
+            // are exactly what a hold'em tree still may not start on. Every
+            // layer carries both, so neither is restricted.
             Assert.Equal(new[] { "turn", "river" }, plo.StartingStreets.Select(s => s.Id));
             Assert.True(Street(r, "plo", "river").Enabled);
-            Assert.False(Street(r, "plo", "turn").Enabled);
-            Assert.Equal(new[] { "worker", "api" }, Street(r, "plo", "turn").RestrictedBy);
+            Assert.True(Street(r, "plo", "turn").Enabled);
+            Assert.Empty(Street(r, "plo", "turn").RestrictedBy);
             Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "river").RestrictedBy);
+            Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "turn").RestrictedBy);
             Assert.True(Street(r, "nlhe", "flop").Enabled);
 
             // The engine also reports kuhn, leduc and the jam/fold preflop
@@ -257,29 +265,68 @@ namespace HoldemToolsAPI.Tests
         // ------------------------------------- what still blocks it, tomorrow
 
         [Fact]
-        public void WhenTheEngineGainsAPloTurn_ThePageIsToldWhatStillBlocksIt()
+        public void WhenTheEngineGainsAPloFlop_ThePageIsToldWhatStillBlocksIt()
         {
             var report = Report();
             report["engine"]!["games"]!["plo"] = JsonNode.Parse(
-                """{"cores":{"vectorized":{"seats":[2]},"sampled":{"seats":[2,3]}},"starting_streets":["turn","river"],"tree_options":{}}""");
+                """{"cores":{"vectorized":{"seats":[2]},"sampled":{"seats":[2,3]}},"starting_streets":["flop","turn","river"],"tree_options":{}}""");
 
             var afterEngine = Build(Row(report));
             Assert.True(Game(afterEngine, "plo").Enabled);
             Assert.True(Street(afterEngine, "plo", "river").Enabled);
-            // The engine starts on the turn now; the worker's and the upload's
-            // own PLO limits are what still say river.
-            Assert.Equal(new[] { "turn", "river" }, Game(afterEngine, "plo").StartingStreets.Select(s => s.Id));
-            var turn = Street(afterEngine, "plo", "turn");
-            Assert.Equal(new[] { "worker", "api" }, turn.RestrictedBy);
-            Assert.Contains("deal a turn or a river card", turn.Reason);    // the worker's PLO sentence, not hold'em's
-            Assert.Equal(EngineTreeValidator.Limits.Plo.BoardReason, turn.Reasons[1].Reason);
+            Assert.True(Street(afterEngine, "plo", "turn").Enabled);
+            // The engine starts on the flop now; the worker's and the upload's
+            // own PLO limits are what still say turn or river.
+            Assert.Equal(new[] { "flop", "turn", "river" }, Game(afterEngine, "plo").StartingStreets.Select(s => s.Id));
+            var flop = Street(afterEngine, "plo", "flop");
+            Assert.Equal(new[] { "worker", "api" }, flop.RestrictedBy);
+            Assert.Contains("too many to publish", flop.Reason);    // the worker's PLO sentence, not hold'em's
+            Assert.Equal(EngineTreeValidator.Limits.Plo.BoardReason, flop.Reasons[1].Reason);
             // Three seats only on a core this queue does not run.
             Assert.Equal(new[] { "engine", "worker", "api" }, Seats(afterEngine, "plo", 3).RestrictedBy);
 
-            // Then the pipeline learns to deal a river: only the upload is left.
-            report["pipeline"]!["per_game"]!["plo"]!["starting_streets"]!["allowed"] = new JsonArray("turn", "river");
+            // Then the pipeline learns to publish a flop: only the upload is left.
+            report["pipeline"]!["per_game"]!["plo"]!["starting_streets"]!["allowed"] = new JsonArray("flop", "turn", "river");
             var afterWorker = Build(Row(report));
-            Assert.Equal(new[] { "api" }, Street(afterWorker, "plo", "turn").RestrictedBy);
+            Assert.Equal(new[] { "api" }, Street(afterWorker, "plo", "flop").RestrictedBy);
+        }
+
+        [Fact]
+        public void AWorkerThatNamesNoTargetOfAGamesOwn_ReportsTheOneForEverything()
+        {
+            // A worker from before the key, and one whose entry is junk.
+            var older = Report();
+            older["pipeline"]!["solve"]!.AsObject().Remove("per_game");
+            var r = Build(Row(older));
+            Assert.Equal(0.2, r.Solve!.TargetExploitablePct);
+            Assert.Empty(r.Solve.PerGame);
+
+            var junk = Report();
+            junk["pipeline"]!["solve"]!["per_game"] = JsonNode.Parse(
+                """{"plo":{"target_exploitable_pct":-1,"per_street":{"turn":{"target_exploitable_pct":"x"},"Not A Street":{"target_exploitable_pct":1}}},"nlhe":7}""");
+            Assert.Empty(Build(Row(junk)).Solve!.PerGame);
+        }
+
+        [Fact]
+        public void ALayerFromBeforeThePloTurn_IsNamedAsWhatBlocksIt()
+        {
+            // A worker that has not been updated still says river only.
+            var oldWorker = Report();
+            oldWorker["pipeline"]!["per_game"]!["plo"]!["starting_streets"] = JsonNode.Parse(
+                """{"allowed":["river"],"reason":"The worker publishes a river only."}""");
+            var turn = Street(Build(Row(oldWorker)), "plo", "turn");
+            Assert.False(turn.Enabled);
+            Assert.Equal(new[] { "worker" }, turn.RestrictedBy);
+            Assert.Equal("The worker publishes a river only.", turn.Reason);
+
+            // So does an engine build from before the turn; the street is
+            // still drawn, because the worker and the upload both name it.
+            var oldEngine = Report();
+            oldEngine["engine"]!["games"]!["plo"]!["starting_streets"] = new JsonArray("river");
+            var behind = Build(Row(oldEngine));
+            Assert.Equal(new[] { "turn", "river" }, Game(behind, "plo").StartingStreets.Select(s => s.Id));
+            Assert.Equal(new[] { "engine" }, Street(behind, "plo", "turn").RestrictedBy);
+            Assert.True(Street(behind, "plo", "river").Enabled);
         }
 
         [Fact]
@@ -431,7 +478,8 @@ namespace HoldemToolsAPI.Tests
             var tree = EngineTreeValidatorTests.ValidTree();
             Assert.Equal(limits.Game, tree["game"]!.GetValue<string>());
             Assert.Equal(limits.Players, tree["players"]!.AsArray().Count);
-            Assert.Equal(limits.BoardCards, tree["board"]!.GetValue<string>().Split(' ').Length);
+            Assert.Equal(new[] { ("flop", 3) }, limits.Starts.Select(s => (s.Street, s.BoardCards)));
+            Assert.NotNull(limits.StartFor(tree["board"]!.GetValue<string>().Split(' ').Length));
 
             var board = string.Concat(tree["board"]!.GetValue<string>().Split(' '));
             Assert.NotNull(Validate(tree, board));
@@ -454,14 +502,16 @@ namespace HoldemToolsAPI.Tests
             var plo = EngineTreeValidatorTests.ValidPloTree();
             Assert.Equal(ploLimits.Game, plo["game"]!.GetValue<string>());
             Assert.Equal(ploLimits.Players, plo["players"]!.AsArray().Count);
-            Assert.Equal(ploLimits.BoardCards, plo["board"]!.GetValue<string>().Split(' ').Length);
-            Assert.Equal("river", ploLimits.StartingStreet);
+            Assert.Equal(new[] { ("turn", 4), ("river", 5) }, ploLimits.Starts.Select(s => (s.Street, s.BoardCards)));
+            Assert.Equal("river", ploLimits.StartFor(plo["board"]!.GetValue<string>().Split(' ').Length)!.Street);
+            Assert.True(ploLimits.StartsOn("turn") && ploLimits.StartsOn("river") && !ploLimits.StartsOn("flop"));
             Assert.NotNull(Validate(plo, null));
+            Assert.NotNull(Validate(EngineTreeValidatorTests.ValidPloTurnTree(), null));
 
             var ploThree = EngineTreeValidatorTests.ValidPloTree();
             ploThree["players"]!.AsArray().Add(ploThree["players"]![0]!.DeepClone());
             Assert.Null(Validate(ploThree, null));
-            Assert.Null(Validate(EngineTreeValidatorTests.ValidPloTree("Ah Kd 7c 4s"), null));
+            Assert.Null(Validate(EngineTreeValidatorTests.ValidPloTree("Ah Kd 7c"), null));
 
             Assert.Equal(new[] { "nlhe", "plo" }, EngineTreeValidator.Limits.Games.Select(g => g.Game));
         }

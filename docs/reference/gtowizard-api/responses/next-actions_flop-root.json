@@ -1,0 +1,324 @@
+{
+  "next_actions": {
+    "game": {
+      "players": [
+        {
+          "relative_postflop_position": null,
+          "hand": null,
+          "is_dealer": false,
+          "is_folded": true,
+          "is_hero": false,
+          "is_active": false,
+          "stack": "100",
+          "current_stack": "100",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "UTG",
+          "bounty_in_bb": null
+        },
+        {
+          "relative_postflop_position": null,
+          "hand": null,
+          "is_dealer": false,
+          "is_folded": true,
+          "is_hero": false,
+          "is_active": false,
+          "stack": "100",
+          "current_stack": "100",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "HJ",
+          "bounty_in_bb": null
+        },
+        {
+          "relative_postflop_position": null,
+          "hand": null,
+          "is_dealer": false,
+          "is_folded": true,
+          "is_hero": false,
+          "is_active": false,
+          "stack": "100",
+          "current_stack": "100",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "CO",
+          "bounty_in_bb": null
+        },
+        {
+          "relative_postflop_position": "IP",
+          "hand": null,
+          "is_dealer": true,
+          "is_folded": false,
+          "is_hero": false,
+          "is_active": false,
+          "stack": "100",
+          "current_stack": "96.5",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "BTN",
+          "bounty_in_bb": null
+        },
+        {
+          "relative_postflop_position": null,
+          "hand": null,
+          "is_dealer": false,
+          "is_folded": true,
+          "is_hero": false,
+          "is_active": false,
+          "stack": "100",
+          "current_stack": "99.500",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "SB",
+          "bounty_in_bb": null
+        },
+        {
+          "relative_postflop_position": "OOP",
+          "hand": null,
+          "is_dealer": false,
+          "is_folded": false,
+          "is_hero": false,
+          "is_active": true,
+          "stack": "100",
+          "current_stack": "96.5",
+          "chips_on_table": "0",
+          "bounty": null,
+          "profile": null,
+          "position": "BB",
+          "bounty_in_bb": null
+        }
+      ],
+      "current_street": {
+        "type": "FLOP",
+        "start_pot": "7.500",
+        "end_pot": "7.500"
+      },
+      "pot": "7.500",
+      "pot_odds": null,
+      "active_position": "BB",
+      "board": "QsJh3d",
+      "bet_display_name": "BET"
+    },
+    "available_actions": [
+      {
+        "action": {
+          "code": "X",
+          "position": "BB",
+          "type": "CHECK",
+          "betsize": "0",
+          "allin": false,
+          "is_hand_end": false,
+          "is_showdown": false,
+          "next_street": false,
+          "display_name": "CHECK",
+          "simple_group": "CHECK",
+          "advanced_group": "CHECK",
+          "betsize_by_pot": null,
+          "next_position": "BTN"
+        },
+        "frequency": null,
+        "is_solution_end": false,
+        "can_be_solved_by_ai": false,
+        "next_position": "BTN",
+        "selected": false
+      },
+      {
+        "action": {
+          "code": "R5.6",
+          "position": "BB",
+          "type": "RAISE",
+          "betsize": "5.6",
+          "allin": false,
+          "is_hand_end": false,
+          "is_showdown": false,
+          "next_street": false,
+          "display_name": "BET",
+          "simple_group": "RAISE",
+          "advanced_group": "BET_LARGE",
+          "betsize_by_pot": "0.7466666666666666666666666667",
+          "next_position": "BTN"
+        },
+        "frequency": null,
+        "is_solution_end": false,
+        "can_be_solved_by_ai": false,
+        "next_position": "BTN",
+        "selected": false
+      }
+    ],
+    "custom_solution_id": null,
+    "is_node_locked": false,
+    "is_edited": false,
+    "is_editable": true,
+    "forced_fold": false,
+    "available_node_edits": null,
+    "merged_actions": [],
+    "preset_action_code": "X"
+  },
+  "future_actions": [
+    {
+      "game": {
+        "players": [
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "UTG",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "HJ",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "100",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "CO",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": "IP",
+            "hand": null,
+            "is_dealer": true,
+            "is_folded": false,
+            "is_hero": false,
+            "is_active": true,
+            "stack": "100",
+            "current_stack": "96.5",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "BTN",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": null,
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": true,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "99.500",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "SB",
+            "bounty_in_bb": null
+          },
+          {
+            "relative_postflop_position": "OOP",
+            "hand": null,
+            "is_dealer": false,
+            "is_folded": false,
+            "is_hero": false,
+            "is_active": false,
+            "stack": "100",
+            "current_stack": "96.5",
+            "chips_on_table": "0",
+            "bounty": null,
+            "profile": null,
+            "position": "BB",
+            "bounty_in_bb": null
+          }
+        ],
+        "current_street": {
+          "type": "FLOP",
+          "start_pot": "7.500",
+          "end_pot": "7.500"
+        },
+        "pot": "7.500",
+        "pot_odds": null,
+        "active_position": "BTN",
+        "board": "QsJh3d",
+        "bet_display_name": "BET"
+      },
+      "available_actions": [
+        {
+          "action": {
+            "code": "X",
+            "position": "BTN",
+            "type": "CHECK",
+            "betsize": "0",
+            "allin": false,
+            "is_hand_end": false,
+            "is_showdown": false,
+            "next_street": true,
+            "display_name": "CHECK",
+            "simple_group": "CHECK",
+            "advanced_group": "CHECK",
+            "betsize_by_pot": null,
+            "next_position": "BB"
+          },
+          "frequency": null,
+          "is_solution_end": false,
+          "can_be_solved_by_ai": false,
+          "next_position": "BB",
+          "selected": false
+        },
+        {
+          "action": {
+            "code": "R5.6",
+            "position": "BTN",
+            "type": "RAISE",
+            "betsize": "5.6",
+            "allin": false,
+            "is_hand_end": false,
+            "is_showdown": false,
+            "next_street": false,
+            "display_name": "BET",
+            "simple_group": "RAISE",
+            "advanced_group": "BET_LARGE",
+            "betsize_by_pot": "0.7466666666666666666666666667",
+            "next_position": "BB"
+          },
+          "frequency": null,
+          "is_solution_end": false,
+          "can_be_solved_by_ai": false,
+          "next_position": "BB",
+          "selected": false
+        }
+      ],
+      "custom_solution_id": null,
+      "is_node_locked": false,
+      "is_edited": false,
+      "is_editable": true,
+      "forced_fold": false,
+      "available_node_edits": null,
+      "merged_actions": [],
+      "preset_action_code": "X"
+    }
+  ]
+}

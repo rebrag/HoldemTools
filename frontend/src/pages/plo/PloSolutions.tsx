@@ -15,6 +15,12 @@
 // The spot is in the URL (?solve=...&river_actions=X-R0.5), in the request's
 // own field names, so a decision is a link.
 //
+// A solve that starts on the turn is walked across the river card the way
+// GTO Wizard's is: an action that ends the turn says a card comes next
+// (`next_street`), the page asks which, appends it to `board` and asks again.
+// Nothing is requested for a line that is waiting for its card - there is no
+// decision there - so that state is drawn from the decision before it.
+//
 // URL-only, like /compare and /multiway: there is no navbar slot. What it
 // lists is the signed-in user's own PLO solves from /solver, whose documents
 // the worker wrote at solve time and the API serves from storage - and, on a
@@ -24,6 +30,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { User } from "firebase/auth";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronRight, Play } from "lucide-react";
+import CardPicker from "@/components/CardPicker";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
 import PlayingCard from "@/components/PlayingCard";
@@ -36,12 +43,16 @@ import {
   type SolvesResult,
 } from "@/lib/plo/ploApi";
 import {
+  RIVER_BOARD_CARDS,
   actionLabel,
   actionPotShare,
   addressKey,
   addressTrail,
   appendAction,
+  appendDeal,
+  boardCards,
   canFollow,
+  dealtCards,
   handCards,
   lineSteps,
   mostPlayed,
@@ -51,6 +62,7 @@ import {
   rootAddress,
   solveName,
   stoppedEarlyText,
+  streetOfBoard,
   toCall,
   trimAmount,
   truncateAddress,
@@ -146,9 +158,12 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const SolveHeader: React.FC<{
   solves: PloSolve[];
   solve: PloSolve;
+  /** The cards the line has been dealt, after the solve's own board. */
+  dealt: string[];
   onPick: (id: string) => void;
-}> = ({ solves, solve, onPick }) => {
+}> = ({ solves, solve, dealt, onPick }) => {
   const stoppedEarly = stoppedEarlyText(solve);
+  const own = boardCards(solve.board);
   return (
     <div className={`${panel} p-3 sm:p-4`} data-testid="plo-solve">
       {solve.label && (
@@ -157,9 +172,19 @@ const SolveHeader: React.FC<{
         </h2>
       )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex gap-1" aria-label={`Board ${solve.board}`} data-testid="plo-board">
-          {handCards(solve.board).map((card) => (
+        <div className="flex gap-1" aria-label={`Board ${[...own, ...dealt].join("")}`} data-testid="plo-board">
+          {own.map((card) => (
             <PlayingCard key={card} code={card} size="sm" />
+          ))}
+          {/* A card the line was dealt, set apart from the cards the solve started on. */}
+          {dealt.map((card) => (
+            <span
+              key={card}
+              data-testid="plo-board-dealt"
+              className="ml-1.5 rounded-md ring-2 ring-emerald-400/70 animate-in fade-in zoom-in-95 duration-200"
+            >
+              <PlayingCard code={card} size="sm" />
+            </span>
           ))}
         </div>
         <Stat label="Pot">{trimAmount(solve.pot)} bb</Stat>
@@ -211,13 +236,16 @@ const SolveHeader: React.FC<{
   );
 };
 
-/** The line so far. Each step goes back to the decision that followed it. */
+/** The line so far. Each step goes back to the decision that followed it; the
+ *  action that ended a street goes back to the choice of its card. */
 const LineStrip: React.FC<{
   address: SpotAddress;
+  /** How many cards the solve's own board has: where its line starts. */
+  ownCards: number;
   trail: (NextActionsResponse | undefined)[];
   onGo: (address: SpotAddress) => void;
-}> = ({ address, trail, onGo }) => {
-  const steps = lineSteps(address);
+}> = ({ address, ownCards, trail, onGo }) => {
+  const steps = lineSteps(address, ownCards);
   const chip =
     "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-sm font-semibold transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
   const idle = "border-white/10 bg-slate-800/70 text-slate-200 hover:border-emerald-400/50";
@@ -227,9 +255,9 @@ const LineStrip: React.FC<{
       {steps.length > 0 && (
         <button
           type="button"
-          onClick={() => onGo(truncateAddress(address, steps.length - 1))}
+          onClick={() => onGo(truncateAddress(address, steps.length - 1, ownCards))}
           className={`${chip} ${idle}`}
-          aria-label="Back one action"
+          aria-label="Back one step"
           data-testid="plo-back"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
@@ -237,25 +265,48 @@ const LineStrip: React.FC<{
       )}
       <button
         type="button"
-        onClick={() => onGo(truncateAddress(address, 0))}
+        onClick={() => onGo(truncateAddress(address, 0, ownCards))}
         className={`${chip} ${steps.length === 0 ? current : idle}`}
         aria-current={steps.length === 0 ? "step" : undefined}
         data-testid="plo-line-step"
         data-step="0"
       >
-        River
+        {streetOfBoard(ownCards)}
       </button>
       {steps.map((step, i) => {
+        const isCurrent = i === steps.length - 1;
+        const goHere = () => onGo(truncateAddress(address, i + 1, ownCards));
+        if (step.kind === "deal") {
+          // How many cards are out once this one is: the street it opens.
+          const cardsOut = ownCards + steps.slice(0, i + 1).filter((s) => s.kind === "deal").length;
+          return (
+            <React.Fragment key={i}>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+              <button
+                type="button"
+                onClick={goHere}
+                className={`${chip} ${isCurrent ? current : idle}`}
+                aria-current={isCurrent ? "step" : undefined}
+                aria-label={`${streetOfBoard(cardsOut)} ${step.card}`}
+                data-testid="plo-line-step"
+                data-step={i + 1}
+                data-card={step.card}
+              >
+                <span className="text-xs font-medium text-slate-400">{streetOfBoard(cardsOut)}</span>
+                <PlayingCard code={step.card} width="18px" />
+              </button>
+            </React.Fragment>
+          );
+        }
         // The action taken at step i is one of the actions offered at the
         // decision before it; until that decision has loaded, show the code.
         const taken = trail[i]?.next_actions.available_actions.find((a) => a.action.code === step.code)?.action;
-        const isCurrent = i === steps.length - 1;
         return (
           <React.Fragment key={i}>
             <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
             <button
               type="button"
-              onClick={() => onGo(truncateAddress(address, i + 1))}
+              onClick={goHere}
               className={`${chip} ${isCurrent ? current : idle}`}
               aria-current={isCurrent ? "step" : undefined}
               data-testid="plo-line-step"
@@ -275,6 +326,43 @@ const LineStrip: React.FC<{
         );
       })}
     </nav>
+  );
+};
+
+/** A line that ended a street, waiting for the card that opens the next one.
+ *  Every card that can come was solved, so any of them can be asked for. */
+const DealCard: React.FC<{
+  /** The cards already out: the solve's board and anything dealt so far. */
+  board: string[];
+  /** The action that ended the street, when its decision has loaded. */
+  after: SpotAction | undefined;
+  onDeal: (card: string) => void;
+}> = ({ board, after, onDeal }) => {
+  const used = useMemo(() => new Set(board), [board]);
+  const street = streetOfBoard(board.length + 1).toLowerCase();
+  return (
+    <div className="grid gap-2 animate-in fade-in duration-200" data-testid="plo-deal">
+      <div>
+        <div className={heading}>Deal the {street}</div>
+        <p className="mt-1 text-sm text-slate-300">
+          {after ? `${after.position} ${actionLabel(after).toLowerCase()}s, and the betting is over. ` : ""}
+          Pick the {street} card: every card that can come was solved, so each has its own strategy.
+        </p>
+      </div>
+      <div className="rounded-lg border border-white/10 bg-slate-950/40 p-1.5">
+        <CardPicker
+          used={used}
+          onPick={(card) => {
+            if (!used.has(card)) onDeal(card);
+          }}
+          size="sm"
+          fitToWidth
+          cardWidth="100%"
+          gapPx={3}
+          className="mx-auto inline-grid w-full"
+        />
+      </div>
+    </div>
   );
 };
 
@@ -311,9 +399,11 @@ const ToAct: React.FC<{ game: SpotGame }> = ({ game }) => {
 const ActionTiles: React.FC<{
   actions: ActionSolution[];
   selected: string | null;
+  /** The street an action that ends this one opens ("river"). */
+  nextStreet: string;
   onSelect: (code: string) => void;
   onPlay: (action: SpotAction) => void;
-}> = ({ actions, selected, onSelect, onPlay }) => (
+}> = ({ actions, selected, nextStreet, onSelect, onPlay }) => (
   <div data-testid="plo-strategy">
     <SplitBar
       className="h-3"
@@ -361,21 +451,24 @@ const ActionTiles: React.FC<{
               type="button"
               onClick={() => onPlay(a.action)}
               disabled={!canFollow(a.action)}
-              title={blocked ?? `See ${a.action.next_position ?? "the next seat"}'s decision after this`}
+              title={
+                blocked ??
+                (a.action.next_street
+                  ? `Pick the ${nextStreet} card and see how it is played after this`
+                  : `See ${a.action.next_position ?? "the next seat"}'s decision after this`)
+              }
               className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-400/10 active:scale-[0.98] disabled:cursor-default disabled:text-slate-500 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
               data-testid="plo-play"
             >
               {canFollow(a.action) ? (
                 <>
                   <Play className="h-3 w-3" aria-hidden />
-                  Play this
+                  {a.action.next_street ? `Deal the ${nextStreet}` : "Play this"}
                 </>
               ) : a.action.is_showdown ? (
                 "Showdown"
-              ) : a.action.is_hand_end ? (
-                "Hand over"
               ) : (
-                "Next street"
+                "Hand over"
               )}
             </button>
           </div>
@@ -644,15 +737,48 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   /* The tree: one small document per decision from the root to here, kept, so
      the line strip can name every action taken and going back costs nothing. */
   const trailCache = useRef(new Map<string, NextActionsResponse>());
+  const trailFailed = useRef(new Set<string>());
   const [, setTrailVersion] = useState(0);
   const [treeError, setTreeError] = useState<Loaded<never> | null>(null);
-  const trailAddresses = useMemo(() => addressTrail(address), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where the solve's own board ends and the line's dealt cards begin.
+  const ownCards = solve ? boardCards(solve.board).length : RIVER_BOARD_CARDS;
+  const steps = useMemo(() => lineSteps(address, ownCards), [key, ownCards]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trailAddresses = useMemo(() => addressTrail(address, ownCards), [key, ownCards]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trail = trailAddresses.map((a) => trailCache.current.get(addressKey(a)));
+
+  /* Is this line waiting for a card? Only an action before the river can end
+     a street, and whether this one did is the decision before it's to say
+     (`next_street`). Until that decision has loaded the answer is not known,
+     and nothing is asked of the line itself: there is no decision at a line
+     that is waiting for its card, and the API would say so. */
+  const lastStep = steps[steps.length - 1];
+  const mayDeal = lastStep?.kind === "action" && lastStep.street !== "river_actions";
+  const before = mayDeal ? trail[trail.length - 2] : undefined;
+  const beforeFailed = mayDeal && trailFailed.current.has(addressKey(trailAddresses[trailAddresses.length - 2]));
+  const closing =
+    lastStep?.kind === "action"
+      ? before?.next_actions.available_actions.find((a) => a.action.code === lastStep.code)?.action
+      : undefined;
+  const waiting: "no" | "yes" | "unknown" = !mayDeal
+    ? "no"
+    : before
+    ? closing?.next_street
+      ? "yes"
+      : "no"
+    : beforeFailed
+    ? "no"
+    : "unknown";
+
   useEffect(() => {
     if (!signedIn || !solve) return;
     const controller = new AbortController();
-    for (const step of trailAddresses) {
+    trailAddresses.forEach((step, n) => {
+      // A line with its card still to come is not a decision: the one inside
+      // the trail (the step after it is the deal), or the line itself.
+      if (steps[n]?.kind === "deal") return;
+      if (n === trailAddresses.length - 1 && waiting !== "no") return;
       const stepKey = addressKey(step);
-      if (trailCache.current.has(stepKey)) continue;
+      if (trailCache.current.has(stepKey)) return;
       fetchNextActions(step, controller.signal)
         .then((doc) => {
           trailCache.current.set(stepKey, doc);
@@ -660,15 +786,16 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         })
         .catch((e: unknown) => {
           if (controller.signal.aborted) return;
+          trailFailed.current.add(stepKey);
+          setTrailVersion((v) => v + 1);
           // Only the decision being looked at fails the page; an earlier one
           // just leaves its step showing the action's code.
           if (stepKey === key) setTreeError({ key, error: e instanceof Error ? e.message : "This spot could not be loaded." });
         });
-    }
+    });
     return () => controller.abort();
-  }, [signedIn, solve, trailAddresses, key]);
-  const trail = trailAddresses.map((a) => trailCache.current.get(addressKey(a)));
-  const tree = trail[trail.length - 1];
+  }, [signedIn, solve, trailAddresses, steps, key, waiting]);
+  const tree = waiting === "no" ? trail[trail.length - 1] : undefined;
 
   /* The strategy and the range report for the decision being looked at. */
   const [limit, setLimit] = useState(HAND_LIMIT);
@@ -676,7 +803,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const [players, setPlayers] = useState<Loaded<PlayersResponse> | null>(null);
   useEffect(() => setLimit(HAND_LIMIT), [key]);
   useEffect(() => {
-    if (!signedIn || !solve) return;
+    if (!signedIn || !solve || waiting !== "no") return;
     const controller = new AbortController();
     const solutionKey = `${key}#${limit}`;
     fetchSolution(address, { limit, weight_from: WEIGHT_FROM, show_zero_action_combos: false }, controller.signal)
@@ -686,9 +813,9 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           setSolution({ key: solutionKey, error: e instanceof Error ? e.message : "The strategy could not be loaded." });
       });
     return () => controller.abort();
-  }, [signedIn, solve, key, limit]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signedIn, solve, key, limit, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!signedIn || !solve) return;
+    if (!signedIn || !solve || waiting !== "no") return;
     const controller = new AbortController();
     fetchPlayers(address, controller.signal)
       .then((data) => setPlayers({ key, data }))
@@ -697,7 +824,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           setPlayers({ key, error: e instanceof Error ? e.message : "The range report could not be loaded." });
       });
     return () => controller.abort();
-  }, [signedIn, solve, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signedIn, solve, key, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A response belongs to the decision it was asked for. The strategy of the
   // decision just left stays on screen under a new limit, never under a new line.
@@ -770,7 +897,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         <div className={`${panel} max-w-md p-5`} data-testid="plo-empty">
           <p className="text-base font-semibold text-white">No solved spots yet</p>
           <p className="mt-2 text-sm text-slate-300">
-            You have no solved PLO spots. Build a river in the Solver and it shows up here when it is done.
+            You have no solved PLO spots. Build a river or a turn in the Solver and it shows up here when it is done.
           </p>
           <Link
             to="/solver"
@@ -793,15 +920,20 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const failed = treeError?.key === key ? treeError.error : null;
   const busy = <LoadingIndicator variant="ring" size={18} className="text-emerald-100/60" />;
+  const dealt = dealtCards(address, ownCards);
+  const cardsOut = [...boardCards(solve.board), ...dealt];
+  const nextStreet = streetOfBoard(cardsOut.length + 1).toLowerCase();
 
   return (
     <Shell>
       <div className="grid gap-3">
-        <SolveHeader solves={solves.solves} solve={solve} onPick={(id) => go(rootAddress(id))} />
+        <SolveHeader solves={solves.solves} solve={solve} dealt={dealt} onPick={(id) => go(rootAddress(id))} />
 
         <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
-          <LineStrip address={address} trail={trail} onGo={go} />
-          {failed ? (
+          <LineStrip address={address} ownCards={ownCards} trail={trail} onGo={go} />
+          {waiting === "yes" ? (
+            <DealCard board={cardsOut} after={closing} onDeal={(card) => go(appendDeal(address, solve.board, card))} />
+          ) : failed ? (
             <div className="text-sm text-rose-200" data-testid="plo-spot-error" role="alert">
               <p>{failed}</p>
               <button
@@ -819,7 +951,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           )}
         </div>
 
-        {!failed && (
+        {!failed && waiting !== "yes" && (
           <>
             <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
               <h2 className={heading}>Strategy</h2>
@@ -832,6 +964,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                   <ActionTiles
                     actions={actions}
                     selected={selected}
+                    nextStreet={nextStreet}
                     onSelect={(code) => setPicked({ key, code })}
                     onPlay={(action) =>
                       tree && go(appendAction(address, tree.next_actions.game.current_street.type, action.code))

@@ -219,11 +219,59 @@ It was left alone because the same formula has almost no slack on a hold'em flop
 
 ### What this did not do
 
-- **Nothing past the engine.** The worker's limits and its walk of the tree, the API's validator, the `/solver` form and `/plo` all still stop at a river.
-- **No comparison with MonkerSolver on a turn**, and no accuracy target chosen for one.
+- **Nothing past the engine.** That was the next pass: "The turn's way to a browser".
+- **No comparison with MonkerSolver on a turn.** The worker's accuracy target for one was chosen in the next pass, from a measured curve.
 - **No suit isomorphism** ("Decisions taken on the way").
 - **`engine plan` still refuses PLO**; `dry-run` gives the estimate above.
 - **A flop.** One more deal multiplies this by 49 boards and is out of reach of the exact core; that is still the sampled core's job.
+
+## The turn's way to a browser (2026-12-05)
+
+`/solver` queues a PLO turn, the htsolver worker solves and publishes it, `api/plo` serves it and `/plo` walks it across the river card.
+The engine did not change in this pass.
+
+### The choice: publish every decision
+
+The worker publishes every decision of a turn tree when it is solved, each river's once per card, exactly as it publishes a river.
+The alternative was hold'em's: keep the artifact and serve a river's decisions when one is opened.
+Three things settled it.
+
+- **It is how GTO Wizard addresses a spot** (`docs/reference/gtowizard-api/`): a line per street and a board, an action that ends a street marked `next_street`, and the client adding the card it picked to `board` before asking again. A client written against theirs reads ours.
+- **The deployed API stays what it is for a river**: no artifact, no engine, a blob looked up behind a check on the job row.
+- **It is small.** The default turn's whole publication is 27 MB.
+
+What it costs is the read: about two minutes for the default turn, one `engine spot` process per document.
+
+### What it measured
+
+The `/solver` form's default turn: every hand for both seats, `Ah Kd 7c 4s`, pot 2000, stacks 8000, a 75% bet and one raise on the turn, 50% and 100% bets and one raise on the river.
+Twenty threads on the server, through the worker's own code with the real engine.
+
+| | |
+|---|---|
+| Tree | 4,047 nodes, 1,590 decisions |
+| Engine's memory estimate | 77.05 GB (123.15 GB at forty threads, 49.39 GB at eight) |
+| Solve | 200 iterations, 537 s, 0.097% of the pot |
+| Reading it back | 1,590 decisions in 130 s, eight `engine spot` readers |
+| Published | 6,360 documents, 27.4 MB gzipped (17.3 MB of it the top-1000 strategy documents) |
+| Whole job | 686 s |
+| Peak memory | 26.7 GB (9.0 GB at the end of the solve loop) |
+
+Exploitability by iteration, percent of the pot: 2.62 at 25, 0.82 at 50, 0.44 at 75, 0.26 at 100, 0.22 at 125, 0.15 at 150, 0.12 at 175, 0.097 at 200.
+
+### Decisions taken on the way
+
+- **A turn is solved to 0.1% of the pot** (`HT_PLO_TURN_ACCURACY_POT_PCT`), where a river is solved to 0.02%. The curve above is why: 0.1% is nine minutes, and the river's target would be most of the thirty-minute budget (the 5,739-node turn of "An exact turn" took twenty-five minutes to reach 0.023%). A turn the clock stops is published and labelled, as any solve is.
+- **PLO has its own memory limit** (`HT_PLO_MEMORY_LIMIT_GB`, by default three quarters of the machine's RAM divided by the solve slots). The estimate is the loose one of "The memory estimate" and grows with the thread count, so a hold'em flop's limit refuses every full-range turn while the solve itself runs in 27 GB.
+- **A turn may have 6,000 decisions** (`plo_spots.MAX_TURN_DECISIONS`) against a river's 400, refused after `dry-run` and before the solve as a river's cap is. At the measured rate that is about eight minutes of reading.
+- **The worker reports its targets per game and per street**, the API passes them on, and `/solver` prints the one for the form on screen; solve times are taken per street as well, by the board's length.
+- **Blob keys**: `_root`, `_turn/{turn line}`, `_turn/{turn line}/{card}/_root`, `_turn/{turn line}/{card}/{river line}`. `_root` and `_turn` cannot be action codes, and a river tree's keys did not move.
+
+### What this did not do
+
+- **A batch mode for `engine spot`.** The read is a process per document, each one opening the artifact; a mode that answers a list of spots from one open file is the obvious lever on the two minutes.
+- **A comparison with MonkerSolver on a turn.**
+- **A flop**, for the reason above.
 
 ## Ground rules that apply
 
@@ -356,6 +404,6 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
    Gated on conservation and exploitability, and compared with MonkerSolver on one full-range spot ("Against MonkerSolver"); a few more spots are still to do.
 3. **Done 2026-12-04.** Artifact format bump and a minimal way to look at a PLO result (`dump-json`, and `engine spot` for one decision in GTO Wizard's shapes; the frontend view later).
 4. **Done 2026-12-04, in the engine.** An exact PLO turn on the vectorized core ("An exact turn"). It was not in this list when it was written, which sent every tree with a deal in it to the sampled core; a turn turned out to fit exactly.
-5. The turn's way to a browser: the worker's limits and its walk of the tree across the river card, the API's validator, a turn form on `/solver`, and `/plo` dealing a card. Its first decision is whether the worker publishes every decision of every river at solve time, as it does for a river, or keeps the artifact and serves a river's decisions when one is opened, as it does for hold'em.
+5. **Done 2026-12-05.** The turn's way to a browser: the worker's limits and its walk of the tree across the river card, the API's validator, a turn form on `/solver`, and `/plo` dealing a card ("The turn's way to a browser"). The worker publishes every decision of every river at solve time, as it does for a river.
 6. Bucketed PLO flop on the sampled core, using `docs/plo-bucketing.md`: features first, checked against Monker's feature tables, then the equal-width strength rule, then the tiers.
 7. Node locking, built once for both games.

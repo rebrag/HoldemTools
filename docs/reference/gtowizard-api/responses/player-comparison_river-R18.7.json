@@ -1,0 +1,135 @@
+{
+  "players_report": [
+    {
+      "player": {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "72.2",
+        "chips_on_table": "18.7",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      },
+      "num_combos": 3034.269186383499,
+      "filtered_num_combos": 3003.7685954030603,
+      "ev": 35.08748245239258,
+      "ev_data": [
+        {
+          "hand": "KdTd5h4h",
+          "ev": 20.928401947021484,
+          "percentile": 0
+        },
+        {
+          "hand": "KsTs5h5c",
+          "ev": 21.157108306884766,
+          "percentile": 1
+        },
+        {
+          "hand": "AhTs5h4s",
+          "ev": 21.332847595214844,
+          "percentile": 2
+        },
+        {
+          "hand": "AdTh5s4d",
+          "ev": 21.396583557128906,
+          "percentile": 3
+        },
+        {
+          "hand": "AdTs5d4c",
+          "ev": 21.494741439819336,
+          "percentile": 4
+        },
+        {
+          "hand": "AhKd9c3h",
+          "ev": 21.838035583496094,
+          "percentile": 5
+        }
+      ],
+      "num_filtered_combos": 3003.7685954030603,
+      "ev_points": [
+        20.928401947021484,
+        21.157108306884766,
+        21.332847595214844,
+        21.396583557128906,
+        21.494741439819336,
+        21.838035583496094,
+        44.27535629272461,
+        44.312828063964844
+      ]
+    },
+    {
+      "player": {
+        "relative_postflop_position": "IP",
+        "hand": null,
+        "is_dealer": true,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "90.9",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BTN",
+        "bounty_in_bb": null
+      },
+      "num_combos": 26863.51721576934,
+      "filtered_num_combos": 26783.791553229094,
+      "ev": 1.7125182151794434,
+      "ev_data": [
+        {
+          "hand": "AhAdQdJd",
+          "ev": -0.10383033752441406,
+          "percentile": 0
+        },
+        {
+          "hand": "AdKh8h3h",
+          "ev": -0.03158092498779297,
+          "percentile": 1
+        },
+        {
+          "hand": "AdAcJs5c",
+          "ev": -0.02698516845703125,
+          "percentile": 2
+        },
+        {
+          "hand": "AdKh8h3s",
+          "ev": -0.024254798889160156,
+          "percentile": 3
+        },
+        {
+          "hand": "AcKhQh2s",
+          "ev": -0.022291183471679688,
+          "percentile": 4
+        },
+        {
+          "hand": "AhAc9c5c",
+          "ev": -0.019896507263183594,
+          "percentile": 5
+        },
+        {
+          "hand": "AsQdQc7h",
+          "ev": 21.32555389404297,
+          "percentile": 99
+        }
+      ],
+      "num_filtered_combos": 26783.791553229094,
+      "ev_points": [
+        -0.10383033752441406,
+        -0.03158092498779297,
+        -0.02698516845703125,
+        -0.024254798889160156,
+        -0.022291183471679688,
+        -0.019896507263183594,
+        20.074012756347656,
+        21.32555389404297
+      ]
+    }
+  ]
+}

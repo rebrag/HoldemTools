@@ -1,0 +1,173 @@
+{
+  "hands": [
+    {
+      "hand": "TsTd9h9d",
+      "weight": 0.6518862843513489,
+      "ev": 47.59397888183594,
+      "ev_diff": 12.264423370361328,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "TsTd9s9d",
+      "weight": 0.9488099813461304,
+      "ev": 47.514198303222656,
+      "ev_diff": 12.257869720458984,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "TsTh9s9d",
+      "weight": 0.9231009483337402,
+      "ev": 47.508216857910156,
+      "ev_diff": 12.163055419921875,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "TsTh9h9d",
+      "weight": 0.9242510199546814,
+      "ev": 47.48602294921875,
+      "ev_diff": 12.13677978515625,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "ThTd9s9d",
+      "weight": 0.6602411866188049,
+      "ev": 47.284934997558594,
+      "ev_diff": 12.011940002441406,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "TsTd9d9c",
+      "weight": 0.2694075405597687,
+      "ev": 47.283180236816406,
+      "ev_diff": 12.260692596435547,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "TsTd9s9h",
+      "weight": 0.9270252585411072,
+      "ev": 47.26982116699219,
+      "ev_diff": 11.92822265625,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    },
+    {
+      "hand": "ThTd9h9d",
+      "weight": 0.9479029774665833,
+      "ev": 47.26811981201172,
+      "ev_diff": 11.9873046875,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 1.000000082740371e-08
+        },
+        {
+          "action": "C",
+          "frequency": 9.756143117556348e-05
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.9999024271965027
+        }
+      ],
+      "categories": []
+    }
+  ],
+  "total_hands_count": 51446
+}

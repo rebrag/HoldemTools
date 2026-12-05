@@ -1,0 +1,136 @@
+{
+  "buckets": [
+    {
+      "name": "EQ_4.724510227482881e-08-1.947763012456206",
+      "filter_syntax": "",
+      "range_ratio": 0.058170679343871746,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 1562.6690460070968,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.9998720973818483
+        },
+        {
+          "action": "C",
+          "frequency": 9.99972287151149e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.00012790184497896043
+        }
+      ]
+    },
+    {
+      "name": "EQ_1.947763012456206-3.89552597766731",
+      "filter_syntax": "",
+      "range_ratio": 0.05936632224932276,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 1594.7882197815925,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.9999483647112678
+        },
+        {
+          "action": "C",
+          "frequency": 9.999774244478694e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 5.1637900735075665e-05
+        }
+      ]
+    },
+    {
+      "name": "EQ_3.89552597766731-5.843288942878413",
+      "filter_syntax": "",
+      "range_ratio": 0.019404722542578478,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 521.2790980897844,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.999703448555961
+        },
+        {
+          "action": "C",
+          "frequency": 9.999385954917776e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.00029654896681641295
+        }
+      ]
+    },
+    {
+      "name": "EQ_5.843288942878413-7.791051908089517",
+      "filter_syntax": "",
+      "range_ratio": 0.02711168202051082,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 728.3151367064565,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.9996308410598136
+        },
+        {
+          "action": "C",
+          "frequency": 9.999850971744113e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0003691537304033605
+        }
+      ]
+    },
+    {
+      "name": "EQ_7.791051908089517-9.73881487330062",
+      "filter_syntax": "",
+      "range_ratio": 0.0374291344162584,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 1005.4781967625022,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.9997666527961242
+        },
+        {
+          "action": "C",
+          "frequency": 9.999783315182593e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.0002333426254797229
+        }
+      ]
+    },
+    {
+      "name": "EQ_9.73881487330062-11.686577838511724",
+      "filter_syntax": "",
+      "range_ratio": 0.07289051307436033,
+      "relative_range_ratio_player": null,
+      "relative_range_ratio_report": null,
+      "num_combos": 1958.0955528393388,
+      "actions_frequencies": [
+        {
+          "action": "F",
+          "frequency": 0.9998342425815291
+        },
+        {
+          "action": "C",
+          "frequency": 9.999808932597537e-09
+        },
+        {
+          "action": "R74.8",
+          "frequency": 0.000165754710887551
+        }
+      ]
+    }
+  ]
+}
