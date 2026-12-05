@@ -40,10 +40,18 @@ namespace PokerRangeAPI2.Services
         /// The game is part of the population too: a full-range Pot-Limit
         /// Omaha river is hundreds of thousands of hands a seat and no kin to
         /// a hold'em flop, so neither's history says anything about the other.
+        ///
+        /// And for Pot-Limit Omaha so is the street the tree starts on, which
+        /// the row's board says: a turn holds a river for each of the 48 cards
+        /// and takes minutes where a river takes seconds. Pass the job's
+        /// <paramref name="board"/> and only solves with as many cards count;
+        /// a hold'em job's is always a flop, so it is not asked there.
         /// </summary>
         public static async Task<int?> TypicalSecondsAsync(
-            AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe)
+            AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe, string? board = null)
         {
+            // Cards are two characters each on the row ("AhKd7c4s").
+            var boardChars = game == SolveJobGame.Plo && !string.IsNullOrEmpty(board) ? board.Length : 0;
             // A row from an API build that predates the Kind column says 'sim'
             // whatever it was; seat metadata is what told a recorded hand from
             // a sim then, so it still decides between those two.
@@ -51,6 +59,7 @@ namespace PokerRangeAPI2.Services
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
                             j.Game == game &&
+                            (boardChars == 0 || (j.Board != null && j.Board.Length == boardChars)) &&
                             (j.Kind == kind ||
                              (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&
                             j.HasSeatMeta == wantsSeatMeta &&

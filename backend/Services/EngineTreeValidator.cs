@@ -34,26 +34,34 @@ namespace PokerRangeAPI2.Services
         /// Omaha solve is published as), not just about this file.
         /// </summary>
         public sealed record Limits(
-            string Game, int Players, int BoardCards, string StartingStreet,
+            string Game, int Players, IReadOnlyList<Limits.Start> Starts,
             string PlayersReason, string BoardReason)
         {
+            /// <summary>A street a tree may start on, and the board that says so.</summary>
+            public sealed record Start(string Street, int BoardCards);
+
             public static readonly Limits Nlhe = new(
                 Game: "nlhe",
                 Players: 2,
-                BoardCards: 3,
-                StartingStreet: "flop",
+                Starts: new[] { new Start("flop", 3) },
                 PlayersReason: "The site's upload accepts exactly two players.",
                 BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.");
 
-            // A river only: the tree is published one decision at a time, and
-            // nothing deals a card on demand for the game yet.
+            // A river or a turn: the tree is published one decision at a time,
+            // a turn's rivers once for each card that can come. A flop's turns
+            // and rivers are too many to publish that way.
             public static readonly Limits Plo = new(
                 Game: "plo",
                 Players: 2,
-                BoardCards: 5,
-                StartingStreet: "river",
+                Starts: new[] { new Start("turn", 4), new Start("river", 5) },
                 PlayersReason: "The site's upload accepts exactly two players.",
-                BoardReason: "The site's upload accepts a five-card (river) board only for Pot-Limit Omaha.");
+                BoardReason: "The site's upload accepts a four-card (turn) or five-card (river) board only " +
+                             "for Pot-Limit Omaha.");
+
+            /// <summary>The start a board of this many cards is, or null.</summary>
+            public Start? StartFor(int boardCards) => Starts.FirstOrDefault(s => s.BoardCards == boardCards);
+
+            public bool StartsOn(string street) => Starts.Any(s => s.Street == street);
 
             public static readonly IReadOnlyList<Limits> Games = new[] { Nlhe, Plo };
 
@@ -176,9 +184,12 @@ namespace PokerRangeAPI2.Services
                 if (stacks.Distinct().Count() != 1)
                     throw new Invalid("engineTree.players must have equal stacks for Pot-Limit Omaha.");
             }
-            // A river tree has no earlier street to size.
+            // A tree sizes the street it starts on and every one after it: a
+            // river tree has no earlier street to size, and a turn tree has one.
+            var start = limits.StartFor(outTree["board"]!.GetValue<string>().Split(' ').Length)!;
             outTree["bet_sizing"] = BetSizing(
-                Required(props, "bet_sizing", ""), plo ? new[] { "river" } : Streets);
+                Required(props, "bet_sizing", ""),
+                plo ? Streets.SkipWhile(s => s != start.Street).ToArray() : Streets);
 
             if (props.TryGetValue("preflop_aggressor", out var aggressor))
             {
@@ -197,11 +208,17 @@ namespace PokerRangeAPI2.Services
         {
             var text = Str(value, "board");
             var cards = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (cards.Length != limits.BoardCards || cards.Any(c => !CardRe.IsMatch(c)))
+            if (limits.StartFor(cards.Length) == null || cards.Any(c => !CardRe.IsMatch(c)))
+            {
+                const string example = "Qh Jh Th 4c 2d";
+                var sizes = limits.Starts.Select(s => s.BoardCards).ToArray();
                 throw new Invalid(
-                    $"engineTree.board must be exactly {limits.BoardCards} valid cards, e.g. " +
-                    (limits.BoardCards == 5 ? "\"Qh Jh Th 4c 2d\"." : "\"Qh Jh Th\"."));
-            if (cards.Distinct(StringComparer.Ordinal).Count() != limits.BoardCards)
+                    "engineTree.board must be " +
+                    (sizes.Length == 1 ? $"exactly {sizes[0]}" : string.Join(" or ", sizes)) +
+                    " valid cards, e.g. " +
+                    string.Join(" or ", sizes.Select(n => $"\"{example[..(3 * n - 1)]}\"")) + ".");
+            }
+            if (cards.Distinct(StringComparer.Ordinal).Count() != cards.Length)
                 throw new Invalid("engineTree.board repeats a card.");
             if (matchText && (expectedBoard == null || string.Concat(cards) != expectedBoard))
                 throw new Invalid("engineTree.board disagrees with the tree text's #Board#.");

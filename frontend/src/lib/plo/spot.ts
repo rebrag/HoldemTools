@@ -166,7 +166,8 @@ export function stoppedEarlyText(solve: PloSolve): string | null {
 
 /** A spot is addressed by its line, not an id: the solve, one dash-joined
  *  string of action codes per street, and the board once a line crosses a
- *  deal. The keys are the request's own field names. */
+ *  deal - the solve's own cards with the dealt one after them, as GTO Wizard's
+ *  client sends it. The keys are the request's own field names. */
 export interface SpotAddress {
   solve: string;
   flop_actions: string;
@@ -194,14 +195,38 @@ export function streetKey(streetType: string): StreetKey {
 
 export const splitLine = (line: string): string[] => (line ? line.split("-") : []);
 
-export interface LineStep {
-  street: StreetKey;
-  code: string;
-}
+/** The cards a board names, in order: "AhKd7c4s" or "Ah Kd 7c 4s". */
+export const boardCards = (board: string): string[] => board.match(/[2-9TJQKA][shdc]/g) ?? [];
 
-/** The actions taken so far, in the order they were taken. */
-export function lineSteps(address: SpotAddress): LineStep[] {
-  return STREET_KEYS.flatMap((street) => splitLine(address[street]).map((code) => ({ street, code })));
+/** A river solve's own board is five cards and a turn solve's four. It is what
+ *  tells a card the line was dealt from one the solve started with. */
+export const RIVER_BOARD_CARDS = 5;
+
+/** What one step of a line is: an action a seat took, or a card that came. */
+export type LineStep =
+  | { kind: "action"; street: StreetKey; code: string }
+  | { kind: "deal"; card: string };
+
+/** The cards a line has been dealt, beyond the `ownCards` the solve started on. */
+export const dealtCards = (address: SpotAddress, ownCards = RIVER_BOARD_CARDS): string[] =>
+  boardCards(address.board).slice(ownCards);
+
+/**
+ * The line so far, in the order it happened: each street's actions, and after
+ * them the card that opened the next street, when the line has one. A solve
+ * that starts on the turn (`ownCards` 4) has its river card after the turn's
+ * actions; one that starts on the river has no deal at all.
+ */
+export function lineSteps(address: SpotAddress, ownCards = RIVER_BOARD_CARDS): LineStep[] {
+  const dealt = dealtCards(address, ownCards);
+  const steps: LineStep[] = [];
+  STREET_KEYS.forEach((street, i) => {
+    for (const code of splitLine(address[street])) steps.push({ kind: "action", street, code });
+    // The flop is three cards, so the card that follows street i is the board's (4 + i)th.
+    const card = dealt[3 + i - ownCards];
+    if (card) steps.push({ kind: "deal", card });
+  });
+  return steps;
 }
 
 /** The address one action further down, on the street being played. */
@@ -210,21 +235,37 @@ export function appendAction(address: SpotAddress, streetType: string, code: str
   return { ...address, [key]: address[key] ? `${address[key]}-${code}` : code };
 }
 
-/** The address after only the first `count` actions: 0 is the root. A board
- *  given for a deal the shorter line no longer crosses is dropped with it. */
-export function truncateAddress(address: SpotAddress, count: number): SpotAddress {
-  const kept = lineSteps(address).slice(0, Math.max(0, count));
-  const next = rootAddress(address.solve);
-  for (const step of kept) next[step.street] = next[step.street] ? `${next[step.street]}-${step.code}` : step.code;
-  const total = lineSteps(address).length;
-  return { ...next, board: count >= total ? address.board : "" };
+/** The address after a card is dealt: the board so far (`ownBoard`, the
+ *  solve's, until the line has one of its own) with the card after it. */
+export function appendDeal(address: SpotAddress, ownBoard: string, card: string): SpotAddress {
+  const sofar = boardCards(address.board).length > 0 ? boardCards(address.board) : boardCards(ownBoard);
+  return { ...address, board: [...sofar, card].join("") };
 }
 
-/** Every address from the root to this one, in order; the last is `address`. */
-export function addressTrail(address: SpotAddress): SpotAddress[] {
-  const total = lineSteps(address).length;
-  return Array.from({ length: total + 1 }, (_, n) => truncateAddress(address, n));
+/** The address after only the first `count` steps: 0 is the root. A card the
+ *  shorter line was never dealt comes off the board with it, and a line with
+ *  no deal left names no board at all (the solve's own is the API's default). */
+export function truncateAddress(address: SpotAddress, count: number, ownCards = RIVER_BOARD_CARDS): SpotAddress {
+  const steps = lineSteps(address, ownCards);
+  if (count >= steps.length) return address;
+  const next = rootAddress(address.solve);
+  let deals = 0;
+  for (const step of steps.slice(0, Math.max(0, count))) {
+    if (step.kind === "deal") deals += 1;
+    else next[step.street] = next[step.street] ? `${next[step.street]}-${step.code}` : step.code;
+  }
+  if (deals > 0) next.board = boardCards(address.board).slice(0, ownCards + deals).join("");
+  return next;
 }
+
+/** Every address from the root to this one, in order; the last is `address`.
+ *  The one just before a deal is a line waiting for its card, not a decision:
+ *  it is in the trail so the strip can go back to it, and has no document. */
+export function addressTrail(address: SpotAddress, ownCards = RIVER_BOARD_CARDS): SpotAddress[] {
+  const total = lineSteps(address, ownCards).length;
+  return Array.from({ length: total + 1 }, (_, n) => truncateAddress(address, n, ownCards));
+}
+
 
 export const addressKey = (a: SpotAddress): string =>
   [a.solve, a.flop_actions, a.turn_actions, a.river_actions, a.board].join("|");
@@ -307,17 +348,22 @@ export function paletteLabel(action: SpotAction): string {
     : `Raise ${trimAmount(action.betsize)}bb`;
 }
 
-/** Can the line continue through this action from this page? A hand that is
- *  over has nothing below it, and a deal needs a card this page cannot pick. */
+/** Can the line continue through this action? A hand that is over has nothing
+ *  below it. An action that ends the street does: the next card, and then the
+ *  street it opens. */
 export function canFollow(action: SpotAction): boolean {
-  return !action.is_hand_end && !action.next_street;
+  return !action.is_hand_end;
 }
 
 /** Why an action cannot be followed, for its title; null when it can. */
 export function whyNotFollow(action: SpotAction): string | null {
   if (action.is_hand_end) return action.is_showdown ? "Showdown: the hand is over" : "The hand is over";
-  if (action.next_street) return "The next street needs a card, which this page cannot deal yet";
   return null;
+}
+
+/** The street a board of this many cards is on. */
+export function streetOfBoard(cards: number): "Flop" | "Turn" | "River" {
+  return cards <= 3 ? "Flop" : cards === 4 ? "Turn" : "River";
 }
 
 /** The action a spot opens on: the one played most. */

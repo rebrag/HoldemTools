@@ -1,0 +1,713 @@
+{
+  "players_report": [
+    {
+      "player": {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "96.5",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      },
+      "num_combos": 76140.87168039537,
+      "ev": 2.6773808002471924,
+      "ev_win_rate_per_100": null,
+      "hand_categories": [],
+      "single_cards": [],
+      "ev_buckets": [],
+      "ev_data": [],
+      "ev_diff_stats": null,
+      "tournament_evs_converter": null
+    },
+    {
+      "player": {
+        "relative_postflop_position": "IP",
+        "hand": null,
+        "is_dealer": true,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "96.5",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BTN",
+        "bounty_in_bb": null
+      },
+      "num_combos": 101112.34374151166,
+      "ev": 4.35927677154541,
+      "ev_win_rate_per_100": null,
+      "hand_categories": [
+        {
+          "name": "set",
+          "filter_syntax": "SET",
+          "range_ratio": 0.0693596819045445,
+          "relative_range_ratio_player": 0.11,
+          "relative_range_ratio_report": 0.11,
+          "num_combos": 7013.11999853421,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.1384835023331432
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.861516498095829
+            }
+          ],
+          "subcategories": [
+            {
+              "name": "set/top_set",
+              "filter_syntax": "SETT",
+              "range_ratio": 0.030528715741809275,
+              "relative_range_ratio_player": 0.05,
+              "relative_range_ratio_report": 0.05,
+              "num_combos": 3086.8300000727177,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.03806271652164633
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.9619372833394471
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "set/top_set/straight_draw",
+                  "filter_syntax": "SETT:>SD!>FD",
+                  "range_ratio": 0.003323036412438091,
+                  "relative_range_ratio_player": 0.01,
+                  "relative_range_ratio_report": 0.01,
+                  "num_combos": 336,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.04969901405694968
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.9503009861468205
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            },
+            {
+              "name": "set/middle_set",
+              "filter_syntax": "SETM",
+              "range_ratio": 0.028780017260041296,
+              "relative_range_ratio_player": 0.05,
+              "relative_range_ratio_report": 0.05,
+              "num_combos": 2910.014998083934,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.26964713620014263
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.7303528639182104
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "set/middle_set/straight_draw",
+                  "filter_syntax": "SETM:>SD!>FD",
+                  "range_ratio": 0.003323036412438091,
+                  "relative_range_ratio_player": 0.01,
+                  "relative_range_ratio_report": 0.01,
+                  "num_combos": 336,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.0005648454608013882
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.999435156583786
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            }
+          ],
+          "has_subcategories": true
+        },
+        {
+          "name": "two_pair",
+          "filter_syntax": "2P",
+          "range_ratio": 0.08166465799855682,
+          "relative_range_ratio_player": 0.13,
+          "relative_range_ratio_report": 0.13,
+          "num_combos": 8257.304971083067,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.43203425613675894
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.5679657447297439
+            }
+          ],
+          "subcategories": [
+            {
+              "name": "two_pair/top_two_pair",
+              "filter_syntax": "2PTT",
+              "range_ratio": 0.05069593675422495,
+              "relative_range_ratio_player": 0.08,
+              "relative_range_ratio_report": 0.08,
+              "num_combos": 5125.9849833911285,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.23076605975444603
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.7692339411377219
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "two_pair/top_two_pair/straight_draw",
+                  "filter_syntax": "2PTT:>SD!>FD",
+                  "range_ratio": 0.009969109237314273,
+                  "relative_range_ratio_player": 0.02,
+                  "relative_range_ratio_report": 0.02,
+                  "num_combos": 1008,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.006562353473869041
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.9934376508647961
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            },
+            {
+              "name": "two_pair/two_pair_with_top_pair",
+              "filter_syntax": "2PTB",
+              "range_ratio": 0.015657732158594007,
+              "relative_range_ratio_player": 0.03,
+              "relative_range_ratio_report": 0.03,
+              "num_combos": 1583.1899962322786,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.7195867181209291
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.2804132830875712
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "two_pair/two_pair_with_top_pair/straight_draw",
+                  "filter_syntax": "2PTB:>SD!>FD",
+                  "range_ratio": 0.005098190594890672,
+                  "relative_range_ratio_player": 0.01,
+                  "relative_range_ratio_report": 0.01,
+                  "num_combos": 515.4899998903275,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.15355714007342344
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.8464428617804786
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            }
+          ],
+          "has_subcategories": true
+        },
+        {
+          "name": "pair",
+          "filter_syntax": "PAIR",
+          "range_ratio": 0.6220091197350184,
+          "relative_range_ratio_player": 1,
+          "relative_range_ratio_report": 1,
+          "num_combos": 62892.79992500227,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.5237637296163281
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.47623627020515613
+            }
+          ],
+          "subcategories": [
+            {
+              "name": "pair/over_pair",
+              "filter_syntax": "OP",
+              "range_ratio": 0.1156839963133925,
+              "relative_range_ratio_player": 0.19,
+              "relative_range_ratio_report": 0.19,
+              "num_combos": 11697.080000631511,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.4743832750207487
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.525616725274653
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "pair/over_pair/straight_draw",
+                  "filter_syntax": "OP:>SD!>FD",
+                  "range_ratio": 0.04798583259706,
+                  "relative_range_ratio_player": 0.08,
+                  "relative_range_ratio_report": 0.08,
+                  "num_combos": 4851.960000276566,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.34557846820846605
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.6544215315004648
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            },
+            {
+              "name": "pair/top_pair",
+              "filter_syntax": "TP",
+              "range_ratio": 0.14268065039459768,
+              "relative_range_ratio_player": 0.23,
+              "relative_range_ratio_report": 0.23,
+              "num_combos": 14426.774967961013,
+              "actions_frequencies": [
+                {
+                  "action": "X",
+                  "frequency": 0.47299416325229976
+                },
+                {
+                  "action": "R5.6",
+                  "frequency": 0.5270058364874529
+                }
+              ],
+              "subcategories": [
+                {
+                  "name": "pair/top_pair/straight_draw",
+                  "filter_syntax": "TP:>SD!>FD",
+                  "range_ratio": 0.070403421826181,
+                  "relative_range_ratio_player": 0.11,
+                  "relative_range_ratio_report": 0.11,
+                  "num_combos": 7118.654988267459,
+                  "actions_frequencies": [
+                    {
+                      "action": "X",
+                      "frequency": 0.41499364868054905
+                    },
+                    {
+                      "action": "R5.6",
+                      "frequency": 0.5850063506137577
+                    }
+                  ],
+                  "subcategories": [],
+                  "has_subcategories": true
+                }
+              ],
+              "has_subcategories": true
+            }
+          ],
+          "has_subcategories": true
+        }
+      ],
+      "single_cards": [
+        {
+          "name": "2c",
+          "filter_syntax": "2c",
+          "range_ratio": 0.038156221591867115,
+          "relative_range_ratio_player": 0.28,
+          "relative_range_ratio_report": 0.28,
+          "num_combos": 3858.064993474157,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.24776591169067005
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.7522340883093299
+            }
+          ]
+        },
+        {
+          "name": "2d",
+          "filter_syntax": "2d",
+          "range_ratio": 0.03840500426328786,
+          "relative_range_ratio_player": 0.29,
+          "relative_range_ratio_report": 0.29,
+          "num_combos": 3883.2199924637835,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.20991264513524932
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.7900873548647507
+            }
+          ]
+        },
+        {
+          "name": "2h",
+          "filter_syntax": "2h",
+          "range_ratio": 0.038050744831841614,
+          "relative_range_ratio_player": 0.28,
+          "relative_range_ratio_report": 0.28,
+          "num_combos": 3847.3999910577177,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.2117597492581096
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.7882402507418904
+            }
+          ]
+        },
+        {
+          "name": "2s",
+          "filter_syntax": "2s",
+          "range_ratio": 0.038042536153504135,
+          "relative_range_ratio_player": 0.28,
+          "relative_range_ratio_report": 0.28,
+          "num_combos": 3846.569992351995,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.21099551986527004
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.78900448013473
+            }
+          ]
+        }
+      ],
+      "ev_buckets": [
+        {
+          "name": "EV_75-inf",
+          "filter_syntax": "",
+          "range_ratio": 0.2215398648463101,
+          "relative_range_ratio_player": 0.47,
+          "relative_range_ratio_report": 0.47,
+          "num_combos": 22400.414966788143,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.18027768200778008
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.8197223183615959
+            }
+          ]
+        },
+        {
+          "name": "EV_60-75",
+          "filter_syntax": "",
+          "range_ratio": 0.11662122105101316,
+          "relative_range_ratio_player": 0.25,
+          "relative_range_ratio_report": 0.25,
+          "num_combos": 11791.844990464859,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.6301988776187096
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.3698011222768663
+            }
+          ]
+        },
+        {
+          "name": "EV_30-60",
+          "filter_syntax": "",
+          "range_ratio": 0.4671697654264481,
+          "relative_range_ratio_player": 1,
+          "relative_range_ratio_report": 1,
+          "num_combos": 47236.629907440394,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.5243749491620758
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.47562505059392013
+            }
+          ]
+        },
+        {
+          "name": "EV_0-30",
+          "filter_syntax": "",
+          "range_ratio": 0.1946691594925217,
+          "relative_range_ratio_player": 0.42,
+          "relative_range_ratio_report": 0.42,
+          "num_combos": 19683.45497047901,
+          "actions_frequencies": [
+            {
+              "action": "X",
+              "frequency": 0.6463622034711685
+            },
+            {
+              "action": "R5.6",
+              "frequency": 0.353637796500966
+            }
+          ]
+        }
+      ],
+      "ev_data": [
+        {
+          "hand": "Ac8c7h6c",
+          "ev": 0.7284209728240967,
+          "percentile": 0
+        },
+        {
+          "hand": "8d7d6s5d",
+          "ev": 1.120966911315918,
+          "percentile": 1
+        },
+        {
+          "hand": "Ah8c6c2h",
+          "ev": 1.2300083637237549,
+          "percentile": 2
+        },
+        {
+          "hand": "Ac9h8c6d",
+          "ev": 1.31638765335083,
+          "percentile": 3
+        },
+        {
+          "hand": "9h7d7c6h",
+          "ev": 1.3746659755706787,
+          "percentile": 4
+        },
+        {
+          "hand": "7s6c5c4h",
+          "ev": 1.416860580444336,
+          "percentile": 5
+        },
+        {
+          "hand": "QhQd8s5h",
+          "ev": 13.76380443572998,
+          "percentile": 99
+        },
+        {
+          "hand": "AhKdQhQd",
+          "ev": 15.864527702331543,
+          "percentile": 100
+        }
+      ],
+      "ev_diff_stats": {
+        "total_min": 0,
+        "total_max": 1.4232606887817383,
+        "data_points": [
+          {
+            "height_ratio": 0.7231619080217158,
+            "min_value": 0,
+            "max_value": 0.14232606887817384
+          },
+          {
+            "height_ratio": 0.17859417933578633,
+            "min_value": 0.14232606887817384,
+            "max_value": 0.2846521377563477
+          },
+          {
+            "height_ratio": 0.04435380358823697,
+            "min_value": 0.2846521377563477,
+            "max_value": 0.4269782066345215
+          },
+          {
+            "height_ratio": 0.019471937781073808,
+            "min_value": 0.4269782066345215,
+            "max_value": 0.5693042755126954
+          },
+          {
+            "height_ratio": 0.015450145944455537,
+            "min_value": 0.5693042755126954,
+            "max_value": 0.7116303443908691
+          },
+          {
+            "height_ratio": 0.008281278226228168,
+            "min_value": 0.7116303443908691,
+            "max_value": 0.853956413269043
+          },
+          {
+            "height_ratio": 0.005219772383696055,
+            "min_value": 0.853956413269043,
+            "max_value": 0.9962824821472169
+          },
+          {
+            "height_ratio": 0.0025385778259505404,
+            "min_value": 0.9962824821472169,
+            "max_value": 1.1386085510253907
+          },
+          {
+            "height_ratio": 0.0026621789935061847,
+            "min_value": 1.1386085510253907,
+            "max_value": 1.2809346199035645
+          },
+          {
+            "height_ratio": 0.00026621789935061846,
+            "min_value": 1.2809346199035645,
+            "max_value": 1.4232606887817383
+          }
+        ]
+      },
+      "tournament_evs_converter": null
+    }
+  ],
+  "game": {
+    "players": [
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "UTG",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "HJ",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "100",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "CO",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "IP",
+        "hand": null,
+        "is_dealer": true,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": true,
+        "stack": "100",
+        "current_stack": "96.5",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BTN",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": null,
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": true,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "99.500",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "SB",
+        "bounty_in_bb": null
+      },
+      {
+        "relative_postflop_position": "OOP",
+        "hand": null,
+        "is_dealer": false,
+        "is_folded": false,
+        "is_hero": false,
+        "is_active": false,
+        "stack": "100",
+        "current_stack": "96.5",
+        "chips_on_table": "0",
+        "bounty": null,
+        "profile": null,
+        "position": "BB",
+        "bounty_in_bb": null
+      }
+    ],
+    "current_street": {
+      "type": "FLOP",
+      "start_pot": "7.500",
+      "end_pot": "7.500"
+    },
+    "pot": "7.500",
+    "pot_odds": null,
+    "active_position": "BTN",
+    "board": "QsJh3d",
+    "bet_display_name": "BET",
+    "is_hand_spot_substitute": false
+  }
+}

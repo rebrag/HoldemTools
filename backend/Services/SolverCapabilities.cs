@@ -19,9 +19,9 @@ namespace PokerRangeAPI2.Services
     ///   worker  what the worker's pipeline can carry (PIPELINE_LIMITS in
     ///           watcher/ht_solve_watcher.py): heads-up, flop-rooted No-Limit
     ///           Hold'em, because it publishes oop/ip-keyed bundles, and a
-    ///           heads-up Pot-Limit Omaha river, because it publishes every
-    ///           decision of the tree up front. A game's own limits are under
-    ///           `per_game`; the table's top level is hold'em's.
+    ///           heads-up Pot-Limit Omaha river or turn, because it publishes
+    ///           every decision of the tree up front. A game's own limits are
+    ///           under `per_game`; the table's top level is hold'em's.
     ///   api     what POST /api/gametrees accepts (EngineTreeValidator.Limits,
     ///           one entry per game) and, for Pot-Limit Omaha, whether it is
     ///           open to the caller yet (PloSolves).
@@ -111,6 +111,29 @@ namespace PokerRangeAPI2.Services
             /// <summary>The accuracy a solve stops at, as a percent of the pot.</summary>
             public double? TargetExploitablePct { get; set; }
             public double? TimeoutSeconds { get; set; }
+
+            /// <summary>
+            /// The targets of a game that has its own, by game id. A game not
+            /// named here is solved to the one above; so is every game of a
+            /// worker from before the key.
+            /// </summary>
+            public Dictionary<string, GameSolveSettings> PerGame { get; set; } = new();
+        }
+
+        /// <summary>One game's own accuracy target, and any street's that differs from it.</summary>
+        public sealed class GameSolveSettings
+        {
+            public double? TargetExploitablePct { get; set; }
+
+            /// <summary>By the street a tree starts on ("turn"): a Pot-Limit
+            /// Omaha turn is solved less far than a river, because it is
+            /// hundreds of times the work.</summary>
+            public Dictionary<string, StreetSolveSettings> PerStreet { get; set; } = new();
+        }
+
+        public sealed class StreetSolveSettings
+        {
+            public double? TargetExploitablePct { get; set; }
         }
 
         public class Option
@@ -151,6 +174,7 @@ namespace PokerRangeAPI2.Services
             public string? EngineBuild;
             public double? TargetPct;
             public double? TimeoutSeconds;
+            public Dictionary<string, GameSolveSettings> GameSolve = new(StringComparer.Ordinal);
 
             // engine.games[g]: seats on the cores this pipeline runs, seats on
             // any core (so a count another core takes still appears, restricted),
@@ -241,6 +265,7 @@ namespace PokerRangeAPI2.Services
                 {
                     TargetExploitablePct = first.TargetPct,
                     TimeoutSeconds = first.TimeoutSeconds,
+                    PerGame = first.GameSolve,
                 };
             }
 
@@ -322,7 +347,7 @@ namespace PokerRangeAPI2.Services
                     if (IdRe.IsMatch(s) && !streetIds.Contains(s)) streetIds.Add(s);
                 }
                 var mentioned = new HashSet<string>(StringComparer.Ordinal);
-                if (accepted != null) mentioned.Add(api.StartingStreet);
+                if (accepted != null) mentioned.UnionWith(api.Starts.Select(start => start.Street));
                 foreach (var w in workers)
                 {
                     if (w.EngineStreets.TryGetValue(id, out var es)) mentioned.UnionWith(es);
@@ -338,7 +363,7 @@ namespace PokerRangeAPI2.Services
                         engineReason: w => $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
                         worker: w => w.StreetsOf(id).Allowed.Contains(s),
                         workerReason: w => w.StreetsOf(id).Reason ?? "The solver worker's pipeline cannot start a tree on this street.",
-                        apiOk: s == api.StartingStreet,
+                        apiOk: api.StartsOn(s),
                         apiReason: api.BoardReason);
                     game.StartingStreets.Add(street);
                 }
@@ -492,6 +517,28 @@ namespace PokerRangeAPI2.Services
             {
                 worker.TargetPct = Positive(solve["target_exploitable_pct"]);
                 worker.TimeoutSeconds = Positive(solve["timeout_secs"]);
+                if (solve["per_game"] is JsonObject solvePerGame)
+                {
+                    foreach (var (name, node) in solvePerGame.Take(16))
+                    {
+                        if (!IdRe.IsMatch(name) || node is not JsonObject own) continue;
+                        var game = new GameSolveSettings
+                        {
+                            TargetExploitablePct = Positive(own["target_exploitable_pct"]),
+                        };
+                        if (own["per_street"] is JsonObject perStreet)
+                        {
+                            foreach (var (street, streetNode) in perStreet.Take(8))
+                            {
+                                var target = Positive((streetNode as JsonObject)?["target_exploitable_pct"]);
+                                if (IdRe.IsMatch(street) && target != null)
+                                    game.PerStreet[street] = new StreetSolveSettings { TargetExploitablePct = target };
+                            }
+                        }
+                        if (game.TargetExploitablePct != null || game.PerStreet.Count > 0)
+                            worker.GameSolve[name] = game;
+                    }
+                }
             }
             return worker;
         }

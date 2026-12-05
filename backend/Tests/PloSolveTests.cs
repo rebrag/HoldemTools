@@ -161,6 +161,47 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
+        public async Task APloTurn_IsQueuedTheSameWay_WithItsFourCardsOnTheRow()
+        {
+            using var db = NewDb();
+            var (result, job, blobs) = await Post(db, Upload(EngineTreeValidatorTests.ValidPloTurnTree()));
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobGame.Plo, job!.Game);
+            Assert.Equal(SolveJobSolver.HtSolver, job.Solver);
+            // The row's board is what api/plo holds a request's board against.
+            Assert.Equal("AhKd7c4s", job.Board);
+            Assert.Equal(
+                EngineTreeValidatorTests.ValidPloTurnTree().ToJsonString(),
+                JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!["EngineTree"]!.ToJsonString());
+        }
+
+        /// <summary>
+        /// The upload /solver emits for its default PLO turn
+        /// (frontend/e2e/fixtures/solver-plo-turn-upload.json), posted as the
+        /// browser posts it; the worker's suite runs the real engine's dry-run
+        /// over the same tree.
+        /// </summary>
+        [Fact]
+        public async Task ThePagesOwnPloTurnUpload_IsAccepted_AndStoredAsItWasSent()
+        {
+            var body = System.IO.File.ReadAllText("Fixtures/frontend/solver-plo-turn-upload.json");
+            var request = JsonSerializer.Deserialize<GameTreeUploadRequest>(
+                body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+            using var db = NewDb();
+            var (result, job, blobs) = await Post(db, request);
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobGame.Plo, job!.Game);
+            Assert.Equal("AhKd7c4s", job.Board);
+            var blob = JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!;
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(body)!["engineTree"], blob["EngineTree"]));
+            Assert.Equal(new[] { "turn", "river" },
+                blob["EngineTree"]!["bet_sizing"]!.AsObject().Select(kv => kv.Key));
+        }
+
+        [Fact]
         public async Task PioTextBesideAPloTree_IsNeitherNeededNorKept()
         {
             using var db = NewDb();
@@ -223,11 +264,11 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public async Task ATreeThatIsNotAPloRiver_Is400_WithTheReason()
+        public async Task ATreeThatIsNotAPloRiverOrTurn_Is400_WithTheReason()
         {
             using var db = NewDb();
             var (flop, _, blobs) = await Post(db, Upload(EngineTreeValidatorTests.ValidPloTree("Ah Kd 7c")));
-            Assert.Contains("exactly 5 valid cards", Assert.IsType<BadRequestObjectResult>(flop).Value as string);
+            Assert.Contains("4 or 5 valid cards", Assert.IsType<BadRequestObjectResult>(flop).Value as string);
             Assert.Empty(blobs.Uploads);
 
             // Seats are positions in postflop order, as for any standalone tree.
@@ -296,14 +337,14 @@ namespace HoldemToolsAPI.Tests
         {
             using var db = NewDb();
             var t0 = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
-            void Add(string game, int seconds, int n)
+            void Add(string game, int seconds, int n, string board = "QhJhTh")
             {
                 for (var i = 0; i < n; i++)
                 {
                     db.SolveJobs.Add(new SolveJob
                     {
                         Id = Guid.NewGuid(), UserId = "u", BlobPath = $"gametrees/{Guid.NewGuid():N}.json",
-                        Folder = "x", LineKey = "Root", ActingPos = "BTN", Board = "QhJhTh",
+                        Folder = "x", LineKey = "Root", ActingPos = "BTN", Board = board,
                         Kind = SolveJobKind.Standalone, HasSeatMeta = true, Game = game,
                         Solver = SolveJobSolver.HtSolver, Status = SolveJobStatus.Done,
                         CreatedAtUtc = t0, ClaimedAtUtc = t0, CompletedAtUtc = t0.AddSeconds(seconds),
@@ -317,12 +358,28 @@ namespace HoldemToolsAPI.Tests
             Assert.Null(await SolveJobTimings.TypicalSecondsAsync(
                 db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Plo));
 
-            Add(SolveJobGame.Plo, 45, 3);
+            Add(SolveJobGame.Plo, 45, 3, "AhKd7c4s2d");
             await db.SaveChangesAsync();
             Assert.Equal(45, await SolveJobTimings.TypicalSecondsAsync(
                 db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Plo));
             Assert.Equal(600, await SolveJobTimings.TypicalSecondsAsync(
                 db, SolveJobSolver.HtSolver, SolveJobKind.Standalone));
+
+            // A turn holds a river for every card: minutes where a river takes
+            // seconds. Each is measured over boards with as many cards as its own.
+            const string river = "Qh9d5c2s3h", turn = "Qh9d5c2s";
+            Task<int?> Typical(string board) => SolveJobTimings.TypicalSecondsAsync(
+                db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Plo, board);
+            Assert.Equal(45, await Typical(river));
+            Assert.Null(await Typical(turn));
+
+            Add(SolveJobGame.Plo, 700, 3, "AhKd7c4s");
+            await db.SaveChangesAsync();
+            Assert.Equal(700, await Typical(turn));
+            Assert.Equal(45, await Typical(river));
+            // The board is asked for Omaha alone: a hold'em job is always a flop.
+            Assert.Equal(600, await SolveJobTimings.TypicalSecondsAsync(
+                db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Nlhe, "QhJhTh2c"));
         }
 
         [Fact]
@@ -608,10 +665,31 @@ namespace HoldemToolsAPI.Tests
             await Refuses(Request(jobId, weightFrom: 0.01), "weight_from", players: true);
             var flop = Request(jobId);
             flop.FlopActions = "X-X";
-            await Refuses(flop, "river");
+            await Refuses(flop, "flop actions");
+            // A river solve has no turn line, and one board.
+            var turn = Request(jobId);
+            turn.TurnActions = "X-X";
+            await Refuses(turn, "starts on the river");
+            var otherBoard = Request(jobId);
+            otherBoard.Board = "AhKd7c4s2c";
+            await Refuses(otherBoard, "must begin with this solve's own board (AhKd7c4s2d)");
+            var sixth = Request(jobId);
+            sixth.Board = "AhKd7c4s2d9h";
+            await Refuses(sixth, "more than five cards");
+            var half = Request(jobId);
+            half.Board = "AhKd7c4s2";
+            await Refuses(half, "board");
 
             // Refused by name, before any blob is looked for.
             Assert.Empty(store.Reads);
+
+            // Its own board, spelled either way, is the same request as none.
+            foreach (var board in new[] { "AhKd7c4s2d", "Ah Kd 7c 4s 2d", "2dAhKd7c4s" })
+            {
+                var named = Request(jobId);
+                named.Board = board;
+                Assert.IsType<FileContentResult>(await controller.Solutions(named, CancellationToken.None));
+            }
         }
 
         [Theory]
@@ -680,11 +758,278 @@ namespace HoldemToolsAPI.Tests
                 foreach (var query in queries)
                 {
                     Assert.Null(PloPublished.Refusal(query));
-                    Assert.True(files.ContainsKey(PloPublished.DocumentPath(jobId, query)));
+                    var (key, error) = PloPublished.DecisionKey(query, "AhKd7c4s2d");
+                    Assert.Null(error);
+                    Assert.Equal(stored, key);
+                    Assert.True(files.ContainsKey(PloPublished.DocumentPath(jobId, key!, query)));
                 }
             }
             // And the worker published nothing the reader has no path for.
             Assert.Equal(1 + 4 * documents["lines"]!.AsArray().Count, files.Count);
+        }
+
+        // ================================================================
+        // A solve that starts on the turn
+        // ================================================================
+
+        private const string TurnPublishedPath = "Fixtures/watcher/plo_turn_published.json";
+        private const string TurnBoard = "AhKd7c4s";
+
+        /// <summary>The turn fixture as blobs: the worker's own upload of a
+        /// real turn solve, with the rivers of two of its 48 cards.</summary>
+        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) PublishedTurn()
+        {
+            var fixture = (JsonObject)JsonNode.Parse(File.ReadAllText(TurnPublishedPath))!;
+            var store = new FakePloSolveStore();
+            var files = fixture["files"]!.AsObject();
+            foreach (var (path, document) in files)
+            {
+                var json = document!.ToJsonString();
+                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
+            }
+            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
+        }
+
+        private static SolveJob TurnJob(Guid id)
+        {
+            var job = Job(id, label: "AK74 turn");
+            job.Board = TurnBoard;
+            return job;
+        }
+
+        private static PloController.SpotRequestDto TurnRequest(
+            Guid job, string turn = "", string? card = null, string river = "",
+            int? limit = null, double? weightFrom = PloPublished.WeightFrom) =>
+            new()
+            {
+                Solve = job.ToString(), TurnActions = turn, RiverActions = river,
+                Board = TurnBoard + (card ?? ""), Limit = limit, WeightFrom = weightFrom,
+            };
+
+        [Fact]
+        public async Task ATurnSolve_IsWalkedAcrossTheRiverCard_AsGtoWizardsIs()
+        {
+            var (jobId, store, files) = PublishedTurn();
+            using var db = NewDb();
+            db.SolveJobs.Add(TurnJob(jobId));
+            await db.SaveChangesAsync();
+            var controller = Controller(db, store);
+            string Blob(string key, string document) => $"plosolutions/{jobId}/spots/{key}/{document}.json.gz";
+
+            async Task<JsonNode> Tree(string turn, string? card = null, string river = "")
+            {
+                var file = Assert.IsType<FileContentResult>(await controller.NextActions(
+                    jobId.ToString(), null, turn, river, TurnBoard + (card ?? ""), CancellationToken.None));
+                return Gunzip(file.FileContents)["next_actions"]!;
+            }
+
+            // The root is on the turn, on the solve's own four cards.
+            var root = await Tree("");
+            Assert.Equal(Blob("_root", "next-actions"), store.Reads.Last());
+            Assert.Equal("TURN", root["game"]!["current_street"]!["type"]!.GetValue<string>());
+            Assert.Equal(TurnBoard, root["game"]!["board"]!.GetValue<string>());
+
+            // Check, and the seat behind may close the street: that action
+            // says a card comes next, and nothing is asked until one is named.
+            var afterCheck = await Tree("X");
+            Assert.Equal(Blob("_turn/X", "next-actions"), store.Reads.Last());
+            var closes = afterCheck["available_actions"]!.AsArray()
+                .Select(a => a!["action"]!).Single(a => a["code"]!.GetValue<string>() == "X");
+            Assert.True(closes["next_street"]!.GetValue<bool>());
+            Assert.False(closes["is_hand_end"]!.GetValue<bool>());
+
+            // The card is appended to the board, as their client does it, and
+            // the river is there for it: first to act, then down its own line.
+            var river = await Tree("X-X", "2h");
+            Assert.Equal(Blob("_turn/X-X/2h/_root", "next-actions"), store.Reads.Last());
+            Assert.Equal("RIVER", river["game"]!["current_street"]!["type"]!.GetValue<string>());
+            Assert.Equal(TurnBoard + "2h", river["game"]!["board"]!.GetValue<string>());
+            var bet = river["available_actions"]!.AsArray()
+                .Select(a => a!["action"]!["code"]!.GetValue<string>()).First(c => c.StartsWith('R'));
+            var facing = await Tree("X-X", "2h", bet);
+            Assert.Equal(Blob($"_turn/X-X/2h/{bet}", "next-actions"), store.Reads.Last());
+            Assert.Contains("F", facing["available_actions"]!.AsArray().Select(a => a!["action"]!["code"]!.GetValue<string>()));
+
+            // The strategy and the range report of a river decision, as stored.
+            foreach (var (document, ask) in new (string, Func<Task<IActionResult>>)[]
+            {
+                ("solutions-200", () => controller.Solutions(TurnRequest(jobId, "X-X", "Ad", bet), CancellationToken.None)),
+                ("solutions-1000", () => controller.Solutions(TurnRequest(jobId, "X-X", "Ad", bet, limit: 1000), CancellationToken.None)),
+                ("players", () => controller.Players(TurnRequest(jobId, "X-X", "Ad", bet, weightFrom: null), CancellationToken.None)),
+            })
+            {
+                var path = Blob($"_turn/X-X/Ad/{bet}", document);
+                var file = Assert.IsType<FileContentResult>(await ask());
+                Assert.Same(store.Blobs[path], file.FileContents);
+                Assert.True(JsonNode.DeepEquals(files[path], Gunzip(file.FileContents)));
+            }
+            // And of a turn decision.
+            var turnStrategy = Assert.IsType<FileContentResult>(
+                await controller.Solutions(TurnRequest(jobId, "X"), CancellationToken.None));
+            Assert.Same(store.Blobs[Blob("_turn/X", "solutions-200")], turnStrategy.FileContents);
+        }
+
+        [Fact]
+        public async Task ATurnSolve_RefusesABoardOrALineItDoesNotHave_ByName()
+        {
+            var (jobId, store, _) = PublishedTurn();
+            using var db = NewDb();
+            db.SolveJobs.Add(TurnJob(jobId));
+            await db.SaveChangesAsync();
+            var controller = Controller(db, store);
+
+            async Task Refuses(PloController.SpotRequestDto request, string names)
+            {
+                var (status, error) = Error(await controller.Solutions(request, CancellationToken.None));
+                Assert.Equal(400, status);
+                Assert.Contains(names, error);
+            }
+
+            // A river line before its card, a card before any turn line, a
+            // card already on the board, two cards, and another board.
+            await Refuses(TurnRequest(jobId, "X-X", river: "R10"), "needs the river card");
+            await Refuses(TurnRequest(jobId, "", "2h"), "turn_actions is empty");
+            await Refuses(TurnRequest(jobId, "X-X", "Ah"), "distinct cards");
+            await Refuses(TurnRequest(jobId, "X-X", "2h3h"), "more than five cards");
+            var elsewhere = TurnRequest(jobId, "X-X");
+            elsewhere.Board = "QsJh3d8c2h";
+            await Refuses(elsewhere, "must begin with this solve's own board (AhKd7c4s)");
+            Assert.Empty(store.Reads);
+
+            // A turn line that does not end the turn has no river behind it,
+            // and neither does one that ended the hand.
+            await Refuses(TurnRequest(jobId, "X", "2h"), "turn \"X\" is not a decision");
+            await Refuses(TurnRequest(jobId, "R10-F", "2h"), "turn \"R10-F\" is not a decision");
+            await Refuses(TurnRequest(jobId, "X-X", "2h", "X-X"), "turn \"X-X\", river \"X-X\" is not a decision");
+            await Refuses(TurnRequest(jobId, "X-R99"), "turn \"X-R99\" is not a decision");
+            // A card's own directory cannot be named as a line.
+            await Refuses(TurnRequest(jobId, "X-X/2h"), "turn_actions");
+            await Refuses(TurnRequest(jobId, "_turn"), "turn_actions");
+        }
+
+        [Fact]
+        public async Task ATurnSolve_IsListed_WithItsFourCardBoard()
+        {
+            var (jobId, store, _) = PublishedTurn();
+            using var db = NewDb();
+            db.SolveJobs.Add(TurnJob(jobId));
+            await db.SaveChangesAsync();
+
+            var content = Assert.IsType<ContentResult>(await Controller(db, store).Solves(CancellationToken.None));
+            var solve = Assert.Single(JsonNode.Parse(content.Content!)!["solves"]!.AsArray())!;
+            Assert.Equal(TurnBoard, solve["board"]!.GetValue<string>());
+            Assert.Equal("AK74 turn", solve["label"]!.GetValue<string>());
+            // Its own target, looser than a river's.
+            Assert.Equal(0.1, solve["target_exploitable_pct"]!.GetValue<double>());
+            Assert.True(solve["decision_node_count"]!.GetValue<double>() > 48);
+        }
+
+        /// <summary>The decisions the frontend's turn fixture holds: turn,
+        /// river card, river line. Enough to walk from the root across a deal
+        /// and down a river, and to deal a second card after the same line.</summary>
+        private static readonly (string Turn, string? Card, string River)[] TurnFixtureSpots =
+        {
+            ("", null, ""), ("X", null, ""), ("R10", null, ""),
+            ("X-X", "2h", ""), ("X-X", "2h", "X"), ("X-X", "2h", "R10"),
+            ("X-X", "Ad", ""),
+            ("R10-C", "2h", ""),
+        };
+
+        /// <summary>
+        /// frontend/e2e/fixtures/plo-turn-spots.json is this controller's real
+        /// output for a published turn - the worker's own upload of a real
+        /// solve, served as the deployed API serves it - and
+        /// frontend/e2e/plo-page.spec.ts walks /plo across the river card with
+        /// it. Needs no engine, so CI holds it too. A spot's key is
+        /// "turn line|river card|river line". Regenerate after a deliberate
+        /// change (the worker's fixture first): UPDATE_FIXTURES=1 dotnet test.
+        /// </summary>
+        [Fact]
+        public async Task TheTurnResponses_AreTheFixtureTheFrontendIsTestedAgainst()
+        {
+            var (jobId, store, _) = PublishedTurn();
+            using var db = NewDb();
+            db.SolveJobs.Add(TurnJob(jobId));
+            await db.SaveChangesAsync();
+            var controller = Controller(db, store);
+            async Task<JsonNode> Served(Task<IActionResult> answer) =>
+                Gunzip(Assert.IsType<FileContentResult>(await answer).FileContents);
+
+            var list = Assert.IsType<ContentResult>(await controller.Solves(CancellationToken.None));
+            var fixture = new JsonObject
+            {
+                ["solves"] = JsonNode.Parse(list.Content!),
+                ["spots"] = new JsonObject(),
+            };
+            foreach (var (turn, card, river) in TurnFixtureSpots)
+            {
+                fixture["spots"]![$"{turn}|{card}|{river}"] = new JsonObject
+                {
+                    ["next_actions"] = await Served(controller.NextActions(
+                        jobId.ToString(), null, turn, river, TurnBoard + (card ?? ""), CancellationToken.None)),
+                    ["solution"] = await Served(controller.Solutions(
+                        TurnRequest(jobId, turn, card, river), CancellationToken.None)),
+                    ["players"] = await Served(controller.Players(
+                        TurnRequest(jobId, turn, card, river, weightFrom: null), CancellationToken.None)),
+                };
+            }
+
+            var path = SourcePath("frontend", "e2e", "fixtures", "plo-turn-spots.json");
+            var text = fixture.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+            if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
+            {
+                File.WriteAllText(path, text.Replace("\r\n", "\n"));
+            }
+            else
+            {
+                Assert.True(File.Exists(path), $"{path} is missing: run UPDATE_FIXTURES=1 dotnet test");
+                Assert.True(
+                    JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(path)), fixture),
+                    "frontend/e2e/fixtures/plo-turn-spots.json is not what the API serves now. " +
+                    "If the worker's turn fixture changed on purpose, regenerate it: UPDATE_FIXTURES=1 dotnet test");
+            }
+        }
+
+        private static string SourcePath(
+            string a, string b, string c, string d,
+            [System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+        {
+            var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", ".."));
+            return Path.Combine(root, a, b, c, d);
+        }
+
+        [Fact]
+        public void TheTurnLayout_IsTheWorkers()
+        {
+            var (jobId, _, files) = PublishedTurn();
+            var documents = files[PloPublished.SolveJsonPath(jobId)]!["documents"]!;
+            var keys = documents["lines"]!.AsArray().Select(l => l!.GetValue<string>()).ToArray();
+            Assert.Equal(PloPublished.RootLine, keys[0]);
+            Assert.Contains($"{PloPublished.TurnDir}/X", keys);
+            Assert.Contains($"{PloPublished.TurnDir}/X-X/2h/{PloPublished.RootLine}", keys);
+
+            // Every key the worker lists is one a request can name, and names
+            // back: the reader builds the worker's own paths.
+            foreach (var stored in keys)
+            {
+                var parts = stored.Split('/');
+                var query = parts[0] != PloPublished.TurnDir
+                    ? new EngineSpotQuery(jobId.ToString(), "next-actions", Board: TurnBoard)
+                    : parts.Length == 2
+                        ? new EngineSpotQuery(jobId.ToString(), "next-actions", TurnActions: parts[1], Board: TurnBoard)
+                        : new EngineSpotQuery(
+                            jobId.ToString(), "next-actions", TurnActions: parts[1],
+                            RiverActions: parts[3] == PloPublished.RootLine ? "" : parts[3],
+                            Board: TurnBoard + parts[2]);
+                Assert.Null(EngineSpotLibrary.Validate(query));
+                Assert.Equal((stored, (string?)null), PloPublished.DecisionKey(query, TurnBoard));
+            }
+            // The fixture keeps the rivers of two cards; every file in it is
+            // one the reader has a path for.
+            var readable = keys.SelectMany(k => new[] { "next-actions", "solutions-200", "solutions-1000", "players" }
+                .Select(d => $"plosolutions/{jobId}/spots/{k}/{d}.json.gz")).ToHashSet();
+            Assert.All(files.Select(f => f.Key).Where(p => p.EndsWith(".gz", StringComparison.Ordinal)),
+                path => Assert.Contains(path, readable));
         }
     }
 }

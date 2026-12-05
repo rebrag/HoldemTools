@@ -218,9 +218,10 @@
     },
     "starting_streets": {
      "allowed": [
+      "turn",
       "river"
      ],
-     "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved, which it can do for a river; it has no way to deal a turn or a river card on demand yet."
+     "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved: a river's, or a turn's with its river after each of the 48 cards. A flop's turns and rivers are too many to publish that way."
     }
    }
   },
@@ -230,7 +231,12 @@
    "slots": 1,
    "per_game": {
     "plo": {
-     "target_exploitable_pct": 0.02
+     "target_exploitable_pct": 0.02,
+     "per_street": {
+      "turn": {
+       "target_exploitable_pct": 0.1
+      }
+     }
     }
    }
   }

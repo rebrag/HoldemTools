@@ -1,11 +1,14 @@
 // src/pages/treeSolver/PloTreeForm.tsx
 //
-// The Pot-Limit Omaha half of /solver: a river spot, typed in.
+// The Pot-Limit Omaha half of /solver: a river or a turn spot, typed in.
 //
 // It is not the shared TreeBuilding panel, because almost nothing that panel
 // edits exists here. A PLO range is text (there are 270,725 four-card hands,
-// so there is no 13x13 grid to paint), the tree is one street, and pot-limit
-// sizing has no "a" for all-in: the pot decides whether one is allowed. What
+// so there is no 13x13 grid to paint), the tree is one street or two, and
+// pot-limit sizing has no "a" for all-in: the pot decides whether one is
+// allowed. Which street the tree starts on is the page's control (it is drawn
+// from what the solver reports), and arrives here in the draft: a turn asks
+// for four board cards and sizes for both streets, a river for five and one. What
 // the two do share is borrowed rather than rebuilt: the board slots and card
 // picker, and the panel's input and button styles.
 //
@@ -19,13 +22,17 @@ import { buttonCls, inputCls } from "@/components/TreeBuilding";
 import { randomBoard } from "@/components/treeBuildingView";
 import {
   PLO_ALLIN_THRESHOLD,
-  PLO_BOARD_CARDS,
   PLO_MAX_RAISES,
   ploBoardCards,
+  ploBoardCount,
   ploRangeProblem,
   ploSizes,
+  ploStreetSizes,
+  ploStreetsFrom,
+  withPloStreetSizes,
   type PloDraft,
   type PloSeatSizes,
+  type PloStreet,
 } from "@/lib/solver/ploStandalone";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
@@ -109,7 +116,9 @@ export interface PloTreeFormProps {
 const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) => {
   const board = useMemo(() => ploBoardCards(value.board), [value.board]);
   const used = useMemo(() => new Set(board), [board]);
-  const [pickerOpen, setPickerOpen] = useState(() => board.length < PLO_BOARD_CARDS);
+  const boardCount = ploBoardCount(value.street);
+  const streets = ploStreetsFrom(value.street);
+  const [pickerOpen, setPickerOpen] = useState(() => board.length < boardCount);
 
   const set = <K extends keyof PloDraft>(key: K, next: PloDraft[K]) =>
     onChange({ ...value, [key]: next });
@@ -117,11 +126,11 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
 
   const onPick = (code: string) => {
     if (board.includes(code)) return setBoard(board.filter((c) => c !== code));
-    if (board.length >= PLO_BOARD_CARDS) return;
+    if (board.length >= boardCount) return;
     const next = [...board, code];
     setBoard(next);
-    // The fifth card is the last thing the picker is for.
-    if (next.length === PLO_BOARD_CARDS) setPickerOpen(false);
+    // The last card is the last thing the picker is for.
+    if (next.length === boardCount) setPickerOpen(false);
   };
 
   const rangeBox = (role: "oop" | "ip") => {
@@ -153,23 +162,30 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
     );
   };
 
-  const sizeBlock = (role: "oop" | "ip") => {
-    const sizes = value[role];
+  /* The river's boxes keep the ids they had when a river was the only tree;
+     the turn's say which street they are. */
+  const idFor = (street: PloStreet, rest: string) =>
+    street === "river" ? `plo-${rest}` : `plo-${street}-${rest}`;
+
+  const sizeBlock = (street: PloStreet, role: "oop" | "ip") => {
+    const all = ploStreetSizes(value, street);
+    const sizes = all[role];
     const seat = value.seats[role];
-    const setSizes = (next: PloSeatSizes) => set(role, next);
+    const setSizes = (next: PloSeatSizes) =>
+      onChange(withPloStreetSizes(value, street, { ...all, [role]: next }));
     return (
       <fieldset className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
         <legend className={`${labelCls} px-1`}>
-          {seat} ({role === "oop" ? "OOP" : "IP"}) river
+          {seat} ({role === "oop" ? "OOP" : "IP"}) {street}
         </legend>
         <div className="grid gap-1.5">
           <SizeBox
             label="Bet"
             value={sizes.bet}
-            placeholder="50 100"
+            placeholder={street === "turn" ? "75" : "50 100"}
             disabled={disabled}
-            testId={`plo-${role}-bet`}
-            ariaLabel={`${seat} bet sizes, percent of pot`}
+            testId={idFor(street, `${role}-bet`)}
+            ariaLabel={`${seat} ${street} bet sizes, percent of pot`}
             onChange={(bet) => setSizes({ ...sizes, bet })}
           />
           <SizeBox
@@ -177,12 +193,38 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
             value={sizes.raise}
             placeholder="none"
             disabled={disabled}
-            testId={`plo-${role}-raise`}
-            ariaLabel={`${seat} raise sizes, percent of pot`}
+            testId={idFor(street, `${role}-raise`)}
+            ariaLabel={`${seat} ${street} raise sizes, percent of pot`}
             onChange={(raise) => setSizes({ ...sizes, raise })}
           />
         </div>
       </fieldset>
+    );
+  };
+
+  const raisesBox = (street: PloStreet) => {
+    const all = ploStreetSizes(value, street);
+    return (
+      <label className="flex items-center gap-1.5">
+        <span className={labelCls}>
+          {streets.length > 1 ? `Raises after a ${street} bet` : "Raises after a bet"}
+        </span>
+        <select
+          value={all.maxRaises}
+          disabled={disabled}
+          onChange={(e) =>
+            onChange(withPloStreetSizes(value, street, { ...all, maxRaises: Number(e.target.value) }))
+          }
+          data-testid={idFor(street, "max-raises")}
+          className="h-8 rounded-md border border-slate-700 bg-slate-950/60 px-1.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
+        >
+          {Array.from({ length: PLO_MAX_RAISES + 1 }).map((_, n) => (
+            <option key={n} value={n}>
+              {n === 0 ? "None" : n}
+            </option>
+          ))}
+        </select>
+      </label>
     );
   };
 
@@ -191,10 +233,10 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
       {/* ── board, pot, stacks ─────────────────────────────────────── */}
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div className="flex min-w-[15rem] flex-1 flex-col gap-1">
-          <span className={labelCls}>Board (river)</span>
+          <span className={labelCls}>Board ({value.street})</span>
           <div className="flex flex-wrap items-center gap-2" data-testid="plo-board">
             <div className="flex items-center gap-1.5">
-              {Array.from({ length: PLO_BOARD_CARDS }).map((_, idx) => {
+              {Array.from({ length: boardCount }).map((_, idx) => {
                 const code = board[idx];
                 if (code) {
                   return (
@@ -230,7 +272,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
             </div>
             <button
               type="button"
-              onClick={() => setBoard(randomBoard(PLO_BOARD_CARDS))}
+              onClick={() => setBoard(randomBoard(boardCount))}
               className={buttonCls}
               disabled={disabled}
             >
@@ -240,7 +282,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
               type="text"
               value={value.board}
               onChange={(e) => set("board", e.target.value)}
-              placeholder="Ah Kd 7c 4s 2d"
+              placeholder={value.street === "turn" ? "Ah Kd 7c 4s" : "Ah Kd 7c 4s 2d"}
               aria-label="Board"
               disabled={disabled}
               data-testid="plo-board-text"
@@ -329,35 +371,36 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
         </div>
       </div>
 
-      {/* ── sizing ─────────────────────────────────────────────────── */}
-      <div className="grid gap-2 sm:grid-cols-2">
-        {sizeBlock("oop")}
-        {sizeBlock("ip")}
-      </div>
+      {/* ── sizing: one block per street the tree plays ────────────── */}
+      {streets.map((street) => (
+        <div key={street} className="grid gap-2 sm:grid-cols-2" data-testid={`plo-sizing-${street}`}>
+          {sizeBlock(street, "oop")}
+          {sizeBlock(street, "ip")}
+        </div>
+      ))}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-1.5">
-          <span className={labelCls}>Raises after a bet</span>
-          <select
-            value={value.maxRaises}
-            disabled={disabled}
-            onChange={(e) => set("maxRaises", Number(e.target.value))}
-            data-testid="plo-max-raises"
-            className="h-8 rounded-md border border-slate-700 bg-slate-950/60 px-1.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
-          >
-            {Array.from({ length: PLO_MAX_RAISES + 1 }).map((_, n) => (
-              <option key={n} value={n}>
-                {n === 0 ? "None" : n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="min-w-0 flex-1 text-[11px] leading-snug text-slate-500">
+        {streets.map((street) => (
+          <React.Fragment key={street}>{raisesBox(street)}</React.Fragment>
+        ))}
+        <p className="min-w-0 flex-1 basis-56 text-[11px] leading-snug text-slate-500">
           Sizes are a percent of the pot, up to 100: pot-limit allows no bigger bet. A bet of{" "}
           {Math.round(PLO_ALLIN_THRESHOLD * 100)}% of the stack or more goes all-in, where the pot
           allows one.
         </p>
       </div>
+
+      {value.street === "turn" && (
+        <p
+          data-testid="plo-turn-note"
+          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
+        >
+          A turn tree holds a river for each of the 48 cards that can come, so every size here is
+          paid for 48 times. With every hand in both ranges, one turn bet size and two river sizes
+          is about what the solver holds; narrower ranges buy more. A tree that is too big is
+          refused before it is solved, and the solve says so.
+        </p>
+      )}
     </div>
   );
 };

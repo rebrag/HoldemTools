@@ -1,0 +1,11 @@
+{
+  "preflop_actions": "F-F-F-R3.5-F-C",
+  "flop_actions": "X-R5.6-C",
+  "turn_actions": "X",
+  "gametype": "PLO4Cash6m500zSimpleAI",
+  "board": "QsJh3d8c",
+  "depth": 100,
+  "limit": 200,
+  "show_zero_action_combos": false,
+  "weight_from": 0.01
+}

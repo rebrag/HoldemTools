@@ -2,7 +2,7 @@
 //
 // /solver: build a postflop tree by hand and queue it on the solver. A
 // hold'em result opens in the /solutions viewer, like every other solved
-// board; a Pot-Limit Omaha river opens on /plo, one decision at a time.
+// board; a Pot-Limit Omaha river or turn opens on /plo, one decision at a time.
 //
 // Three things on this page come from the running system rather than from this
 // file, and that is the point of it:
@@ -19,10 +19,10 @@
 //
 // A hold'em tree is edited in the shared TreeBuilding panel, on the same
 // one-view-plus-carry draft the solve modals use (treeParamsView.ts). A PLO
-// river has its own form (PloTreeForm) and its own draft, because a four-card
-// range is text and the tree is one street; switching the game switches the
-// form and keeps both drafts. Either way the upload goes through the same
-// SolveJobs path as every other solve.
+// spot has its own form (PloTreeForm) and its own draft, because a four-card
+// range is text and the tree is a river or a turn with its river; switching
+// the game switches the form and keeps both drafts. Either way the upload goes
+// through the same SolveJobs path as every other solve.
 //
 // Access: Pro and admin. That is a gate in THIS UI ONLY. A user's tier lives
 // in Firestore and the API has no source for it, so the server-side protection
@@ -51,10 +51,12 @@ import {
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
 import {
+  asPloStreet,
   buildPloUpload,
   defaultPloDraft,
   ploDraftBlocker,
   readPloDraft,
+  withPloStreet,
   type PloDraft,
 } from "@/lib/solver/ploStandalone";
 import { boardToCards } from "@/lib/solver/postflopNode";
@@ -263,7 +265,7 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
       className="flex items-center gap-3 px-3 py-2.5"
     >
       <div className="flex shrink-0 gap-0.5">
-        {/* Five river cards take the room three flop cards do. */}
+        {/* Four or five Omaha board cards take the room three flop cards do. */}
         {boardToCards(job.board ?? "").map((code) => (
           <PlayingCard key={code} code={code} width={plo ? "17px" : "26px"} />
         ))}
@@ -489,12 +491,27 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     [rawGame, formGame]
   );
   /* The same rule one level down: a hold'em tree starts on the flop and a PLO
-     one on the river, so a street chosen for one game is not a choice the
-     other has. */
+     one on the turn or the river, so a street chosen for one game is not a
+     choice the other has. A PLO draft carries its own (the form is a
+     different one for each, and a draft should come back as it was left). */
   const seatCount =
     players.find((p) => p.id === playersId && p.enabled) ?? players.find((p) => p.enabled) ?? null;
+  const wantedStreet = isPlo ? ploDraft.street : streetId;
   const street =
-    streets.find((s) => s.id === streetId && s.enabled) ?? streets.find((s) => s.enabled) ?? null;
+    streets.find((s) => s.id === wantedStreet && s.enabled) ?? streets.find((s) => s.enabled) ?? null;
+  const selectStreet = (id: string) => {
+    const plo = asPloStreet(id);
+    if (isPlo && plo) setPloDraft((d) => withPloStreet(d, plo));
+    else setStreetId(id);
+  };
+  /* The PLO spot as it would be solved: the draft, on the street the solver
+     can actually start on. They differ only while the draft's own street is
+     switched off, and then the draft keeps its choice for the day it is back. */
+  const ploStreet = asPloStreet(street?.id) ?? ploDraft.street;
+  const ploSpot = useMemo(
+    () => (ploDraft.street === ploStreet ? ploDraft : { ...ploDraft, street: ploStreet }),
+    [ploDraft, ploStreet]
+  );
 
   /* ---- the tree ---- */
   const { view } = draft;
@@ -523,7 +540,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     : limits?.refusal
     ? limits.refusal
     : isPlo
-    ? ploDraftBlocker(ploDraft)
+    ? ploDraftBlocker(ploSpot)
     : flopCards.length !== 3 || new Set(flopCards).size !== 3
     ? "Pick the three flop cards."
     : Object.keys(view.oopRange).length === 0 || Object.keys(view.ipRange).length === 0
@@ -548,14 +565,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     try {
       let body;
       if (isPlo) {
-        body = buildPloUpload(ploDraft).body;
+        body = buildPloUpload(ploSpot).body;
       } else {
         const { params, boardCards } = mergeTreeParams(BASE.carry, view);
         body = buildStandaloneUpload({ params, flopCards: boardCards, seats, label }).body;
       }
       const result = await uploadGameTree(body);
-      // Measured, or for hold'em the measured fallback; for a PLO river with
-      // no history yet there is no figure, and none is made up.
+      // Measured, or for hold'em the measured fallback; for a PLO river or
+      // turn with no history yet there is no figure, and none is made up.
       const hint = gameSolveTimeHint(isPlo ? "plo" : "nlhe", result.solver, result.typicalSeconds);
       const took = hint ? ` (${hint})` : "";
       setNotice(
@@ -631,7 +648,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     );
   }
 
-  const settingsText = caps ? solveSettingsText(caps) : null;
+  const settingsText = caps ? solveSettingsText(caps, formGame, street?.id) : null;
   const limitText = !limits
     ? null
     : limits.unlimited
@@ -685,7 +702,11 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 value={label}
                 maxLength={MAX_LABEL_CHARS}
                 placeholder={
-                  isPlo ? "e.g. BTN vs BB, river after two checks" : "e.g. BTN vs BB, single-raised pot"
+                  !isPlo
+                    ? "e.g. BTN vs BB, single-raised pot"
+                    : ploStreet === "turn"
+                    ? "e.g. BTN vs BB, turn after a flop bet"
+                    : "e.g. BTN vs BB, river after two checks"
                 }
                 onChange={(e) => setLabel(e.target.value)}
                 data-testid="solver-name"
@@ -704,7 +725,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               label="Starts on"
               options={streets}
               selectedId={street?.id ?? null}
-              onSelect={setStreetId}
+              onSelect={selectStreet}
               testId="solver-streets"
             />
             {/* Its own row: the engine names every seat count up to nine, and
@@ -755,7 +776,15 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
 
           <div className="mt-4 border-t border-white/10 pt-3">
             {isPlo ? (
-              <PloTreeForm value={ploDraft} onChange={setPloDraft} disabled={busy} />
+              <PloTreeForm
+                // Remounted per street, so the card picker opens on a board
+                // that the new street leaves a card short.
+                key={ploStreet}
+                value={ploSpot}
+                // The form never moves the street; the draft keeps its own.
+                onChange={(next) => setPloDraft({ ...next, street: ploDraft.street })}
+                disabled={busy}
+              />
             ) : (
               <TreeBuilding
                 value={view}

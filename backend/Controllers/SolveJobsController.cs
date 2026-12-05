@@ -72,7 +72,7 @@ namespace PokerRangeAPI2.Controllers
             var dto = ToDto(job, queuePosition, activeAhead);
             // Only worth a query while someone is waiting on the answer.
             if (!SolveJobStatus.Terminal.Contains(job.Status))
-                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
+                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(dto);
@@ -133,7 +133,7 @@ namespace PokerRangeAPI2.Controllers
                 }
                 var dto = ToDto(job, queuePosition, activeAhead: null);
                 if (!SolveJobStatus.Terminal.Contains(job.Status))
-                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
+                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
                 dtos.Add(dto);
             }
 

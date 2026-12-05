@@ -54,9 +54,26 @@ export interface SolverCapabilities {
   solver: string;
   engine: { version: string | null; build: string | null } | null;
   /** How the worker solves a job. It owns these; the page only prints them. */
-  solve: { targetExploitablePct: number | null; timeoutSeconds: number | null } | null;
+  solve: SolveSettings | null;
   lastSeenUtc: string | null;
   games: GameCapability[];
+}
+
+export interface SolveSettings {
+  targetExploitablePct: number | null;
+  timeoutSeconds: number | null;
+  /** The targets of the games that have their own, by game id: a Pot-Limit
+   *  Omaha river is solved further than a hold'em flop, and its turn less far
+   *  than its river. Empty from an API or a worker older than the key, and
+   *  then the one target above stands for everything. */
+  perGame: GameSolveTarget[];
+}
+
+export interface GameSolveTarget {
+  game: string;
+  targetExploitablePct: number | null;
+  /** By the street a tree starts on, where that differs from the game's. */
+  perStreet: { street: string; targetExploitablePct: number }[];
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
@@ -107,6 +124,21 @@ const readOptions = (raw: unknown): CapabilityOption[] =>
   list(raw)
     .map(readOption)
     .filter((o): o is CapabilityOption => o !== null);
+
+/** `solve.perGame`, read entry by entry. Lists, not records keyed by what the
+ *  response said: a game named "constructor" is then just a game nobody asks for. */
+function readPerGame(raw: unknown): GameSolveTarget[] {
+  const out: GameSolveTarget[] = [];
+  for (const [game, value] of Object.entries(obj(raw) ?? {})) {
+    const perStreet: GameSolveTarget["perStreet"] = [];
+    for (const [street, s] of Object.entries(obj(obj(value)?.perStreet) ?? {})) {
+      const target = num(obj(s)?.targetExploitablePct);
+      if (target != null) perStreet.push({ street, targetExploitablePct: target });
+    }
+    out.push({ game, targetExploitablePct: num(obj(value)?.targetExploitablePct), perStreet });
+  }
+  return out;
+}
 
 /** The state shown when nothing usable came back. */
 export const unavailableCapabilities = (reason: string): SolverCapabilities => ({
@@ -160,6 +192,7 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
       ? {
           targetExploitablePct: num(solve.targetExploitablePct),
           timeoutSeconds: num(solve.timeoutSeconds),
+          perGame: readPerGame(solve.perGame),
         }
       : null,
     lastSeenUtc: str(o.lastSeenUtc),
@@ -171,16 +204,16 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
  * What THIS BUILD of the page can put into a tree, per game. The API's answer
  * is what the system can solve; the builder below it is one more layer, with a
  * limit of its own: for hold'em it draws two range cards and a three-card
- * board, for Pot-Limit Omaha two range boxes and a five-card one. If the API
- * one day enables a third seat or a PLO turn before this page learns to build
- * one, the option has to stay off here rather than queue a tree the page
- * cannot describe.
+ * board, for Pot-Limit Omaha two range boxes and a four- or five-card one. If
+ * the API one day enables a third seat or a PLO flop before this page learns
+ * to build one, the option has to stay off here rather than queue a tree the
+ * page cannot describe.
  */
 export const PAGE_BUILDS: Readonly<
   Record<string, { players: readonly string[]; startingStreets: readonly string[] }>
 > = {
   nlhe: { players: ["2"], startingStreets: ["flop"] },
-  plo: { players: ["2"], startingStreets: ["river"] },
+  plo: { players: ["2"], startingStreets: ["turn", "river"] },
 };
 
 /** The games this build has a form for. */
@@ -213,10 +246,27 @@ export function whyDisabled(option: CapabilityOption): string {
   return `${option.reason ?? "Not available yet."}${who}`;
 }
 
-/** "Solves stop at 0.2% of the pot or after 30 min." - the worker's own
- *  settings, or null when it reported none. Never a promise about one solve. */
-export function solveSettingsText(caps: SolverCapabilities): string | null {
-  const target = caps.solve?.targetExploitablePct;
+/** The accuracy a solve of this game, started on this street, stops at: the
+ *  most specific figure the worker reported. */
+export function solveTargetPct(
+  caps: SolverCapabilities,
+  gameId?: string | null,
+  streetId?: string | null
+): number | null {
+  const own = caps.solve?.perGame.find((g) => g.game === gameId);
+  const street = own?.perStreet.find((s) => s.street === streetId);
+  return street?.targetExploitablePct ?? own?.targetExploitablePct ?? caps.solve?.targetExploitablePct ?? null;
+}
+
+/** "A solve stops at 0.2% of the pot or after 30 min." - the worker's own
+ *  settings for the game and street in play, or null when it reported none.
+ *  Never a promise about one solve. */
+export function solveSettingsText(
+  caps: SolverCapabilities,
+  gameId?: string | null,
+  streetId?: string | null
+): string | null {
+  const target = solveTargetPct(caps, gameId, streetId);
   const timeout = caps.solve?.timeoutSeconds;
   if (target == null && timeout == null) return null;
   const parts: string[] = [];

@@ -59,7 +59,7 @@ Never add an Azure SDK, Firebase SDK, or GUI dependency to it.
 It solves No-Limit Hold'em and, since 2026-12-04, heads-up Pot-Limit Omaha from the river or the turn (`game: "plo"`, artifact format 2; a four- or five-card board).
 A PLO result is read with `engine spot`, which writes one decision in GTO Wizard's response shapes (`engine/README.md`); `api/plo` serves those documents and `/plo` draws them.
 A PLO river is queued from `/solver` like a hold'em flop and its documents are published to storage by the worker (the `/solver` and `/plo` sections below) - `engine/docs/plo-plan.md` says what landed and what is next.
-A PLO turn is the engine's alone so far: it solves one exactly and `engine spot` reads it across the river card, but the worker, the API and both pages still carry a river only, and `/solver` says so.
+A PLO turn takes the same path since 2026-12-05: `/solver` queues one, the worker publishes every decision of it (each river's once per card), and `/plo` deals the river card ("A Pot-Limit Omaha turn" below).
 
 The stack boundary around it:
 
@@ -153,16 +153,16 @@ Three layers each state their limit in one place:
 
 - **Engine**: `engine capabilities` prints one JSON document - schema, version and build, and per game the seat counts each core takes, the streets a tree may start on and the tree options it reads. It is declared (`engine/src/config/capabilities.cpp`) and `engine/tests/test_capabilities.cpp` pins it to config validation in both directions; see `engine/CLAUDE.md`.
 - **Worker**: `PIPELINE_LIMITS` in `watcher/ht_solve_watcher.py`. The engine already solves multiway postflop, but this queue publishes schema-4 bundles that are `oop`/`ip`-keyed, so hold'em is heads-up and flop-start only. `pipeline_refusal` enforces the same table on every job.
-  A game whose limits differ from hold'em's has its own entry under `per_game` (`plo`: heads-up, river start); the table's top-level `players` and `starting_streets` stay hold'em's and its schema stays 1, so an API from before `per_game` reads the report as it always did.
-- **API**: `EngineTreeValidator.Limits`, per game (`Nlhe`: exactly two players, a three-card board; `Plo`: exactly two players, a five-card board), which the validator's own checks read.
+  A game whose limits differ from hold'em's has its own entry under `per_game` (`plo`: heads-up, a turn or a river start); the table's top-level `players` and `starting_streets` stay hold'em's and its schema stays 1, so an API from before `per_game` reads the report as it always did.
+- **API**: `EngineTreeValidator.Limits`, per game (`Nlhe`: exactly two players, a three-card board; `Plo`: exactly two players, and a turn on four board cards or a river on five - a starting street is listed with its board size), which the validator's own checks read.
 
 The worker runs `engine capabilities` at startup and posts it with its limits to `POST /api/solver/capabilities` (watcher key), repeating every `HT_CAPABILITIES_REPORT_SECS` as its liveness signal; the API keeps the latest report per worker in `SolverWorkerReports`.
 `GET /api/solver/capabilities` answers a signed-in user with the **intersection** (`SolverCapabilities`), and for every value ruled out names the layers that rule it out, so when the engine gains a game or more seats the page shows what still blocks it.
 Pot-Limit Omaha is the live example of both halves: every layer now carries a heads-up river, so the page offers it; and each layer that falls behind is named - an engine build from before PLO, a worker from before its `per_game` entry, or the API itself, which answers a non-admin with its own reason while `Solve:Plo:Enabled` is off.
-Its turn is the example of a single value ruled out: the engine reports `["turn", "river"]` for the game, so the page draws a Turn option, off, naming the worker and the site as what still has to change.
+Its turn was the example of a single value ruled out until every layer carried one (2026-12-05), and still is against a worker from before it: the engine reports `["turn", "river"]` for the game, so the page draws the Turn option, off, naming that worker as what has to change.
 No report, a stale one (`Solve:Capabilities:StaleSeconds`, 300), an engine with no document, or a schema the API does not know all mean the solver is unavailable.
 The page renders its game and player controls from that response (`lib/solver/capabilities.ts`): an unknown future value is a disabled, labelled option, never a crash, and submission is blocked while the solver is unavailable.
-The page is one more layer with a limit of its own, `PAGE_BUILDS`, per game: it has a form for a hold'em flop and for a PLO river, and anything else the API enables stays off here with "this version of the page cannot build it yet".
+The page is one more layer with a limit of its own, `PAGE_BUILDS`, per game: it has a form for a hold'em flop and for a PLO turn or river, and anything else the API enables stays off here with "this version of the page cannot build it yet".
 The controls are a courtesy; the API validates every upload whatever the page allowed.
 
 **Every pairing deploys in either order.**
@@ -173,6 +173,7 @@ A new frontend against an old API gets a 404 on capabilities and shows "not swit
 The contract is pinned end to end by three files of real output, each produced by one layer's tests and read by the next's: `watcher/tests/fixtures/engine_capabilities.json` (the engine's document), `watcher/tests/fixtures/capabilities_report.json` (the worker's report; the backend suite reads this very file) and `frontend/e2e/fixtures/solver-capabilities.json` (the API's response; the frontend specs are driven by it).
 `frontend/e2e/fixtures/solver-default-upload.json` is the upload the page emits for its default spot; the backend suite posts it, and it is what was run through the real worker and engine on the server.
 `frontend/e2e/fixtures/solver-plo-upload.json` is the same for the default PLO river: the backend suite posts it, and the worker's suite composes a solve config from its tree and runs the real engine's `dry-run` over it.
+`frontend/e2e/fixtures/solver-plo-turn-upload.json` is the default PLO turn, held the same ways.
 After a deliberate change, regenerate in that order (`engine.exe capabilities`, then `UPDATE_FIXTURES=1 dotnet test`, then `WRITE_SOLVER_FIXTURE=1` on `e2e/solver-standalone.spec.ts`).
 
 #### A Pot-Limit Omaha river
@@ -194,6 +195,20 @@ What a draft means, what blocks it and what it uploads are `lib/solver/ploStanda
 - **A solve that stops early is published and labelled**, as a hold'em one is: `solve.json` carries the target and whether it was reached, the list row carries `target_exploitable_pct` and `converged`, and `/plo` prints "Stopped early" with the target.
 - The layout is a contract between the worker and the API, pinned by `watcher/tests/fixtures/plo_published.json`: real `engine spot` output through the worker's own publishing code, which the backend suite serves `api/plo` from. Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py` in `watcher/`.
 
+#### A Pot-Limit Omaha turn
+
+A PLO tree may also start on the turn, and everything above holds for it except what a second street and a deal change.
+
+- **The form.** For PLO the page's "Starts on" control is the draft's own `street` (`PloDraft.street`, river by default, saved with the draft). A turn is four board cards and a sizing block per street; the river's keys kept their names, so a draft saved before the turn still reads. The page builds the draft on the street the capabilities actually enable (`ploSpot` in `SolverPage.tsx`) and never rewrites the one the user chose, so a turn draft opened against a worker that cannot solve one is shown as a river, with the Turn option drawn off and its reason beside it, and comes back as a turn.
+- **The upload** has a four-card board and `bet_sizing.turn` beside `bet_sizing.river`. The validator wants a sizing block for exactly the streets the tree bets on: a turn tree without the river's, or a river tree with a turn's, is refused.
+- **Every decision is published at solve time, each river's once per card**, rather than a river being served when it is opened as hold'em's are. It is how GTO Wizard addresses a spot (an action that ends a street has `next_street: true`; the client adds a card to `board` and asks again), it leaves the deployed API with no artifact and no engine, and it is small: the default turn is 27 MB. The keys under `plosolutions/{job_id}/spots/` are `_root`, `_turn/{turn line}`, `_turn/{turn line}/{card}/_root` and `_turn/{turn line}/{card}/{river line}`; a river tree's are unchanged. A turn may have `plo_spots.MAX_TURN_DECISIONS` (6,000) decisions where a river has 400.
+- **Solved to 0.1% of the pot, not the river's 0.02%** (`HT_PLO_TURN_ACCURACY_POT_PCT`), because a turn is the expensive case: 0.02% would be most of the time budget. The worker's report names its targets per game and per street (`pipeline.solve.per_game`), the capabilities response passes them on as `solve.perGame.{game}.targetExploitablePct` and `.perStreet.{street}`, and the page prints the one for the form on screen - it used to print hold'em's for everything.
+- **A PLO tree has its own memory limit** (`HT_PLO_MEMORY_LIMIT_GB`; unset, three quarters of the machine's RAM divided by the solve slots, never below `HT_MEMORY_LIMIT_GB`). The engine's estimate for a turn is loose and grows with the thread count - 77 GB at twenty threads and 123 GB at forty for the default turn, which peaks at 27 GB - so a hold'em flop's limit refuses every full-range turn.
+- **Solve times are measured per street**: `SolveJobTimings` counts a PLO job only among PLO jobs whose board has as many cards, so a river's twenty seconds never becomes a turn's estimate.
+- **Measured, the default turn** (every hand for both seats, `Ah Kd 7c 4s`, pot 2000, stacks 8000, one bet size and one raise on the turn, two and one on the river; twenty threads, through the worker's own code): 1,590 decisions, 200 iterations and 537 s to 0.097% of the pot, 130 s to read the decisions back with eight `engine spot` readers (`HT_SPOT_WORKERS`), 6,360 documents and 27.4 MB gzipped, 11.4 minutes for the whole job.
+
+Two more files pin it. `watcher/tests/fixtures/plo_turn_published.json` is a small real turn through the worker's publishing code, with the rivers of two cards kept (regenerate with the river fixture's command and `-k turn`), and `frontend/e2e/fixtures/plo-turn-spots.json` is what `api/plo` serves from it (`backend/Tests/PloSolveTests.cs` writes it through the published path, which needs no engine, so CI holds it).
+
 The engine builds PioViewer's tree for the same panel settings through three opt-in tree options (`add_allin` per seat, `add_allin_max_pot_ratio`, `merge_similar_pct`), pinned line for line against PioViewer's own scripts in `watcher/fixtures/pio_trees/` (`engine/tests/test_pio_parity.cpp`).
 Known differences: one-chip rounding on exact half-chip ties (Pio rounds the total half-to-even, the engine rounds the increment half away from zero), and `merge_similar_pct`, whose rule no PioViewer output on disk exercises yet.
 
@@ -202,7 +217,7 @@ Still to do after the switch is trusted: delete the C# `EngineSolutionExporter`,
 
 ### `/plo`: a solved PLO spot, one decision at a time
 
-`/plo` (`frontend/src/pages/plo/PloSolutions.tsx`, URL-only like `/compare` and `/multiway`) walks a solved Pot-Limit Omaha river: who is to act, each action's frequency and its top hands by EV, and a range report per seat.
+`/plo` (`frontend/src/pages/plo/PloSolutions.tsx`, URL-only like `/compare` and `/multiway`) walks a solved Pot-Limit Omaha river or turn: who is to act, each action's frequency and its top hands by EV, and a range report per seat.
 It cannot be `/solutions`' viewer: there is no 13x13 grid for four-card hands, and a full-range node is 178,365 hands a seat, so the selecting and aggregating happen where the artifact is and the browser is sent three small documents per decision.
 What it lists is the signed-in user's own PLO solves from `/solver`, newest first, and its empty state points there.
 
@@ -220,11 +235,15 @@ The one deliberate difference is `solve`, which names one solved spot where thei
 The responses are **`engine spot`'s bytes, passed through untouched**: the shape has one definition, in `engine/src/io/spot.cpp`, and `engine/README.md` says which fields are theirs and which are ours under their names.
 Do not re-serialize or "tidy" them in the API.
 
+**A solve that starts on the turn crosses a deal, and the card is the client's to pick**, as it is theirs.
+An action that ends the turn carries `next_street: true`; the page follows it to a card picker (`DealCard`) rather than a decision, asks the API nothing for a line that is waiting for its card, and goes on with `board` set to the solve's four cards plus the one picked and an empty `river_actions`.
+So a step of a line is an action or a deal (`lineSteps` in `lib/plo/spot.ts`), going back from a river's first decision is the choice of its card again, and the address in the URL is still the whole spot.
+
 **Those bytes come from one of two places, and the solve's id says which.**
 
 - **A GUID is a job from `/solver`, served from storage** (`PloSolveLibrary` over `IPloSolveStore` in `backend/Services/PloSolveStore.cs`). The worker wrote the documents at solve time, so the deployed API holds no artifact and runs no engine: it finds the caller's own `Done` PLO job by that id, maps the request to a blob under `plosolutions/{id}/` and returns it still gzipped (`Content-Encoding: gzip`, privately cacheable, since a published solve never changes).
   The check is on the `SolveJobs` row, as every other privacy rule here is: anyone else's id, a hold'em job's, or one that has not finished is a 404.
-  A stored solve answers exactly the requests it was published for, and refuses anything else **by name** rather than with a document that was asked something different: `limit` 200 or 1000, `weight_from` 0.01 on the strategy and none on the range report, no zero-action combos, no flop or turn line. A line that is not a decision of the tree is a 400.
+  A stored solve answers exactly the requests it was published for, and refuses anything else **by name** rather than with a document that was asked something different: `limit` 200 or 1000, `weight_from` 0.01 on the strategy and none on the range report, no zero-action combos, no flop line, and a turn line only on a solve that starts on the turn (where a river line also needs its card on `board`). A line that is not a decision of the tree is a 400.
 - **Anything else is a file stem in `Engine:LocalArtifactsDir`** (a directory of `.hta` files), read by running `engine spot` on request (`EngineSpotLibrary` in `backend/Services/EngineSpots.cs`). This is the development path, and it is how a solve made by hand with `engine solve` is looked at.
   **The key must never be set on a deployed instance**, for the reason `Engine:LocalSolutionsDir` must not be; the `http-engine` launch profile sets both. Without it the local half is simply empty.
   What the API owns there, since everything it passes on becomes a process argument: a solve id that is a plain name inside the directory, action lines and boards matched against strict patterns before anything runs (a value can never start with a dash), `limit` capped at 1000, a concurrency cap and a timeout on the engine, and **the game** - `engine spot` reads any artifact, so `api/plo` answers "no such solve" for a hold'em one.
@@ -238,8 +257,9 @@ The contract is pinned the way `/solver`'s is: `frontend/e2e/fixtures/plo-spots.
 That test needs an engine build and skips without one, which is CI's backend job: there the request validation, the gate and the game check still run, and the fixture is held only by the frontend spec, so it is a dev box with an engine that notices `engine spot` drifting from it.
 After a deliberate change to `engine spot`, regenerate with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`, and the worker's published fixture too (the command is under "A Pot-Limit Omaha river").
 The published path needs no engine in the backend suite: `backend/Tests/PloSolveTests.cs` serves it from that worker fixture through a fake store, so it runs in CI.
+The same test class writes the turn's fixture, `frontend/e2e/fixtures/plo-turn-spots.json`, from the worker's turn fixture, and the spec deals the river card with it.
 
-Not done: a PLO turn anywhere past the engine (the worker publishes a river's decisions only and the page cannot deal a card yet, which it says on a next-street action), flop PLO trees at all, `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and a MonkerSolver comparison on more than the one river that has had one.
+Not done: flop PLO trees at all, a MonkerSolver comparison on a turn, a batch mode for `engine spot` (reading a turn back is one process per document, two minutes of an eleven-minute job), `hand_categories` and the other fields `engine spot` omits, sharing a PLO solve with another account, deleting one (its documents stay under `plosolutions/` with the job row), and a MonkerSolver comparison on more than the one river that has had one.
 
 **Building the engine on Windows: always `engine/build.ps1`** (it bootstraps vcvars64 via VsDevCmd, then CMake+Ninja).
 Never call cl, cmake, or ninja directly - they are not on the ambient PATH.

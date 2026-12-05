@@ -1,0 +1,98 @@
+# GTO Wizard postflop hand-category tree (turn, board QsJh3d8c), as returned in players/ hand_categories.
+# One line per node: name, then filter_syntax. Only categories present in the range are returned, so the tree varies a little by node.
+# Captured 2026-12-04 from the turn root (BB to act) node.
+
+straight  STR
+  straight/nut_straight  STRN
+    straight/nut_straight/straight_draw_blocker  STRN:=SDB
+set  SET
+  set/top_set  SETT
+    set/top_set/straight_draw  SETT:>SD!>FD
+      set/top_set/straight_draw/nut_open_ended_straight_draw  SETT:=NOESD
+      set/top_set/straight_draw/nut_gutshot_straight_draw  SETT:=NGS
+      set/top_set/straight_draw/gutshot_straight_draw  SETT:=GS
+    set/top_set/straight_draw_blocker  SETT:=SDB
+  set/middle_set  SETM
+    set/middle_set/straight_draw  SETM:>SD!>FD
+      set/middle_set/straight_draw/nut_open_ended_straight_draw  SETM:=NOESD
+      set/middle_set/straight_draw/nut_gutshot_straight_draw  SETM:=NGS
+      set/middle_set/straight_draw/gutshot_straight_draw  SETM:=GS
+    set/middle_set/straight_draw_blocker  SETM:=SDB
+  set/bottom_set  SETB
+    set/bottom_set/straight_draw  SETB:>SD!>FD
+      set/bottom_set/straight_draw/nut_open_ended_straight_draw  SETB:=NOESD
+      set/bottom_set/straight_draw/nut_gutshot_straight_draw  SETB:=NGS
+      set/bottom_set/straight_draw/gutshot_straight_draw  SETB:=GS
+    set/bottom_set/straight_blocker  SETB:=SB
+    set/bottom_set/straight_draw_blocker  SETB:=SDB
+    set/bottom_set/no_draw_no_blocker  SETB:ND
+two_pair  2P
+  two_pair/top_two_pair  2PTT
+    two_pair/top_two_pair/straight_draw  2PTT:>SD!>FD
+      two_pair/top_two_pair/straight_draw/nut_open_ended_straight_draw  2PTT:=NOESD
+      two_pair/top_two_pair/straight_draw/nut_gutshot_straight_draw  2PTT:=NGS
+      two_pair/top_two_pair/straight_draw/gutshot_straight_draw  2PTT:=GS
+    two_pair/top_two_pair/straight_draw_blocker  2PTT:=SDB
+  two_pair/two_pair_with_top_pair  2PTB
+    two_pair/two_pair_with_top_pair/straight_draw  2PTB:>SD!>FD
+      two_pair/two_pair_with_top_pair/straight_draw/nut_open_ended_straight_draw  2PTB:=NOESD
+      two_pair/two_pair_with_top_pair/straight_draw/nut_gutshot_straight_draw  2PTB:=NGS
+      two_pair/two_pair_with_top_pair/straight_draw/gutshot_straight_draw  2PTB:=GS
+    two_pair/two_pair_with_top_pair/straight_draw_blocker  2PTB:=SDB
+  two_pair/other_two_pair  =2P
+    two_pair/other_two_pair/straight_draw  =2P:>SD!>FD
+      two_pair/other_two_pair/straight_draw/nut_open_ended_straight_draw  =2P:=NOESD
+      two_pair/other_two_pair/straight_draw/nut_gutshot_straight_draw  =2P:=NGS
+      two_pair/other_two_pair/straight_draw/gutshot_straight_draw  =2P:=GS
+    two_pair/other_two_pair/straight_draw_blocker  =2P:=SDB
+pair  PAIR
+  pair/over_pair  OP
+    pair/over_pair/straight_draw  OP:>SD!>FD
+      pair/over_pair/straight_draw/nut_wrap  OP:=NWRAP
+      pair/over_pair/straight_draw/nut_open_ended_straight_draw  OP:=NOESD
+      pair/over_pair/straight_draw/nut_gutshot_straight_draw  OP:=NGS
+      pair/over_pair/straight_draw/gutshot_straight_draw  OP:=GS
+    pair/over_pair/straight_blocker  OP:=SB
+    pair/over_pair/straight_draw_blocker  OP:=SDB
+  pair/top_pair  TP
+    pair/top_pair/straight_draw  TP:>SD!>FD
+      pair/top_pair/straight_draw/nut_wrap  TP:=NWRAP
+      pair/top_pair/straight_draw/nut_open_ended_straight_draw  TP:=NOESD
+      pair/top_pair/straight_draw/nut_gutshot_straight_draw  TP:=NGS
+      pair/top_pair/straight_draw/gutshot_straight_draw  TP:=GS
+    pair/top_pair/straight_draw_blocker  TP:=SDB
+  pair/middle_pair  MP
+    pair/middle_pair/straight_draw  MP:>SD!>FD
+      pair/middle_pair/straight_draw/nut_wrap  MP:=NWRAP
+      pair/middle_pair/straight_draw/nut_open_ended_straight_draw  MP:=NOESD
+      pair/middle_pair/straight_draw/nut_gutshot_straight_draw  MP:=NGS
+      pair/middle_pair/straight_draw/gutshot_straight_draw  MP:=GS
+    pair/middle_pair/straight_blocker  MP:=SB
+    pair/middle_pair/straight_draw_blocker  MP:=SDB
+    pair/middle_pair/no_draw_no_blocker  MP:ND
+  pair/bottom_pair  BP
+    pair/bottom_pair/straight_draw  BP:>SD!>FD
+      pair/bottom_pair/straight_draw/nut_wrap  BP:=NWRAP
+      pair/bottom_pair/straight_draw/nut_open_ended_straight_draw  BP:=NOESD
+      pair/bottom_pair/straight_draw/nut_gutshot_straight_draw  BP:=NGS
+      pair/bottom_pair/straight_draw/gutshot_straight_draw  BP:=GS
+    pair/bottom_pair/straight_blocker  BP:=SB
+    pair/bottom_pair/straight_draw_blocker  BP:=SDB
+    pair/bottom_pair/no_draw_no_blocker  BP:ND
+  pair/under_pair  UP
+    pair/under_pair/straight_draw  UP:>SD!>FD
+      pair/under_pair/straight_draw/nut_open_ended_straight_draw  UP:=NOESD
+      pair/under_pair/straight_draw/nut_gutshot_straight_draw  UP:=NGS
+      pair/under_pair/straight_draw/gutshot_straight_draw  UP:=GS
+    pair/under_pair/straight_blocker  UP:=SB
+    pair/under_pair/straight_draw_blocker  UP:=SDB
+    pair/under_pair/no_draw_no_blocker  UP:ND
+high_card  AIR
+  high_card/straight_draw  AIR:>SD!>FD
+    high_card/straight_draw/nut_wrap  AIR:=NWRAP
+    high_card/straight_draw/nut_open_ended_straight_draw  AIR:=NOESD
+    high_card/straight_draw/nut_gutshot_straight_draw  AIR:=NGS
+    high_card/straight_draw/gutshot_straight_draw  AIR:=GS
+  high_card/straight_blocker  AIR:=SB
+  high_card/straight_draw_blocker  AIR:=SDB
+  high_card/no_draw_no_blocker  AIR:ND

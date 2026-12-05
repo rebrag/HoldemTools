@@ -240,7 +240,7 @@ namespace PokerRangeAPI2.Controllers
 
             // What recent solves of this kind actually took on this solver, so
             // the "it will be ready in about..." notice is a measurement.
-            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game);
+            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
 
             return Ok(new
             {

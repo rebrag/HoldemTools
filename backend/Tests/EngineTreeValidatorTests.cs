@@ -71,6 +71,26 @@ namespace HoldemToolsAPI.Tests
             ["preflop_aggressor"] = "none",
         };
 
+        /// <summary>A Pot-Limit Omaha turn: the same spot one card earlier,
+        /// which sizes the turn as well as the river.</summary>
+        public static JsonObject ValidPloTurnTree(string board = "Ah Kd 7c 4s")
+        {
+            var tree = ValidPloTree(board);
+            var river = tree["bet_sizing"]!["river"]!.DeepClone();
+            tree["bet_sizing"] = new JsonObject
+            {
+                ["turn"] = new JsonObject
+                {
+                    ["oop"] = new JsonObject { ["bets"] = new JsonArray(75), ["raises"] = new JsonArray(100) },
+                    ["ip"] = new JsonObject { ["bets"] = new JsonArray(75), ["raises"] = new JsonArray(100) },
+                    ["allin_threshold"] = 0.6,
+                    ["max_raises"] = 2,
+                },
+                ["river"] = river,
+            };
+            return tree;
+        }
+
         private static JsonElement El(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement;
 
         private static (JsonObject? tree, string? error) Run(
@@ -101,11 +121,33 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void APloTree_IsARiver_HeadsUp_WithOneStack()
+        public void Accepts_APloTurn_WhichSizesTheTurnAndTheRiver()
         {
-            // Not five cards, or not five different ones.
+            var (tree, error) = Run(ValidPloTurnTree(), expectedBoard: null);
+            Assert.Null(error);
+            Assert.Equal(ValidPloTurnTree().ToJsonString(), tree!.ToJsonString());
+
+            // The street a tree starts on is its board: four cards with a
+            // river's sizing alone leave the turn unsized, and five cards with
+            // a turn block size a street the tree does not have.
+            var (_, unsized) = Run(ValidPloTree("Ah Kd 7c 4s"), null);
+            Assert.Contains("\"turn\"", unsized);
+            var extra = ValidPloTurnTree("Ah Kd 7c 4s 2d");
+            var (_, oversized) = Run(extra, null);
+            Assert.Contains("\"turn\"", oversized);
+            var withFlop = ValidPloTurnTree();
+            withFlop["bet_sizing"]!["flop"] = new JsonObject();
+            AssertRejected(withFlop, null);
+            AssertRejected(ValidPloTurnTree("Ah Kd 7c Ah"), null);
+        }
+
+        [Fact]
+        public void APloTree_IsARiverOrATurn_HeadsUp_WithOneStack()
+        {
+            // Not four or five cards, or not all different.
             AssertRejected(ValidPloTree("Ah Kd 7c"), null);
-            AssertRejected(ValidPloTree("Ah Kd 7c 4s"), null);
+            var (_, cards) = Run(ValidPloTree("Ah Kd 7c"), null);
+            Assert.Contains("4 or 5 valid cards", cards);
             AssertRejected(ValidPloTree("Ah Kd 7c 4s 2d 2c"), null);
             AssertRejected(ValidPloTree("Ah Kd 7c 4s Ah"), null);
 

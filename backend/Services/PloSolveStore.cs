@@ -104,26 +104,42 @@ namespace PokerRangeAPI2.Services
     /// one over (watcher/plo_spots.py states the layout; this is its reader).
     ///
     ///   plosolutions/{job id}/solve.json
-    ///   plosolutions/{job id}/spots/{line}/next-actions.json.gz
-    ///   plosolutions/{job id}/spots/{line}/solutions-200.json.gz
-    ///   plosolutions/{job id}/spots/{line}/solutions-1000.json.gz
-    ///   plosolutions/{job id}/spots/{line}/players.json.gz
+    ///   plosolutions/{job id}/spots/{key}/next-actions.json.gz
+    ///   plosolutions/{job id}/spots/{key}/solutions-200.json.gz
+    ///   plosolutions/{job id}/spots/{key}/solutions-1000.json.gz
+    ///   plosolutions/{job id}/spots/{key}/players.json.gz
+    ///
+    /// `{key}` names the decision, and which keys a solve has depends on the
+    /// street it starts on:
+    ///
+    ///   _root                               the root, of either
+    ///   {river line}                        a river solve's decision
+    ///   _turn/{turn line}                   a turn solve's turn decision
+    ///   _turn/{turn line}/{card}/_root      its river after that line and card
+    ///   _turn/{turn line}/{card}/{river line}
+    ///
+    /// A request names a decision as GTO Wizard's does: the action line of
+    /// each street and the board, which grows by the river card once the
+    /// turn's betting is over. The worker published every river of a turn
+    /// solve for all 48 cards, so whichever card the board adds is there.
     ///
     /// The path is built from the JOB'S ID, which the caller has just been
-    /// shown to own, and from a line that has passed the same pattern a local
-    /// read holds it to; nothing a worker or a client sent names a blob.
+    /// shown to own, from lines that have passed the same pattern a local read
+    /// holds them to and from a card that has been parsed as one; nothing a
+    /// worker or a client sent names a blob.
     ///
     /// A stored solve answers the questions it was published for and no
     /// others: the two hand counts the page asks for, at the weight floor it
     /// asks with. Anything else is refused by name rather than answered with a
     /// document that was asked something different. The contract with the
-    /// worker is pinned by watcher/tests/fixtures/plo_published.json, real
-    /// output that this suite serves from.
+    /// worker is pinned by watcher/tests/fixtures/plo_published.json and
+    /// plo_turn_published.json, real output that this suite serves from.
     /// </summary>
     public static class PloPublished
     {
         public const string Prefix = "plosolutions";
         public const string RootLine = "_root";
+        public const string TurnDir = "_turn";
         public const double WeightFrom = 0.01;
         public static readonly int[] HandLimits = { 200, 1000 };
 
@@ -134,8 +150,8 @@ namespace PokerRangeAPI2.Services
         /// their patterns.</summary>
         public static string? Refusal(EngineSpotQuery q)
         {
-            if (!string.IsNullOrEmpty(q.FlopActions) || !string.IsNullOrEmpty(q.TurnActions))
-                return "this solve starts on the river: it has no flop or turn actions";
+            if (!string.IsNullOrEmpty(q.FlopActions))
+                return "a published solve starts on the turn or the river: it has no flop actions";
             if (q.Response == "plo")
             {
                 if (!HandLimits.Contains(q.Limit ?? EngineSpotLibrary.DefaultLimit))
@@ -152,18 +168,88 @@ namespace PokerRangeAPI2.Services
             return null;
         }
 
-        /// <summary>The blob holding the answer to a query that passed
-        /// <see cref="Refusal"/>.</summary>
-        public static string DocumentPath(Guid jobId, EngineSpotQuery q)
+        /// <summary>The cards of a board as a request or a job row spells it
+        /// ("QsJh3d8c" or "Qs Jh 3d 8c"), or null when it is not whole cards.</summary>
+        public static string[]? Cards(string? board)
         {
-            var line = string.IsNullOrEmpty(q.RiverActions) ? RootLine : q.RiverActions;
+            var text = (board ?? "").Replace(" ", "");
+            if (text.Length % 2 != 0) return null;
+            var cards = new string[text.Length / 2];
+            for (var i = 0; i < cards.Length; ++i)
+            {
+                var rank = char.ToUpperInvariant(text[2 * i]);
+                var suit = char.ToLowerInvariant(text[2 * i + 1]);
+                if ("23456789TJQKA".IndexOf(rank) < 0 || "shdc".IndexOf(suit) < 0) return null;
+                cards[i] = $"{rank}{suit}";
+            }
+            return cards.Distinct(StringComparer.Ordinal).Count() == cards.Length ? cards : null;
+        }
+
+        /// <summary>
+        /// The decision a query names in a solve whose own board is
+        /// <paramref name="solveBoard"/> (the job row's, "AhKd7c4s"): its key
+        /// in the layout, or why the query names none. For a query that passed
+        /// <see cref="Refusal"/>.
+        /// </summary>
+        public static (string? Key, string? Error) DecisionKey(EngineSpotQuery q, string? solveBoard)
+        {
+            var own = Cards(solveBoard);
+            if (own == null || own.Length is not (4 or 5)) return (null, "this solve's documents are missing");
+            var turnSolve = own.Length == 4;
+
+            var asked = Cards(q.Board);
+            if (asked == null) return (null, "board is not a list of distinct cards");
+            // No board at all is the solve's own: a river solve has only one.
+            if (asked.Length == 0) asked = own;
+            if (asked.Length < own.Length || !asked.Take(own.Length).ToHashSet().SetEquals(own))
+                return (null, $"board must begin with this solve's own board ({string.Concat(own)})");
+            if (asked.Length > 5) return (null, "board has more than five cards");
+
+            if (!turnSolve)
+            {
+                if (!string.IsNullOrEmpty(q.TurnActions))
+                    return (null, "this solve starts on the river: it has no turn actions");
+                return (string.IsNullOrEmpty(q.RiverActions) ? RootLine : q.RiverActions, null);
+            }
+
+            if (asked.Length == own.Length)
+            {
+                // Still on the turn. A river line with no river card is the
+                // client forgetting to add the card it dealt.
+                if (!string.IsNullOrEmpty(q.RiverActions))
+                    return (null, "river_actions needs the river card: add it to board");
+                return (string.IsNullOrEmpty(q.TurnActions) ? RootLine : $"{TurnDir}/{q.TurnActions}", null);
+            }
+            if (string.IsNullOrEmpty(q.TurnActions))
+                return (null, "a river card needs the turn's action line: turn_actions is empty");
+            var river = string.IsNullOrEmpty(q.RiverActions) ? RootLine : q.RiverActions;
+            return ($"{TurnDir}/{q.TurnActions}/{asked[^1]}/{river}", null);
+        }
+
+        /// <summary>The blob holding one document of the decision
+        /// <see cref="DecisionKey"/> named.</summary>
+        public static string DocumentPath(Guid jobId, string key, EngineSpotQuery q)
+        {
             var document = q.Response switch
             {
                 "plo" => "solutions-" + (q.Limit ?? EngineSpotLibrary.DefaultLimit).ToString(CultureInfo.InvariantCulture),
                 "players" => "players",
                 _ => "next-actions",
             };
-            return $"{Prefix}/{jobId:D}/spots/{line}/{document}.json.gz";
+            return $"{Prefix}/{jobId:D}/spots/{key}/{document}.json.gz";
+        }
+
+        /// <summary>What to say when a decision's document is not there:
+        /// every decision of the tree was published, so the line names none.</summary>
+        public static string NotADecision(EngineSpotQuery q)
+        {
+            var parts = new[] { ("turn", q.TurnActions), ("river", q.RiverActions) }
+                .Where(p => !string.IsNullOrEmpty(p.Item2))
+                .Select(p => $"{p.Item1} \"{p.Item2}\"")
+                .ToArray();
+            return parts.Length == 0
+                ? "this solve's documents are missing"
+                : $"{string.Join(", ", parts)} is not a decision in this solve";
         }
     }
 
