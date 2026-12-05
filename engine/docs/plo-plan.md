@@ -354,6 +354,7 @@ Between 97M and 280M deals exploitability fell as deals to the power -0.44 (it w
 | 2 | about 7.6 billion | 4.7 h | 12.7M a second, 28 times |
 
 So ten minutes on one worker slot is about 8.5% of the pot on this spot, and more cores do not close the rest: the whole machine deals 1.34 times what a socket does, while a 5% flop in ten minutes needs 3.5 times and a 2% one 28 times.
+The 3% and 2% rows are not reachable on these buckets at any rate: `monker_plo`'s turn and river layout alone costs 2.3% to 3.6% of the pot on this spot's checked-through turns, solved to convergence ("The abstraction's floor", below), so the curve has to flatten near 3% whatever the slope says.
 What could change the curve itself rather than the rate, none of it built or measured here:
 
 - **Suit symmetry on the runouts.** `Kh 9h 4c` is fixed by swapping spades and diamonds, which pairs most runouts with a mirror image: 36 classes of the 49 turn cards and 721 of the 1,176 river boards. Sharing their storage (`board_isomorphism`; PLO does not report its symmetries yet) would pool each pair's samples into one row and cut the store below the flop by about 40%.
@@ -368,6 +369,94 @@ What could change the curve itself rather than the rate, none of it built or mea
 - **A solved preflop**: the ranges are proxies.
 - **The worker, the API and the pages**: a flop is the engine's alone. `engine capabilities` names it for the sampled core only, and the worker reports only the vectorized core, so `/solver` does not offer it.
 - **A seed spread**: every number here is seed 1.
+
+## The abstraction's floor, measured on exact turns (2026-12-05)
+
+The flop's curve (8.5% of the pot after 280M deals, still falling) mixes two errors: the solve has not converged, and the buckets cannot say what the exact answer says however long it runs.
+The second is the floor, and a flop curve cannot separate it, because a flop has no exact solution to compare with.
+A turn has one, so the floor is measured there: the same buckets on the turn and the river of an exactly solved turn, where the abstraction is the only error left.
+It is a floor for those two streets only; a flop tree adds its own flop buckets above them.
+
+### How it is measured
+
+Two ways, against the same exact solve (`tools/bucket_probe.cpp`, which now takes a PLO turn or river: `--preset monker_plo`, a hand-class grid point `c`, and `--tied N`):
+
+- **The projection**: average the exact strategy inside each bucket, weighted by reach, and rate that with the exact best response. Seconds a point, so it ranks a grid.
+  It is not the floor: the best strategy the buckets can play is not the average of the exact one. On hold'em's 3-way turn the bucketed solve reached 0.98% of the pot where its projection said 2.17% (`docs/roadmap.md`, M8g), and below the projection misses in both directions.
+- **The tied solve**: CFR on the abstract game itself, on the vectorized core (`CfrSolver::tie_rows`). At a decision node the hands of one bucket play one strategy: regret matching reads the sum of the bucket's members' regrets, and the strategy sums are summed per bucket when the strategy is read.
+  Every chance outcome is enumerated, so there is no sampling noise, and the curve settles at the best the buckets can do, rated by the exact best response. Recalc is off and the schedule is the exact solve's DCFR.
+  It is an instrument for the probe: no config reaches it, and with no ties set the solver is bit for bit what it was (`tests/test_plo_turn.cpp` holds a tied solve to the same bits at 1 and 8 threads, and a tied solve on near-lossless classes to the exact solve's accuracy).
+
+DCFR needed one change to run on buckets: a cell's discount is picked by the sign of its BUCKET's summed regret, not its own, which discounts the bucket's regret exactly as DCFR discounts one row (`pay_discount`).
+The first version kept the per-cell rule and fell back to alpha = beta, the one DCFR setting where the sign does not matter. It converged several times more slowly - Monker's layout at 4.98% of the pot after 250 iterations and still falling, against 3.51% with the bucket's sign, and Monker's near-lossless classes at 3.48% after 100 iterations where the exact solve was at 0.46% - so it was measuring the schedule, not the floor, and it is gone.
+CFR+ clamps per cell, which breaks the sum, and is refused.
+
+### The spots
+
+- **`srp_turn_2s`, `srp_turn_7h`, `srp_turn_Kd`**: the flop proxy spot (`configs/plo_flop_srp.json`: its two ranges, a 750-chip pot, 96.5bb behind) with the flop checked through and a turn of the 2s (a blank), the 7h (a straight card) or the Kd (pairs the board).
+  The turn and the river are sized as the flop spot's are: bets of 50% and 100% of the pot, a pot raise, `max_raises: 2`, an all-in past two thirds of the stack. 11,115 nodes, 4,138 decisions, 87,220 to 91,978 hands.
+- **`default_turn`**: the default turn `/solver` queues (`Ah Kd 7c 4s`, every hand for both seats, pot 2000, stacks 8000). 4,047 nodes, 1,590 decisions, 194,580 hands.
+
+Each was solved exactly, twenty threads on one socket: 300 iterations to 0.099% of the pot (2s), 300 to 0.095% (7h), 350 to 0.094% (Kd), 200 to 0.097% (default).
+The configs and the artifacts were kept out of the repository (7 to 8 GB each).
+
+### What it measured
+
+The tied solves, `monker_plo`'s turn and river layout (30 levels x 4 tiers on the turn, 30 levels on the river), percent of the pot:
+
+| spot | 25 | 50 | 100 | 200 | 300 | projection | exact |
+|---|---|---|---|---|---|---|---|
+| 2s | 8.89 | 4.15 | 3.62 | 3.52 | **3.51** | 4.89 | 0.099 |
+| 7h | 10.28 | 4.67 | 3.69 | **3.63** | | 4.90 | 0.095 |
+| Kd | 10.03 | 3.29 | 2.44 | **2.30** | | 2.64 | 0.094 |
+| default turn | 3.48 | 1.66 | 1.40 | **1.37** | | 2.12 | 0.097 |
+
+Each street's share, and finer buckets, tied the same way (the last measured point; `c` is Monker's hand classes, about lossless):
+
+| turn | river | 2s, tied | 2s, projection | default turn, tied | default turn, projection |
+|---|---|---|---|---|---|
+| c | c | 0.37 (300) | 0.25 | lossless (not run) | 0.097, the exact solve's |
+| c | 30 | 2.43 (300) | 2.06 | 0.81 (200) | 0.80 |
+| 30x4 | c | 1.79 (300) | 6.94 | 0.66 (200) | 2.67 |
+| 30x4 | 30 | 3.51 (300) | 4.89 | 1.37 (200) | 2.12 |
+| 120x4 | 120 | 2.16 (300) | 3.74 | 0.74 (200) | 1.35 |
+
+Root EVs sum to the pot at every point (the 2s turn's tied Monker layout: 357.19 + 392.81 = 750). A tied curve flattens by 100 to 150 iterations and costs what an exact iteration costs; past that the points move by hundredths, and not always down (river buckets alone on the 2s turn: 2.417% at 200, 2.429% at 300), since an abstract game's equilibrium is not obliged to be less exploitable in the real game the longer it is solved.
+
+The projection grid on all four (percent of the pot; `c` is Monker's hand classes, about lossless, and a turn count is levels x 4 tiers):
+
+| turn | river | 2s | 7h | Kd | default turn |
+|---|---|---|---|---|---|
+| c | c | 0.25 | 0.10 | 0.33 | 0.097 (lossless) |
+| c | 30 | 2.06 | 2.36 | 1.64 | 0.80 |
+| c | 120 | 1.35 | 1.77 | 1.06 | 0.51 |
+| 30x4 | c | 6.94 | 7.17 | 2.85 | 2.67 |
+| **30x4** | **30** | **4.89** | **4.90** | **2.64** | **2.12** |
+| 30x4 | 120 | 4.84 | 4.61 | 2.35 | 1.99 |
+| 120x4 | 30 | 4.01 | 4.55 | 2.20 | 1.55 |
+| 120x4 | 120 | 3.74 | 4.20 | 1.81 | 1.35 |
+| moments 30x4 | 30 | 4.88 | 5.16 | 2.68 | 2.14 |
+| moments 120x4 | 120 | 4.16 | 4.30 | 2.04 | |
+
+What that says:
+
+- **`monker_plo`'s turn and river layout cannot get below 1.4% to 3.6% of the pot on these turns, however long it is solved**: 3.51% on the blank, 3.63% on the straight card, 2.30% on the paired board, 1.37% on the full-range default turn at a stack-to-pot ratio of 4 (the proxy turns are at 13).
+  The exact solves of the same turns are at 0.1%, and a turn is published at 0.1% of the pot, a hold'em flop at 0.2%.
+- **So a `monker_plo` flop of the proxy spot has a floor of roughly 3% of the pot, an estimate rather than a measurement**: its checked-through turns are these, at the same pot, and cost 2.3% to 3.6% on their own, with the flop's own buckets above them and turns after a flop bet (deeper in the pot, a lower ratio of stack to pot, like the default turn's 1.4%) beside them.
+  The flop curve's 8.5% at 280M deals is therefore still mostly convergence, but its extrapolated 3% (about 3 billion deals) is at the floor and its 2% below it: past an hour or two of a socket, more deals buy nothing on these buckets, and only finer buckets go further.
+- **Finer buckets lower the floor slowly**: four times the levels on both streets (120 x 4 / 120, 4x the rows) takes the default turn from 1.37% to 0.74% and the 2s turn from 3.51% to 2.16%, still twenty times the exact solve's error there.
+  Monker's hand classes are near-lossless - exact on a rainbow turn, where no flush can come, and 0.37% on the two-tone 2s turn against the exact 0.10% - but they are 29 million rows on that turn against `monker_plo`'s 323 thousand.
+- **The river's buckets cost about as much as the turn's, and the two do not add**: on the 2s turn, river buckets alone (the turn per class) leave 2.43% and turn buckets alone 1.79%, together 3.51%; on the default turn 0.81% and 0.66%, together 1.37%.
+- **The projection misranks the streets and misses the floor in both directions.** It put turn buckets alone at 6.94% on the 2s turn (tied: 1.79%) and at more than three times the river's cost (tied: less than the river's), overstated the whole layout by 1.4 to 1.5 times (4.89% for 3.51%, 2.12% for 1.37%), and understated the near-lossless classes (0.25% for 0.37%) and the river alone (2.06% for 2.43%).
+  It is furthest off with the turn bucketed and the river exact, most likely because the exact river strategy answers the ranges the exact turn delivers, which an averaged turn no longer does. Rank a grid with it; quote a floor only from a tied solve.
+- **Equal-width levels and equal-count quantiles cost the same at equal counts** (projection, 30 x 4 / 30: 4.89% against 4.88%, 4.90% against 5.16%, 2.64% against 2.68%, 2.12% against 2.14%; tied solves of the quantile method were not run). Matching Monker's binning rule is not the lever; the count is.
+
+### What this did not do
+
+- **A floor on a flop tree**: there is no exact flop to rate one against. The flop's own buckets are unmeasured, and the 3% above is an estimate.
+- **Monker's own tiers**: `monker_plo`'s tiers are an approximation of cut points that are not known, so this is `monker_plo`'s floor; Monker's may differ, by an amount this cannot say.
+- **More spots**: four turns, three of them of one proxy spot. The spread between them (1.4% to 3.6%) says the floor is a property of the spot, not of the layout alone.
+- **A finer layout that is cheap**: a sampled flop's store grows with the rows, and the hold'em histogram k-means that beat moments at equal counts (`docs/roadmap.md`, M8e) has no PLO form yet.
 
 ## A faster exact turn (2026-12-05)
 
@@ -630,4 +719,5 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 5. **Done 2026-12-05.** The turn's way to a browser: the worker's limits and its walk of the tree across the river card, the API's validator, a turn form on `/solver`, and `/plo` dealing a card ("The turn's way to a browser"). The worker publishes every decision of every river at solve time, as it does for a river.
 6. **Done 2026-12-05, in the engine.** Bucketed PLO flop on the sampled core ("A flop on the sampled core"): the features and the equal-width strength rule landed, the tiers are an approximation of Monker's unknown cut points, and the features are not yet checked against Monker's feature tables.
    What is left of it: the check against the feature tables, the tier cut points, suit symmetry on the runouts, and the way past the engine (a flop is far from the accuracy a turn is published at; see that section).
+   And a finer layout: `monker_plo`'s turn and river buckets alone cost 1.4% to 3.6% of the pot on exact turns solved to convergence, so its flop cannot be published at a turn's accuracy at any compute ("The abstraction's floor").
 7. Node locking, built once for both games.

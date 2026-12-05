@@ -162,8 +162,14 @@ class PloPostflopGame final : public Game, public DealGame {
   // plo-bucketing.md reads off Monker's tables, flagged there as a guess. The
   // river's is computed per river board; the turn's and the flop's are its
   // means over the runouts still to come. Built once, in the constructor,
-  // when the config asks for abstraction.
-  bool abstraction_supported() const override { return flop_root(); }
+  // when the config asks for abstraction; on a turn or river root (which the
+  // sampled core never solves) only by `prepare_abstraction_features`.
+  bool abstraction_supported() const override { return flop_root() || features_; }
+  // Build the features on any root, once. A turn or a river is solved exactly
+  // and never reads them; a bucket probe (tools/bucket_probe.cpp) does, to
+  // project an exact turn or river onto the flop's own buckets and rate what
+  // the abstraction alone costs.
+  void prepare_abstraction_features(int threads);
   std::uint64_t abstraction_key(NodeId id) const override { return tree_[id].board_mask; }
   void abstraction_strengths(std::uint64_t key, std::vector<std::uint32_t>& out) const override;
   void abstraction_moments(std::uint64_t key, std::vector<double>& mean, std::vector<double>& second,
@@ -193,6 +199,10 @@ class PloPostflopGame final : public Game, public DealGame {
   std::uint32_t deal_strength(const Deal& deal, int seat) const;
   // Compact hand -> its row in a turn/river feature array.
   std::uint32_t full_index(std::uint32_t hand) const { return full_of_universe_[hand]; }
+  // The feature slot of a river board, by the cards dealt past the root: a
+  // runout pair on a flop root, one river card on a turn root, none on a
+  // river root.
+  std::size_t river_slot(std::uint64_t runout) const;
 
   PublicTree tree_;
   std::vector<Card> board_;  // the root board, three, four or five cards
@@ -233,14 +243,16 @@ class PloPostflopGame final : public Game, public DealGame {
   // Universe hands holding each pair of cards (by combo_index).
   std::vector<std::uint32_t> pair_holding_;
 
-  // ---- abstraction features (flop root, when configured) ----
+  // ---- abstraction features (a flop root when configured; any root through
+  // prepare_abstraction_features) ----
   // Every four-card hand off the root board (211,876 on a flop) is the
   // opponent HS is measured against; the universe's hands are a subset.
   std::vector<std::uint32_t> full_of_universe_;
   // Per river board slot and universe hand, HS in 1/65535 units.
   std::vector<std::uint16_t> river_hs_;
-  // Per turn card and universe hand: mean and second moment of HS over the
-  // river cards; per universe hand, the same over the turn and river.
+  // Per turn board (each turn card of a flop root; the root itself on a turn
+  // root) and universe hand: mean and second moment of HS over the river
+  // cards; per universe hand of a flop root, the same over the turn and river.
   std::vector<float> turn_mean_, turn_second_;
   std::vector<double> flop_mean_, flop_second_;
   bool features_ = false;

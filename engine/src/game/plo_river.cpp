@@ -568,8 +568,43 @@ void PloPostflopGame::deal_showdown_values(NodeId, int, const Deal&, const std::
 
 // ---- Hand abstraction features ----
 
+void PloPostflopGame::prepare_abstraction_features(int threads) {
+  if (!features_) build_features(threads);
+}
+
+std::size_t PloPostflopGame::river_slot(std::uint64_t runout) const {
+  switch (std::popcount(runout)) {
+    case 0:
+      if (board_.size() == 5) return 0;
+      break;
+    case 1:
+      if (board_.size() == 4) {
+        const Card r = static_cast<Card>(std::countr_zero(runout));
+        return static_cast<std::size_t>(std::lower_bound(live_deck_.begin(), live_deck_.end(), r) -
+                                        live_deck_.begin());
+      }
+      break;
+    case 2:
+      if (flop_root()) {
+        const Card a = static_cast<Card>(std::countr_zero(runout));
+        const Card b = static_cast<Card>(63 - std::countl_zero(runout));
+        return static_cast<std::size_t>(runout_slot_[static_cast<std::size_t>(combo_index(b, a))]);
+      }
+      break;
+    default:
+      break;
+  }
+  throw std::runtime_error("hand abstraction: a PLO river board this tree does not reach");
+}
+
 void PloPostflopGame::build_features(int threads) {
-  // The opponent HS is measured against: every four-card hand off the flop.
+  if (live_deck_.empty()) {
+    for (int c = 0; c < kNumCards; ++c) {
+      if (!(board_mask_ & (1ULL << c))) live_deck_.push_back(static_cast<Card>(c));
+    }
+  }
+  // The opponent HS is measured against: every four-card hand off the root
+  // board.
   const std::vector<PloHand>& all = canonical_plo_hands();
   std::vector<PloHand> full;
   std::vector<std::int32_t> full_of_canonical(static_cast<std::size_t>(kNumPloHands), -1);
@@ -583,22 +618,33 @@ void PloPostflopGame::build_features(int threads) {
   for (std::size_t h = 0; h < H; ++h) {
     full_of_universe_[h] = static_cast<std::uint32_t>(full_of_canonical[universe_.ids[h]]);
   }
-  const std::size_t boards = river_pair_best_.size() / static_cast<std::size_t>(kNumCombos);
-  river_hs_.assign(boards * H, 0);
-  // The river boards in slot order.
-  std::vector<std::pair<Card, Card>> runouts(boards);
-  for (std::size_t i = 0; i < live_deck_.size(); ++i) {
-    for (std::size_t j = i + 1; j < live_deck_.size(); ++j) {
-      const std::int32_t slot = runout_slot_[static_cast<std::size_t>(combo_index(live_deck_[i], live_deck_[j]))];
-      runouts[static_cast<std::size_t>(slot)] = {live_deck_[i], live_deck_[j]};
+  // The river boards in slot order, as the cards dealt past the root: the
+  // runout pairs of a flop root (slot order is runout_slot_'s), each river
+  // card of a turn root, and the root itself on a river.
+  std::vector<std::uint64_t> runouts;
+  if (flop_root()) {
+    runouts.resize(river_pair_best_.size() / static_cast<std::size_t>(kNumCombos));
+    for (std::size_t i = 0; i < live_deck_.size(); ++i) {
+      for (std::size_t j = i + 1; j < live_deck_.size(); ++j) {
+        const std::int32_t slot = runout_slot_[static_cast<std::size_t>(combo_index(live_deck_[i], live_deck_[j]))];
+        runouts[static_cast<std::size_t>(slot)] = (1ULL << live_deck_[i]) | (1ULL << live_deck_[j]);
+      }
     }
+  } else if (board_.size() == 4) {
+    for (Card r : live_deck_) runouts.push_back(1ULL << r);
+  } else {
+    runouts.push_back(0);
   }
+  const std::size_t boards = runouts.size();
+  river_hs_.assign(boards * H, 0);
   ThreadPool pool(resolve_thread_count(threads));
   pool.parallel_for(static_cast<int>(boards), [&](int r) {
     const std::size_t slot = static_cast<std::size_t>(r);
+    // The table depends on the set of cards alone.
     std::vector<Card> five = board_;
-    five.push_back(runouts[slot].first);
-    five.push_back(runouts[slot].second);
+    for (int c = 0; c < kNumCards; ++c) {
+      if (runouts[slot] & (1ULL << c)) five.push_back(static_cast<Card>(c));
+    }
     const PloRiverEvaluator eval(five, full);
     const std::vector<float> uniform(full.size(), 1.0f);
     std::vector<float> share(full.size());
@@ -616,23 +662,30 @@ void PloPostflopGame::build_features(int threads) {
       row[h] = static_cast<std::uint16_t>(std::lround(hs * 65535.0));
     }
   });
-  // Turn moments: per turn card, the mean and second moment over the river
+  if (board_.size() == 5) {
+    features_ = true;
+    return;
+  }
+  // Turn moments: per turn board, the mean and second moment over the river
   // cards in ascending order. Every hand off the turn board sees 44 rivers.
-  const std::size_t T = live_deck_.size();
+  // A flop root has one turn board per live card; a turn root has its own.
+  const std::size_t T = flop_root() ? live_deck_.size() : 1;
   turn_mean_.assign(T * H, 0.0f);
   turn_second_.assign(T * H, 0.0f);
   pool.parallel_for(static_cast<int>(T), [&](int ti) {
-    const Card t = live_deck_[static_cast<std::size_t>(ti)];
+    const std::uint64_t turn_card =
+        flop_root() ? (1ULL << live_deck_[static_cast<std::size_t>(ti)]) : 0;
     for (std::size_t h = 0; h < H; ++h) {
       const std::uint64_t hm = universe_.masks[h];
-      if (hm & (1ULL << t)) continue;
+      if (hm & turn_card) continue;
       double sum = 0.0;
       double sum2 = 0.0;
       int n = 0;
       for (Card r : live_deck_) {
-        if (r == t || (hm & (1ULL << r))) continue;
-        const std::int32_t slot = runout_slot_[static_cast<std::size_t>(combo_index(t, r))];
-        const double hs = static_cast<double>(river_hs_[static_cast<std::size_t>(slot) * H + h]) / 65535.0;
+        const std::uint64_t rb = 1ULL << r;
+        if ((rb & turn_card) || (hm & rb)) continue;
+        const std::size_t slot = river_slot(turn_card | rb);
+        const double hs = static_cast<double>(river_hs_[slot * H + h]) / 65535.0;
         sum += hs;
         sum2 += hs * hs;
         ++n;
@@ -641,6 +694,10 @@ void PloPostflopGame::build_features(int threads) {
       turn_second_[static_cast<std::size_t>(ti) * H + h] = static_cast<float>(sum2 / n);
     }
   });
+  if (!flop_root()) {
+    features_ = true;
+    return;
+  }
   // Flop moments over every (turn, river) the hand leaves, in double from
   // the river values themselves.
   flop_mean_.assign(H, 0.0);
@@ -685,41 +742,60 @@ void PloPostflopGame::abstraction_moments(std::uint64_t key, std::vector<double>
   valid.assign(H, 0);
   for (std::size_t h = 0; h < H; ++h) valid[h] = (universe_.masks[h] & board) == 0 ? 1 : 0;
   const std::uint64_t runout = board & ~board_mask_;
-  const int cards = std::popcount(runout);
-  if (cards == 0) {
-    for (std::size_t h = 0; h < H; ++h) {
-      if (!valid[h]) continue;
-      mean[h] = flop_mean_[h];
-      second[h] = flop_second_[h];
+  // By the board's own street, whatever the root: a flop's moments, a turn
+  // board's (one per turn card of a flop root, the root's own on a turn
+  // root), or a river board's HS.
+  switch (std::popcount(board)) {
+    case 3:
+      for (std::size_t h = 0; h < H; ++h) {
+        if (!valid[h]) continue;
+        mean[h] = flop_mean_[h];
+        second[h] = flop_second_[h];
+      }
+      break;
+    case 4: {
+      std::size_t ti = 0;
+      if (flop_root()) {
+        const Card t = static_cast<Card>(std::countr_zero(runout));
+        ti = static_cast<std::size_t>(std::lower_bound(live_deck_.begin(), live_deck_.end(), t) -
+                                      live_deck_.begin());
+      }
+      for (std::size_t h = 0; h < H; ++h) {
+        if (!valid[h]) continue;
+        mean[h] = static_cast<double>(turn_mean_[ti * H + h]);
+        second[h] = static_cast<double>(turn_second_[ti * H + h]);
+      }
+      break;
     }
-  } else if (cards == 1) {
-    const Card t = static_cast<Card>(std::countr_zero(runout));
-    const std::size_t ti = static_cast<std::size_t>(
-        std::lower_bound(live_deck_.begin(), live_deck_.end(), t) - live_deck_.begin());
-    for (std::size_t h = 0; h < H; ++h) {
-      if (!valid[h]) continue;
-      mean[h] = static_cast<double>(turn_mean_[ti * H + h]);
-      second[h] = static_cast<double>(turn_second_[ti * H + h]);
+    case 5: {
+      const std::size_t slot = river_slot(runout);
+      for (std::size_t h = 0; h < H; ++h) {
+        if (!valid[h]) continue;
+        const double hs = static_cast<double>(river_hs_[slot * H + h]) / 65535.0;
+        mean[h] = hs;
+        second[h] = hs * hs;
+      }
+      break;
     }
-  } else if (cards == 2) {
-    const Card a = static_cast<Card>(std::countr_zero(runout));
-    const Card b = static_cast<Card>(63 - std::countl_zero(runout));
-    const std::size_t slot = static_cast<std::size_t>(runout_slot_[static_cast<std::size_t>(combo_index(b, a))]);
-    for (std::size_t h = 0; h < H; ++h) {
-      if (!valid[h]) continue;
-      const double hs = static_cast<double>(river_hs_[slot * H + h]) / 65535.0;
-      mean[h] = hs;
-      second[h] = hs * hs;
-    }
-  } else {
-    throw std::runtime_error("hand abstraction: a PLO key below the flop holds 0-2 runout cards");
+    default:
+      throw std::runtime_error("hand abstraction: a PLO key is a three-, four- or five-card board");
   }
 }
 
 void PloPostflopGame::abstraction_strengths(std::uint64_t key, std::vector<std::uint32_t>& out) const {
   const std::uint64_t board = key & ((std::uint64_t{1} << 52) - 1);
   const std::uint64_t runout = board & ~board_mask_;
-  if (!flop_root() || std::popcount(runout) != 2) {
+  if (!flop_root()) {
+    // A turn or river root holds every river board's showdown table, whose
+    // strengths are 0 exactly where the board blocks a hand.
+    const PloRiverEvaluator* table = std::popcount(board) == 5 ? evaluator(board) : nullptr;
+    if (table == nullptr) {
+      throw std::runtime_error("hand abstraction: PLO strengths are per river board of this tree");
+    }
+    out = table->strengths();
+    return;
+  }
+  if (std::popcount(runout) != 2) {
     throw std::runtime_error("hand abstraction: PLO strengths are per river board of a flop tree");
   }
   const Card a = static_cast<Card>(std::countr_zero(runout));

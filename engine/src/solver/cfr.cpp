@@ -1,5 +1,6 @@
 #include "solver/cfr.hpp"
 
+#include "solver/infoset_indexer.hpp"
 #include "solver/memory.hpp"  // kHeapBlockOverhead
 #include "solver/sample.hpp"
 
@@ -491,6 +492,39 @@ void CfrSolver::pay_discount(std::uint32_t decision_index, std::uint32_t upto) {
   const std::size_t n = static_cast<std::size_t>(layout_.node_hands[decision_index]) *
                         layout_.node_actions[decision_index];
   float* r = regrets_.data() + off;
+  if (ties_ != nullptr && tied(decision_index, layout_.node_hands[decision_index])) {
+    // The abstract game's discount: a bucket's regret is the sum of its
+    // members', so the sign that picks the factor is the SUM's. Scaling every
+    // member by it scales the sum by exactly the factor DCFR gives the
+    // bucket. (The signs cannot change while the node is not visited, so the
+    // compounded factors above stay valid.)
+    const std::uint32_t hands = layout_.node_hands[decision_index];
+    const std::uint16_t actions = layout_.node_actions[decision_index];
+    const std::uint16_t* map = ties_->map(decision_index);
+    const std::uint8_t* valid = ties_->valid(decision_index);
+    std::vector<double> acc(static_cast<std::size_t>(ties_->rows(decision_index)) * actions, 0.0);
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      const float* col = r + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        if (valid != nullptr && !valid[h]) continue;
+        acc[static_cast<std::size_t>(map[h]) * actions + k] += static_cast<double>(col[h]);
+      }
+    }
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = r + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] *= acc[static_cast<std::size_t>(map[h]) * actions + k] > 0.0 ? pos : neg;
+      }
+    }
+    if (update_.precision == Precision::I16) {
+      strat_scale_[decision_index] *= strat;
+      strat_bound_[decision_index] *= strat;
+      return;
+    }
+    float* s = strat_sum_.data() + off;
+    for (std::size_t i = 0; i < n; ++i) s[i] *= strat;
+    return;
+  }
   if (update_.precision == Precision::I16) {
     for (std::size_t i = 0; i < n; ++i) r[i] *= (r[i] > 0.0f ? pos : neg);
     // The strategy discount is ONE sign-independent factor, so it can be
@@ -911,8 +945,22 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   sigma.resize(static_cast<std::size_t>(hands) * actions);
   std::vector<float>& hand_scratch = scratch(arena, depth, kSlotHandScratch);
   hand_scratch.resize(hands);
-  regret_matched_action_major(regrets_.data() + off, hands, actions, sigma.data(),
-                              hand_scratch.data());
+  if (ties_ != nullptr && tied(node.decision_index, hands)) {
+    // The abstract game (tie_rows): one strategy per row, scattered back to
+    // the row's hands.
+    std::vector<float> rows;
+    tied_rows(node.decision_index, regrets_.data() + off, hands, actions, /*positive_part=*/true, rows);
+    const std::uint16_t* map = ties_->map(node.decision_index);
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = sigma.data() + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] = rows[static_cast<std::size_t>(map[h]) * actions + k];
+      }
+    }
+  } else {
+    regret_matched_action_major(regrets_.data() + off, hands, actions, sigma.data(),
+                                hand_scratch.data());
+  }
 
   if (actor == seat) {
     // The node value accumulates straight into `out` instead of into a
@@ -1125,9 +1173,70 @@ void CfrSolver::strategy_rows(NodeId id, bool current, std::vector<float>& out) 
   } else {
     values = (current ? regrets_ : strat_sum_).data() + off;
   }
+  if (ties_ != nullptr && tied(node.decision_index, hands)) {
+    std::vector<float> rows;
+    tied_rows(node.decision_index, values, hands, actions, /*positive_part=*/current, rows);
+    const std::uint16_t* map = ties_->map(node.decision_index);
+    for (std::uint32_t h = 0; h < hands; ++h) {
+      const float* src = rows.data() + static_cast<std::size_t>(map[h]) * actions;
+      std::copy(src, src + actions, out.data() + static_cast<std::size_t>(h) * actions);
+    }
+    return;
+  }
   for (std::uint32_t h = 0; h < hands; ++h) {
     row_from_action_major(values, hands, actions, h, /*positive_part=*/current,
                           out.data() + static_cast<std::size_t>(h) * actions);
+  }
+}
+
+void CfrSolver::tie_rows(const InfosetIndexer* ties) {
+  if (ties != nullptr) {
+    if (t_ != 0) throw std::logic_error("tie_rows: set it before the first iteration");
+    if (update_.clamp_regrets()) {
+      throw std::runtime_error("tied rows need an unclamped regret update; CFR+ clamps per cell");
+    }
+    int widest = 0;
+    for (int seat = 0; seat < game_.num_seats(); ++seat) widest = std::max(widest, game_.num_hands(seat));
+    if (ties->num_hands < static_cast<std::uint32_t>(widest) ||
+        ties->rows_of.size() != game_.tree().num_decision_nodes) {
+      throw std::runtime_error("tie_rows: the indexer was not planned on this game");
+    }
+  }
+  ties_ = ties;
+}
+
+bool CfrSolver::tied(std::uint32_t decision_index, std::uint32_t hands) const {
+  return ties_->mode == InfosetIndexer::Mode::Abstraction && ties_->rows(decision_index) < hands;
+}
+
+void CfrSolver::tied_rows(std::uint32_t decision_index, const float* values, std::uint32_t hands,
+                          std::uint16_t actions, bool positive_part, std::vector<float>& out) const {
+  const std::uint32_t rows = ties_->rows(decision_index);
+  const std::uint16_t* map = ties_->map(decision_index);
+  const std::uint8_t* valid = ties_->valid(decision_index);
+  // Summed in double, in hand order, so the result does not depend on how
+  // the traversal was split across threads.
+  std::vector<double> acc(static_cast<std::size_t>(rows) * actions, 0.0);
+  for (std::uint16_t k = 0; k < actions; ++k) {
+    const float* col = values + static_cast<std::size_t>(k) * hands;
+    for (std::uint32_t h = 0; h < hands; ++h) {
+      if (valid != nullptr && !valid[h]) continue;
+      acc[static_cast<std::size_t>(map[h]) * actions + k] += static_cast<double>(col[h]);
+    }
+  }
+  out.resize(static_cast<std::size_t>(rows) * actions);
+  const float uniform = 1.0f / static_cast<float>(actions);
+  for (std::uint32_t r = 0; r < rows; ++r) {
+    double* row = acc.data() + static_cast<std::size_t>(r) * actions;
+    double sum = 0.0;
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      if (positive_part && row[k] < 0.0) row[k] = 0.0;
+      sum += row[k];
+    }
+    float* dst = out.data() + static_cast<std::size_t>(r) * actions;
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      dst[k] = sum > 0.0 ? static_cast<float>(row[k] / sum) : uniform;
+    }
   }
 }
 
