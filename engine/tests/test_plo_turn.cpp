@@ -566,3 +566,101 @@ TEST_CASE("a tied PLO turn solve plays one strategy per bucket") {
   MESSAGE("tied PLO turn on classes: nashconv " << class_br.nashconv() << " chips");
   CHECK(class_br.nashconv() * 0.5 < 0.01 * static_cast<double>(config.pot));
 }
+
+// Frozen rows (CfrSolver::freeze_rows): the turn held at a bucketed solve's
+// strategy while the rivers are solved exactly under it, which is what
+// bucket_probe --resolve measures.
+TEST_CASE("a frozen PLO turn plays its rows and re-solves the rivers under them") {
+  SolveConfig config = plo_turn_config(kOop, kIp, true);
+  PloPostflopGame game(config);
+  game.prepare_abstraction_features(0);
+  SampledConfig sc;
+  sc.enabled = true;
+  sc.abstraction.enabled = true;
+  sc.abstraction.method = "levels";
+  sc.abstraction.turn = 5;
+  sc.abstraction.river = 4;
+  sc.abstraction.tiers = 2;
+  InfosetIndexer ix = InfosetIndexer::plan(game, game, sc, {}, 0);
+  ThreadPool pool(4);
+  ix.fit(game, sc, pool);
+  CfrSolver blueprint(game, config.update, 4, recalc_off());
+  blueprint.tie_rows(&ix);
+  blueprint.run(60);
+  const BrResult blueprint_br = compute_best_response(game, blueprint);
+
+  const PublicTree& tree = game.tree();
+  std::vector<std::vector<float>> turn_rows(tree.num_decision_nodes);
+  std::vector<std::vector<float>> all_rows(tree.num_decision_nodes);
+  std::size_t turn_nodes = 0;
+  for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id) {
+    const Node& node = tree[id];
+    if (node.kind != NodeKind::Decision) continue;
+    blueprint.average_strategy(id, all_rows[node.decision_index]);
+    if (node.street != Street::Turn) continue;
+    turn_rows[node.decision_index] = all_rows[node.decision_index];
+    ++turn_nodes;
+  }
+  REQUIRE(turn_nodes > 0);
+  REQUIRE(turn_nodes < tree.num_decision_nodes);
+
+  // Every node frozen is the blueprint itself, whatever is run.
+  {
+    CfrSolver all(game, config.update, 4, recalc_off());
+    all.freeze_rows(all_rows);
+    all.run(5);
+    CHECK(compute_best_response(game, all).nashconv() == doctest::Approx(blueprint_br.nashconv()).epsilon(1e-6));
+  }
+
+  // Refused: after the first iteration, a row of the wrong width, QRE.
+  {
+    CfrSolver late(game, config.update, 1, recalc_off());
+    late.run(1);
+    CHECK_THROWS(late.freeze_rows(turn_rows));
+    std::vector<std::vector<float>> wrong = turn_rows;
+    for (auto& r : wrong) {
+      if (!r.empty()) {
+        r.pop_back();
+        break;
+      }
+    }
+    CfrSolver narrow(game, config.update, 1, recalc_off());
+    CHECK_THROWS(narrow.freeze_rows(wrong));
+    QreConfig qre;
+    qre.enabled = true;
+    qre.lambda = {10.0, 10.0};
+    CfrSolver regularized(game, config.update, 1, recalc_off(), {}, qre);
+    CHECK_THROWS(regularized.freeze_rows(turn_rows));
+  }
+
+  CfrSolver serial(game, config.update, 1, recalc_off());
+  CfrSolver parallel(game, config.update, 8, recalc_off());
+  serial.freeze_rows(turn_rows);
+  parallel.freeze_rows(turn_rows);
+  serial.run(150);
+  parallel.run(150);
+  std::uint64_t differ = 0, moved = 0;
+  std::vector<float> a, b, cur;
+  for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id) {
+    const Node& node = tree[id];
+    if (node.kind != NodeKind::Decision) continue;
+    serial.average_strategy(id, a);
+    parallel.average_strategy(id, b);
+    if (a != b) ++differ;
+    if (node.street == Street::Turn) {
+      serial.current_strategy(id, cur);
+      if (a != turn_rows[node.decision_index] || cur != turn_rows[node.decision_index]) ++moved;
+    }
+  }
+  CHECK(differ == 0);
+  CHECK(moved == 0);
+  const BrResult resolved = compute_best_response(game, serial);
+  CHECK(std::abs(resolved.ev[0] + resolved.ev[1] - static_cast<double>(config.pot)) < 1e-3);
+  CHECK(resolved.nashconv() == compute_best_response(game, parallel).nashconv());
+  // The blueprint's rivers are four buckets a board; re-solved exactly under
+  // the same turn they give back about half of what its buckets cost here
+  // (29.0 chips of nashconv to 13.6), the turn's own five buckets the rest.
+  MESSAGE("PLO turn: tied nashconv " << blueprint_br.nashconv() << ", rivers re-solved "
+                                     << resolved.nashconv() << " chips");
+  CHECK(resolved.nashconv() < blueprint_br.nashconv());
+}

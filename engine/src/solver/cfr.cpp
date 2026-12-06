@@ -945,7 +945,18 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   sigma.resize(static_cast<std::size_t>(hands) * actions);
   std::vector<float>& hand_scratch = scratch(arena, depth, kSlotHandScratch);
   hand_scratch.resize(hands);
-  if (ties_ != nullptr && tied(node.decision_index, hands)) {
+  const bool is_frozen = frozen(node.decision_index);
+  if (is_frozen) {
+    // A fixed strategy (freeze_rows): the given rows, transposed to the
+    // action-major layout the loops below read.
+    const std::vector<float>& fixed = frozen_[node.decision_index];
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = sigma.data() + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] = fixed[static_cast<std::size_t>(h) * actions + k];
+      }
+    }
+  } else if (ties_ != nullptr && tied(node.decision_index, hands)) {
     // The abstract game (tie_rows): one strategy per row, scattered back to
     // the row's hands.
     std::vector<float> rows;
@@ -1003,6 +1014,12 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
 
     const auto fold_in = [&](std::uint16_t k, const std::vector<float>& child_vals) {
       const std::size_t col = static_cast<std::size_t>(k) * hands;
+      if (is_frozen) {
+        // The node's value and nothing else: a frozen node learns nothing.
+        const float* sigma_col = sigma.data() + col;
+        for (std::uint32_t h = 0; h < hands; ++h) out[h] += sigma_col[h] * child_vals[h];
+        return;
+      }
       if (use_qre) {
         qre_fold_in(out.data(), regrets_.data() + off + col, sigma.data() + col,
                     child_vals.data(), compat.data(), hands, prob_floor, log_actions);
@@ -1051,6 +1068,7 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
         fold_in(k, child_vals);
       }
     }
+    if (is_frozen) return;  // no regret, no strategy sum
 
     const float sw = static_cast<float>(update_.strategy_weight(t_));
     const bool clamp = update_.clamp_regrets();
@@ -1154,6 +1172,10 @@ void CfrSolver::strategy_rows(NodeId id, bool current, std::vector<float>& out) 
   }
   const Node& node = game_.tree()[id];
   assert(node.kind == NodeKind::Decision);
+  if (frozen(node.decision_index)) {
+    out = frozen_[node.decision_index];
+    return;
+  }
   const std::uint32_t hands = layout_.node_hands[node.decision_index];
   const std::uint16_t actions = layout_.node_actions[node.decision_index];
   const std::size_t off = layout_.node_offset[node.decision_index];
@@ -1203,6 +1225,27 @@ void CfrSolver::tie_rows(const InfosetIndexer* ties) {
     }
   }
   ties_ = ties;
+}
+
+void CfrSolver::freeze_rows(std::vector<std::vector<float>> rows) {
+  if (!rows.empty()) {
+    if (t_ != 0) throw std::logic_error("freeze_rows: set it before the first iteration");
+    if (qre_.enabled) throw std::runtime_error("freeze_rows: QRE is not supported on frozen nodes");
+    if (rows.size() != layout_.node_hands.size()) {
+      throw std::runtime_error("freeze_rows: one entry per decision node");
+    }
+    for (std::size_t d = 0; d < rows.size(); ++d) {
+      if (rows[d].empty()) continue;
+      const std::uint32_t hands = layout_.node_hands[d];
+      if (hands == 0) {
+        throw std::runtime_error("freeze_rows: a suit-isomorphic member node owns no rows");
+      }
+      if (rows[d].size() != static_cast<std::size_t>(hands) * layout_.node_actions[d]) {
+        throw std::runtime_error("freeze_rows: a node's rows must be hands x actions");
+      }
+    }
+  }
+  frozen_ = std::move(rows);
 }
 
 bool CfrSolver::tied(std::uint32_t decision_index, std::uint32_t hands) const {

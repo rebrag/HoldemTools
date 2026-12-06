@@ -145,6 +145,21 @@ class CfrSolver {
   // solver bit for bit.
   void tie_rows(const InfosetIndexer* ties);
 
+  // Hold decision nodes at a fixed strategy: `rows` is by decision_index,
+  // each entry empty (the node is solved as usual) or that node's strategy
+  // hand-major [hand][action], node hands x actions. A frozen node plays its
+  // rows on every iteration, accumulates neither regret nor strategy, and
+  // both accessors return the rows as given. Freeze every decision of the
+  // root street and CFR below it solves each subgame against the reach the
+  // frozen strategy sends it: every subgame re-solved at once, with the
+  // ranges taken as given (the unsafe re-solve). A measuring instrument for
+  // tools/bucket_probe.cpp's --resolve, never on a product path.
+  // Set before the first run(); no frozen node may be a suit-isomorphic
+  // member (they own no rows), and QRE is refused (its reward charge reads a
+  // strategy the node is not learning). Empty (the default) is the solver
+  // bit for bit.
+  void freeze_rows(std::vector<std::vector<float>> rows);
+
   // Estimated bytes for regrets + strategy sums under this layout.
   static std::size_t state_bytes(const Game& game, Precision precision = Precision::F32);
 
@@ -363,6 +378,14 @@ class CfrSolver {
     std::int8_t showdown = -1;
   };
   std::vector<TerminalPair> term_pair_;
+
+  // ---- frozen rows (freeze_rows) ------------------------------------------
+  // By decision_index; empty unless something is frozen, and an empty entry
+  // is a node solved as usual. Last, like the other cold optional fields.
+  std::vector<std::vector<float>> frozen_;
+  bool frozen(std::uint32_t decision_index) const {
+    return !frozen_.empty() && !frozen_[decision_index].empty();
+  }
 };
 
 }  // namespace engine

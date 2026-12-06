@@ -21,7 +21,8 @@
 //   bucket_probe <config.json> [--artifact solve.hta] [--turn 50,100,200]
 //                [--river 50,100,200] [--flop 0] [--methods equity,histogram]
 //                [--bins 16] [--tiers 4] [--preset monker|monker_plo]
-//                [--no-board-iso] [--tied N] [--tied-every K] [--json out.json]
+//                [--no-board-iso] [--tied N] [--tied-every K] [--resolve M]
+//                [--resolve-from tied|exact] [--json out.json]
 //
 // Read the caveats in bucket_projection.hpp before quoting a number: the
 // projection weights by range where the solve weights by reach, and CFR on
@@ -35,6 +36,15 @@
 // `--tied-every` iterations (25). Where that curve flattens is the
 // abstraction's floor. The schedule is the config's own, so the curve reads
 // against the exact solve's checkpoints iteration for iteration.
+//
+// `--resolve M` then keeps the tied solve's strategy on the root street,
+// frozen (CfrSolver::freeze_rows), and solves everything below it exactly
+// for M iterations against the ranges that strategy sends there: every
+// later street of a bucketed solve re-solved exactly, ranges taken as given.
+// On a PLO turn that is the measurement one street down of a bucketed flop
+// whose turns are re-solved exactly. `--resolve-from exact` freezes the
+// exact solve's root street instead: the control, what re-solving with the
+// ranges taken as given costs when the strategy above is already right.
 
 #include <algorithm>
 #include <chrono>
@@ -46,6 +56,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -114,6 +125,8 @@ int run(int argc, char** argv) {
   int tiers = 4;  // "moments" only
   std::uint64_t tied_iters = 0;
   std::uint64_t tied_every = 25;
+  std::uint64_t resolve_iters = 0;
+  std::string resolve_from = "tied";
   bool board_iso = true;
   std::string json_out;
   for (int i = 2; i < argc; ++i) {
@@ -150,6 +163,13 @@ int run(int argc, char** argv) {
     else if (arg == "--no-board-iso") board_iso = false;
     else if (arg == "--tied") tied_iters = std::stoull(next());
     else if (arg == "--tied-every") tied_every = std::max<std::uint64_t>(1, std::stoull(next()));
+    else if (arg == "--resolve") resolve_iters = std::stoull(next());
+    else if (arg == "--resolve-from") {
+      resolve_from = next();
+      if (resolve_from != "tied" && resolve_from != "exact") {
+        throw std::runtime_error("--resolve-from takes tied or exact");
+      }
+    }
     else if (arg == "--json") json_out = next();
     else {
       std::cerr << "unknown argument " << arg << "\n";
@@ -157,6 +177,10 @@ int run(int argc, char** argv) {
     }
   }
 
+  if (resolve_iters > 0 && tied_iters == 0 && resolve_from == "tied") {
+    std::cerr << "--resolve re-solves below a tied solve; give --tied too (or --resolve-from exact)\n";
+    return 2;
+  }
   SolveConfig config = load_config(config_path);
   const bool plo = config.game == "plo";
   if (config.game != "nlhe" && !plo) {
@@ -301,31 +325,61 @@ int run(int argc, char** argv) {
           for (double v : br.ev) std::cout << v << " ";
           std::cout << "  [" << secs << " s]\n" << std::flush;
           nlohmann::json tied_curve = nlohmann::json::array();
-          if (tied_iters > 0) {
-            RecalcConfig no_recalc;
-            no_recalc.enabled = false;
-            CfrSolver tied(game, config.update, config.threads, no_recalc);
-            tied.tie_rows(&ix);
-            const auto tied_start = std::chrono::steady_clock::now();
+          nlohmann::json resolve_curve = nlohmann::json::array();
+          RecalcConfig no_recalc;
+          no_recalc.enabled = false;
+          // One curve of `iters` iterations, rated by the exact best response
+          // every `tied_every`.
+          const auto rate = [&](CfrSolver& cfr, std::uint64_t iters, const char* label,
+                                nlohmann::json& curve) {
+            const auto start = std::chrono::steady_clock::now();
             std::uint64_t done = 0;
-            while (done < tied_iters) {
-              const std::uint64_t slice = std::min<std::uint64_t>(tied_every, tied_iters - done);
-              tied.run(slice);
+            while (done < iters) {
+              const std::uint64_t slice = std::min<std::uint64_t>(tied_every, iters - done);
+              cfr.run(slice);
               done += slice;
-              const BrResult tb = compute_best_response(game, tied);
+              const BrResult tb = compute_best_response(game, cfr);
               const double tp = tb.nashconv() / game.num_seats();
               const double ts =
-                  std::chrono::duration<double>(std::chrono::steady_clock::now() - tied_start).count();
-              std::cout << "    tied iter " << done << "  exploitable " << tp << " (" << tp / pot * 100.0
-                        << "% pot)  ev";
+                  std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+              std::cout << "    " << label << " iter " << done << "  exploitable " << tp << " ("
+                        << tp / pot * 100.0 << "% pot)  ev";
               for (double v : tb.ev) std::cout << " " << v;
               std::cout << "  [" << ts << " s]\n" << std::flush;
-              tied_curve.push_back({{"iterations", done},
-                                    {"exploitable_chips", tp},
-                                    {"exploitable_pct_pot", tp / pot * 100.0},
-                                    {"ev_chips", tb.ev},
-                                    {"seconds", ts}});
+              curve.push_back({{"iterations", done},
+                               {"exploitable_chips", tp},
+                               {"exploitable_pct_pot", tp / pot * 100.0},
+                               {"ev_chips", tb.ev},
+                               {"seconds", ts}});
             }
+          };
+          // The root street's strategy, held fixed for --resolve: the tied
+          // solve's (the bucketed solve whose later streets are re-solved) or
+          // the exact one's (a control: what re-solving costs by itself).
+          std::vector<std::vector<float>> root_rows;
+          const auto take_root_rows = [&](const auto& source) {
+            const PublicTree& tree = game.tree();
+            const Street root_street = tree[tree.root()].street;
+            root_rows.assign(tree.num_decision_nodes, {});
+            for (NodeId id = 0; id < static_cast<NodeId>(tree.size()); ++id) {
+              const Node& node = tree[id];
+              if (node.kind != NodeKind::Decision || node.street != root_street) continue;
+              source.average_strategy(id, root_rows[node.decision_index]);
+            }
+          };
+          if (resolve_iters > 0 && resolve_from == "exact") take_root_rows(*exact);
+          if (tied_iters > 0) {
+            CfrSolver tied(game, config.update, config.threads, no_recalc);
+            tied.tie_rows(&ix);
+            rate(tied, tied_iters, "tied", tied_curve);
+            if (resolve_iters > 0 && resolve_from == "tied") take_root_rows(tied);
+          }
+          if (resolve_iters > 0) {
+            // Below the root street, solved exactly against the ranges the
+            // frozen strategy sends there: every later street re-solved.
+            CfrSolver resolved(game, config.update, config.threads, no_recalc);
+            resolved.freeze_rows(std::move(root_rows));
+            rate(resolved, resolve_iters, "resolve", resolve_curve);
           }
           results.push_back({{"method", method},
                              {"flop", street_label(flop)},
@@ -339,7 +393,9 @@ int run(int argc, char** argv) {
                              {"exploitable_pct_pot", per_seat / pot * 100.0},
                              {"ev_chips", br.ev},
                              {"seconds", secs},
-                             {"tied", tied_curve}});
+                             {"tied", tied_curve},
+                             {"resolve_from", resolve_iters > 0 ? resolve_from : ""},
+                             {"resolve", resolve_curve}});
         }
       }
     }

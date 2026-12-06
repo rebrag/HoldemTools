@@ -458,6 +458,65 @@ What that says:
 - **More spots**: four turns, three of them of one proxy spot. The spread between them (1.4% to 3.6%) says the floor is a property of the spot, not of the layout alone.
 - **A finer layout that is cheap**: a sampled flop's store grows with the rows, and the hold'em histogram k-means that beat moments at equal counts (`docs/roadmap.md`, M8e) has no PLO form yet.
 
+## Re-solving below a bucketed street, measured on exact turns (2026-12-06)
+
+The floor above is what `monker_plo` costs with every street below the flop bucketed.
+The question here is what is left when the later streets are solved again exactly, against the ranges the bucketed strategy sends there - a bucketed flop whose turns and rivers are re-solved exactly, say when a user opens one.
+A flop has no exact solution to rate that against, so it is measured one street down on the same four exact turns: the turn is the bucketed street and its rivers are the re-solved ones.
+
+### How it is measured
+
+- **The re-solve**: `CfrSolver::freeze_rows` holds a decision node at a given strategy - it plays those rows on every iteration and learns nothing - and `bucket_probe --resolve M` freezes the tied solve's average strategy on every turn decision and runs M iterations of plain CFR below it.
+  That solves every river at once against the reach the frozen turn sends it: every river re-solved with the ranges taken as given, the unsafe re-solve (no gadget, nothing bounding what an opponent's hand may earn by arriving with a range the turn did not send).
+  The exact best response then rates the whole, bucketed turn above and exact rivers below.
+- **Two controls** split what is left by cause.
+  `--resolve-from exact` freezes the exact solve's turn instead, so what remains is what re-solving with the ranges taken as given costs by itself.
+  And a tied solve with the river per class (`--turn 30 --river c`, near-lossless; the floor table's "turn buckets alone") is a turn bucketed in the knowledge that its rivers will be played near-exactly; frozen and re-solved, it says how much of the gap is the turn having been chosen against bucketed rivers.
+- The tied solves are the floor test's, reproduced to the same numbers at 200 iterations on the exact solve's DCFR schedule. Every re-solve ran 300 iterations, rated every 50, and flattens by 150 to 200.
+  Twenty threads a turn, pinned to one socket, two turns at a time; the worker took no job during the runs.
+- `tests/test_plo_turn.cpp` holds the instrument: a solve with every node frozen is the blueprint whatever is run, a frozen node returns its rows as given from both accessors, a re-solve is bitwise equal at 1 and 8 threads and conserves chips, and `freeze_rows` refuses a call after the first iteration, a row of the wrong width and QRE.
+  With no rows frozen the solver is bit for bit what it was.
+
+### What it measured
+
+Percent of the pot at the last point (200 tied iterations, 300 re-solve iterations; the 2s turn's "turn buckets alone" is 1.79% at 300 in the floor table); `monker_plo` is 30 levels x 4 tiers on the turn and 30 levels on the river:
+
+| turn | `monker_plo`, tied | its turn frozen, rivers re-solved | exact turn frozen, rivers re-solved | turn buckets alone, tied | that turn frozen, rivers re-solved | exact solve |
+|---|---|---|---|---|---|---|
+| 2s | 3.52 | **2.75** | 0.039 | 1.82 | 1.91 | 0.099 |
+| 7h | 3.63 | **2.39** | 0.058 | | | 0.095 |
+| Kd | 2.30 | **1.66** | 0.129 | | | 0.094 |
+| default turn | 1.37 | **0.78** | 0.032 | 0.66 | 0.64 | 0.097 |
+
+The re-solve curves (`monker_plo`'s turn frozen), percent of the pot:
+
+| turn | 50 | 100 | 150 | 200 | 300 |
+|---|---|---|---|---|---|
+| 2s | 3.04 | 2.82 | 2.77 | 2.76 | 2.75 |
+| 7h | 2.54 | 2.44 | 2.40 | 2.39 | 2.39 |
+| Kd | 1.92 | 1.74 | 1.69 | 1.67 | 1.66 |
+| default turn | 0.98 | 0.83 | 0.80 | 0.79 | 0.78 |
+
+Root EVs sum to the pot at every point (the 2s turn re-solved: 358.62 + 391.38 = 750).
+
+What that says:
+
+- **Re-solving the rivers exactly gives back 22% to 43% of the floor, not most of it**: 3.52% to 2.75% on the blank, 3.63% to 2.39% on the straight card, 2.30% to 1.66% on the paired board, 1.37% to 0.78% on the default turn.
+  The river's buckets alone cost 2.43% and 0.81% on the 2s and default turns (the floor table), and re-solving them removes less than that (0.77 and 0.59 points), because the turn above them stays where it was.
+- **The re-solve itself costs almost nothing when the strategy above it is right.** The exact turn frozen, with its rivers re-solved from scratch against the ranges it sends them, ends at 0.039%, 0.058% and 0.032% of the pot on the 2s, 7h and default turns, below the exact solves' own 0.1% since its rivers get 300 more iterations, and at 0.129% on the paired Kd turn, 0.035 points above its exact solve and still falling (0.146% at 200).
+  So the blind spot of taking the ranges as given, which a safe re-solve's gadget exists to close, does not show up on these spots when the frozen street is near equilibrium.
+- **What remains is the bucketed turn, in two parts.** Its own buckets: a turn bucketed knowing the rivers would be near-exact, frozen and re-solved, keeps about what its tied solve had (1.82% to 1.91% on the 2s turn, 0.66% to 0.64% on the default turn). And having been chosen against the bucketed rivers' values: `monker_plo`'s turn keeps 0.84 points more than that on the 2s turn and 0.14 points more on the default turn.
+  The frozen turn bets, checks and calls in the proportions that were right against the rivers the buckets played, and the re-solved rivers do not play those.
+- **So for a flop, one street up (an estimate, not a measurement):** a `monker_plo` flop whose turns and rivers are re-solved exactly would keep its flop buckets' own cost and the cost of a flop chosen against bucketed turns - on these turns those two together were 2.75 of the 3.52 points and 0.78 of the 1.37.
+  The 1% to 2% guessed before this measurement is optimistic for the proxy spot; something nearer 2% to 3% is what the turns suggest, with the flop's own buckets unmeasured.
+  The lever the controls point at is the blueprint's later streets rather than the re-solve: a flop solved against near-exact turns and rivers would keep only its own buckets' cost, and near-exact later streets are what a flop's store cannot hold (Monker's classes are 29 million rows on one turn).
+
+### What this did not do
+
+- **A safe re-solve** (a gadget at the root of each re-solved street bounding the opponent's values by the blueprint's). The exact-turn control says the unsafe one loses next to nothing when the frozen street is good (0.035 points at most, on the Kd turn); whether a gadget would keep the re-solved rivers from following a bad frozen turn's ranges is not measured, and it can only bound the result by the blueprint's, which is worse.
+- **A re-solve of the turn itself**: the frozen street here is the turn and only the rivers move. On a flop the re-solved street would be the turn and the river together, which is the exact turn solve the worker already runs, fed the flop's ranges.
+- **The flop**: everything above is one street down, on four turns, three of them of one proxy spot.
+
 ## A faster exact turn (2026-12-05)
 
 The same exact turn, cheaper: the same iterations to the same numbers, bit for bit, in less time.
@@ -720,4 +779,5 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 6. **Done 2026-12-05, in the engine.** Bucketed PLO flop on the sampled core ("A flop on the sampled core"): the features and the equal-width strength rule landed, the tiers are an approximation of Monker's unknown cut points, and the features are not yet checked against Monker's feature tables.
    What is left of it: the check against the feature tables, the tier cut points, suit symmetry on the runouts, and the way past the engine (a flop is far from the accuracy a turn is published at; see that section).
    And a finer layout: `monker_plo`'s turn and river buckets alone cost 1.4% to 3.6% of the pot on exact turns solved to convergence, so its flop cannot be published at a turn's accuracy at any compute ("The abstraction's floor").
+   Re-solving the later streets exactly does not rescue the layout either: one street down it gives back only a fifth to two fifths of the floor, because the bucketed street above keeps proportions chosen against bucketed values ("Re-solving below a bucketed street").
 7. Node locking, built once for both games.
