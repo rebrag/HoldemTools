@@ -5,9 +5,11 @@
 #include "solver/sample.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -32,6 +34,29 @@ int tree_depth(const PublicTree& tree) {
     max_depth = std::max(max_depth, depth[i]);
   }
   return max_depth;
+}
+
+// The child of a chance node that deals `card`, or kNoNode. The betting tree
+// (expand_chance) gives a chance node one child per card not yet public, in
+// ascending card order, so that child's index is the number of undealt cards
+// below `card`: one node read instead of a scan of up to 49 children, each on
+// its own cache line, at every chance node of every walk. A tree laid out
+// some other way (the toys) falls back to the scan, and the dealt card is
+// checked either way, so the child found is always the scan's.
+NodeId chance_child(const PublicTree& tree, const Node& node, int card) {
+  if (card >= 0 && card < 64) {
+    const std::uint64_t below = (std::uint64_t{1} << card) - 1;
+    const auto index = static_cast<NodeId>(std::popcount(~node.board_mask & below));
+    if (index < static_cast<NodeId>(node.num_children) &&
+        tree[node.first_child + index].dealt_card == card) {
+      return node.first_child + index;
+    }
+  }
+  for (int c = 0; c < node.num_children; ++c) {
+    const NodeId child = node.first_child + static_cast<NodeId>(c);
+    if (tree[child].dealt_card == card) return child;
+  }
+  return kNoNode;
 }
 
 }  // namespace
@@ -370,14 +395,12 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     return opp_w * deals_.deal_showdown_seat(id, hero, lane.deal, lane.strengths);
   }
   if (node.kind == NodeKind::Chance) {
-    const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
-      }
+    const NodeId child =
+        chance_child(tree, node, lane.deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) {
+      throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
-    throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
+    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
   }
 
   const int actor = node.actor;
@@ -565,16 +588,13 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
     // Chance is SAMPLED: descend only the child matching the deal's next
     // public card. The pinned seats' cards were drawn from the same deck, so
     // the matching child always exists.
-    const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        traverse(child, hero, lane, opp_w, hero_reach, mate_reach, chance_depth + 1,
-                 depth + 1, out);
-        return;
-      }
+    const NodeId child =
+        chance_child(tree, node, lane.deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) {
+      throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
-    throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
+    traverse(child, hero, lane, opp_w, hero_reach, mate_reach, chance_depth + 1, depth + 1, out);
+    return;
   }
 
   const int actor = node.actor;
@@ -1187,15 +1207,11 @@ void SampledCfrSolver::ev_walk(NodeId id, double weight, const Deal& deal,
     // traversal: the chance level's card is deal.board[chance_depth]. A
     // preflop tree has no chance nodes, a toy has one level, a flop tree has
     // two - matching board[0] everywhere threw on the river card.
-    const int card = deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        ev_walk(child, weight, deal, strengths, chance_depth + 1, pinned_scratch, ev);
-        return;
-      }
-    }
-    throw std::runtime_error("ev walk: no chance child matches the dealt card");
+    const NodeId child =
+        chance_child(tree, node, deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) throw std::runtime_error("ev walk: no chance child matches the dealt card");
+    ev_walk(child, weight, deal, strengths, chance_depth + 1, pinned_scratch, ev);
+    return;
   }
   float sigma[kMaxActionsSampled];
   pinned_sigma(id, node.actor, deal, sigma);
