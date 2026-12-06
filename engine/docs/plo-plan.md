@@ -355,12 +355,13 @@ Between 97M and 280M deals exploitability fell as deals to the power -0.44 (it w
 
 So ten minutes on one worker slot is about 8.5% of the pot on this spot, and more cores do not close the rest: the whole machine deals 1.34 times what a socket does, while a 5% flop in ten minutes needs 3.5 times and a 2% one 28 times.
 The 3% and 2% rows are not reachable on these buckets at any rate: `monker_plo`'s turn and river layout alone costs 2.3% to 3.6% of the pot on this spot's checked-through turns, solved to convergence ("The abstraction's floor", below), so the curve has to flatten near 3% whatever the slope says.
+**Measured since, it flattens near 6%** (2026-12-06, "A flop solved to its floor, timed", below): 6.4% at 1B deals, 6.0% at 2B and no lower at 6B, so the 5% row is not reached either; four times the rows passes it at about 38 minutes and reaches 4.3% at 6B deals.
 What could change the curve itself rather than the rate, none of it built or measured here:
 
 - **Suit symmetry on the runouts.** `Kh 9h 4c` is fixed by swapping spades and diamonds, which pairs most runouts with a mirror image: 36 classes of the 49 turn cards and 721 of the 1,176 river boards. Sharing their storage (`board_isomorphism`; PLO does not report its symmetries yet) would pool each pair's samples into one row and cut the store below the flop by about 40%.
   On hold'em's 3-way flop the shared runouts were part of the configuration that reached 2.5% of the pot in half an hour.
-- **The batch.** Every flop number here is at `batch 4096`, the setting every pinned-hero measurement in the roadmap used; a smaller batch is more regret-matching steps for the same deals, and has not been tried on this core.
-- **A coarser abstraction early.** On hold'em's flop the monker preset led a store 6.5 times larger for the first half hour and fell behind it by the hour (`docs/roadmap.md`, M8g); classes, or fewer levels, may well lead here at ten minutes.
+- **The batch.** Every flop number here is at `batch 4096`, the setting every pinned-hero measurement in the roadmap used; a smaller batch is more regret-matching steps for the same deals, and has not been tried on this core. (Tried since: 1024 and 256 rate the same as 4096 at 26.9M deals, "A flop solved to its floor, timed".)
+- **A coarser abstraction early.** On hold'em's flop the monker preset led a store 6.5 times larger for the first half hour and fell behind it by the hour (`docs/roadmap.md`, M8g); classes, or fewer levels, may well lead here at ten minutes. (The other direction was measured since: four times the rows trails for the first 38 minutes and leads after, with a lower floor.)
 - **Depth-limited solving** (`docs/perf-plan.md`, "The fork"), the only one that changes the exponent rather than the constant.
 
 ### What this did not do
@@ -516,6 +517,90 @@ What that says:
 - **A safe re-solve** (a gadget at the root of each re-solved street bounding the opponent's values by the blueprint's). The exact-turn control says the unsafe one loses next to nothing when the frozen street is good (0.035 points at most, on the Kd turn); whether a gadget would keep the re-solved rivers from following a bad frozen turn's ranges is not measured, and it can only bound the result by the blueprint's, which is worse.
 - **A re-solve of the turn itself**: the frozen street here is the turn and only the rivers move. On a flop the re-solved street would be the turn and the river together, which is the exact turn solve the worker already runs, fed the flop's ranges.
 - **The flop**: everything above is one street down, on four turns, three of them of one proxy spot.
+
+## A flop solved to its floor, timed (2026-12-06)
+
+"What it would take to reach ten minutes" above extrapolated the proxy spot's curve past 280M deals, and "The abstraction's floor" estimated `monker_plo`'s flop floor at roughly 3% of the pot from turns.
+This section measures both on the flop itself.
+The proxy spot was solved to six billion deals twice, once on `monker_plo` and once on a layout with four times its rows, each rated by the exact best response along the way; a second flop, `Qs 7d 2c`, was then solved the same way on both layouts to three billion.
+
+### How it is measured
+
+- **One solve, in segments.** The sampled core resumes its own checkpoint and `budget.iterations` is a total, so a solve run to one deal mark, then to the next, is one uninterrupted solve: resume is bitwise at a batch boundary and every mark is a multiple of the batch (`engine/CLAUDE.md`, checkpoint / resume). After each segment the checkpoint is copied aside.
+- **Rated afterwards.** Each copy is resumed with `budget.iterations` equal to its own count, which iterates nothing and runs one exact best response ("measured on re-export"), so the solve never waits on a 27-minute measurement. It is the number `measure_at_seconds` would have printed: the proxy spot's 26.9M mark rated 29.894% of the pot, the earlier run's 29.8943% at the same deals.
+- **Solver time is the engine's own** ("iters/s over X s in the solver"), summed over the segments. It leaves out loading and saving the checkpoint (0.6 GB on `monker_plo`, 2.5 GB on the fine layout), the export and the sampled EV pass, which one uninterrupted solve would not repeat.
+- **The earlier run's points stand.** 51.6M, 97.1M and 280M deals are the same deals (seed 1, 20 lanes, batch 4096), so their ratings (20.1%, 13.5%, 8.5%) are used as measured, placed at this run's rate.
+- **Two solves at once, one per socket** (CPUs 0-19 and 20-39, twenty threads each, as the worker's slots are pinned). A solve on the other socket costs about 3% of the rate and a best response there about 1%. The worker took no job during the runs.
+- The chance-node change below landed before these runs, and every segment but `monker_plo`'s first (26.9M deals, on the build before it) ran on it, in a build that also carried the row memo ruled out below; that memo deals the same deals to the same bits (sampled EVs 362.841 / 387.159 on all three builds of the A/B) and no faster, so the times stand for the engine as committed.
+
+### The layouts
+
+| layout | flop | turn | river | cells on the proxy spot | checkpoint | memory while solving | with the best response |
+|---|---|---|---|---|---|---|---|
+| `monker_plo` | 30 levels x 4 tiers | 30 x 4 | 30 levels | 79,136,160 | 0.63 GB | 2.4 GB | 5.4 GB |
+| fine (`method: "levels"`, 120 / 120 / 120, `tiers: 4`) | 120 x 4 | 120 x 4 | 120 | 316,544,640 | 2.53 GB | 6.0 GB | 7.8 GB |
+
+The fine layout is the floor test's "120x4 / 120" on the turn and river (3.51% to 2.16% on the 2s turn, 1.37% to 0.74% on the default turn), with the flop refined the same way.
+
+### What it measured
+
+**The proxy spot** (`configs/plo_flop_srp.json`, `Kh 9h 4c`), percent of the pot, solver minutes on one socket's twenty threads:
+
+| deals | `monker_plo` minutes | `monker_plo` | fine minutes | fine |
+|---|---|---|---|---|
+| 26.9M | 1.0 | 29.89 | 0.9 | 42.62 |
+| 51.6M | 1.9 | 20.10 | | |
+| 97.1M | 3.5 | 13.54 | 3.6 | 21.73 |
+| 280M | 10.2 | 8.51 | 10.5 | 11.05 |
+| 500M | 18.4 | 7.30 | 19.0 | 8.14 |
+| 1B | 37.0 | 6.42 | 38.8 | 6.24 |
+| 2B | 74.6 | 5.98 | 78.4 | 5.20 |
+| 3B | 112.4 | 5.86 | 118.3 | 4.81 |
+| 4.5B | 169.6 | 5.84 | 178.3 | 4.50 |
+| 6B | 227.2 | 6.06 | 238.3 | 4.32 |
+
+Rates: `monker_plo` 434k to 462k deals a second, falling slowly as the run went on; the fine layout 416k to 481k. Root EVs sum to the 750-chip pot at every mark (`monker_plo` at 6B: 350.97 + 399.03 by the sampled pass).
+
+**A second flop**, `Qs 7d 2c`, rainbow and dry where the proxy flop is two-tone, on the same ranges, tree, pot and settings (`configs/plo_flop_srp.json` with the board changed), to three billion deals:
+
+| deals | `monker_plo` minutes | `monker_plo` | fine minutes | fine |
+|---|---|---|---|---|
+| 97.1M | 3.6 | 13.91 | 3.7 | 22.73 |
+| 500M | 19.4 | 6.86 | 20.0 | 7.88 |
+| 1.5B | 58.9 | 5.46 | 62.0 | 5.01 |
+| 3B | 118.8 | 5.11 | 125.0 | 4.18 |
+
+Rates: `monker_plo` 445k falling to 418k deals a second, the fine layout 437k falling to 397k. Root EVs sum to the pot at 3B deals (305.06 + 444.94 on `monker_plo`, 308.11 + 441.89 on the fine layout, by the sampled pass), and the memory is the proxy flop's (2.4 GB and 6.0 GB peak while solving).
+
+What that says:
+
+- **`monker_plo` reaches its floor on the proxy flop in about 75 minutes of one socket, and the floor is about 6% of the pot, not 3%.** It is within a tenth of it at 1B deals (6.42%, 37 minutes) and on it from 2B to 3B (5.98% and 5.86%, 75 and 112 minutes); 4.5B and 6B deals (5.84%, 6.06%) buy nothing more, and the last point is above the one before, which is the curve's sampling noise (`engine/CLAUDE.md`: a sampled solve's exploitability is not monotone).
+  The turns' tied solves (2.3% to 3.6%) were the turn and river buckets alone on checked-through turns; the rest is what that estimate left out - the flop's own buckets, and the turns reached after a flop bet.
+- **So the extrapolated rows of "What it would take to reach ten minutes" do not happen on these buckets**: 5% of the pot is not reached in six billion deals, where the slope had put it at 0.94 billion.
+- **Four times the rows is worse for the first half hour and better after it, and lowers the floor**: 11.05% against 8.51% at ten minutes, level at about 38 minutes (6.24% against 6.42% at 1B deals), and ahead from there: 5.20% at 2B deals (78 minutes), 4.81% at 3B, 4.50% at 4.5B and 4.32% at 6B (four hours), still falling where `monker_plo` had stopped.
+  Fitted the same way (floor + a x deals^-b, from 97M deals on), the fine layout's floor is near 3.8% and `monker_plo`'s near 5.8% - extrapolations, not measurements.
+  It costs 2.5 times the memory (6.0 GB against 2.4 GB while solving, 2.53 GB of checkpoint against 0.63) and about 5% of the rate, and it is the first lever measured here that moves the floor rather than the time to it.
+- **The second flop says the same at different numbers, so the floor is the board's as well as the layout's.** `monker_plo` is lower on `Qs 7d 2c` - 5.11% at three billion deals against the proxy flop's 5.86%, still falling a little at two hours, a fitted floor near 4.7% from four points - and the fine layout again trails early (22.7% against 13.9% at 97M deals, 7.9% against 6.9% at 500M), passes it between 500M and 1.5B deals (20 and 60 minutes; 5.01% against 5.46% at 1.5B), and ends a point lower at three billion deals and two hours, 4.18% against 5.11%, with a fitted floor near 3.2%.
+  On both flops four times the rows is about a point lower at three billion deals (4.81% against 5.86%, 4.18% against 5.11%).
+
+### Rate, and what bought it
+
+- **A chance node's child by index, 7 to 9% more deals a second** (the one engine change here). A sampled walk found a chance node's child by scanning up to 49 children for the dealt card, each child on its own cache line, at every chance node of every walk. The betting tree lays a chance node's children out one per undealt card in ascending card order, so the child's index is the count of undealt cards below the dealt one (`chance_child` in `src/solver/sampled_cfr.cpp`): one read. On the same 20.5M-deal solve, alternated twice on socket B with a best response on socket A: 457.7k and 459.5k deals a second before, 490.7k and 500.1k after, sampled EVs identical to the last digit (362.841 / 387.159); the engine suite, the sampled digests included, is unchanged.
+- **Where the rest goes** (xperf, one socket): `traverse_pinned` is about 61% of the solve's CPU - one row read per node from a store that does not fit in cache, latency-bound - and the lane-log fold about 22%; the deal and the showdown are small.
+- **The whole machine is 1.35 times a socket, on both layouts** (the committed build, a 120-second solve from scratch with nothing else running): `monker_plo` 498k deals a second on twenty threads and twenty lanes pinned to one socket and 671k on forty threads and forty lanes across both; the fine layout 485k and 657k, at 4.0 GB and 4.1 GB that early in the solve. That is the 1.34 times measured before the chance-node change, so the change sped both alike and the second socket still adds a third, not a double, which fits a walk bound by reads from a store that does not fit in cache: a second socket adds reads across the socket link as well as cores. A flop given the whole machine would reach a deal count in three quarters of the time (`monker_plo`'s floor on the proxy flop in under an hour rather than 75 minutes) and take both of the worker's slots.
+- **A short run from scratch overstates the long-run rate**: the store fills and the reads miss more as a run goes on. The A/B above is 490k to 500k at 20.5M deals; the long runs held 434k to 462k with a solve on the other socket.
+
+### Ruled out, each by a measurement
+
+- **The batch**, which "What it would take to reach ten minutes" named: at 26.9M deals, batch 4096, 1024 and 256 rate 29.89%, 29.69% and 29.63% of the pot, so more regret-matching steps buy nothing measurable on a pinned PLO flop, where batch 4096 is already 6,575 steps by then; the smaller batches dealt no faster (458k at 1024, 415k at 256 on the build before the chance-node change). Pinned-hero regrets are frozen per batch like the vectorized hero's, but the vectorized hero's 42x from a small batch (M8f) came from very few steps over very few deals, which this is not.
+- **A memo of the hero's storage row per street** in each lane, looked up once per street rather than once per node: 492.7k and 493.6k deals a second against 490.7k and 500.1k without it. Reverted.
+
+### What this did not do
+
+- **A whole-machine solve to its floor**: only its rate was measured (above). Forty lanes deal a different sequence from twenty, so their curve is a statistically equal one, not the one measured here, and it was not rated.
+- **A finer layout than four times `monker_plo`**: the trend says more rows lower the floor further at more memory and a later crossover, and this machine has the memory (a layout sixteen times `monker_plo` would be about 10 GB of store), but it is not measured.
+- **A seed spread**: every number here is seed 1, and the 6B point's rise says the plateau's last digit is noise.
+- **Suit symmetry on the runouts and depth-limiting**, the two levers left from "What it would take to reach ten minutes".
 
 ## A faster exact turn (2026-12-05)
 

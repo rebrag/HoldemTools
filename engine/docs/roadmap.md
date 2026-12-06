@@ -1585,6 +1585,17 @@ Two controls name the rest. The exact turn frozen the same way ends at 0.039%, 0
 For a flop that means re-solving its turns would keep the flop buckets' cost and the cost of a flop chosen against bucketed turns: nearer 2% to 3% than the 1% to 2% guessed beforehand on the proxy spot, an estimate.
 Not done: a safe re-solve (a gadget), a flop, more spots.
 
+**PLO, a flop solved to its floor, timed (2026-12-06, an engine speed-up and measurements).**
+The question: how long does a PLO flop take to reach its exploitability floor, and does memory buy time? Measured rather than extrapolated, on the proxy spot and one more flop (`docs/plo-plan.md`, "A flop solved to its floor, timed").
+Each solve ran to six billion deals (three on the second flop) in segments that resume one checkpoint, so it is one uninterrupted solve, and each segment's checkpoint was rated afterwards by the exact best response; the proxy spot's first mark reproduced the earlier run's rating to the digit.
+`monker_plo` on the proxy spot: 8.5% of the pot at 10 minutes of one socket, 6.4% at 37, 6.0% at 75 and 5.9% at 112, and no lower at 4.5B and 6B deals (5.84%, 6.06%) - a floor of about 6%, not the 3% the turns had suggested, reached in about 75 minutes.
+Four times the rows (120 levels x 4 tiers on the flop and turn, 120 on the river; 6.0 GB to solve against 2.4) is behind for the first half hour (11.1% at ten minutes), level at about 38 minutes, and ahead after: 5.2% at 78 minutes, 4.8% at two hours, 4.3% at four, still falling. It is the one lever measured that lowers the floor.
+A second flop, `Qs 7d 2c`, solved the same way to three billion deals, is lower on both layouts - `monker_plo` 13.9%, 6.9%, 5.5% and 5.1% at 97M, 500M, 1.5B and 3B deals (4, 19, 59 and 119 minutes), the fine layout 22.7%, 7.9%, 5.0% and 4.2% (4, 20, 62 and 125 minutes) - so the floor is the board's as well as the layout's, and four times the rows passes `monker_plo` within the hour and is again about a point lower at two hours.
+The engine change: a sampled walk finds a chance node's child by index - the betting tree lays the children out one per undealt card in ascending order - instead of scanning up to 49 of them, 7% to 9% more deals a second with every number bit for bit the same.
+The whole machine deals 1.35 times what one socket does on both layouts (671k against 498k deals a second on `monker_plo`, 657k against 485k on the fine layout, the committed build), as before the change, so a flop on both sockets reaches a deal count in three quarters of the time and takes both worker slots.
+Ruled out by measurement: smaller batches (4096, 1024 and 256 rate 29.89%, 29.69% and 29.63% at 26.9M deals), and a per-street memo of the hero's storage row (no faster).
+Not done: a layout finer than four times `monker_plo`, a seed spread, suit-symmetric runouts and depth-limiting on a PLO flop.
+
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 
 Out of scope, permanently (do not build speculatively): TMECor / coordination-without-card-visibility, cloud SDKs inside the engine.
