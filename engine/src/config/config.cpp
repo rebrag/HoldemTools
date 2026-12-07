@@ -1,7 +1,6 @@
 #include "config/schema.hpp"
 
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -502,27 +501,6 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     if (config.sampled.fold_shards > 65536) {
       fail("algorithm.sampled.fold_shards must be in [0, 65536] (0 = automatic)");
-    }
-    if (s.contains("prune")) {
-      const json& p = s.at("prune");
-      if (!p.is_object() || !p.contains("ratio")) {
-        fail("algorithm.sampled.prune must be an object with \"ratio\" (and optionally "
-             "\"probability\")");
-      }
-      config.sampled.prune_ratio = p.at("ratio").get<double>();
-      config.sampled.prune_probability = p.value("probability", config.sampled.prune_probability);
-      if (!(config.sampled.prune_ratio > 0.0) || !std::isfinite(config.sampled.prune_ratio)) {
-        fail("algorithm.sampled.prune.ratio must be a positive multiple of the row's positive "
-             "regret");
-      }
-      if (!(config.sampled.prune_probability > 0.0 && config.sampled.prune_probability < 1.0)) {
-        // Below 1: the full iterations are what keep the pruned walk unbiased.
-        fail("algorithm.sampled.prune.probability must be in (0, 1)");
-      }
-      if (config.sampled.hero != HeroMode::Pinned) {
-        fail("algorithm.sampled.prune prunes the pinned hero's walk; set "
-             "algorithm.sampled.hero to \"pinned\"");
-      }
     }
     if (s.contains("symmetry")) {
       config.sampled.symmetry = s.at("symmetry").get<bool>();

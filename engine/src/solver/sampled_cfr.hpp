@@ -227,10 +227,6 @@ class SampledCfrSolver final : public StrategySource {
     // groups are independent) and is kept only so the walk is reproducible.
     std::vector<std::vector<std::uint32_t>> shard_touched;
     Deal deal;
-    // Whether this iteration's walks prune (SampledConfig::prune_ratio), drawn
-    // once per iteration from a counter keyed on t, so every hero's walk of
-    // the deal agrees and no thread or seat enters the draw.
-    bool prune = false;
     std::vector<std::uint32_t> strengths;
     std::vector<float> hero_root;                  // masked root reach
     std::vector<std::uint32_t> blocked;            // hero hands colliding with the deal
@@ -261,12 +257,8 @@ class SampledCfrSolver final : public StrategySource {
   // instead was measured to freeze the average below any opponent action
   // whose probability reached zero (Leduc stuck at 5% of pot). Returns the
   // hero's value.
-  // `lift` multiplies every update the walk logs below this point: 1, or
-  // 1 / (1 - prune_probability) below an action the cut would prune, which
-  // only a full iteration walks - so each update's expectation is the
-  // unpruned walk's (see the hero branch).
   double traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t, double opp_w,
-                         int chance_depth, double lift);
+                         int chance_depth);
   // Fold the lanes' logs into the master, parallel over cell-range shards,
   // lanes in lane order and entries in append order inside each.
   void fold_logs(float weight);
@@ -343,7 +335,6 @@ class SampledCfrSolver final : public StrategySource {
   std::vector<float> store_;
   std::vector<float> ev_store_;
   std::vector<std::uint16_t> store_actions_;  // by decision_index
-  double prune_lift_ = 1.0;  // 1 / (1 - prune_probability) when pruning, else 1
   // The pinned walk's own copy of the tree: one 24-byte entry per node id,
   // holding exactly what the walk reads at a decision or chance node - where
   // the node's storage rows start, which hand->row map it reads, and the

@@ -366,23 +366,4 @@ TEST_CASE("config: a PLO flop is the sampled core's, with the pinned hero") {
       "hist", "Kh 9h 4c",
       R"({"family": "sampled", "sampled": {"abstraction": {"method": "histogram", "river": 20}}})")));
   CHECK_THROWS(load_config(make("auto", "Kh 9h 4c", R"({"family": "auto"})")));
-
-  // Pruning: off unless asked, a positive number of pots and a probability
-  // in (0, 1] when it is.
-  CHECK(ok.sampled.prune_ratio == 0.0);
-  const SolveConfig pruned = load_config(make(
-      "prune", "Kh 9h 4c",
-      R"({"family": "sampled", "sampled": {"prune": {"ratio": 20}, "abstraction": {"preset": "monker_plo"}}})"));
-  CHECK(pruned.sampled.prune_ratio == 20.0);
-  CHECK(pruned.sampled.prune_probability == 0.95);
-  CHECK_THROWS_WITH_AS(
-      load_config(make(
-          "prune0", "Kh 9h 4c",
-          R"({"family": "sampled", "sampled": {"prune": {"ratio": 0}, "abstraction": {"preset": "monker_plo"}}})")),
-      doctest::Contains("prune.ratio"), std::runtime_error);
-  CHECK_THROWS_WITH_AS(
-      load_config(make(
-          "prunep", "Kh 9h 4c",
-          R"({"family": "sampled", "sampled": {"prune": {"ratio": 5, "probability": 1.5}, "abstraction": {"preset": "monker_plo"}}})")),
-      doctest::Contains("prune.probability"), std::runtime_error);
 }

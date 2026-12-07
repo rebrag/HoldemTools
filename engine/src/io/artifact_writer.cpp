@@ -883,12 +883,6 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
                   {"deal", config.sampled.range_deal ? "range" : "uniform"},
                   {"ev_deals", stats.ev_deals}})
           : json(nullptr);
-  // Stamped only when on, so every artifact from an unpruned solve keeps its
-  // bytes.
-  if (config.sampled.enabled && config.sampled.prune_ratio > 0.0) {
-    meta["sampled"]["prune"] = {{"ratio", config.sampled.prune_ratio},
-                                {"probability", config.sampled.prune_probability}};
-  }
 
   meta["lambda"] = config.qre.enabled ? json(config.qre.lambda) : json(nullptr);
   meta["iterations"] = stats.iterations;

@@ -24,9 +24,6 @@ constexpr std::uint32_t kNoJointRow = std::numeric_limits<std::uint32_t>::max();
 // allocates; every current tree is far below it.
 constexpr int kMaxActionsSampled = 64;
 constexpr std::uint32_t kNoBlock = std::numeric_limits<std::uint32_t>::max();
-// The node key of the per-iteration pruning draw: above every 32-bit node id,
-// so it never coincides with an action draw's key.
-constexpr std::uint64_t kPruneDrawKey = 0xFFFFFFFFFFFFFFFFULL;
 
 int tree_depth(const PublicTree& tree) {
   std::vector<int> depth(tree.size(), 0);
@@ -157,13 +154,6 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
     lane.shard_touched.resize(static_cast<std::size_t>(fold_shards_));
   }
   pinned_ = config_.hero == HeroMode::Pinned;
-  if (config_.prune_ratio > 0.0) {
-    if (!(config_.prune_probability > 0.0 && config_.prune_probability < 1.0)) {
-      throw std::runtime_error("sampled pruning needs a probability in (0, 1): its full "
-                               "iterations are what keep the estimates unbiased");
-    }
-    prune_lift_ = 1.0 / (1.0 - config_.prune_probability);
-  }
   external_ = config_.update == UpdateScheme::External;
   if (pinned_ && agents_.has_team()) {
     throw std::runtime_error("the pinned hero does not support hand-sharing teams");
@@ -417,27 +407,18 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
   }
   if (w <= 0.0) return;
   deals_.deal_strengths(lane.deal, lane.strengths);
-  // A pruning iteration or a full one. The draw's node key is one no tree
-  // node can have (ids are 32-bit), so it is independent of every action
-  // draw of the walk.
-  lane.prune = false;
-  if (config_.prune_ratio > 0.0) {
-    const double u =
-        static_cast<double>(sample_draw(kPruneDrawKey, t, 0) >> 11) * 0x1.0p-53;
-    lane.prune = u < config_.prune_probability;
-  }
   for (int hero = 0; hero < seats; ++hero) {
     if (frozen_seat_[static_cast<std::size_t>(hero)]) continue;
     // Values carry the chance measure of the whole deal: under the
     // proportional deal every hand is already drawn by its range, so `w`
     // (the conditioning masses) completes the measure; under the uniform
     // deal `w` holds every seat's range weight explicitly.
-    traverse_pinned(game_.tree().root(), hero, lane, t, w, 0, 1.0);
+    traverse_pinned(game_.tree().root(), hero, lane, t, w, 0);
   }
 }
 
 double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t,
-                                         double opp_w, int chance_depth, double lift) {
+                                         double opp_w, int chance_depth) {
   const WalkNode& wn = walk_[static_cast<std::size_t>(id)];
   if (wn.kind == kWalkTerminal) {
     const Node& node = game_.tree()[id];
@@ -464,7 +445,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     if (child == kNoNode) {
       throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
-    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1, lift);
+    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
   }
 
   const int actor = wn.actor;
@@ -478,8 +459,6 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   // quotient, the hand itself without either.
   std::array<float, kMaxActionsSampled> sigma{};
   std::size_t r0 = 0;
-  const float* const master = store_.data();
-  float pos_sum = 0.0f;  // the row's summed positive regret: > 0 when sigma is regret-matched
   if (frozen_seat_[static_cast<std::size_t>(actor)] &&
       !frozen_rows_[static_cast<std::size_t>(id)].empty()) {
     const std::vector<float>& fr = frozen_rows_[static_cast<std::size_t>(id)];
@@ -490,6 +469,8 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     const std::size_t row =
         indexer_.map_storage[static_cast<std::size_t>(wn.map) * indexer_.num_hands + hq];
     r0 = cell_index(wn.row_base, actions, row, 0);
+    const float* const master = store_.data();
+    float pos_sum = 0.0f;
     for (std::uint16_t a = 0; a < actions; ++a) {
       const float r = master[2 * (r0 + a) + kRegret];
       sigma[a] = r > 0.0f ? r : 0.0f;
@@ -517,7 +498,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     // average there at whatever early iterations left - measured as Leduc
     // stuck at 5% of pot. A frozen seat's rows are read-only.
     if (!frozen_seat_[static_cast<std::size_t>(actor)]) {
-      const float sw = static_cast<float>(opp_w * lift);
+      const float sw = static_cast<float>(opp_w);
       for (std::uint16_t a = 0; a < actions; ++a) {
         lane.log.push_back({static_cast<std::uint32_t>(r0 + a), 0.0f, sw * sigma[a]});
       }
@@ -539,7 +520,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
           break;
         }
       }
-      return traverse_pinned(wn.first_child + pick, hero, lane, t, opp_w, chance_depth, lift);
+      return traverse_pinned(wn.first_child + pick, hero, lane, t, opp_w, chance_depth);
     }
     // Chance sampling: enumerate, weighted by the actor's strategy. An action
     // with probability zero contributes nothing anywhere below it - values,
@@ -548,7 +529,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     for (std::uint16_t a = 0; a < actions; ++a) {
       if (sigma[a] == 0.0f) continue;
       v += traverse_pinned(wn.first_child + a, hero, lane, t,
-                           opp_w * static_cast<double>(sigma[a]), chance_depth, lift);
+                           opp_w * static_cast<double>(sigma[a]), chance_depth);
     }
     return v;
   }
@@ -556,48 +537,14 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   // The hero: enumerate its own actions and regret on its row. Its average
   // strategy is accumulated during the other seats' walks (above). A frozen
   // hero never traverses, so r0 is the regret-matched row here.
-  //
-  // Pruning (SampledConfig::prune_ratio): an action whose regret is below
-  // the cut, -prune_ratio x the row's summed positive regret, is not walked
-  // on a pruning iteration, and is walked on a full one with every update
-  // below it - its own regret included - lifted by 1 / (1 - probability).
-  // The cut is negative and needs a positive sum, so sigma is regret-matched
-  // and a cut action has sigma exactly zero: the node's value v is the full
-  // walk's whatever is skipped. The lift is what keeps the average strategy
-  // honest: the other seat's strategy sums below a cut action are logged
-  // only on the iterations that walk it, and an action is cut exactly when
-  // that seat's play below it is strong, so without the lift its average
-  // leans toward its weaker iterates (measured on Leduc as exploitability
-  // that GREW with iterations). With it, whether an update is logged is a
-  // coin independent of the solver's state and every update's expectation is
-  // the unpruned walk's; the price is variance, which is why the cut is
-  // relative to the row's own regrets: an action is cut only when it is
-  // dominated by that row's measure, not merely unlucky. The lift does not
-  // compound - every walk below a cut action is a full iteration's, logged
-  // with probability 1 - prune_probability whatever the depth.
-  const bool cutting = config_.prune_ratio > 0.0 && pos_sum > 0.0f;
-  const double cut = cutting ? -config_.prune_ratio * static_cast<double>(pos_sum) : 0.0;
   std::array<double, kMaxActionsSampled> vals{};
-  std::array<double, kMaxActionsSampled> lifts{};
-  std::array<bool, kMaxActionsSampled> walked{};
   double v = 0.0;
   for (std::uint16_t a = 0; a < actions; ++a) {
-    const NodeId child = wn.first_child + a;
-    double child_lift = lift;
-    if (cutting && walk_[static_cast<std::size_t>(child)].kind != kWalkTerminal &&
-        static_cast<double>(master[2 * (r0 + a) + kRegret]) < cut) {
-      if (lane.prune) continue;
-      child_lift = prune_lift_;
-    }
-    walked[a] = true;
-    lifts[a] = child_lift;
-    vals[a] = traverse_pinned(child, hero, lane, t, opp_w, chance_depth, child_lift);
+    vals[a] = traverse_pinned(wn.first_child + a, hero, lane, t, opp_w, chance_depth);
     v += static_cast<double>(sigma[a]) * vals[a];
   }
   for (std::uint16_t a = 0; a < actions; ++a) {
-    if (!walked[a]) continue;
-    lane.log.push_back({static_cast<std::uint32_t>(r0 + a),
-                        static_cast<float>((vals[a] - v) * lifts[a]), 0.0f});
+    lane.log.push_back({static_cast<std::uint32_t>(r0 + a), static_cast<float>(vals[a] - v), 0.0f});
   }
   return v;
 }
