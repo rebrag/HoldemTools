@@ -91,6 +91,33 @@ namespace HoldemToolsAPI.Tests
             return tree;
         }
 
+        /// <summary>A Pot-Limit Omaha flop: the turn's spot one card earlier
+        /// again, which sizes all three streets (and lets the seat out of
+        /// position lead into the flop's aggressor on the turn).</summary>
+        public static JsonObject ValidPloFlopTree(string board = "Ah Kd 7c")
+        {
+            var tree = ValidPloTurnTree(board);
+            var turn = (JsonObject)tree["bet_sizing"]!["turn"]!.DeepClone();
+            // In the order the validator writes a seat's keys.
+            turn["oop"] = new JsonObject
+            {
+                ["bets"] = new JsonArray(75), ["donks"] = new JsonArray(50), ["raises"] = new JsonArray(100),
+            };
+            tree["bet_sizing"] = new JsonObject
+            {
+                ["flop"] = new JsonObject
+                {
+                    ["oop"] = new JsonObject { ["bets"] = new JsonArray(33, 75), ["raises"] = new JsonArray(100) },
+                    ["ip"] = new JsonObject { ["bets"] = new JsonArray(33, 75), ["raises"] = new JsonArray(100) },
+                    ["allin_threshold"] = 0.67,
+                    ["max_raises"] = 2,
+                },
+                ["turn"] = turn,
+                ["river"] = tree["bet_sizing"]!["river"]!.DeepClone(),
+            };
+            return tree;
+        }
+
         private static JsonElement El(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement;
 
         private static (JsonObject? tree, string? error) Run(
@@ -142,12 +169,34 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void APloTree_IsARiverOrATurn_HeadsUp_WithOneStack()
+        public void Accepts_APloFlop_WhichSizesEveryStreet()
         {
-            // Not four or five cards, or not all different.
-            AssertRejected(ValidPloTree("Ah Kd 7c"), null);
-            var (_, cards) = Run(ValidPloTree("Ah Kd 7c"), null);
-            Assert.Contains("4 or 5 valid cards", cards);
+            var (tree, error) = Run(ValidPloFlopTree(), expectedBoard: null);
+            Assert.Null(error);
+            Assert.Equal(ValidPloFlopTree().ToJsonString(), tree!.ToJsonString());
+            Assert.Equal(new[] { "flop", "turn", "river" },
+                tree["bet_sizing"]!.AsObject().Select(kv => kv.Key));
+
+            // Three cards size the flop: a turn's sizing alone leaves it unsized.
+            var (_, unsized) = Run(ValidPloTurnTree("Ah Kd 7c"), null);
+            Assert.Contains("\"flop\"", unsized);
+            var noRiver = ValidPloFlopTree();
+            noRiver["bet_sizing"]!.AsObject().Remove("river");
+            AssertRejected(noRiver, null);
+            AssertRejected(ValidPloFlopTree("Ah Kd Ah"), null);
+            // A donk is OOP's alone, on a flop tree as anywhere.
+            var ipDonk = ValidPloFlopTree();
+            ipDonk["bet_sizing"]!["turn"]!["ip"]!["donks"] = new JsonArray(50);
+            AssertRejected(ipDonk, null);
+        }
+
+        [Fact]
+        public void APloTree_IsAFlopATurnOrARiver_HeadsUp_WithOneStack()
+        {
+            // Not three, four or five cards, or not all different.
+            AssertRejected(ValidPloTree("Ah Kd"), null);
+            var (_, cards) = Run(ValidPloTree("Ah Kd"), null);
+            Assert.Contains("3, 4 or 5 valid cards", cards);
             AssertRejected(ValidPloTree("Ah Kd 7c 4s 2d 2c"), null);
             AssertRejected(ValidPloTree("Ah Kd 7c 4s Ah"), null);
 
@@ -307,7 +356,7 @@ namespace HoldemToolsAPI.Tests
 
         [Theory]
         [InlineData("schema", 2)]
-        [InlineData("game", "plo")]
+        [InlineData("game", "omaha")]
         [InlineData("pot", 0)]
         [InlineData("pot", -5)]
         [InlineData("pot", 81.5)]

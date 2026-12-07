@@ -30,6 +30,13 @@ for every decision of the tree, under plosolutions/{job id}/ (plo_spots.py).
 A turn's rivers are read once for each of the 48 cards, so whichever card the
 page deals is already there. The API serves those to the job's owner on /plo.
 
+A PLO FLOP is solved on the sampled core (pinned hero, external sampling,
+`monker_plo` hand buckets) to a number of deals, and only its flop decisions
+are published with it: its turns and rivers are a million decisions. The
+artifact is kept here under the LRU budget and uploaded beside the documents,
+and a turn or a river is published when somebody first deals its card, off
+the same queue as hold'em's rivers (a `{"kind": "plo"}` message).
+
 Node requests (rivers): a thread drains the `HT_NODEREQ_QUEUE_NAME` queue. A
 held artifact is dumped for the one street; an evicted one is re-solved first,
 PINNED to the recorded iteration count (the solve is deterministic at a fixed
@@ -60,6 +67,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import socket
 import sys
@@ -158,15 +166,37 @@ PIPELINE_LIMITS: Dict[str, Any] = {
                           "for two seats, so this queue carries heads-up trees only.",
             },
             "starting_streets": {
-                "allowed": ["turn", "river"],
-                "reason": "The worker publishes every decision of a Pot-Limit Omaha tree "
-                          "when it is solved: a river's, or a turn's with its river after "
-                          "each of the 48 cards. A flop's turns and rivers are too many to "
-                          "publish that way.",
+                "allowed": ["flop", "turn", "river"],
+                "reason": "The worker publishes a Pot-Limit Omaha river or turn whole when it is "
+                          "solved, and a flop's flop when it is solved and each later street "
+                          "when its card is first dealt.",
             },
+            # The cores a PLO tree is solved on here: a turn or a river on the
+            # vectorized one, a flop on the sampled one (the engine has no
+            # other way to solve one). An API from before this key reads the
+            # top-level list, and so does not offer a PLO flop.
+            "cores": ["vectorized", "sampled"],
         },
     },
 }
+# How a PLO flop is solved: the sampled core as engine/docs/plo-plan.md
+# measured it. The lane count is fixed, not the slot's thread count, because
+# the lanes decide which deals fold together: the same deals give the same
+# strategy at any thread count only for the same lanes.
+PLO_FLOP_SAMPLED: Dict[str, Any] = {
+    "hero": "pinned",
+    "update": "external",
+    "batch": 4096,
+    "lanes": 20,
+    "seed": 1,
+    "abstraction": {"preset": "monker_plo"},
+}
+# The engine prints a line (`iter N`) every this many deals of a sampled solve.
+PLO_FLOP_PRINT_EVERY = 25_000_000
+# A flop tree with more decisions than this is refused before it is solved:
+# its artifact and its memory grow with the count (the measured spot, two
+# sizes a street and a raise, is 1.07 million).
+MAX_PLO_FLOP_DECISIONS = 5_000_000
 _STREET_OF_BOARD_CARDS = {3: "flop", 4: "turn", 5: "river"}
 PLO = "plo"
 # Games the engine has no suit isomorphism for: it refuses the key set true.
@@ -214,6 +244,12 @@ def auto_plo_memory_limit_gb(memory_limit_gb: float, solve_slots: int,
     if not physical_gb or physical_gb <= 0:
         return memory_limit_gb
     return max(memory_limit_gb, math.floor(0.75 * physical_gb / max(1, solve_slots)))
+
+
+def cores_for(game: str) -> List[str]:
+    """The engine cores this pipeline solves a game on: its own `cores` under
+    `per_game` where it has them, the table's top-level list otherwise."""
+    return list((PIPELINE_LIMITS["per_game"].get(game) or {}).get("cores") or PIPELINE_LIMITS["cores"])
 
 
 def limits_for(game: str) -> Dict[str, Any]:
@@ -269,6 +305,12 @@ class Settings:
     plo_memory_limit_gb: float = 0.0
     # `engine spot` processes run at once while a PLO solve is read.
     spot_workers: int = 8
+    # A PLO flop: the deals it is solved to, and the wall-clock budget that
+    # stops it sooner (a solve stopped by it is published, labelled with the
+    # deals it reached). 1B deals is 34 minutes on one socket of M13001 for
+    # the measured spot (engine/docs/plo-plan.md).
+    plo_flop_deals: int = 1_000_000_000
+    plo_flop_max_seconds: float = 2700.0
     max_iterations: int = 2000
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
@@ -315,6 +357,8 @@ class Settings:
                                  or auto_plo_memory_limit_gb(memory_limit_gb, solve_slots,
                                                              physical_memory_gb())),
             spot_workers=_env_int(env, "HT_SPOT_WORKERS", 8),
+            plo_flop_deals=_env_int(env, "HT_PLO_FLOP_DEALS", 1_000_000_000),
+            plo_flop_max_seconds=_env_float(env, "HT_PLO_FLOP_MAX_SECONDS", 2700.0),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
@@ -338,6 +382,11 @@ class Settings:
         if game == PLO and self.plo_memory_limit_gb > 0:
             return self.plo_memory_limit_gb
         return self.memory_limit_gb
+
+    def plo_flop_kill_secs(self) -> float:
+        """The kill ceiling of a PLO flop solve: its budget, plus the setup,
+        the sampled EV pass and the export that follow it."""
+        return self.plo_flop_max_seconds + 900.0
 
     def engine_max_seconds(self) -> float:
         """The engine's own time budget: the kill ceiling minus a margin to
@@ -385,6 +434,9 @@ def compose_solve_config(
     """
     cfg = copy.deepcopy(engine_tree)
     game = cfg.get("game") or "nlhe"
+    if game == PLO and street_of(cfg) == "flop":
+        return _compose_plo_flop_config(cfg, artifact_path=artifact_path, settings=settings,
+                                        threads=threads, stop_file=stop_file)
     cfg["algorithm"] = {"update": "dcfr", "recalc": {"enabled": True}}
     if game in _NO_ISOMORPHISM:
         cfg.pop("isomorphism", None)
@@ -408,6 +460,28 @@ def compose_solve_config(
         "ev_float32": True,
         "rollups_169": False,
     }
+    return cfg
+
+
+def _compose_plo_flop_config(cfg: Dict[str, Any], *, artifact_path: str, settings: "Settings",
+                             threads: Optional[int], stop_file: Optional[str]) -> Dict[str, Any]:
+    """A PLO flop's config: the sampled core, solved to a number of deals with
+    no accuracy target (its exact best response costs as long as the solve,
+    so it is not run per job), exported per bucket."""
+    cfg.pop("isomorphism", None)
+    cfg["algorithm"] = {"family": "sampled", "sampled": copy.deepcopy(PLO_FLOP_SAMPLED)}
+    budget: Dict[str, Any] = {
+        "iterations": int(settings.plo_flop_deals),
+        "checkpoint_every": PLO_FLOP_PRINT_EVERY,
+        "best_response": False,
+        "max_seconds": float(settings.plo_flop_max_seconds),
+    }
+    if stop_file:
+        budget["stop_file"] = stop_file.replace("\\", "/")
+    cfg["budget"] = budget
+    cfg["memory_limit_gb"] = settings.memory_limit_for(PLO)
+    cfg["threads"] = settings.threads if threads is None else threads
+    cfg["output"] = {"path": artifact_path.replace("\\", "/"), "export": "bucketed"}
     return cfg
 
 
@@ -538,6 +612,15 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
                     "target_exploitable_pct": settings.accuracy_for(PLO),
                     "per_street": {
                         "turn": {"target_exploitable_pct": settings.accuracy_for(PLO, "turn")},
+                        # A flop has no accuracy target: it is solved to a
+                        # number of deals, within a time budget.
+                        "flop": {
+                            "target_exploitable_pct": None,
+                            "deals": int(settings.plo_flop_deals),
+                            "max_seconds": float(settings.plo_flop_max_seconds),
+                            "core": "sampled",
+                            "abstraction": PLO_FLOP_SAMPLED["abstraction"]["preset"],
+                        },
                     },
                 }},
             },
@@ -594,6 +677,9 @@ class EngineCli:
 
     def __init__(self, exe: str) -> None:
         self.exe = exe
+        # Set once an engine from before `spot --batch` has said so; every
+        # later batch then goes one process a document, as before.
+        self._no_spot_batch = False
 
     def dry_run(self, config_path: str) -> Tuple[bool, str]:
         ok, message, _ = self.dry_run_report(config_path)
@@ -638,7 +724,7 @@ class EngineCli:
 
     def spot(self, artifact: str, response: str, *, turn_actions: str = "", board: str = "",
              river_actions: str = "", limit: Optional[int] = None,
-             weight_from: Optional[float] = None) -> bytes:
+             weight_from: Optional[float] = None, flop_actions: str = "") -> bytes:
         """`engine spot`: one decision of a solved artifact, as the bytes
         the engine printed. They are published as they are (plo_spots.py), so
         nothing here decodes them. `board` is the whole board once a card has
@@ -646,6 +732,8 @@ class EngineCli:
         import subprocess
 
         argv = [self.exe, "spot", artifact, "--response", response, "--compact"]
+        if flop_actions:
+            argv += ["--flop-actions", flop_actions]
         if turn_actions:
             argv += ["--turn-actions", turn_actions]
         if board:
@@ -667,10 +755,65 @@ class EngineCli:
             text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
                    (proc.stdout or b"").decode("utf-8", "replace")
             where = ", ".join(f"{name} {value}" for name, value in (
-                ("turn", turn_actions), ("board", board), ("river", river_actions)) if value)
+                ("flop", flop_actions), ("turn", turn_actions), ("board", board),
+                ("river", river_actions)) if value)
             raise JobFailed(f"engine spot failed on {where or 'the root'} "
                             f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
         return proc.stdout
+
+    def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
+        """`engine spot --batch`: many decisions of one artifact in ONE
+        process, which opens the artifact once instead of once a document.
+        Each request is `spot`'s keyword arguments plus `response`; each
+        answer is the bytes `spot` returns for the same request (the engine's
+        tests hold the two forms to that). An engine from before the flag
+        rejects it as a usage error (exit 2), and the batch is then asked one
+        document at a time."""
+        import subprocess
+        import tempfile
+
+        if not requests:
+            return []
+        if self._no_spot_batch:
+            return [self.spot(artifact, **request) for request in requests]
+        os.makedirs(work_dir, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix="spots-", dir=work_dir)
+        try:
+            body = []
+            for i, request in enumerate(requests):
+                entry: Dict[str, Any] = {"response": request["response"], "out": f"{i:06d}.json"}
+                for key in ("flop_actions", "turn_actions", "board", "river_actions"):
+                    if request.get(key):
+                        entry[key] = request[key]
+                if request.get("limit") is not None:
+                    entry["limit"] = int(request["limit"])
+                if request.get("weight_from") is not None:
+                    entry["weight_from"] = float(request["weight_from"])
+                body.append(entry)
+            asked = os.path.join(tmp, "requests.json")
+            with open(asked, "w", encoding="utf-8") as f:
+                json.dump({"requests": body}, f)
+            out_dir = os.path.join(tmp, "out")
+            argv = [self.exe, "spot", artifact, "--batch", asked, "--out-dir", out_dir, "--compact"]
+            try:
+                proc = subprocess.run(argv, capture_output=True, timeout=300 + 5 * len(requests))
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise JobFailed(f"engine spot did not run: {e}")
+            if proc.returncode == 2:
+                self._no_spot_batch = True
+                return [self.spot(artifact, **request) for request in requests]
+            if proc.returncode != 0:
+                text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
+                       (proc.stdout or b"").decode("utf-8", "replace")
+                raise JobFailed(f"engine spot failed on a batch of {len(requests)} "
+                                f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
+            answers = []
+            for i in range(len(requests)):
+                with open(os.path.join(out_dir, f"{i:06d}.json"), "rb") as f:
+                    answers.append(f.read())
+            return answers
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
         """`engine capabilities` as a dict, or None when this build cannot say
@@ -742,6 +885,33 @@ def parse_node_request(content: str) -> Optional[Dict[str, str]]:
     if len(segs) < 3 or segs[0] != "r" or not CARD_SEG_RE.match(segs[-1]):
         return None
     return req  # type: ignore[return-value]
+
+
+_GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def is_plo_request(content: str) -> bool:
+    """Whether a queue message is a PLO street request (`kind: "plo"`), which
+    shares the htsolver queue with hold'em's river requests."""
+    try:
+        obj = json.loads(content)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and obj.get("kind") == "plo"
+
+
+def parse_plo_request(content: str) -> Optional[Dict[str, Any]]:
+    """{job_id, start} out of a PLO street request, or None when it is not a
+    well-formed one (plo_spots.street_request holds the lines and cards)."""
+    try:
+        obj = json.loads(content)
+    except ValueError:
+        return None
+    start = plo_spots.street_request(obj)
+    job_id = obj.get("job_id") if isinstance(obj, dict) else None
+    if start is None or not isinstance(job_id, str) or not _GUID_RE.match(job_id):
+        return None
+    return {"job_id": job_id.lower(), "start": start}
 
 
 class _KeyedLocks:
@@ -961,7 +1131,10 @@ class Worker:
         stacks, node_name, _ = parse_gametree_path(blob_path, BASE_PREFIX)
         stacks, node_name = stacks or "nostacks", node_name or "nonode"
         if tree.get("game") == PLO:
-            self._solve_and_publish_plo(job_id, tree, run_dir, slot)
+            if street_of(tree) == "flop":
+                self._solve_and_publish_plo_flop(job_id, tree, run_dir, slot)
+            else:
+                self._solve_and_publish_plo(job_id, tree, run_dir, slot)
             return {"stacks": stacks, "node_name": node_name, "board": board}, None
         key = self.registry.key(stacks, node_name, board)
         artifact = self.registry.path_for(stacks, node_name, board)
@@ -1072,16 +1245,11 @@ class Worker:
                 log(f"  not converged: {shortfall}; publishing it marked as such")
             t0 = time.perf_counter()
             own_board = plo_spots.board_cards(tree.get("board"))
-
-            def read(response: str, where: plo_spots.Spot, limit: Optional[int],
-                     weight: Optional[float]) -> bytes:
-                return self.engine.spot(
-                    artifact, response, turn_actions=where.turn,
-                    board=" ".join(own_board + [where.card]) if where.card else "",
-                    river_actions=where.river, limit=limit, weight_from=weight)
+            read_level = self._spot_reader(artifact, own_board, run_dir)
 
             try:
-                spots = plo_spots.walk(read, workers=max(1, self.settings.spot_workers), packed=True)
+                spots = plo_spots.walk(batch=read_level, workers=max(1, self.settings.spot_workers),
+                                       packed=True)
             except plo_spots.SpotWalkError as e:
                 raise JobFailed(str(e))
             expected = metadata.get("decision_node_count")
@@ -1092,23 +1260,8 @@ class Worker:
             log(f"  read {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
 
             self.api.report(job_id, status="Uploading")
-            uploads = [(plo_spots.spot_path(job_id, key, name), document)
-                       for key, docs in spots.items() for name, document in docs.items()]
-
-            def put(item: Tuple[str, bytes]) -> Optional[str]:
-                path, data = item
-                try:
-                    self.fs.get_file_client(path).upload_data(data, overwrite=True)
-                    return None
-                except Exception as e:  # noqa: BLE001
-                    return f"{path}: {e}"
-
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=max(1, self.settings.upload_workers)) as pool:
-                failed = [err for err in pool.map(put, uploads) if err]
-            if failed:
-                raise JobFailed(f"could not upload {len(failed)} of {len(uploads)} documents ({failed[0]})")
+            t_upload = time.perf_counter()
+            uploads = self._upload_documents(job_id, spots)
             # Last: it is what the API lists the solve from.
             record = plo_spots.solve_record(
                 metadata=metadata, lines=list(spots), config=recorded_config(config),
@@ -1116,8 +1269,204 @@ class Worker:
                 solved_utc=datetime.now(timezone.utc).isoformat())
             if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                 raise JobFailed("could not upload solve.json (the solve would not be listed)")
+            # The time is what HT_UPLOAD_WORKERS is tuned against: each document
+            # is a few kilobytes, so the upload is round trips, not bandwidth.
             log(f"  published {len(uploads)} document(s), {sum(len(d) for _, d in uploads)} bytes gzipped, "
-                f"under {plo_spots.solve_base(job_id)}")
+                f"under {plo_spots.solve_base(job_id)} in {time.perf_counter() - t_upload:.1f}s "
+                f"({self.settings.upload_workers} uploader(s))")
+
+    # --- Pot-Limit Omaha helpers ------------------------------------------
+    def _spot_reader(self, artifact: str, own_board: List[str],
+                     run_dir: str) -> Callable[[List[plo_spots.SpotAsk]], List[bytes]]:
+        """What a walk reads a slice of a level through: one `engine spot
+        --batch` process. The board is named once a line has dealt a card."""
+        def request(response: str, where: plo_spots.Spot, limit: Optional[int],
+                    weight: Optional[float]) -> Dict[str, Any]:
+            dealt = [card for card in (where.turn_card, where.card) if card]
+            asked: Dict[str, Any] = {"response": response, "turn_actions": where.turn,
+                                     "board": " ".join(own_board + dealt) if dealt else "",
+                                     "river_actions": where.river, "limit": limit, "weight_from": weight}
+            if where.flop:
+                asked["flop_actions"] = where.flop
+            return asked
+
+        def read_level(asks: List[plo_spots.SpotAsk]) -> List[bytes]:
+            return self.engine.spot_batch(artifact, [request(*ask) for ask in asks], work_dir=run_dir)
+        return read_level
+
+    def _upload_documents(self, job_id: str, spots: Dict[str, Dict[str, bytes]]) -> List[Tuple[str, bytes]]:
+        """Every document of a walk, gzipped, from the upload pool. Raises
+        JobFailed naming the first failure."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        uploads = [(plo_spots.spot_path(job_id, key, name), document)
+                   for key, docs in spots.items() for name, document in docs.items()]
+
+        def put(item: Tuple[str, bytes]) -> Optional[str]:
+            path, data = item
+            try:
+                self.fs.get_file_client(path).upload_data(data, overwrite=True)
+                return None
+            except Exception as e:  # noqa: BLE001
+                return f"{path}: {e}"
+
+        with ThreadPoolExecutor(max_workers=max(1, self.settings.upload_workers)) as pool:
+            failed = [err for err in pool.map(put, uploads) if err]
+        if failed:
+            raise JobFailed(f"could not upload {len(failed)} of {len(uploads)} documents ({failed[0]})")
+        return uploads
+
+    def _upload_artifact(self, job_id: str, artifact: str) -> str:
+        """The flop artifact, beside its documents: what a worker that does
+        not hold it reads a later street from, the same file, so a street
+        published tomorrow is the strategy the flop was published from."""
+        path = plo_spots.artifact_path(job_id)
+        size = os.path.getsize(artifact)
+        t0 = time.perf_counter()
+        try:
+            with open(artifact, "rb") as f:
+                self.fs.get_file_client(path).upload_data(f, overwrite=True, length=size, max_concurrency=4)
+        except Exception as e:  # noqa: BLE001
+            raise JobFailed(f"could not upload the solved artifact ({e}), so its turns and rivers "
+                            "could not be read anywhere else")
+        log(f"  uploaded the artifact ({size / 1e9:.2f} GB) to {path} in {time.perf_counter() - t0:.1f}s")
+        return path
+
+    def _fetch_artifact(self, path: str, target: str) -> None:
+        """A flop artifact this worker does not hold, from storage. Written
+        to a side file and renamed, so a failed download leaves nothing that
+        looks like an artifact."""
+        part = target + ".part"
+        t0 = time.perf_counter()
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        try:
+            with open(part, "wb") as f:
+                self.fs.get_file_client(path).download_file(max_concurrency=4).readinto(f)
+            os.replace(part, target)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+        log(f"  fetched {path} ({os.path.getsize(target) / 1e9:.2f} GB) in {time.perf_counter() - t0:.1f}s")
+
+    def _solve_and_publish_plo_flop(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int) -> None:
+        """A Pot-Limit Omaha flop: solved on the sampled core to a number of
+        deals, its flop decisions published, and the artifact kept here and
+        beside the documents, where the turns and rivers are read from when
+        somebody deals their card (handle_plo_request). solve.json goes up
+        last, since it is what lists the solve."""
+        board = board_from_tree(tree)
+        own_board = plo_spots.board_cards(tree.get("board"))
+        key = self.registry.key(PLO, job_id, board)
+        artifact = self.registry.path_for(PLO, job_id, board)
+        with self.registry.pinned(key), self.artifact_lock(key):
+            config = compose_solve_config(
+                tree, artifact_path=artifact, settings=self.settings,
+                threads=self.settings.threads_for_slot(slot),
+                stop_file=os.path.join(run_dir, "STOP"),
+            )
+            config_path = self._write_config(run_dir, config)
+            ok, message, printed = self.engine.dry_run_report(config_path)
+            if not ok:
+                raise JobFailed(f"the engine refused this tree: {message}")
+            decisions = plo_spots.decisions_in_dry_run(printed)
+            if decisions is not None and decisions > MAX_PLO_FLOP_DECISIONS:
+                raise JobFailed(
+                    f"the tree has {decisions} decisions, and this worker solves a Pot-Limit Omaha flop "
+                    f"of at most {MAX_PLO_FLOP_DECISIONS}; use fewer bet sizes or raises")
+
+            self.api.report(job_id, status="Solving")
+            with self.api.Heartbeat(job_id):
+                t0 = time.perf_counter()
+                self._solve(config_path, artifact, slot, timeout=self.settings.plo_flop_kill_secs())
+                log(f"  solved in {time.perf_counter() - t0:.1f}s")
+
+                self.api.report(job_id, status="Extracting")
+                metadata = self.engine.artifact_metadata(artifact)
+                if metadata.get("game") != PLO:
+                    raise JobFailed(f"the solved artifact is a {metadata.get('game')!r} one, not Pot-Limit Omaha")
+                deals, asked = metadata.get("iterations"), metadata.get("requested_iterations")
+                if isinstance(deals, int) and isinstance(asked, int) and deals < asked:
+                    log(f"  stopped at {deals} of {asked} deals ({(metadata.get('solved') or {}).get('stopped_reason')}); "
+                        "publishing it marked as such")
+                t0 = time.perf_counter()
+                try:
+                    spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), plo_spots.Spot(),
+                                                  workers=max(1, self.settings.spot_workers), packed=True)
+                except plo_spots.SpotWalkError as e:
+                    raise JobFailed(str(e))
+                log(f"  read the flop's {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
+
+                self.api.report(job_id, status="Uploading")
+                t_upload = time.perf_counter()
+                uploads = self._upload_documents(job_id, spots)
+                kept = self._upload_artifact(job_id, artifact)
+                record = plo_spots.solve_record(
+                    metadata=metadata, lines=list(spots), config=recorded_config(config),
+                    watcher_id=self.settings.watcher_id,
+                    solved_utc=datetime.now(timezone.utc).isoformat(), street="flop", artifact=kept)
+                if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
+                    raise JobFailed("could not upload solve.json (the solve would not be listed)")
+                log(f"  published {len(uploads)} flop document(s) under {plo_spots.solve_base(job_id)} "
+                    f"in {time.perf_counter() - t_upload:.1f}s; turns and rivers on demand")
+            self.registry.touch(PLO, job_id, board)
+        for evicted in self.registry.enforce_budget():
+            log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
+                "it is fetched again or re-solved when next asked for")
+
+    def handle_plo_request(self, req: Dict[str, Any]) -> None:
+        """Publish one street of a PLO flop solve: every decision of the turn
+        after a flop line and its card, or of the river after a turn line and
+        its card, then the street's block.json. Raises on a transient failure
+        (storage) so the message redelivers; a street that cannot be read
+        (the line is not one the tree has) gets a block.json carrying the
+        reason, which the API passes on instead of waiting for ever."""
+        job_id, start = req["job_id"], req["start"]
+        marker = plo_spots.block_path(job_id, start)
+        if self.fs.get_file_client(marker).exists():
+            log(f"  [plo] {job_id} {start.describe()}: already published")
+            return
+        record = download_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json")
+        if not isinstance(record, dict) or record.get("street") != "flop" or not record.get("artifact"):
+            log(f"  [plo] {job_id}: not a published flop solve; dropping {start.describe()}")
+            return
+        own_board = plo_spots.board_cards((record.get("metadata") or {}).get("board"))
+        dealt = [c for c in (start.turn_card, start.card) if c]
+        if len(own_board) != 3 or any(c in own_board for c in dealt):
+            self._refuse_street(marker, f"{' '.join(dealt)} cannot be dealt on {''.join(own_board)}")
+            return
+        board = "".join(own_board)
+        key = self.registry.key(PLO, job_id, board)
+        with self.registry.pinned(key), self.artifact_lock(key):
+            artifact = self.registry.lookup(PLO, job_id, board)
+            if artifact is None:
+                artifact = self.registry.path_for(PLO, job_id, board)
+                self._fetch_artifact(record["artifact"], artifact)
+            run_dir = self._run_dir(f"plo-{abs(hash((job_id, plo_spots.key_of(start)))) % 10**10}")
+            try:
+                t0 = time.perf_counter()
+                try:
+                    spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), start,
+                                                  workers=max(1, self.settings.spot_workers), packed=True)
+                except (JobFailed, plo_spots.SpotWalkError) as e:
+                    self._refuse_street(marker, str(e))
+                    return
+                self._upload_documents(job_id, spots)
+                if not upload_json(self.fs, marker, {
+                        "decisions": [k or plo_spots.ROOT_LINE for k in spots],
+                        "engine_build": record.get("engine_build"),
+                        "published_utc": datetime.now(timezone.utc).isoformat()}):
+                    raise RuntimeError(f"could not upload {marker}")
+                log(f"  [plo] {job_id} {start.describe()}: {len(spots)} decision(s) in "
+                    f"{time.perf_counter() - t0:.1f}s")
+            finally:
+                shutil.rmtree(run_dir, ignore_errors=True)
+            self.registry.touch(PLO, job_id, board)
+        self.registry.enforce_budget()
+
+    def _refuse_street(self, marker: str, reason: str) -> None:
+        log(f"  [plo] {marker}: {reason}")
+        if not upload_json(self.fs, marker, {"error": reason}):
+            raise RuntimeError(f"could not upload {marker}")
 
     def slot_loop(self, slot: int) -> None:
         log(f"slot {slot} up (threads {self.settings.threads_for_slot(slot) or 'auto'}, "
@@ -1314,6 +1663,23 @@ class Worker:
         if (msg.dequeue_count or 0) >= QUEUE_MAX_DEQUEUE:
             log(f"  [nodereq] poison message after {msg.dequeue_count} dequeues; parking: {content[:200]}")
             self._park(msg)
+            return True
+        if is_plo_request(content):
+            plo = parse_plo_request(content)
+            if plo is None:
+                log(f"  [plo] unparseable message; parking: {content[:200]}")
+                self._park(msg)
+                return True
+            log(f"  [plo] {plo['job_id']} {plo['start'].describe()}")
+            try:
+                self.handle_plo_request(plo)
+            except Exception as e:  # noqa: BLE001 - redelivers after the visibility timeout
+                log(f"  [plo] ERROR for {plo['job_id']}: {e} (message will redeliver)")
+                return True
+            try:
+                self.queue.delete_message(msg)
+            except Exception as e:  # noqa: BLE001
+                log(f"  [plo] failed to delete a handled message: {e}")
             return True
         req = parse_node_request(content)
         if req is None:

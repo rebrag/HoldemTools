@@ -153,6 +153,12 @@ struct SolveConfig {
   // how an exploitability-against-solver-time curve is taken on a tree
   // whose best response costs minutes: the marks are few and chosen.
   std::vector<double> measure_at_seconds;
+  // Sampled core only: false skips the exact best response altogether (no
+  // nashconv is stamped, as for a team) - and with it the showdown tables
+  // and scratch a game builds only for it, which on a PLO flop is most of
+  // the solve's memory. A product solve on a time budget that the caller
+  // grades some other way.
+  bool best_response = true;
   double memory_limit_gb = 12.0;
 
   // Solver checkpoint (sampled family only). When set, the solve RESUMES

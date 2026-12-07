@@ -1,0 +1,51 @@
+{
+  // The PLO flop measurement spot (engine/docs/plo-plan.md, "A flop on the
+  // sampled core"): a 100bb single-raised pot, BTN opens and BB defends.
+  // BTN raised pot (3.5bb), BB called: the pot is 7.5bb with the small blind
+  // and 96.5bb is behind, in chips of 1/100 bb.
+  //
+  // The ranges are PROXIES written in the engine's PLO range syntax, not a
+  // solved preflop: BTN about 46% of hands (125,340 of 270,725 by weight),
+  // BB about 42% (113,223). Every number measured on this spot says so.
+  //
+  // The tree is the MEDIUM one: two bet sizes per street and one raise (a
+  // pot raise; max_raises counts the opening bet), all-in when a bet or raise
+  // would put most of a stack in, pot-limit throughout.
+  //
+  //   ./build.ps1
+  //   ./build/engine.exe dry-run configs/plo_flop_srp.json
+  //   ./build/engine.exe solve configs/plo_flop_srp.json
+  //   ./build/engine.exe spot out/plo_flop_srp.hta --response plo --limit 20
+  "schema": 1,
+  "game": "plo",
+  "board": "Kh 9h 4c",
+  "pot": 750,
+  "chip_scale": 100,
+  "players": [
+    { "seat": "BB", "stack": 9650,
+      "range": "AA,KK,QQ,JJ,TT,99,88,Axx,Kxx:KQ,Kxx:KJ,xxyy:AK,xxyy:KQ,xxyy:QJ,xxyy:JT,xxyy:T9,xxyy:98,xxyy:87,AKQ,KQJ,QJT,JT9,T98:xx,987:xx" },
+    { "seat": "BTN", "stack": 9650,
+      "range": "AA,KK,QQ,JJ,TT,99,88,77,Axx,Kxx:RR,Kxx:KQ,Kxx:KJ,xxyy:AK,xxyy:KQ,xxyy:QJ,xxyy:JT,xxyy:T9,xxyy:98,xxyy:87,xxyy:76,AKQ,AKJ,KQJ,QJT,JT9,T98,987,876:xx" }
+  ],
+  "preflop_aggressor": "ip",
+  "bet_sizing": {
+    "flop":  { "bets": [33, 75],  "raises": [100], "allin_threshold": 0.67, "max_raises": 2 },
+    "turn":  { "bets": [50, 100], "raises": [100], "allin_threshold": 0.67, "max_raises": 2 },
+    "river": { "bets": [50, 100], "raises": [100], "allin_threshold": 0.67, "max_raises": 2 }
+  },
+  "algorithm": {
+    "family": "sampled",
+    "sampled": {
+      "hero": "pinned",
+      "update": "external",
+      "batch": 4096,
+      "lanes": 20,
+      "seed": 1,
+      "abstraction": { "preset": "monker_plo" }
+    }
+  },
+  "budget": { "iterations": 4000000000, "max_seconds": 600 },
+  "memory_limit_gb": 96,
+  "threads": 20,
+  "output": { "path": "out/plo_flop_srp.hta", "export": "bucketed" }
+}

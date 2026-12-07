@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -26,6 +26,43 @@ constexpr std::uint8_t kDecision = 0, kChance = 1, kTerminal = 2;
 constexpr std::uint8_t kFold = 1, kCheckCall = 2, kBet = 3;
 constexpr std::uint8_t kShowdown = 2;
 constexpr int kSeats = 2;
+
+// Every set of one to four cards, numbered densely: each size has its own
+// block, and inside it a set's place is the combinatorial number system's
+// (sum of C(card_j, j + 1) over its cards in ascending order). What a range
+// report keys the opponent mass by, a hash map before - which at 178,365 PLO
+// hands a side, fifteen subsets each, was most of the report's second.
+class CardSubsets {
+ public:
+  static constexpr std::size_t kSlots = 52 + 1326 + 22100 + 270725;
+
+  CardSubsets() {
+    for (int n = 0; n < kNumCards; ++n) {
+      std::size_t c = 1;
+      for (int r = 1; r <= 4; ++r) {
+        c = r > n ? 0 : c * static_cast<std::size_t>(n - r + 1) / static_cast<std::size_t>(r);
+        choose_[static_cast<std::size_t>(n)][static_cast<std::size_t>(r)] = c;
+      }
+    }
+  }
+
+  // `cards` ascending, `bits` choosing which of them are in the set.
+  std::size_t index(const int* cards, int n, int bits, int& size) const {
+    static constexpr std::size_t kBase[5] = {0, 0, 52, 52 + 1326, 52 + 1326 + 22100};
+    std::size_t at = 0;
+    size = 0;
+    for (int b = 0; b < n; ++b) {
+      if (bits & (1 << b)) {
+        ++size;
+        at += choose_[static_cast<std::size_t>(cards[b])][static_cast<std::size_t>(size)];
+      }
+    }
+    return kBase[size] + at;
+  }
+
+ private:
+  std::size_t choose_[kNumCards][5] = {};
+};
 
 const char* street_flag(std::uint8_t street) {
   switch (street) {
@@ -126,8 +163,20 @@ class SpotView {
       seats_.push_back(meta.at("seats")[at].get<std::string>());
       stacks_.push_back(meta.at("stacks")[at].get<std::int64_t>());
     }
-    board_ = parse_cards(meta.value("board", ""));
+    root_board_ = parse_cards(meta.value("board", ""));
+    board_ = root_board_;
+    has_ev_ = meta.value("per_hand_ev", true) && !reader_.bucketed();
     node_ = resolve();
+  }
+
+  // Another spot of the same file: the reader, its metadata and node table
+  // are kept, and only the line is resolved again - from the artifact's own
+  // board, so nothing a previous request dealt carries over.
+  json answer(const SpotOptions& options) {
+    options_ = options;
+    board_ = root_board_;
+    node_ = resolve();
+    return run();
   }
 
   json run() const {
@@ -143,8 +192,7 @@ class SpotView {
   void validate() const {
     const json& meta = reader_.metadata();
     const auto refuse = [](const std::string& why) {
-      throw std::runtime_error("spot needs a heads-up artifact with real cards and per-hand "
-                               "exports: " + why);
+      throw std::runtime_error("spot needs a heads-up artifact with real cards: " + why);
     };
     if (reader_.hand_dicts().size() != static_cast<std::size_t>(kSeats)) {
       refuse(std::to_string(reader_.hand_dicts().size()) + " seats");
@@ -152,8 +200,9 @@ class SpotView {
     if (!has_cards(hand_universe_kind(meta))) {
       refuse("hand universe is '" + meta.value("hand_universe", "") + "'");
     }
-    if (reader_.bucketed() || meta.value("export", "per_hand") != "per_hand") refuse("bucketed export");
-    if (!meta.value("per_hand_ev", true)) refuse("no per-hand EVs");
+    // A bucketed export (a sampled flop) is read per hand through its maps;
+    // it has no per-hand EVs, and every EV field below is then null rather
+    // than a zero that reads as a number.
     if (!meta.contains("seats") || meta.at("seats").size() != static_cast<std::size_t>(kSeats)) {
       refuse("no seat labels");
     }
@@ -411,6 +460,19 @@ class SpotView {
     return out;
   }
 
+  // The node's per-hand data, read once for as many documents as ask for it
+  // in a row. A batch asks one decision for its strategy twice and its range
+  // report once, and decoding a full-range PLO node is a large part of each.
+  // Keyed by node id, which names one node of the one file this view reads.
+  const ArtifactNodeData& node_data() const {
+    if (!cached_ || cached_node_ != node_) {
+      cached_.reset();
+      cached_ = reader_.read_node(node_);
+      cached_node_ = node_;
+    }
+    return *cached_;
+  }
+
   // ---- next-actions ------------------------------------------------------
 
   json next_actions() const {
@@ -436,7 +498,7 @@ class SpotView {
   }
 
   json solution() const {
-    const ArtifactNodeData data = reader_.read_node(node_);
+    const ArtifactNodeData& data = node_data();
     const std::vector<ActionInfo> actions = actions_at(node_);
     const std::size_t num_actions = data.num_actions;
     if (actions.size() != num_actions) {
@@ -472,8 +534,17 @@ class SpotView {
         rows.push_back(i);
       }
       // Best hands for the action first; equal EVs in canonical hand order,
-      // so the listing does not depend on the sort.
+      // so the listing does not depend on the sort. Without EVs (a bucketed
+      // export), the hands that take the action most often, then the most
+      // weight, first.
       std::sort(rows.begin(), rows.end(), [&](std::size_t x, std::size_t y) {
+        if (!has_ev_) {
+          const float fx = data.strategy[x * num_actions + k];
+          const float fy = data.strategy[y * num_actions + k];
+          if (fx != fy) return fx > fy;
+          if (seat.reach[x] != seat.reach[y]) return seat.reach[x] > seat.reach[y];
+          return seat.idx[x] < seat.idx[y];
+        }
         const float ex = data.action_ev[x * num_actions + k];
         const float ey = data.action_ev[y * num_actions + k];
         return ex != ey ? ex > ey : seat.idx[x] < seat.idx[y];
@@ -488,10 +559,10 @@ class SpotView {
         row["hand"] = hand_name(actor, seat.idx[i]);
         row["weight"] = seat.reach[i];
         row["frequency"] = data.strategy[i * num_actions + k];
-        row["ev"] = shown_ev(ev, committed, scale_);
+        row["ev"] = has_ev_ ? json(shown_ev(ev, committed, scale_)) : json(nullptr);
         // OURS: this action's EV minus the best OTHER action's, so the best
         // action is positive by its margin and every other one negative.
-        if (num_actions > 1) {
+        if (num_actions > 1 && has_ev_) {
           double best_other = 0.0;
           bool any = false;
           for (std::size_t j = 0; j < num_actions; ++j) {
@@ -545,19 +616,24 @@ class SpotView {
       return n;
     };
     const ArtifactSeatData& other = data.seats[static_cast<std::size_t>(1 - seat)];
+    static const CardSubsets subsets;
     double total = 0.0;
-    std::unordered_map<std::uint64_t, double> holding;  // card subset -> opponent mass holding all of it
+    // Card subset -> opponent mass holding all of it, and whether any
+    // opponent hand holds it at all: a subset nobody holds adds nothing, not
+    // even a zero, which is what the map this replaced did. The sums run in
+    // the same order as the map's, so every number is the same bits.
+    std::vector<double> holding(CardSubsets::kSlots, 0.0);
+    std::vector<std::uint8_t> held(CardSubsets::kSlots, 0);
     int cards[4] = {0, 0, 0, 0};
+    int size = 0;
     for (std::size_t i = 0; i < other.idx.size(); ++i) {
       const double w = other.reach[i];
       total += w;
       const int n = cards_of(1 - seat, other.idx[i], cards);
       for (int subset = 1; subset < (1 << n); ++subset) {
-        std::uint64_t key = 0;
-        for (int b = 0; b < n; ++b) {
-          if (subset & (1 << b)) key |= 1ULL << cards[b];
-        }
-        holding[key] += w;
+        const std::size_t at = subsets.index(cards, n, subset, size);
+        holding[at] += w;
+        held[at] = 1;
       }
     }
     const ArtifactSeatData& mine = data.seats[static_cast<std::size_t>(seat)];
@@ -566,16 +642,8 @@ class SpotView {
       const int n = cards_of(seat, mine.idx[i], cards);
       double mass = total;
       for (int subset = 1; subset < (1 << n); ++subset) {
-        std::uint64_t key = 0;
-        int size = 0;
-        for (int b = 0; b < n; ++b) {
-          if (subset & (1 << b)) {
-            key |= 1ULL << cards[b];
-            ++size;
-          }
-        }
-        const auto found = holding.find(key);
-        if (found != holding.end()) mass += (size % 2 == 1 ? -1.0 : 1.0) * found->second;
+        const std::size_t at = subsets.index(cards, n, subset, size);
+        if (held[at]) mass += (size % 2 == 1 ? -1.0 : 1.0) * holding[at];
       }
       out[i] = std::max(mass, 0.0);
     }
@@ -583,7 +651,7 @@ class SpotView {
   }
 
   json players() const {
-    const ArtifactNodeData data = reader_.read_node(node_);
+    const ArtifactNodeData& data = node_data();
     const std::vector<ActionInfo> actions = actions_at(node_);
     const std::size_t num_actions = data.num_actions;
     const int actor = data.actor;
@@ -607,7 +675,7 @@ class SpotView {
       // OURS: the seat's EV at this node. Each hand counts by how often the
       // seat holds it AND how much of the opponent's range it can face, which
       // is the weighting under which the two seats' EVs add up to the pot.
-      entry["ev"] = deals > 0.0 ? json(ev_mass / deals) : json(nullptr);
+      entry["ev"] = deals > 0.0 && has_ev_ ? json(ev_mass / deals) : json(nullptr);
       entry["single_cards"] = json::array();
       entry["ev_data"] = json::array();
       entry["ev_diff_stats"] = nullptr;
@@ -644,6 +712,11 @@ class SpotView {
                                          {"actions_frequencies", std::move(frequencies)}});
       }
 
+      if (!has_ev_) {
+        // No per-hand EVs: no distribution and no EV gaps to draw.
+        report.push_back(std::move(entry));
+        continue;
+      }
       // The EV distribution: the hand at each percentile of the range's
       // weight, worst first.
       std::vector<std::size_t> order(hands);
@@ -725,14 +798,92 @@ class SpotView {
   double scale_ = 1.0;
   std::vector<std::string> seats_;
   std::vector<std::int64_t> stacks_;
-  std::vector<Card> board_;  // the artifact's board plus every card the line dealt
+  std::vector<Card> root_board_;  // the artifact's own board
+  std::vector<Card> board_;       // the artifact's board plus every card the line dealt
   std::uint32_t node_ = 0;
+  bool has_ev_ = true;  // per-hand EVs in the file (not a bucketed or EV-less export)
+  mutable std::optional<ArtifactNodeData> cached_;  // node_data()'s last read
+  mutable std::uint32_t cached_node_ = 0;
 };
 
 }  // namespace
 
 nlohmann::json spot_json(ArtifactStore& store, const std::string& path, const SpotOptions& options) {
   return SpotView(store, path, options).run();
+}
+
+struct SpotSession::Impl {
+  Impl(ArtifactStore& store, const std::string& path) : view(store, path, SpotOptions{}) {}
+  SpotView view;
+};
+
+SpotSession::SpotSession(ArtifactStore& store, const std::string& path)
+    : impl_(std::make_unique<Impl>(store, path)) {}
+
+SpotSession::~SpotSession() = default;
+
+nlohmann::json SpotSession::answer(const SpotOptions& options) { return impl_->view.answer(options); }
+
+std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc) {
+  if (!doc.is_object() || !doc.contains("requests") || !doc.at("requests").is_array()) {
+    throw std::runtime_error("a spot batch is {\"requests\": [...]}");
+  }
+  std::vector<SpotBatchRequest> out;
+  const json& requests = doc.at("requests");
+  for (std::size_t i = 0; i < requests.size(); ++i) {
+    const json& r = requests[i];
+    const auto fail = [i](const std::string& why) {
+      throw std::runtime_error("spot batch request " + std::to_string(i) + ": " + why);
+    };
+    if (!r.is_object()) fail("not an object");
+    static const char* kKeys[] = {"response",      "flop_actions", "turn_actions",
+                                  "river_actions", "board",        "limit",
+                                  "weight_from",   "show_zero_action_combos", "out"};
+    for (const auto& item : r.items()) {
+      bool known = false;
+      for (const char* k : kKeys) known = known || item.key() == k;
+      if (!known) fail("unknown key '" + item.key() + "'");
+    }
+    SpotBatchRequest req;
+    const auto text = [&](const char* key) -> std::string {
+      if (!r.contains(key)) return "";
+      if (!r.at(key).is_string()) fail(std::string(key) + " must be a string");
+      return r.at(key).get<std::string>();
+    };
+    const std::string response = text("response");
+    if (response == "next-actions") req.options.response = SpotResponse::NextActions;
+    else if (response == "plo") req.options.response = SpotResponse::Solution;
+    else if (response == "players") req.options.response = SpotResponse::Players;
+    else fail("response must be next-actions, plo, or players (got '" + response + "')");
+    req.options.flop_actions = text("flop_actions");
+    req.options.turn_actions = text("turn_actions");
+    req.options.river_actions = text("river_actions");
+    req.options.board = text("board");
+    if (r.contains("limit")) {
+      if (!r.at("limit").is_number_integer() || r.at("limit").get<std::int64_t>() < 0 ||
+          r.at("limit").get<std::int64_t>() > 1000000) {
+        fail("limit must be a non-negative integer");
+      }
+      req.options.limit = r.at("limit").get<int>();
+    }
+    if (r.contains("weight_from")) {
+      if (!r.at("weight_from").is_number()) fail("weight_from must be a number");
+      req.options.weight_from = r.at("weight_from").get<double>();
+    }
+    if (r.contains("show_zero_action_combos")) {
+      if (!r.at("show_zero_action_combos").is_boolean()) fail("show_zero_action_combos must be true or false");
+      req.options.show_zero_action_combos = r.at("show_zero_action_combos").get<bool>();
+    }
+    req.out = text("out");
+    bool plain = !req.out.empty() && req.out.size() <= 128 && req.out.front() != '.';
+    for (char c : req.out) {
+      plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '_' || c == '-');
+    }
+    if (!plain) fail("out must be a plain file name (letters, digits, '.', '_', '-'), got '" + req.out + "'");
+    out.push_back(std::move(req));
+  }
+  return out;
 }
 
 }  // namespace engine

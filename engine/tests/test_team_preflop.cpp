@@ -179,7 +179,7 @@ TEST_CASE("team terminal values equal own plus pinned-partner values") {
     for (int h = 0; h < 1326; ++h) {
       if ((combo_mask(h) & used) != 0) continue;
       Deal pinned = deal;
-      pinned.hand[static_cast<std::size_t>(hero)] = static_cast<std::uint16_t>(h);
+      pinned.hand[static_cast<std::size_t>(hero)] = static_cast<std::uint32_t>(h);
       game.deal_showdown_values(showdown, mate, pinned, strengths, mate_vals);
       const double expect =
           static_cast<double>(own_vals[static_cast<std::size_t>(h)]) +

@@ -41,6 +41,22 @@ A line is the action line as the documents spell it (dash-joined codes,
 an underscore, which is outside the alphabet of a line, so no request can name
 either by accident and a turn tree's keys cannot collide with a river tree's.
 
+A tree that starts on the FLOP cannot be published whole: its turns and rivers
+are a million decisions. Only its flop decisions are published when it is
+solved; every later street is published when somebody first deals its card,
+from the artifact the worker keeps (and a copy of it beside the documents, so
+an evicted or a second worker reads the same file). What a flop tree has under
+the turn card it dealt is laid out exactly as a turn tree is, below a prefix:
+
+  _root                              the flop's first decision
+  _flop/{flop line}                  a flop decision past it
+  _flop/{flop line}/{turn card}/...  the turn tree's keys, after that line and card
+
+A STREET is the unit published on demand: every decision of one street after
+one deal, walked by `walk_street` and closed by a `block.json` beside the
+street's first decision, written after its documents. A street with its
+block.json up is whole; one without it is not published yet.
+
 The documents are the engine's bytes, gzipped and nothing else: the shape has
 one definition, engine/src/io/spot.cpp. The parameters they were asked with
 are the ones /plo sends (frontend/src/pages/plo/PloSolutions.tsx) and the ones
@@ -67,6 +83,11 @@ LAYOUT = 1
 ROOT_LINE = "_root"
 #: The directory a turn tree's decisions past its root are kept under.
 TURN_DIR = "_turn"
+#: The directory a flop tree's decisions past its root are kept under.
+FLOP_DIR = "_flop"
+#: Written beside a street's first decision once every decision of the street
+#: is up: what says an on-demand street is whole.
+BLOCK_MARKER = "block.json"
 #: How many hands a strategy document lists. The page asks for the first and
 #: offers the second behind "show more".
 HAND_LIMITS: Tuple[int, ...] = (200, 1000)
@@ -79,8 +100,13 @@ WEIGHT_FROM = 0.01
 #: every line that deals one, so a turn with a single bet size is thousands.
 MAX_DECISIONS = 400
 MAX_TURN_DECISIONS = 6000
+#: The most decisions ONE street of a flop tree may have: what is published
+#: at once, the flop's when it is solved and a turn's or a river's when its
+#: card is first dealt.
+MAX_STREET_DECISIONS = 400
 
 _CODE_RE = re.compile(r"^[A-Za-z0-9.]{1,12}$")
+_LINE_RE = re.compile(r"^([A-Za-z0-9.]{1,12}(-[A-Za-z0-9.]{1,12}){0,15})?$")
 _CARD_RE = re.compile(r"^[2-9TJQKA][shdc]$")
 _DRY_RUN_TREE_RE = re.compile(r"tree:\s*\d+\s*nodes\s*\((\d+)\s*decision")
 #: Every card, in the order a turn tree's rivers are walked and listed.
@@ -98,21 +124,40 @@ REQUESTS: Tuple[Tuple[str, str, Optional[int], Optional[float]], ...] = (
 class Spot:
     """Where one decision is: its line on each street the tree has, and the
     river card once a turn tree has dealt one. A river tree uses `river`
-    alone; all three empty is the root of either."""
+    alone; all empty is the root of any tree. A flop tree also has its flop
+    line and, past the flop, the turn card it dealt (`turn_card`); `card` is
+    always the river card."""
     turn: str = ""
     card: str = ""
     river: str = ""
+    flop: str = ""
+    turn_card: str = ""
 
     def describe(self) -> str:
+        head = f"flop {self.flop}, turn card {self.turn_card}, " if self.turn_card else ""
         if self.card:
-            return f"turn {self.turn}, river card {self.card}, river {self.river or '(first to act)'}"
+            return f"{head}turn {self.turn}, river card {self.card}, river {self.river or '(first to act)'}"
         if self.turn:
-            return f"turn {self.turn}"
+            return f"{head}turn {self.turn}"
+        if self.turn_card:
+            return f"{head}turn (first to act)"
+        if self.flop:
+            return f"flop {self.flop}"
         return self.river or "the root"
 
+    def street(self) -> str:
+        """The street a FLOP tree's decision here is on: what an action
+        extends. (A turn or river tree's walk does not ask.)"""
+        return "river" if self.card else "turn" if self.turn_card else "flop"
 
+
+#: One document to ask for: (response, where, limit, weight_from).
+SpotAsk = Tuple[str, Spot, Optional[int], Optional[float]]
 #: spot(response, where, limit, weight_from) -> what `engine spot` printed.
 SpotFn = Callable[[str, Spot, Optional[int], Optional[float]], bytes]
+#: batch([ask, ...]) -> what `engine spot` printed for each, in order: one
+#: process for all of them (`engine spot --batch`), the same bytes.
+BatchFn = Callable[[List[SpotAsk]], List[bytes]]
 
 
 class SpotWalkError(Exception):
@@ -125,6 +170,11 @@ def solve_base(job_id: str) -> str:
 
 def key_of(where: Spot) -> str:
     """The decision's key in the layout; "" is the root."""
+    if where.turn_card:
+        rest = key_of(Spot(turn=where.turn, card=where.card, river=where.river))
+        return f"{FLOP_DIR}/{where.flop}/{where.turn_card}/{rest or ROOT_LINE}"
+    if where.flop:
+        return f"{FLOP_DIR}/{where.flop}"
     if where.card:
         return f"{TURN_DIR}/{where.turn}/{where.card}/{where.river or ROOT_LINE}"
     if where.turn:
@@ -135,6 +185,11 @@ def key_of(where: Spot) -> str:
 def spot_of(key: str) -> Spot:
     """The decision a key names: `key_of`, read back."""
     parts = (key or "").split("/")
+    if parts[0] == FLOP_DIR:
+        if len(parts) < 4:
+            return Spot(flop=parts[1] if len(parts) > 1 else "")
+        rest = spot_of("/".join(parts[3:]) if parts[3] != ROOT_LINE else "")
+        return Spot(flop=parts[1], turn_card=parts[2], turn=rest.turn, card=rest.card, river=rest.river)
     if parts[0] != TURN_DIR:
         return Spot(river=key or "")
     if len(parts) < 4:
@@ -144,6 +199,16 @@ def spot_of(key: str) -> Spot:
 
 def spot_path(job_id: str, key: str, document: str) -> str:
     return f"{solve_base(job_id)}/spots/{key or ROOT_LINE}/{document}.json.gz"
+
+
+def block_path(job_id: str, start: Spot) -> str:
+    """The marker that says the street starting at `start` is published."""
+    return f"{solve_base(job_id)}/spots/{key_of(start) or ROOT_LINE}/{BLOCK_MARKER}"
+
+
+def artifact_path(job_id: str) -> str:
+    """Where a flop solve's artifact is kept beside its documents."""
+    return f"{solve_base(job_id)}/artifact.hta"
 
 
 def max_decisions_for(street: Optional[str]) -> int:
@@ -229,17 +294,25 @@ def pack(document: bytes) -> bytes:
     return gzip.compress(document, mtime=0)
 
 
-def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
+def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
+         max_decisions: Optional[int] = None, workers: int = 4,
          packed: bool = False) -> Dict[str, Dict[str, bytes]]:
     """Every decision's documents, {key: {document name: bytes}}, breadth
-    first from the root ("" is the root's key). `spot` is called from up to
-    `workers` threads. `max_decisions` is the most decisions to publish and
-    defaults to what the street the tree starts on allows.
-    With `packed` the documents are returned gzipped, ready to upload - a turn
-    tree's are a gigabyte otherwise."""
+    first from the root ("" is the root's key). `max_decisions` is the most
+    decisions to publish and defaults to what the street the tree starts on
+    allows. With `packed` the documents are returned gzipped, ready to upload
+    - a turn tree's are a gigabyte otherwise.
 
-    def documents(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
-        docs = {name: spot(response, where, limit, weight) for name, response, limit, weight in REQUESTS}
+    The documents come from one of two callables, and are the same bytes
+    either way. `spot` asks for one document at a time, from up to `workers`
+    threads: one engine process a document. `batch` asks for a whole
+    breadth-first level at once, split into up to `workers` batches that run
+    side by side: one engine process a batch, which reads the artifact once
+    rather than once a document. Given both, `batch` is used."""
+    if spot is None and batch is None:
+        raise ValueError("walk needs spot or batch")
+
+    def finish(where: Spot, docs: Dict[str, bytes]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
         try:
             tree = json.loads(docs["next-actions"])
         except ValueError as e:
@@ -247,6 +320,35 @@ def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
         if packed:
             docs = {name: pack(document) for name, document in docs.items()}
         return docs, tree
+
+    def one(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+        assert spot is not None
+        return finish(where, {name: spot(response, where, limit, weight)
+                              for name, response, limit, weight in REQUESTS})
+
+    def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
+        assert batch is not None
+        asks: List[SpotAsk] = [(response, where, limit, weight)
+                               for where in spots for _, response, limit, weight in REQUESTS]
+        printed = batch(asks)
+        if len(printed) != len(asks):
+            raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
+        per = len(REQUESTS)
+        return [finish(where, {name: printed[i * per + k] for k, (name, _, _, _) in enumerate(REQUESTS)})
+                for i, where in enumerate(spots)]
+
+    def level_documents(pool: ThreadPoolExecutor, level: List[Spot]):
+        if batch is None:
+            return list(pool.map(one, level))
+        # Contiguous slices, one batch each, as even as they come; results
+        # are put back in the level's order.
+        n = min(max(1, workers), len(level))
+        bounds = [len(level) * i // n for i in range(n + 1)]
+        slices = [level[bounds[i]:bounds[i + 1]] for i in range(n)]
+        out: List[Tuple[Dict[str, bytes], Dict[str, Any]]] = []
+        for part in pool.map(group, slices):
+            out.extend(part)
+        return out
 
     out: Dict[str, Dict[str, bytes]] = {}
     level = [Spot()]
@@ -259,7 +361,7 @@ def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
                     f"the tree has more than {cap} decisions, which is more than this "
                     "worker publishes for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
             nxt: List[Spot] = []
-            for where, (docs, tree) in zip(level, pool.map(documents, level)):
+            for where, (docs, tree) in zip(level, level_documents(pool, level)):
                 if not out:
                     rivers = _river_cards(tree)
                     if cap is None:
@@ -270,13 +372,114 @@ def walk(spot: SpotFn, *, max_decisions: Optional[int] = None, workers: int = 4,
     return out
 
 
+_STREET_TYPE = {"flop": "FLOP", "turn": "TURN", "river": "RIVER"}
+
+
+def street_child(where: Spot, code: str) -> Spot:
+    """The decision one action further along the street `where` is on, in a
+    flop tree."""
+    def ext(line: str) -> str:
+        return f"{line}-{code}" if line else code
+    street = where.street()
+    if street == "river":
+        return Spot(flop=where.flop, turn_card=where.turn_card, turn=where.turn, card=where.card,
+                    river=ext(where.river))
+    if street == "turn":
+        return Spot(flop=where.flop, turn_card=where.turn_card, turn=ext(where.turn))
+    return Spot(flop=ext(where.flop))
+
+
+def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
+                workers: int = 4, packed: bool = False) -> Dict[str, Dict[str, bytes]]:
+    """Every decision of ONE street of a flop tree, {key: {document name:
+    bytes}}, breadth first from `start`, the street's first decision (the
+    root for the flop; the decision after a dealt card for a turn or a
+    river). An action that ends the street or the hand is not followed: what
+    lies past a deal is published when its card is dealt. Each breadth-first
+    level is read as `walk` reads one, a slice a process."""
+    street = start.street()
+
+    def finish(where: Spot, docs: Dict[str, bytes]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+        try:
+            tree = json.loads(docs["next-actions"])
+        except ValueError as e:
+            raise SpotWalkError(f"the solver's tree document for {where.describe()} is not JSON: {e}")
+        game = (tree.get("next_actions") or {}).get("game") or {}
+        shown = str((game.get("current_street") or {}).get("type") or "").upper()
+        if shown != _STREET_TYPE[street]:
+            raise SpotWalkError(f"{where.describe()} is on the {shown or 'unknown'} street, "
+                                f"where the walk expected the {street}")
+        if packed:
+            docs = {name: pack(document) for name, document in docs.items()}
+        return docs, tree
+
+    def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
+        asks: List[SpotAsk] = [(response, where, limit, weight)
+                               for where in spots for _, response, limit, weight in REQUESTS]
+        printed = batch(asks)
+        if len(printed) != len(asks):
+            raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
+        per = len(REQUESTS)
+        return [finish(where, {name: printed[i * per + k] for k, (name, _, _, _) in enumerate(REQUESTS)})
+                for i, where in enumerate(spots)]
+
+    out: Dict[str, Dict[str, bytes]] = {}
+    level = [start]
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while level:
+            if len(out) + len(level) > max_decisions:
+                raise SpotWalkError(
+                    f"the {street} has more than {max_decisions} decisions, which is more than this "
+                    "worker publishes at once for one Pot-Limit Omaha street; use fewer bet sizes or raises")
+            n = min(max(1, workers), len(level))
+            bounds = [len(level) * i // n for i in range(n + 1)]
+            slices = [level[bounds[i]:bounds[i + 1]] for i in range(n)]
+            read: List[Tuple[Dict[str, bytes], Dict[str, Any]]] = []
+            for part in pool.map(group, slices):
+                read.extend(part)
+            nxt: List[Spot] = []
+            for where, (docs, tree) in zip(level, read):
+                out[key_of(where)] = docs
+                for action in _actions(tree):
+                    if action.get("is_hand_end") or action.get("next_street"):
+                        continue
+                    nxt.append(street_child(where, _code(action)))
+            level = nxt
+    return out
+
+
+def street_request(obj: Any) -> Optional[Spot]:
+    """The street a queue message asks to publish, as the Spot of its first
+    decision, or None when the message is not one. A message is {"kind":
+    "plo", "job_id", "flop_actions", "turn_card", "turn_actions",
+    "river_card"}: the flop line and turn card name a turn; the turn line and
+    river card after them name a river. Every value is held to a line's or a
+    card's alphabet, since each becomes an engine argument."""
+    if not isinstance(obj, dict) or obj.get("kind") != "plo":
+        return None
+    def text(key: str) -> str:
+        value = obj.get(key) or ""
+        return value if isinstance(value, str) else "?"
+    flop, turn_card, turn, river_card = (text(k) for k in ("flop_actions", "turn_card", "turn_actions", "river_card"))
+    if not _LINE_RE.match(flop) or not flop or not _CARD_RE.match(turn_card):
+        return None
+    if not turn and not river_card:
+        return Spot(flop=flop, turn_card=turn_card)
+    if not _LINE_RE.match(turn) or not turn or not _CARD_RE.match(river_card) or river_card == turn_card:
+        return None
+    return Spot(flop=flop, turn_card=turn_card, turn=turn, card=river_card)
+
+
 def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str, Any],
-                 watcher_id: str, solved_utc: str) -> Dict[str, Any]:
+                 watcher_id: str, solved_utc: str, street: Optional[str] = None,
+                 artifact: Optional[str] = None) -> Dict[str, Any]:
     """solve.json: what the API lists the solve from (the artifact's own
     metadata, which is all that is left of the artifact once the documents are
     up) and what the documents beside it were asked with. `lines` are the
-    decisions' keys."""
-    return {
+    decisions' keys. A flop solve also names its `street` and the `artifact`
+    kept beside the documents: its `lines` are the flop's alone, and the
+    streets after it are published on demand (`walk_street`)."""
+    record: Dict[str, Any] = {
         "layout": LAYOUT,
         "game": metadata.get("game"),
         "metadata": metadata,
@@ -291,3 +494,9 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
         "solved_utc": solved_utc,
         "watcher_id": watcher_id,
     }
+    if street:
+        record["street"] = street
+    if artifact:
+        record["artifact"] = artifact
+        record["documents"]["on_demand"] = True
+    return record

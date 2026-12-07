@@ -99,6 +99,7 @@ Anything but a 2-seat `nlhe` per-hand vectorized export with per-hand EVs is ref
 engine spot <file.hta> --response next-actions|plo|players
             [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]
             [--limit N] [--weight-from W] [--show-zero-action-combos] [--compact] [--out <path>]
+engine spot <file.hta> --batch <requests.json> --out-dir <dir> [--compact]
 ```
 
 One decision of a heads-up artifact, as JSON in the shapes GTO Wizard's API serves a spot in.
@@ -146,7 +147,14 @@ Three things here are the best reading of the preflop ones: that postflop sizes 
 
 **Left out rather than invented**: `hand_categories` (needs their whole filter grammar), `ev_buckets`, `simple_group` / `advanced_group`, `relative_range_ratio_*` (their thresholds and scaling are not known), and everything about a hand being played or a tournament (`hand`, `is_hero`, `is_dealer`, `bounty*`, `profile`, `tournament_evs_converter`, `ev_win_rate_per_100`, `selected`, `can_be_solved_by_ai`, the node-lock and edit fields, `preset_action_code`).
 
-Anything but a two-seat, per-hand export with real cards and per-hand EVs is refused.
+Anything but a two-seat artifact with real cards is refused.
+A bucketed export (a sampled PLO flop) is read per hand through its bucket maps, and since it holds no per-hand EVs, a hand row's `ev` and `ev_diff`, a seat's `ev` and the report's `ev_diff_stats` are `null` rather than a zero that would read as a value, `ev_data` is empty, and an action's hands are listed by how often they take it, then by weight.
+
+**`--batch` answers many requests from one process**, which is how the worker reads a whole tree back.
+The file is `{"requests": [{"response": ..., "out": "<file name>", ...}]}` with the same keys as the flags (`flop_actions`, `turn_actions`, `river_actions`, `board`, `limit`, `weight_from`, `show_zero_action_combos`), and each document is written to `<dir>/<out>`, byte for byte what the single form prints for the same request (newline included, so CRLF on Windows).
+`out` is a plain file name, so a batch writes nowhere but its own directory.
+The artifact's metadata and node table are read once for the whole batch, and a request that does not resolve stops it with exit 1 naming the request, so a caller publishes all of a tree or none of it.
+Measured on the default PLO turn solved to the worker's target (2026-12-05, 200 iterations): reading back its 6,360 documents went from 132-134 s with one process a document on the deployed engine to 60 s through `--batch`, eight readers at a time either way (`docs/plo-plan.md`, "Reading a turn back in one process").
 
 ## Config reference
 
@@ -154,7 +162,7 @@ See the commented `configs/example_river_hu.json`. Summary:
 
 | key | meaning |
 |---|---|
-| `game` | `nlhe` (any 3/4/5-card root board), `plo` (heads-up Pot-Limit Omaha from a 4- or 5-card board: the turn or the river, exact, with `bet_sizing` for every street the tree bets on), `nlhe_preflop` (multiway jam/fold), `kuhn`, `leduc`. `engine capabilities` is the authoritative list |
+| `game` | `nlhe` (any 3/4/5-card root board), `plo` (heads-up Pot-Limit Omaha: from a 4- or 5-card board, the turn or the river, exact on the vectorized core; from a 3-card board, the flop, on the sampled core only, with a pinned hero, external sampling and hand buckets; `bet_sizing` for every street the tree bets on), `nlhe_preflop` (multiway jam/fold), `kuhn`, `leduc`. `engine capabilities` is the authoritative list |
 | `board`, `pot`, `chip_scale` | the root board (the game says how many cards it may hold); root pot in chips; chips per display unit (100 = 1bb) |
 | `players[]` | seat label, stack (chips behind), range string or `@file:` |
 | `bet_sizing.<street>` | per seat: `bets`/`raises` (and OOP `donks`) as %-of-pot lists, plus `no_3bet` (that seat never makes the street's third aggression) and `add_allin` (PioViewer's AddAllin box: also offer an all-in beside a NON-EMPTY list); `allin_threshold`, `max_raises` (every aggressive action on the street counts, the opening bet included, so it equals PioViewer's `CapPerStreet` for any cap of 1 or more), `add_allin_max_pot_ratio` (PioViewer's AddAllinOnlyIfLessThanThisTimesThePot / 100: the added all-in only when `stack - current bet <= ratio * (pot + amount faced)`; 0 = no cap; an explicit `10000` size is never capped) and `merge_similar_pct` (drop a size within this % of the pot-after-call of the next larger kept size; 0 = off) are street-wide. The three Pio-parity keys default off and leave an existing config's tree and hash unchanged; `tests/test_pio_parity.cpp` checks the tree against PioViewer's own scripts in `watcher/fixtures/pio_trees/` |

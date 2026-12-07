@@ -32,7 +32,11 @@ namespace PokerRangeAPI2.Controllers
     //                         (PloSolveStore.cs); this serves the stored
     //                         document, to the job's owner and nobody else.
     //                         This is the deployed path: there is no engine and
-    //                         no artifact on the API.
+    //                         no artifact on the API. A solve that starts on
+    //                         the flop is published a street at a time: a
+    //                         turn or a river that has not been dealt before
+    //                         is asked of the worker here and answered 202
+    //                         until it is up (PloPublished, "on demand").
     //   a local artifact      `solve` is a file stem under
     //                         Engine:LocalArtifactsDir and the engine is run
     //                         here (EngineSpotLibrary). A development path; the
@@ -45,24 +49,30 @@ namespace PokerRangeAPI2.Controllers
         /// <summary>The newest published solves one account is listed.</summary>
         public const int MaxListed = 50;
 
+        /// <summary>How soon a page waiting on a street asks again, in ms.</summary>
+        public const int PendingRetryMs = 2000;
+
         private readonly EngineSpotLibrary _spots;
         private readonly AppDbContext _db;
         private readonly PloSolveLibrary _published;
+        private readonly PloStreetRequests _streets;
 
-        public PloController(EngineSpotLibrary spots, AppDbContext db, PloSolveLibrary published)
+        public PloController(
+            EngineSpotLibrary spots, AppDbContext db, PloSolveLibrary published, PloStreetRequests streets)
         {
             _spots = spots;
             _db = db;
             _published = published;
+            _streets = streets;
         }
 
         /// <summary>The body of the two POSTs, in GTO Wizard's field names.</summary>
         public class SpotRequestDto
         {
             [JsonPropertyName("solve")] public string Solve { get; set; } = "";
-            // Accepted and unused: a solve starts on the turn or the river and
-            // has no preflop line, and sending one is what a client written
-            // against their API does.
+            // Accepted and unused: a solve starts on the flop, the turn or the
+            // river and has no preflop line, and sending one is what a client
+            // written against their API does.
             [JsonPropertyName("preflop_actions")] public string? PreflopActions { get; set; }
             [JsonPropertyName("flop_actions")] public string? FlopActions { get; set; }
             [JsonPropertyName("turn_actions")] public string? TurnActions { get; set; }
@@ -181,17 +191,20 @@ namespace PokerRangeAPI2.Controllers
             if (refusal != null) return Error(StatusCodes.Status400BadRequest, refusal);
 
             // Which decision the lines and the board name, in a solve whose
-            // own board is on the job's row (a river's five cards or a turn's
-            // four, to which the request adds the river card it dealt).
-            var (key, unnamed) = PloPublished.DecisionKey(query, job.Board);
-            if (key == null) return Error(StatusCodes.Status400BadRequest, unnamed);
+            // own board is on the job's row (a river's five cards, a turn's
+            // four or a flop's three, to which the request adds each card it
+            // dealt).
+            var decision = PloPublished.Decision(query, job.Board);
+            if (decision.Key == null) return Error(StatusCodes.Status400BadRequest, decision.Error);
 
-            var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, key, query), ct);
+            var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, decision.Key, query), ct);
             if (bytes == null)
             {
-                // Every decision of the tree was published, so a line with no
-                // document is a line that is not a decision: it names no
-                // action there, or the hand is already over.
+                // A street of a flop solve may simply not be up yet.
+                if (decision.OnDemand is { } street) return await OnDemand(job.Id, street, query, ct);
+                // Every other decision of the tree was published, so a line
+                // with no document is a line that is not a decision: it names
+                // no action there, or the hand is already over.
                 return Error(StatusCodes.Status400BadRequest, PloPublished.NotADecision(query));
             }
 
@@ -200,6 +213,72 @@ namespace PokerRangeAPI2.Controllers
             Response.Headers.ContentEncoding = "gzip";
             Response.Headers.CacheControl = "private, max-age=86400";
             return File(bytes, "application/json");
+        }
+
+        /// <summary>
+        /// A decision on a street of a flop solve whose document is not
+        /// there. If the street is up (its block.json is), the line is not one
+        /// of its decisions, or the worker said why the street cannot be. If
+        /// not, the street is asked for - once the line before it is shown to
+        /// end a street, so a made-up line never becomes work - and the answer
+        /// is 202 until it is up. A river whose turn is not up yet (a link
+        /// straight to it) asks for the turn first.
+        /// </summary>
+        private async Task<IActionResult> OnDemand(
+            Guid jobId, PloStreet street, EngineSpotQuery query, CancellationToken ct)
+        {
+            var marker = await _published.Store.ReadAsync(PloPublished.BlockPath(jobId, street), ct);
+            if (marker != null)
+            {
+                string? refused = null;
+                try
+                {
+                    refused = JsonNode.Parse(marker)?["error"] is JsonValue v && v.TryGetValue<string>(out var e)
+                        ? e : null;
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // A marker is written whole and last; one that does not
+                    // read is not a reason to ask again.
+                }
+                return Error(StatusCodes.Status400BadRequest, refused ?? PloPublished.NotADecision(query));
+            }
+
+            var previous = await _published.Store.ReadAsync(PloPublished.NextActionsPath(jobId, street.Previous), ct);
+            if (previous == null)
+            {
+                if (street.Before is { } turn) return await OnDemand(jobId, turn, query, ct);
+                return Error(StatusCodes.Status400BadRequest, PloPublished.NotADecision(query));
+            }
+            var name = street.Before == null ? "flop" : "turn";
+            if (PloPublished.EndsStreet(previous, street.Closing, name) is { } notAnEnd)
+                return Error(StatusCodes.Status400BadRequest, notAnEnd);
+
+            try
+            {
+                await _streets.RequestAsync(jobId, street, ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                return Error(StatusCodes.Status503ServiceUnavailable,
+                    "the solver could not be asked for this street; try again in a minute");
+            }
+
+            var dealing = street.Before == null ? "turn" : "river";
+            if (HttpContext != null)
+            {
+                Response.Headers.CacheControl = "no-store";
+                Response.Headers.RetryAfter = ((PendingRetryMs + 999) / 1000).ToString();
+            }
+            var pending = Json(new JsonObject
+            {
+                ["pending"] = $"The solver is working out the {dealing} after this card. " +
+                              "The first time a card is dealt in a solve it takes about ten seconds.",
+                ["street"] = dealing,
+                ["retry_after_ms"] = PendingRetryMs,
+            });
+            pending.StatusCode = StatusCodes.Status202Accepted;
+            return pending;
         }
 
         private ContentResult Json(JsonNode node) => Content(node.ToJsonString(), "application/json");

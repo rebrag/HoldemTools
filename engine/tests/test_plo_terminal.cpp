@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <random>
 #include <vector>
@@ -226,5 +227,45 @@ TEST_CASE("a full-range PLO showdown pays out exactly the pot") {
     const double per_profile = paid / z;
     CHECK_MESSAGE(std::abs(per_profile - (pot - d0 - d1)) < 1e-3,
                   "board " << text << ": profiles pay " << per_profile << " of " << (pot - d0 - d1));
+  }
+}
+
+// A fold and a showdown on one board valued in one sweep (what the solver
+// does for the two terminal children of a river decision facing a bet) must
+// write what the separate calls write, to the bit: the solver takes that path
+// only to do less work. Compared as bytes, so a signed zero counts.
+TEST_CASE("a PLO fold and showdown in one sweep match the separate calls bit for bit") {
+  std::mt19937 rng(5);
+  const auto same_bits = [](const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() &&
+           std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+  };
+  for (const char* text : kBoards) {
+    const std::vector<Card> board = parse_cards(text);
+    for (const std::vector<PloHand>& hands :
+         {strided_universe(131, 17), dense_universe(board, 14)}) {
+      const PloRiverEvaluator eval(board, hands);
+      const std::size_t n = hands.size();
+      const std::vector<float> showdown_reach = random_reach(n, rng, 0.7f);
+      const std::vector<float> fold_reach = random_reach(n, rng, 0.5f);
+      for (double utility : {-35.0, 85.0}) {
+        // fold_2p is compat_reach scaled in a second pass, as the game used to.
+        std::vector<float> two_pass(n), fold(n);
+        eval.compat_reach(fold_reach.data(), two_pass.data());
+        for (float& v : two_pass) v = static_cast<float>(static_cast<double>(v) * utility);
+        eval.fold_2p(fold_reach.data(), utility, fold.data());
+        CHECK(same_bits(fold, two_pass));
+
+        // The pair: a fold and a showdown against the same reach.
+        std::vector<float> showdown(n), same_fold(n);
+        eval.showdown_2p(showdown_reach.data(), 120.0, 35.0, showdown.data());
+        eval.fold_2p(showdown_reach.data(), utility, same_fold.data());
+        std::vector<float> paired_fold(n, 7.0f), paired_showdown(n, 7.0f);
+        eval.fold_and_showdown_2p(showdown_reach.data(), utility, paired_fold.data(), 120.0, 35.0,
+                                  paired_showdown.data());
+        CHECK(same_bits(paired_fold, same_fold));
+        CHECK(same_bits(paired_showdown, showdown));
+      }
+    }
   }
 }

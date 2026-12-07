@@ -1,0 +1,106 @@
+{
+ "kind": "standalone",
+ "label": "BTN vs BB, flop",
+ "folder": "",
+ "line": [],
+ "actingPos": "",
+ "isICM": false,
+ "text": "",
+ "alivePositions": [],
+ "engineTree": {
+  "schema": 1,
+  "game": "plo",
+  "board": "Kh 9h 4c",
+  "pot": 2000,
+  "chip_scale": 100,
+  "players": [
+   {
+    "seat": "BB",
+    "stack": 8000,
+    "range": "*"
+   },
+   {
+    "seat": "BTN",
+    "stack": 8000,
+    "range": "*"
+   }
+  ],
+  "bet_sizing": {
+   "flop": {
+    "oop": {
+     "bets": [
+      33,
+      75
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      33,
+      75
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 2
+   },
+   "turn": {
+    "oop": {
+     "bets": [
+      50,
+      100
+     ],
+     "donks": [
+      50,
+      100
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      50,
+      100
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 2
+   },
+   "river": {
+    "oop": {
+     "bets": [
+      50,
+      100
+     ],
+     "donks": [
+      50,
+      100
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      50,
+      100
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 2
+   }
+  },
+  "preflop_aggressor": "none"
+ }
+}

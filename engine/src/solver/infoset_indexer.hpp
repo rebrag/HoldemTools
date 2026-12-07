@@ -97,6 +97,7 @@ struct InfosetIndexer {
     std::uint32_t buckets = 0;  // strength buckets
     std::uint32_t tiers = 1;    // second-feature tiers ("moments" on flop/turn); rows = buckets x tiers
     std::uint32_t map_index = 0;
+    bool classes = false;       // rows are the game's hand classes on this board (buckets = count)
   };
   struct ComposedMap {
     std::uint32_t canonical_map = 0;  // map index of the canonical board

@@ -3,8 +3,11 @@
 How to get Pot-Limit Omaha solving in htsolver, what already supports it, what has to be built, and in what order.
 Written 2026-12-03 from a read-only review of the engine.
 **Steps 1 to 3 of the suggested order landed on 2026-12-04**: an exact heads-up PLO river solves from a config, writes an artifact and can be looked at.
-An exact turn followed the same day, in the engine only.
-"What landed" below says what was built for the river, what it measured and what was decided on the way, and "An exact turn" does the same for the turn; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
+An exact turn followed the same day, in the engine only, and reached the browser the next ("The turn's way to a browser").
+On 2026-12-05 a flop solved on the sampled core, the exact turn got faster, and the worker's read of a turn went to one process a batch ("A flop on the sampled core", "A faster exact turn", "Reading a turn back in one process").
+On 2026-12-06 and 2026-12-07 a flop was solved to its floor and timed, and the time to it measured against two ways of shortening it ("A flop solved to its floor, timed", "Time to the floor").
+On 2026-12-07 the flop reached the browser, solved to a number of deals and labelled with it rather than with an accuracy ("A flop's way to a browser").
+"What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
 Read both before starting.
@@ -21,7 +24,7 @@ Each has a `--self-test` that needs no tables.
 ## What landed (2026-12-04)
 
 A heads-up PLO river, exact, on the vectorized core: `game: "plo"` in a config, a `.hta` out, and `engine spot` to read it.
-A turn tree came next ("An exact turn"); flop trees, the sampled core and bucketing are still the plan below.
+A turn tree came next ("An exact turn"), and a flop on the sampled core with bucketing after that ("A flop on the sampled core").
 
 | Piece | Where | Gate |
 |---|---|---|
@@ -269,9 +272,584 @@ Exploitability by iteration, percent of the pot: 2.62 at 25, 0.82 at 50, 0.44 at
 
 ### What this did not do
 
-- **A batch mode for `engine spot`.** The read is a process per document, each one opening the artifact; a mode that answers a list of spots from one open file is the obvious lever on the two minutes.
+- **A batch mode for `engine spot`.** The read is a process per document, each one opening the artifact; a mode that answers a list of spots from one open file is the obvious lever on the two minutes. Done 2026-12-05 ("Reading a turn back in one process"), where the process turned out not to be the cost.
 - **A comparison with MonkerSolver on a turn.**
-- **A flop**, for the reason above.
+- **A flop**, for the reason above. In the engine since 2026-12-05 ("A flop on the sampled core").
+
+## A flop on the sampled core (2026-12-05)
+
+Step 6 of the suggested order: a heads-up PLO flop solves from a config, on the sampled core with the pinned hero, external sampling and Monker-shaped hand buckets, and writes an artifact `engine spot` reads.
+The vectorized core still refuses a flop (every four-card hand under 1,176 runouts is terabytes there), and a turn or a river is still the vectorized core's alone: the parser sends each street to its one core.
+
+| Piece | Where | Gate |
+|---|---|---|
+| The deal: both seats' four cards and a two-card runout from the 49 cards the flop leaves, seat 1 by its range conditioned on seat 0's cards (card, pair and triple masses by inclusion-exclusion), the runout uniform | `PloPostflopGame`'s `DealGame` face (`src/game/plo_river.*`) | `tests/test_plo_flop.cpp`: card-disjoint deals, a clean runout, and seat 1's conditioned mass against a direct count |
+| A deal's showdown: two strengths read from a per-river-board table of the best two-card pair (1,176 boards x 1,326 pairs, 6.2 MB), six reads a hand | same | same file: against the slow two-plus-three evaluation on every hand of a sample |
+| The exact best response, over 1,176 river tables and 49 turn card-removal tables built on first use (`prepare_exact_terminals`), so a solve that never measures itself does not pay their memory | same | same file: a checked-down flop's exact values and its sampled ones agree within five standard errors, and both sum to the pot |
+| Features: E[HS] and E[HS^2] per hand against one uniformly random opponent hand, the river's per board and the turn's and flop's as means over the cards to come | same | same file: in [0, 1], and E[HS^2] at least E[HS] squared |
+| Buckets: `method: "levels"`, preset `"monker_plo"` | `src/solver/infoset_indexer.cpp` (`bucket_levels`) | same file: levels x tiers rows on the flop and the turn, levels on the river, no blocked hand valid, the same map at 1 and 8 threads |
+| Monker's lossy hand classes, as an alternative to buckets (`flop`/`turn`/`river: "classes"`) | `abstraction_classes` | same file |
+| Determinism and conservation | the sampled core, unchanged | same file: a solve's regrets and strategy sums are bitwise equal at 1 and 8 threads, and the root EVs sum to the pot |
+| The config, `engine plan` and `engine capabilities` | `config.cpp`, `plan.cpp`, `capabilities.cpp` | same file and `tests/test_capabilities.cpp`: the sampled core names `starting_streets: ["flop"]` for PLO and the parser takes exactly that |
+
+### How it is laid out
+
+- **`monker_plo`**: 30 strength levels x 4 tiers on the flop and on the turn (120 buckets a board), 30 levels on the river.
+  A level is an equal-width bin of E[HS], over the board's own range of values on the flop and over [0, 1] on the turn and river, which is the rule `docs/plo-bucketing.md` read off Monker's tables.
+  The tiers are equal-count cuts of E[HS^2] inside each level, ties kept whole.
+  **That last part is an approximation**: Monker cuts its tiers on E[HS^2] inside each level too, but at points that are not known (bucketing doc, open question 1), so the preset matches Monker's strength levels and only approximates its tiers.
+  The opponent behind E[HS] is one uniformly random hand, which is also the doc's reading and also unconfirmed.
+- **Buckets are per public board and per runout order**, as every sampled abstraction is (`engine/CLAUDE.md`), and a flop's per-hand features are built once in the constructor.
+- **The pinned hero and external sampling**, the sampled core's product path since M8g: every seat is dealt, the hero walks one storage row a node, the opponent samples one action. The vectorized hero is refused: a deal's showdown here reads two strengths, not a strength per universe hand.
+- **The deals and showdowns are on real cards**, so chips conserve on every deal and the root EVs sum to the pot whatever the buckets.
+- **Measured against the exact game**: the best response is the vectorized core's own, over the whole flop tree and every runout, against the bucketed strategy expanded per hand. It is the gate, and it is not cheap (below).
+
+### The spot
+
+`configs/plo_flop_srp.json`: a 100bb single-raised pot, BTN raises pot and BB calls, flop `Kh 9h 4c`, pot 7.5bb (750 chips at 100 a big blind) and 96.5bb behind.
+**The ranges are proxies** in the engine's PLO syntax, not a solved preflop: BTN 46.3% of hands by weight (125,340 of 270,725), BB 41.8% (113,223); 97,425 hands in the shared universe.
+The MEDIUM tree: flop bets 33% and 75% of the pot, turn and river bets 50% and 100%, a pot raise on every street, `max_raises: 2` (a bet and one raise), a size that would put two thirds of the stack in made all-in where the pot limit allows the all-in (`allin_threshold: 0.67`), and pot-limit throughout, so an all-in is offered only where the stack fits under the cap.
+That tree is 2,794,350 nodes, 1,072,228 of them decisions; under `monker_plo` its store is 79,136,160 cells in 1,072,228 groups, and the engine estimates 11.52 GB for the solve with its exact best response.
+
+### What it measured
+
+**The proxy spot** (`monker_plo`, pinned hero, external sampling, `batch 4096, lanes 20`, seed 1, twenty threads pinned to CPUs 0-19, the exact best response at solver-time marks 60, 150 and 300 s and again where the run stopped). Solver time leaves the measurements out: each took about 26 minutes on the same twenty threads, so the run was 2 hours of wall clock for 17 minutes of solving.
+
+| solver time | deals | exploitable, % of pot |
+|---|---|---|
+| 61 s | 26.9M | 29.9 |
+| 151 s | 51.6M | 20.1 |
+| 300 s | 97.1M | 13.5 |
+| 1,020 s | 280.0M | 8.5 |
+
+- **Rate**: the run averaged 274k deals a second, with turn solves on the other socket for most of it. Quiet, the same configuration deals 450k a second on one socket's twenty threads (72.3M deals in 160.7 s with no best response), and the 25% and 100% runs below held 400k to 413k across their whole runs, so the rate does not fall as the store fills. The deal counts are the part that carries over: the deal sequence is fixed by the seed, the lanes and the batch, so the same deals give the same strategy at any speed, and 280M deals is 10.4 minutes on a quiet socket.
+- **Forty threads need forty lanes**: on all forty CPUs with the lanes at 20 it dealt 388k a second, slower than one socket's twenty, because the lanes are what run in parallel and the other twenty threads only add reads across the socket link. With 40 lanes it dealt 602k a second, 1.34 times a socket, but that is a different deal sequence (the lanes decide which deals fold together), so its curve is a statistically equal one, not the same one.
+- **Memory**: 7.94 GB peak RSS with the best response's tables built (the estimate said 11.52 GB); the solve alone is about 2.3 GB.
+- **Chips**: root EVs 349.86 / 400.14 by the best response and 349.37 / 400.63 by the sampled pass, each summing to the 750-chip pot.
+- **The curve**: in deals, exploitability fell as deals to the power -0.61, -0.63 and then -0.44 between the marks, so it is flattening but has not flattened; the abstraction's own floor is not in sight yet.
+
+**Other widths**, the same tree and settings with both seats on one range (`AA,KK,QQ,JJ,TT,Axx:RR,Axx:AK,Axx:AQ,Axx:AJ,xxyy:AK,xxyy:KQ,xxyy:QJ,AKQ:xx,KQJ:xx,QJT:xx,JT9:xx` for 25.6% of the hands, `*` for all of them), each with turn solves or a best response on the other socket for most of it. Root EVs sum to the pot in every row (25%: 334.21 / 415.79 by the best response at 600 s; 100%: 330.62 / 419.38).
+
+| ranges | hands in the universe | 150 s | 300 s | 600 s | deals a second | one best response | peak memory |
+|---|---|---|---|---|---|---|---|
+| 25.6% both | 55,255 | 17.2% (61M deals) | | 9.5% (248M) | 413k | 14 min | 4.1 GB |
+| the proxies, 46% and 42% | 97,425 | 20.1% (52M) | 13.5% (97M) | 8.5% at 280M deals (1,020 s under its load, 10.4 min quiet) | 450k quiet, 274k in the run | 26 min | 7.9 GB |
+| 100% both | 211,876 | | 11.8% (121M) | 8.2% (240M) | 400k | about an hour | 10.2 GB |
+
+Width barely moves the curve in percent of the pot: at equal deals the full range is about a tenth less exploitable than the proxies (8.2% at 240M deals against about 9.1% on the proxies' curve) and the quarter range about a twentieth more (9.5% at 248M against 8.9%). It makes the flop dearer to measure instead: the best response grows with the universe, and a 100% curve point costs an hour of twenty threads.
+
+`engine spot` reads the artifact: `next-actions` names the flop's actions (`X`, `R2.48`, `R5.63` at the root), a wrong line is refused with the list of what is there, and the strategy and range documents carry `ev: null` for every hand, because a bucketed solve has no per-hand EV to report (the README says so).
+
+### What it would take to reach ten minutes
+
+Not ten minutes to anything worth publishing.
+Ten minutes on a quiet worker slot is about 270M deals, 8.5% of the pot exploitable on the proxy spot, where a hold'em flop is published at 0.2% of the pot and a PLO turn at 0.1%.
+The table counts deals, because the curve in deals is the same at any speed.
+Between 97M and 280M deals exploitability fell as deals to the power -0.44 (it was -0.6 before that, so the curve is flattening), and the deals below extrapolate that slope - a lower bound, since it is still flattening.
+
+| exploitable, % of pot | deals | twenty threads at 450k a second | rate needed for ten minutes |
+|---|---|---|---|
+| 13.5 (measured) | 97M | 3.6 min | |
+| 8.5 (measured) | 280M | 10.4 min | |
+| 5 | about 0.94 billion | 35 min | 1.6M a second, 3.5 times a socket |
+| 3 | about 3 billion | 1.9 h | 5.0M a second, 11 times |
+| 2 | about 7.6 billion | 4.7 h | 12.7M a second, 28 times |
+
+So ten minutes on one worker slot is about 8.5% of the pot on this spot, and more cores do not close the rest: the whole machine deals 1.34 times what a socket does, while a 5% flop in ten minutes needs 3.5 times and a 2% one 28 times.
+The 3% and 2% rows are not reachable on these buckets at any rate: `monker_plo`'s turn and river layout alone costs 2.3% to 3.6% of the pot on this spot's checked-through turns, solved to convergence ("The abstraction's floor", below), so the curve has to flatten near 3% whatever the slope says.
+**Measured since, it flattens near 6%** (2026-12-06, "A flop solved to its floor, timed", below): 6.4% at 1B deals, 6.0% at 2B and no lower at 6B, so the 5% row is not reached either; four times the rows passes it at about 38 minutes and reaches 4.3% at 6B deals.
+What could change the curve itself rather than the rate, none of it built or measured here:
+
+- **Suit symmetry on the runouts.** `Kh 9h 4c` is fixed by swapping spades and diamonds, which pairs most runouts with a mirror image: 36 classes of the 49 turn cards and 721 of the 1,176 river boards. Sharing their storage (`board_isomorphism`; PLO does not report its symmetries yet) would pool each pair's samples into one row and cut the store below the flop by about 40%.
+  On hold'em's 3-way flop the shared runouts were part of the configuration that reached 2.5% of the pot in half an hour.
+- **The batch.** Every flop number here is at `batch 4096`, the setting every pinned-hero measurement in the roadmap used; a smaller batch is more regret-matching steps for the same deals, and has not been tried on this core. (Tried since: 1024 and 256 rate the same as 4096 at 26.9M deals, "A flop solved to its floor, timed".)
+- **A coarser abstraction early.** On hold'em's flop the monker preset led a store 6.5 times larger for the first half hour and fell behind it by the hour (`docs/roadmap.md`, M8g); classes, or fewer levels, may well lead here at ten minutes. (The other direction was measured since: four times the rows trails for the first 38 minutes and leads after, with a lower floor.)
+- **Depth-limited solving** (`docs/perf-plan.md`, "The fork"), the only one that changes the exponent rather than the constant.
+
+### What this did not do
+
+- **Monker's tier cut points**, and a check of the features against Monker's feature files.
+- **A solved preflop**: the ranges are proxies.
+- **The worker, the API and the pages**: a flop is the engine's alone. `engine capabilities` names it for the sampled core only, and the worker reports only the vectorized core, so `/solver` does not offer it.
+- **A seed spread**: every number here is seed 1.
+
+## The abstraction's floor, measured on exact turns (2026-12-05)
+
+The flop's curve (8.5% of the pot after 280M deals, still falling) mixes two errors: the solve has not converged, and the buckets cannot say what the exact answer says however long it runs.
+The second is the floor, and a flop curve cannot separate it, because a flop has no exact solution to compare with.
+A turn has one, so the floor is measured there: the same buckets on the turn and the river of an exactly solved turn, where the abstraction is the only error left.
+It is a floor for those two streets only; a flop tree adds its own flop buckets above them.
+
+### How it is measured
+
+Two ways, against the same exact solve (`tools/bucket_probe.cpp`, which now takes a PLO turn or river: `--preset monker_plo`, a hand-class grid point `c`, and `--tied N`):
+
+- **The projection**: average the exact strategy inside each bucket, weighted by reach, and rate that with the exact best response. Seconds a point, so it ranks a grid.
+  It is not the floor: the best strategy the buckets can play is not the average of the exact one. On hold'em's 3-way turn the bucketed solve reached 0.98% of the pot where its projection said 2.17% (`docs/roadmap.md`, M8g), and below the projection misses in both directions.
+- **The tied solve**: CFR on the abstract game itself, on the vectorized core (`CfrSolver::tie_rows`). At a decision node the hands of one bucket play one strategy: regret matching reads the sum of the bucket's members' regrets, and the strategy sums are summed per bucket when the strategy is read.
+  Every chance outcome is enumerated, so there is no sampling noise, and the curve settles at the best the buckets can do, rated by the exact best response. Recalc is off and the schedule is the exact solve's DCFR.
+  It is an instrument for the probe: no config reaches it, and with no ties set the solver is bit for bit what it was (`tests/test_plo_turn.cpp` holds a tied solve to the same bits at 1 and 8 threads, and a tied solve on near-lossless classes to the exact solve's accuracy).
+
+DCFR needed one change to run on buckets: a cell's discount is picked by the sign of its BUCKET's summed regret, not its own, which discounts the bucket's regret exactly as DCFR discounts one row (`pay_discount`).
+The first version kept the per-cell rule and fell back to alpha = beta, the one DCFR setting where the sign does not matter. It converged several times more slowly - Monker's layout at 4.98% of the pot after 250 iterations and still falling, against 3.51% with the bucket's sign, and Monker's near-lossless classes at 3.48% after 100 iterations where the exact solve was at 0.46% - so it was measuring the schedule, not the floor, and it is gone.
+CFR+ clamps per cell, which breaks the sum, and is refused.
+
+### The spots
+
+- **`srp_turn_2s`, `srp_turn_7h`, `srp_turn_Kd`**: the flop proxy spot (`configs/plo_flop_srp.json`: its two ranges, a 750-chip pot, 96.5bb behind) with the flop checked through and a turn of the 2s (a blank), the 7h (a straight card) or the Kd (pairs the board).
+  The turn and the river are sized as the flop spot's are: bets of 50% and 100% of the pot, a pot raise, `max_raises: 2`, an all-in past two thirds of the stack. 11,115 nodes, 4,138 decisions, 87,220 to 91,978 hands.
+- **`default_turn`**: the default turn `/solver` queues (`Ah Kd 7c 4s`, every hand for both seats, pot 2000, stacks 8000). 4,047 nodes, 1,590 decisions, 194,580 hands.
+
+Each was solved exactly, twenty threads on one socket: 300 iterations to 0.099% of the pot (2s), 300 to 0.095% (7h), 350 to 0.094% (Kd), 200 to 0.097% (default).
+The configs and the artifacts were kept out of the repository (7 to 8 GB each).
+
+### What it measured
+
+The tied solves, `monker_plo`'s turn and river layout (30 levels x 4 tiers on the turn, 30 levels on the river), percent of the pot:
+
+| spot | 25 | 50 | 100 | 200 | 300 | projection | exact |
+|---|---|---|---|---|---|---|---|
+| 2s | 8.89 | 4.15 | 3.62 | 3.52 | **3.51** | 4.89 | 0.099 |
+| 7h | 10.28 | 4.67 | 3.69 | **3.63** | | 4.90 | 0.095 |
+| Kd | 10.03 | 3.29 | 2.44 | **2.30** | | 2.64 | 0.094 |
+| default turn | 3.48 | 1.66 | 1.40 | **1.37** | | 2.12 | 0.097 |
+
+Each street's share, and finer buckets, tied the same way (the last measured point; `c` is Monker's hand classes, about lossless):
+
+| turn | river | 2s, tied | 2s, projection | default turn, tied | default turn, projection |
+|---|---|---|---|---|---|
+| c | c | 0.37 (300) | 0.25 | lossless (not run) | 0.097, the exact solve's |
+| c | 30 | 2.43 (300) | 2.06 | 0.81 (200) | 0.80 |
+| 30x4 | c | 1.79 (300) | 6.94 | 0.66 (200) | 2.67 |
+| 30x4 | 30 | 3.51 (300) | 4.89 | 1.37 (200) | 2.12 |
+| 120x4 | 120 | 2.16 (300) | 3.74 | 0.74 (200) | 1.35 |
+
+Root EVs sum to the pot at every point (the 2s turn's tied Monker layout: 357.19 + 392.81 = 750). A tied curve flattens by 100 to 150 iterations and costs what an exact iteration costs; past that the points move by hundredths, and not always down (river buckets alone on the 2s turn: 2.417% at 200, 2.429% at 300), since an abstract game's equilibrium is not obliged to be less exploitable in the real game the longer it is solved.
+
+The projection grid on all four (percent of the pot; `c` is Monker's hand classes, about lossless, and a turn count is levels x 4 tiers):
+
+| turn | river | 2s | 7h | Kd | default turn |
+|---|---|---|---|---|---|
+| c | c | 0.25 | 0.10 | 0.33 | 0.097 (lossless) |
+| c | 30 | 2.06 | 2.36 | 1.64 | 0.80 |
+| c | 120 | 1.35 | 1.77 | 1.06 | 0.51 |
+| 30x4 | c | 6.94 | 7.17 | 2.85 | 2.67 |
+| **30x4** | **30** | **4.89** | **4.90** | **2.64** | **2.12** |
+| 30x4 | 120 | 4.84 | 4.61 | 2.35 | 1.99 |
+| 120x4 | 30 | 4.01 | 4.55 | 2.20 | 1.55 |
+| 120x4 | 120 | 3.74 | 4.20 | 1.81 | 1.35 |
+| moments 30x4 | 30 | 4.88 | 5.16 | 2.68 | 2.14 |
+| moments 120x4 | 120 | 4.16 | 4.30 | 2.04 | |
+
+What that says:
+
+- **`monker_plo`'s turn and river layout cannot get below 1.4% to 3.6% of the pot on these turns, however long it is solved**: 3.51% on the blank, 3.63% on the straight card, 2.30% on the paired board, 1.37% on the full-range default turn at a stack-to-pot ratio of 4 (the proxy turns are at 13).
+  The exact solves of the same turns are at 0.1%, and a turn is published at 0.1% of the pot, a hold'em flop at 0.2%.
+- **So a `monker_plo` flop of the proxy spot has a floor of roughly 3% of the pot, an estimate rather than a measurement**: its checked-through turns are these, at the same pot, and cost 2.3% to 3.6% on their own, with the flop's own buckets above them and turns after a flop bet (deeper in the pot, a lower ratio of stack to pot, like the default turn's 1.4%) beside them.
+  The flop curve's 8.5% at 280M deals is therefore still mostly convergence, but its extrapolated 3% (about 3 billion deals) is at the floor and its 2% below it: past an hour or two of a socket, more deals buy nothing on these buckets, and only finer buckets go further.
+- **Finer buckets lower the floor slowly**: four times the levels on both streets (120 x 4 / 120, 4x the rows) takes the default turn from 1.37% to 0.74% and the 2s turn from 3.51% to 2.16%, still twenty times the exact solve's error there.
+  Monker's hand classes are near-lossless - exact on a rainbow turn, where no flush can come, and 0.37% on the two-tone 2s turn against the exact 0.10% - but they are 29 million rows on that turn against `monker_plo`'s 323 thousand.
+- **The river's buckets cost about as much as the turn's, and the two do not add**: on the 2s turn, river buckets alone (the turn per class) leave 2.43% and turn buckets alone 1.79%, together 3.51%; on the default turn 0.81% and 0.66%, together 1.37%.
+- **The projection misranks the streets and misses the floor in both directions.** It put turn buckets alone at 6.94% on the 2s turn (tied: 1.79%) and at more than three times the river's cost (tied: less than the river's), overstated the whole layout by 1.4 to 1.5 times (4.89% for 3.51%, 2.12% for 1.37%), and understated the near-lossless classes (0.25% for 0.37%) and the river alone (2.06% for 2.43%).
+  It is furthest off with the turn bucketed and the river exact, most likely because the exact river strategy answers the ranges the exact turn delivers, which an averaged turn no longer does. Rank a grid with it; quote a floor only from a tied solve.
+- **Equal-width levels and equal-count quantiles cost the same at equal counts** (projection, 30 x 4 / 30: 4.89% against 4.88%, 4.90% against 5.16%, 2.64% against 2.68%, 2.12% against 2.14%; tied solves of the quantile method were not run). Matching Monker's binning rule is not the lever; the count is.
+
+### What this did not do
+
+- **A floor on a flop tree**: there is no exact flop to rate one against. The flop's own buckets are unmeasured, and the 3% above is an estimate.
+- **Monker's own tiers**: `monker_plo`'s tiers are an approximation of cut points that are not known, so this is `monker_plo`'s floor; Monker's may differ, by an amount this cannot say.
+- **More spots**: four turns, three of them of one proxy spot. The spread between them (1.4% to 3.6%) says the floor is a property of the spot, not of the layout alone.
+- **A finer layout that is cheap**: a sampled flop's store grows with the rows, and the hold'em histogram k-means that beat moments at equal counts (`docs/roadmap.md`, M8e) has no PLO form yet.
+
+## Re-solving below a bucketed street, measured on exact turns (2026-12-06)
+
+The floor above is what `monker_plo` costs with every street below the flop bucketed.
+The question here is what is left when the later streets are solved again exactly, against the ranges the bucketed strategy sends there - a bucketed flop whose turns and rivers are re-solved exactly, say when a user opens one.
+A flop has no exact solution to rate that against, so it is measured one street down on the same four exact turns: the turn is the bucketed street and its rivers are the re-solved ones.
+
+### How it is measured
+
+- **The re-solve**: `CfrSolver::freeze_rows` holds a decision node at a given strategy - it plays those rows on every iteration and learns nothing - and `bucket_probe --resolve M` freezes the tied solve's average strategy on every turn decision and runs M iterations of plain CFR below it.
+  That solves every river at once against the reach the frozen turn sends it: every river re-solved with the ranges taken as given, the unsafe re-solve (no gadget, nothing bounding what an opponent's hand may earn by arriving with a range the turn did not send).
+  The exact best response then rates the whole, bucketed turn above and exact rivers below.
+- **Two controls** split what is left by cause.
+  `--resolve-from exact` freezes the exact solve's turn instead, so what remains is what re-solving with the ranges taken as given costs by itself.
+  And a tied solve with the river per class (`--turn 30 --river c`, near-lossless; the floor table's "turn buckets alone") is a turn bucketed in the knowledge that its rivers will be played near-exactly; frozen and re-solved, it says how much of the gap is the turn having been chosen against bucketed rivers.
+- The tied solves are the floor test's, reproduced to the same numbers at 200 iterations on the exact solve's DCFR schedule. Every re-solve ran 300 iterations, rated every 50, and flattens by 150 to 200.
+  Twenty threads a turn, pinned to one socket, two turns at a time; the worker took no job during the runs.
+- `tests/test_plo_turn.cpp` holds the instrument: a solve with every node frozen is the blueprint whatever is run, a frozen node returns its rows as given from both accessors, a re-solve is bitwise equal at 1 and 8 threads and conserves chips, and `freeze_rows` refuses a call after the first iteration, a row of the wrong width and QRE.
+  With no rows frozen the solver is bit for bit what it was.
+
+### What it measured
+
+Percent of the pot at the last point (200 tied iterations, 300 re-solve iterations; the 2s turn's "turn buckets alone" is 1.79% at 300 in the floor table); `monker_plo` is 30 levels x 4 tiers on the turn and 30 levels on the river:
+
+| turn | `monker_plo`, tied | its turn frozen, rivers re-solved | exact turn frozen, rivers re-solved | turn buckets alone, tied | that turn frozen, rivers re-solved | exact solve |
+|---|---|---|---|---|---|---|
+| 2s | 3.52 | **2.75** | 0.039 | 1.82 | 1.91 | 0.099 |
+| 7h | 3.63 | **2.39** | 0.058 | | | 0.095 |
+| Kd | 2.30 | **1.66** | 0.129 | | | 0.094 |
+| default turn | 1.37 | **0.78** | 0.032 | 0.66 | 0.64 | 0.097 |
+
+The re-solve curves (`monker_plo`'s turn frozen), percent of the pot:
+
+| turn | 50 | 100 | 150 | 200 | 300 |
+|---|---|---|---|---|---|
+| 2s | 3.04 | 2.82 | 2.77 | 2.76 | 2.75 |
+| 7h | 2.54 | 2.44 | 2.40 | 2.39 | 2.39 |
+| Kd | 1.92 | 1.74 | 1.69 | 1.67 | 1.66 |
+| default turn | 0.98 | 0.83 | 0.80 | 0.79 | 0.78 |
+
+Root EVs sum to the pot at every point (the 2s turn re-solved: 358.62 + 391.38 = 750).
+
+What that says:
+
+- **Re-solving the rivers exactly gives back 22% to 43% of the floor, not most of it**: 3.52% to 2.75% on the blank, 3.63% to 2.39% on the straight card, 2.30% to 1.66% on the paired board, 1.37% to 0.78% on the default turn.
+  The river's buckets alone cost 2.43% and 0.81% on the 2s and default turns (the floor table), and re-solving them removes less than that (0.77 and 0.59 points), because the turn above them stays where it was.
+- **The re-solve itself costs almost nothing when the strategy above it is right.** The exact turn frozen, with its rivers re-solved from scratch against the ranges it sends them, ends at 0.039%, 0.058% and 0.032% of the pot on the 2s, 7h and default turns, below the exact solves' own 0.1% since its rivers get 300 more iterations, and at 0.129% on the paired Kd turn, 0.035 points above its exact solve and still falling (0.146% at 200).
+  So the blind spot of taking the ranges as given, which a safe re-solve's gadget exists to close, does not show up on these spots when the frozen street is near equilibrium.
+- **What remains is the bucketed turn, in two parts.** Its own buckets: a turn bucketed knowing the rivers would be near-exact, frozen and re-solved, keeps about what its tied solve had (1.82% to 1.91% on the 2s turn, 0.66% to 0.64% on the default turn). And having been chosen against the bucketed rivers' values: `monker_plo`'s turn keeps 0.84 points more than that on the 2s turn and 0.14 points more on the default turn.
+  The frozen turn bets, checks and calls in the proportions that were right against the rivers the buckets played, and the re-solved rivers do not play those.
+- **So for a flop, one street up (an estimate, not a measurement):** a `monker_plo` flop whose turns and rivers are re-solved exactly would keep its flop buckets' own cost and the cost of a flop chosen against bucketed turns - on these turns those two together were 2.75 of the 3.52 points and 0.78 of the 1.37.
+  The 1% to 2% guessed before this measurement is optimistic for the proxy spot; something nearer 2% to 3% is what the turns suggest, with the flop's own buckets unmeasured.
+  The lever the controls point at is the blueprint's later streets rather than the re-solve: a flop solved against near-exact turns and rivers would keep only its own buckets' cost, and near-exact later streets are what a flop's store cannot hold (Monker's classes are 29 million rows on one turn).
+
+### What this did not do
+
+- **A safe re-solve** (a gadget at the root of each re-solved street bounding the opponent's values by the blueprint's). The exact-turn control says the unsafe one loses next to nothing when the frozen street is good (0.035 points at most, on the Kd turn); whether a gadget would keep the re-solved rivers from following a bad frozen turn's ranges is not measured, and it can only bound the result by the blueprint's, which is worse.
+- **A re-solve of the turn itself**: the frozen street here is the turn and only the rivers move. On a flop the re-solved street would be the turn and the river together, which is the exact turn solve the worker already runs, fed the flop's ranges.
+- **The flop**: everything above is one street down, on four turns, three of them of one proxy spot.
+
+## A flop solved to its floor, timed (2026-12-06)
+
+"What it would take to reach ten minutes" above extrapolated the proxy spot's curve past 280M deals, and "The abstraction's floor" estimated `monker_plo`'s flop floor at roughly 3% of the pot from turns.
+This section measures both on the flop itself.
+The proxy spot was solved to six billion deals twice, once on `monker_plo` and once on a layout with four times its rows, each rated by the exact best response along the way; a second flop, `Qs 7d 2c`, was then solved the same way on both layouts to three billion.
+
+### How it is measured
+
+- **One solve, in segments.** The sampled core resumes its own checkpoint and `budget.iterations` is a total, so a solve run to one deal mark, then to the next, is one uninterrupted solve: resume is bitwise at a batch boundary and every mark is a multiple of the batch (`engine/CLAUDE.md`, checkpoint / resume). After each segment the checkpoint is copied aside.
+- **Rated afterwards.** Each copy is resumed with `budget.iterations` equal to its own count, which iterates nothing and runs one exact best response ("measured on re-export"), so the solve never waits on a 27-minute measurement. It is the number `measure_at_seconds` would have printed: the proxy spot's 26.9M mark rated 29.894% of the pot, the earlier run's 29.8943% at the same deals.
+- **Solver time is the engine's own** ("iters/s over X s in the solver"), summed over the segments. It leaves out loading and saving the checkpoint (0.6 GB on `monker_plo`, 2.5 GB on the fine layout), the export and the sampled EV pass, which one uninterrupted solve would not repeat.
+- **The earlier run's points stand.** 51.6M, 97.1M and 280M deals are the same deals (seed 1, 20 lanes, batch 4096), so their ratings (20.1%, 13.5%, 8.5%) are used as measured, placed at this run's rate.
+- **Two solves at once, one per socket** (CPUs 0-19 and 20-39, twenty threads each, as the worker's slots are pinned). A solve on the other socket costs about 3% of the rate and a best response there about 1%. The worker took no job during the runs.
+- The chance-node change below landed before these runs, and every segment but `monker_plo`'s first (26.9M deals, on the build before it) ran on it, in a build that also carried the row memo ruled out below; that memo deals the same deals to the same bits (sampled EVs 362.841 / 387.159 on all three builds of the A/B) and no faster, so the times stand for the engine as committed.
+
+### The layouts
+
+| layout | flop | turn | river | cells on the proxy spot | checkpoint | memory while solving | with the best response |
+|---|---|---|---|---|---|---|---|
+| `monker_plo` | 30 levels x 4 tiers | 30 x 4 | 30 levels | 79,136,160 | 0.63 GB | 2.4 GB | 5.4 GB |
+| fine (`method: "levels"`, 120 / 120 / 120, `tiers: 4`) | 120 x 4 | 120 x 4 | 120 | 316,544,640 | 2.53 GB | 6.0 GB | 7.8 GB |
+
+The fine layout is the floor test's "120x4 / 120" on the turn and river (3.51% to 2.16% on the 2s turn, 1.37% to 0.74% on the default turn), with the flop refined the same way.
+
+### What it measured
+
+**The proxy spot** (`configs/plo_flop_srp.json`, `Kh 9h 4c`), percent of the pot, solver minutes on one socket's twenty threads:
+
+| deals | `monker_plo` minutes | `monker_plo` | fine minutes | fine |
+|---|---|---|---|---|
+| 26.9M | 1.0 | 29.89 | 0.9 | 42.62 |
+| 51.6M | 1.9 | 20.10 | | |
+| 97.1M | 3.5 | 13.54 | 3.6 | 21.73 |
+| 280M | 10.2 | 8.51 | 10.5 | 11.05 |
+| 500M | 18.4 | 7.30 | 19.0 | 8.14 |
+| 1B | 37.0 | 6.42 | 38.8 | 6.24 |
+| 2B | 74.6 | 5.98 | 78.4 | 5.20 |
+| 3B | 112.4 | 5.86 | 118.3 | 4.81 |
+| 4.5B | 169.6 | 5.84 | 178.3 | 4.50 |
+| 6B | 227.2 | 6.06 | 238.3 | 4.32 |
+
+Rates: `monker_plo` 434k to 462k deals a second, falling slowly as the run went on; the fine layout 416k to 481k. Root EVs sum to the 750-chip pot at every mark (`monker_plo` at 6B: 350.97 + 399.03 by the sampled pass).
+
+**A second flop**, `Qs 7d 2c`, rainbow and dry where the proxy flop is two-tone, on the same ranges, tree, pot and settings (`configs/plo_flop_srp.json` with the board changed), to three billion deals:
+
+| deals | `monker_plo` minutes | `monker_plo` | fine minutes | fine |
+|---|---|---|---|---|
+| 97.1M | 3.6 | 13.91 | 3.7 | 22.73 |
+| 500M | 19.4 | 6.86 | 20.0 | 7.88 |
+| 1.5B | 58.9 | 5.46 | 62.0 | 5.01 |
+| 3B | 118.8 | 5.11 | 125.0 | 4.18 |
+
+Rates: `monker_plo` 445k falling to 418k deals a second, the fine layout 437k falling to 397k. Root EVs sum to the pot at 3B deals (305.06 + 444.94 on `monker_plo`, 308.11 + 441.89 on the fine layout, by the sampled pass), and the memory is the proxy flop's (2.4 GB and 6.0 GB peak while solving).
+
+What that says:
+
+- **`monker_plo` reaches its floor on the proxy flop in about 75 minutes of one socket, and the floor is about 6% of the pot, not 3%.** It is within a tenth of it at 1B deals (6.42%, 37 minutes) and on it from 2B to 3B (5.98% and 5.86%, 75 and 112 minutes); 4.5B and 6B deals (5.84%, 6.06%) buy nothing more, and the last point is above the one before, which is the curve's sampling noise (`engine/CLAUDE.md`: a sampled solve's exploitability is not monotone).
+  The turns' tied solves (2.3% to 3.6%) were the turn and river buckets alone on checked-through turns; the rest is what that estimate left out - the flop's own buckets, and the turns reached after a flop bet.
+- **So the extrapolated rows of "What it would take to reach ten minutes" do not happen on these buckets**: 5% of the pot is not reached in six billion deals, where the slope had put it at 0.94 billion.
+- **Four times the rows is worse for the first half hour and better after it, and lowers the floor**: 11.05% against 8.51% at ten minutes, level at about 38 minutes (6.24% against 6.42% at 1B deals), and ahead from there: 5.20% at 2B deals (78 minutes), 4.81% at 3B, 4.50% at 4.5B and 4.32% at 6B (four hours), still falling where `monker_plo` had stopped.
+  Fitted the same way (floor + a x deals^-b, from 97M deals on), the fine layout's floor is near 3.8% and `monker_plo`'s near 5.8% - extrapolations, not measurements.
+  It costs 2.5 times the memory (6.0 GB against 2.4 GB while solving, 2.53 GB of checkpoint against 0.63) and about 5% of the rate, and it is the first lever measured here that moves the floor rather than the time to it.
+- **The second flop says the same at different numbers, so the floor is the board's as well as the layout's.** `monker_plo` is lower on `Qs 7d 2c` - 5.11% at three billion deals against the proxy flop's 5.86%, still falling a little at two hours, a fitted floor near 4.7% from four points - and the fine layout again trails early (22.7% against 13.9% at 97M deals, 7.9% against 6.9% at 500M), passes it between 500M and 1.5B deals (20 and 60 minutes; 5.01% against 5.46% at 1.5B), and ends a point lower at three billion deals and two hours, 4.18% against 5.11%, with a fitted floor near 3.2%.
+  On both flops four times the rows is about a point lower at three billion deals (4.81% against 5.86%, 4.18% against 5.11%).
+
+### Rate, and what bought it
+
+- **A chance node's child by index, 7 to 9% more deals a second** (the one engine change here). A sampled walk found a chance node's child by scanning up to 49 children for the dealt card, each child on its own cache line, at every chance node of every walk. The betting tree lays a chance node's children out one per undealt card in ascending card order, so the child's index is the count of undealt cards below the dealt one (`chance_child` in `src/solver/sampled_cfr.cpp`): one read. On the same 20.5M-deal solve, alternated twice on socket B with a best response on socket A: 457.7k and 459.5k deals a second before, 490.7k and 500.1k after, sampled EVs identical to the last digit (362.841 / 387.159); the engine suite, the sampled digests included, is unchanged.
+- **Where the rest goes** (xperf, one socket): `traverse_pinned` is about 61% of the solve's CPU - one row read per node from a store that does not fit in cache, latency-bound - and the lane-log fold about 22%; the deal and the showdown are small.
+- **The whole machine is 1.35 times a socket, on both layouts** (the committed build, a 120-second solve from scratch with nothing else running): `monker_plo` 498k deals a second on twenty threads and twenty lanes pinned to one socket and 671k on forty threads and forty lanes across both; the fine layout 485k and 657k, at 4.0 GB and 4.1 GB that early in the solve. That is the 1.34 times measured before the chance-node change, so the change sped both alike and the second socket still adds a third, not a double, which fits a walk bound by reads from a store that does not fit in cache: a second socket adds reads across the socket link as well as cores. A flop given the whole machine would reach a deal count in three quarters of the time (`monker_plo`'s floor on the proxy flop in under an hour rather than 75 minutes) and take both of the worker's slots.
+- **A short run from scratch overstates the long-run rate**: the store fills and the reads miss more as a run goes on. The A/B above is 490k to 500k at 20.5M deals; the long runs held 434k to 462k with a solve on the other socket.
+
+### Ruled out, each by a measurement
+
+- **The batch**, which "What it would take to reach ten minutes" named: at 26.9M deals, batch 4096, 1024 and 256 rate 29.89%, 29.69% and 29.63% of the pot, so more regret-matching steps buy nothing measurable on a pinned PLO flop, where batch 4096 is already 6,575 steps by then; the smaller batches dealt no faster (458k at 1024, 415k at 256 on the build before the chance-node change). Pinned-hero regrets are frozen per batch like the vectorized hero's, but the vectorized hero's 42x from a small batch (M8f) came from very few steps over very few deals, which this is not.
+- **A memo of the hero's storage row per street** in each lane, looked up once per street rather than once per node: 492.7k and 493.6k deals a second against 490.7k and 500.1k without it. Reverted.
+
+### What this did not do
+
+- **A whole-machine solve to its floor**: only its rate was measured (above). Forty lanes deal a different sequence from twenty, so their curve is a statistically equal one, not the one measured here, and it was not rated.
+- **A finer layout than four times `monker_plo`**: the trend says more rows lower the floor further at more memory and a later crossover, and this machine has the memory (a layout sixteen times `monker_plo` would be about 10 GB of store), but it is not measured.
+- **A seed spread**: every number here is seed 1, and the 6B point's rise says the plateau's last digit is noise.
+- **Suit symmetry on the runouts and depth-limiting**, the two levers left from "What it would take to reach ten minutes".
+
+## Time to the floor: a compact walk, and pruning ruled out (2026-12-07)
+
+"A flop solved to its floor, timed" found where `monker_plo`'s floor is on the proxy flop (about 6% of the pot) and that the layout and the board set it, not the engine.
+This pass is about the time to get there, with the floor left where it is, two ways: read less memory at each node of the walk, and walk fewer nodes per deal.
+The first landed: the pinned walk reads its own 24-byte copy of the tree, 12% more deals a second with every number bit for bit the same.
+The second, negative-regret pruning (Pluribus's), deals 1.4 to 3.3 times as fast and was behind at equal solver time at every setting rated, about a quarter slower to the same accuracy at its best, so it was taken out again.
+
+### How it is measured
+
+- **The proxy spot as before** (`configs/plo_flop_srp.json`, `monker_plo`, seed 1, twenty lanes, batch 4096), solved in segments to deal marks on socket A (CPUs 0-19, twenty threads), each mark's checkpoint rated afterwards by the exact best response on socket B, as in "A flop solved to its floor, timed". Solver time is the engine's own, summed over the segments.
+- **The unpruned curve is the floor run's.** The compact walk changes no bit, so a mark's rating is the floor run's rating at the same deals; only its time axis was taken again, on the compact walk's build, to 1B deals.
+- **"At equal time" is read off that curve**: its deals at a pruned solve's solver time from the measured segment rates, its rating on the log-log line between the two marks around them. Those are interpolations; the marks are measurements.
+- Every solve ran with a best response on the other socket, as the floor runs did; the engine's own build and test suite also ran on socket B, pinned there, during some segments, which costs the other socket a few percent. The worker took no job during the runs.
+
+### The compact walk (landed)
+
+The pinned hero's walk read the shared tree's 136-byte `Node` at every node it visited, and at a decision also the per-decision store-offset and map-index arrays: on the proxy flop 2.8M nodes and 1.1M decisions, none of it cache-resident, read on a walk that is bound by its reads (61% of the solve's CPU, "Rate, and what bought it").
+It now reads one 24-byte `WalkNode` (`src/solver/sampled_cfr.hpp`) carrying the node's kind, actor and child range, where its storage rows start, which hand-to-row map it reads, and for a chance node the board its child index is a popcount of; the chance-node layout is checked once at construction, with the scan kept for any other. Terminals still read the full `Node`.
+
+- **Measured**: on the same 20.5M-deal solve, alternated twice on socket A with a best response on socket B, 491.6k and 485.5k deals a second before, 543.1k and 549.0k after (12% more), sampled EVs identical to the last digit (362.841 / 387.159).
+- **Bit for bit**: four digests of the pinned walk (Leduc, the hold'em flop, a bucketed PLO flop, and Leduc pruned) were recorded on the walk before the change and are unchanged by it (`tests/test_sampled_digest.cpp`, "the pinned hero's walk"; the pruned one left with pruning).
+- **On the proxy flop**, unpruned on the compact walk's build: 0.85, 3.2, 9.4, 16.9 and 33.8 minutes at 26.9M, 97.1M, 280M, 500M and 1B deals, against 1.0, 3.5, 10.2, 18.4 and 37.0 on the floor run's build. The long run gains less than the short A/B (the 1B mark in 9% less time, where the A/B dealt 12% faster): a short run from scratch overstates the long-run rate ("Rate, and what bought it"), and parts of this one shared the machine with the engine's build and tests.
+  The floor run's 6.0% at 2B deals (75 minutes) is therefore about 68 minutes of one socket now, by that factor - an estimate, not a run to 2B.
+
+### Pruning (measured, taken out)
+
+What was built, on the pinned walk only: on a pruning iteration - a coin per iteration with probability `p`, drawn from a counter keyed on the iteration alone, so every thread and lane agrees - the hero does not walk an action whose regret is below a negative cut.
+Such an action has probability zero, so the node's value is unchanged; what is skipped is its subtree.
+On the other iterations it is walked and every update below it is multiplied by 1 / (1 - p), the **lift**, so each update's expectation is the unpruned walk's.
+Without the lift the average strategy leans toward the other seat's weaker iterates (an action is cut exactly when that seat's play below it is strong) and Leduc's exploitability grew with iterations (0.128 -> 0.133 -> 0.170 at 0.1M / 0.8M / 3.2M iterations); with it every cut converged on Leduc, and every solve stayed bitwise identical across thread counts.
+
+Two cuts were tried:
+
+- **A number of pots** at the node, scaled by the iteration and the opponents' reach: the first one built, and the closer copy of Pluribus's fixed threshold. It ignores that regret noise grows like the square root of the iterations, so on rows visited millions of times it cut actions an equilibrium mixes.
+- **A ratio of the row's own positive regret** (an action is cut when its regret is below -ratio x the row's summed positive regret): scale-free, so an action is cut only when the row's own measure says it is dominated.
+
+The proxy flop, unpruned against four rated settings (minutes of one socket; "unpruned then" is the unpruned curve at the pruned solve's time):
+
+| cut | p | deals a second at 97M deals | to 280M | rated | unpruned then | to 1B | rated | unpruned then |
+|---|---|---|---|---|---|---|---|---|
+| none | | 1.00x | 9.4 | 8.51 | | 33.8 | 6.42 | |
+| 10 pots | 0.95 | 2.85x | 3.0 | 25.44 | 14.2 | 10.2 | 13.79 | 8.3 |
+| ratio 3 | 0.8 | 1.71x | 5.1 | 12.73 | 11.1 | 16.9 | 7.88 | 7.3 |
+| ratio 10 | 0.8 | 1.49x | 6.0 | 11.54 | 10.3 | 19.5 | 7.59 | 7.1 |
+
+Timed and not rated (deals a second at 97M deals, against unpruned): ratio 1 at 0.8 2.03x, ratio 10 at 0.95 1.63x, ratio 30 at 0.8 1.36x, and 10 pots at 0.8 2.2x (on the build before the compact walk, against that build's unpruned time).
+The 10-pot rows are two solves that deal the same bits, rated on the build before the compact walk and timed on the compact walk's.
+
+What that says:
+
+- **The speed is real and grows as the regrets settle** (ratio 3: 1.71x the deals a second at 97M deals, 1.84x at 280M and 2.0x at 1B), **and a pruned deal is worth less than an unpruned one.** Read off the unpruned curve, ratio 10's 1B deals rate what about 0.43B unpruned deals do, and ratio 3's what about 0.37B do (0.14B and 0.11B for their 280M). Multiplied out, both cuts make about three quarters of the unpruned solve's progress a second, at both marks: **a quarter slower to the same accuracy.**
+- **The reading** (not a measurement): below an action the hero has stopped playing, the other seat's strategy trains only on the full iterations - a fifth of them at p = 0.8, a twentieth at 0.95 - so it learns from that many fewer deals. The lift keeps the expectation right and leaves the noise of the fewer samples, and a best response deviates into exactly those lines. Pluribus pruned a blueprint nobody graded by exploitability, and searched its postflop play in real time.
+- **The pot-based cut was far worse**: 25.4% of the pot at 280M deals and 13.8% at 1B, where the unpruned solve is at 14.2% and 8.3% at the same times.
+- **Leduc did not predict the flop.** There every ratio cut cost little per iteration (ratio 10 at 0.8: 0.138 -> 0.054 -> 0.021 at 0.1M / 0.8M / 3.2M iterations, against 0.120 -> 0.048 -> 0.020 unpruned), which is why the flop runs were made at all.
+- **It is out of the engine.** The commits that built it stay in the history - `065e7ac` (the walk and the pot cut), `318af70` (the lift), `2208493` (the ratio cut) - and the one after them takes it out, keeping the compact walk. Start from `2208493` to try a different schedule; the table above is what it has to beat.
+
+### Ruled out on the way
+
+- **Prefetching the rows the walk reads next** (every child's row at the hero's own node, so their misses overlap, and the drawn child's at the other seat's): 541k and 546k deals a second without, 547k and 561k with, on the same 20.5M-deal A/B - 1% and 3%, inside the A/B's spread. One walk's reads are a dependent chain (node, then its map entry, then its row), and the siblings a hero node prefetches are read only after the first one's subtree has been walked. Reverted.
+
+### What this did not do
+
+- **A pruned solve to the floor.** The rated marks stop at 1B deals; at 280M and at 1B both ratio cuts made the same three quarters of the unpruned progress a second, and nothing in that says the curves cross later.
+- **Another pruning schedule**: starting late (Pluribus pruned from 200 minutes on), pruning only some streets, or a probability that falls as the solve goes on. The cost per pruned deal did not shrink from 280M to 1B deals, which a late start would not change; the rest are untried.
+- **Overlapping the store reads of several walks** (two or more deals in flight on one thread, the one way left to hide the walk's read latency): a restructuring of the walk, not tried.
+- **The whole machine**, still the largest lever for the time to the floor: forty threads on forty lanes deal 1.35 times what one socket does ("Rate, and what bought it"), at the cost of both worker slots.
+
+## A flop's way to a browser (2026-12-07)
+
+`/solver` queues a PLO flop, the htsolver worker solves it on the sampled core and publishes its flop, `api/plo` serves it and `/plo` walks it; a turn or a river is published the first time somebody deals its card.
+The engine did not change in this pass.
+"Time to the floor" put the proxy spot (two sizes a street with leads, a pot raise, an SPR of about 13) at 6.4% of the pot after one billion deals and 33.8 minutes of one socket, about 6% being the layout's floor; half an hour was judged an acceptable wait for a flop, so the worker solves to that point.
+
+### The choice: publish the flop, and a street when it is dealt
+
+A turn is published whole when it is solved ("The turn's way to a browser"). A flop cannot be: the proxy tree has 1,072,228 decisions and the page's default flop 393,676, where the default turn has 1,590. At the turn's rate of reading (1,590 decisions in 130 s) and its size per decision (27.4 MB for the 1,590), all of them would be about a day of reading and about 18 GB of documents - estimates from the turn's numbers, not measured - for a tree whose reader opens a handful of streets.
+
+So the flop is published at solve time, and the rest on request:
+
+- **At Done** the worker publishes the flop's own decisions, uploads the artifact beside them (`plosolutions/{job_id}/artifact.hta`) and keeps its copy under the disk budget the hold'em artifacts use.
+- **A decision on a street nobody has dealt** is a `202 {pending, street, retry_after_ms}` from `api/plo`, which puts `{kind: "plo", job_id, flop_actions, turn_card, turn_actions, river_card}` on `noderequests-htsolver`, at most once per street per five minutes.
+- **The worker reads that one street** through `engine spot --batch`, uploads its documents and, last of all, `block.json` beside the street's first decision: `{decisions}`, or `{error}` for a street it could not publish, which the API then answers as a 400 with that reason. A worker that does not hold the artifact fetches it from storage; a sampled flop is half an hour to solve again and a few hundred megabytes to download, which is the reverse of a hold'em river's trade.
+- **Nothing made up becomes worker work**: before queueing, the API checks the line against the documents already published - the action that closes a street must be one the previous decision offers and must end the street there (`next_street`), the card must not be on the board, and a river behind a turn that is not up asks for the turn first.
+- **The page asks again** every `retry_after_ms` (two seconds), never while its tab is hidden, and after three minutes stops with an "Ask again" button.
+
+### Decisions taken on the way
+
+- **A flop is solved to a number of deals, not to an accuracy**: `HT_PLO_FLOP_DEALS` (one billion) or `HT_PLO_FLOP_MAX_SECONDS` (2,700), whichever comes first, on the configuration "Time to the floor" timed (pinned hero, external sampling, `monker_plo`, the bucketed export). The exact best response that grades a flop costs about 26 minutes on twenty threads, more than the solve, so none runs and no accuracy is promised: the pending card shows elapsed time only, the capabilities response gives the flop `deals`, `maxSeconds`, `core` and `abstraction` where a turn gives a target, and the list row's `sampled` object says how many deals ran and why it stopped.
+- **No EVs.** A bucketed export keeps a strategy per bucket and no value per hand, so `engine spot` writes `ev: null` and lists a strategy's hands by how often they take the action; `/plo` drops the EV columns rather than printing zeros.
+- **OOP's lead on the turn and the river is a box of its own** on the form (the engine's `donks`); an empty box sends none, and OOP then checks to the bettor. `preflop_aggressor: "none"` makes OOP's flop bet an ordinary bet.
+- **The form's defaults are the sizes the time was measured on** - a third and three quarters of the pot on the flop, half and pot with the same leads on the turn and the river, a pot raise - over the pot and stack the turn and river forms already used (2000 and 8000 chips, an SPR of 4) and every hand for both seats.
+- **A draft whose street the capabilities switch off falls back to the quickest street that is on** (river, then turn, then flop), never to the first the API lists, which since this pass is the flop.
+
+### What it measured
+
+The `/solver` form's default flop, through the worker's own code with the real engine and an in-memory store (2026-12-07): `Kh 9h 4c`, every hand for both seats, a 20bb pot with 80bb behind (2000 and 8000 chips, an SPR of 4), the default sizes. Twenty threads pinned to one socket, as a worker slot runs, with the queue idle.
+
+| | |
+|---|---|
+| Tree | 393,676 decisions; 27,345,120 storage cells under `monker_plo` |
+| Solve | one billion deals in 1,354 s (22.6 minutes), 739k deals a second; stopped by its deal budget |
+| Whole job | 1,410 s, from claim to Done |
+| Memory | 2.91 GB of commit at the peak, 2.68 GB resident (1.99 GB at the end of the solve loop) |
+| Engine's memory estimate | 0.97 GB: a third of the peak, see below |
+| Root EVs | 901.36 and 1,098.64, which sum to the 2,000-chip pot |
+| Artifact | 0.67 GB |
+| The flop at Done | 10 decisions read in 5.9 s, 40 documents, 133 KB gzipped |
+| A street on request | the turn after a checked flop (`2s`): 10 decisions in 5.8 s; a river below it (`7d`): 10 in 5.7 s; about 140 KB each |
+
+The upload times are not measured: the store was in memory, so the artifact's upload to storage at Done (0.67 GB) is still to be timed on the server.
+The deep proxy spot is a larger tree (1,072,228 decisions at an SPR of about 13) and deals slower: one billion deals in 33.8 minutes ("Time to the floor").
+Reading one street of ten decisions from the proxy spot's 641 MB artifact with eight readers took 5.4 to 5.8 s, the same as the default's, so the page says about ten seconds with the upload and the poll.
+
+**The engine's memory estimate is below the measured peak on this flop** (0.97 GB against 2.91 GB of commit). It is harmless under the worker's PLO limit (`HT_PLO_MEMORY_LIMIT_GB`, tens of gigabytes), but an estimate below reality is not a ceiling, and the gap is not yet accounted for. The proxy spot's estimate (11.52 GB) includes the exact best response's tables, which this solve does not build.
+
+### What this did not do
+
+- **A running accuracy for a flop.** It needs the exact best response, which costs more than the solve.
+- **A flop's turns published ahead of the first deal**, which would trade storage and worker time for the ten-second wait on the streets most often dealt.
+- **A MonkerSolver comparison on a flop.**
+- **The sampled flop's memory estimate**, a third of the measured peak above: which term it leaves out, and a fix in `src/solver/memory.cpp`.
+- **The upload of a flop's artifact to storage**, timed on the server.
+- **Deleting a solve**: its documents and its artifact stay under `plosolutions/` with the job row, as every PLO solve's do.
+
+## A faster exact turn (2026-12-05)
+
+The same exact turn, cheaper: the same iterations to the same numbers, bit for bit, in less time.
+Nothing about what a turn solve computes changed: every artifact below holds byte for byte the deployed engine's node data at the same iteration count, with the same exploitability at every checkpoint.
+
+### Where the time went
+
+Profiled first, on the code before this pass (Windows Performance Recorder, the 25-iteration default turn on twenty threads): of the engine's own CPU time, the showdown sweep was 44.5%, the card-removal pass that pays a fold 17.5%, regret matching 10.2%, copies and fills 6.3%, the traversal itself 6.1%, the regret update 4.8%, folding children in 3.7% and the deferred discount 2.8%.
+So the terminals are 62% of a turn solve, and a kernel bench over a turn's 48 river tables (`plo_showdown_bench --turn-load`, 194,580 hands, twenty threads on one socket) says what one costs on a thread's share of the socket:
+
+| call | ms |
+|---|---|
+| showdown | 15.96 |
+| card removal (`compat_reach`) | 7.74 |
+| a fold's values (`fold_2p`: card removal and its scaling in one pass) | 8.18 |
+| a fold and a showdown against the same reach, one sweep | 15.20 |
+| a fold and a showdown against two different reaches, one sweep on two lanes | 25.43 |
+
+The sweep is bound per core by its arithmetic and by its reads of the 17,343 running totals in L2, not by the table it streams: ten threads, one a core, do 1,107 showdowns a second where twenty do 1,253 (hyperthreading is worth 13%), and halving the table did not move a showdown.
+
+### What landed
+
+- **A fold and a showdown below the hero's own decision are one sweep.** Facing a bet on the river, the hero's fold and call face the same opponent reach, and the showdown's last pass reads every hand's compatible reach, which is the whole of a fold. `CfrSolver` values the pair when it reaches the first of the two (`Game::fold_and_showdown_values`); the fold's values are bit for bit what the separate call writes (`tests/test_plo_terminal.cpp`, by memcmp).
+- **A fold is one pass** (`fold_2p`): the card removal and the scaling by the fold's utility, which were two passes over 194,580 hands.
+- **A terminal zeroes only the hands its board blocks**, from a list built with the table, instead of clearing every output first.
+- **A table stores a hand's four live-card numbers, not its fourteen running-total positions**: one packed u32 where there were fourteen 16-bit offsets, the positions computed when the sweep reads them (`PloSlotMath`). The default turn's 48 tables went from 382 MB to 186 MB.
+
+### What it measured
+
+Against the deployed engine (835333c), the same iterations, twenty threads pinned to CPUs 20-39 like a worker slot.
+The node data of every pair of artifacts is byte for byte the same; only the metadata's timings and build id differ.
+
+**With a flop solve's best response running on the other socket**, back to back under the same load:
+
+| spot | iterations | deployed | this pass | |
+|---|---|---|---|---|
+| the 5,739-node turn (`3d 4s 9c Qs`, every hand, 2,218 decisions) | 100, a checkpoint every 20 | 600.0 s | 492.1 s | 1.22x, every checkpoint 18% sooner |
+
+**Quiet** (nothing else on the machine, the worker idle):
+
+| spot | iterations | deployed | this pass | |
+|---|---|---|---|---|
+| the default turn (`Ah Kd 7c 4s`, every hand, 1,590 decisions) | 200, a checkpoint every 25, to 0.097% | 723.7 s | 598.5 s | 1.21x, every checkpoint 17 to 18% sooner |
+| the 5,739-node turn | 100 | | 493.1 s | the same as beside the best response, so the table above was effectively quiet |
+
+Exploitability at the checkpoints, the same in every run of the default turn: 2.62, 0.82, 0.44, 0.26, 0.22, 0.15, 0.12 and 0.097% of the pot.
+Memory did not move: 8.96 GB while solving and 26.7 GB for the run, against 9.05 and 26.8 GB.
+
+Runs of the default turn beside other work moved with whatever ran there (this pass 640 s and 697 s, the deployed engine 725 s), which is why the comparison above is the quiet one.
+
+### Ruled out, each by a measurement or a fact about the spot
+
+- **Two reaches on one sweep.** At the opponent's decision the fold and the call face different reaches (the opponent's strategy splits them), so pairing them means carrying a second lane of running totals: 25.4 ms a pair against 23.7 ms for two sweeps, because a hyperthread pair's doubled totals (2 x 2 x 139 KB) no longer fit the core's 256 KB L2.
+- **The table layout as a speed lever.** Packing it halved its memory and moved no time, which is how the L2 bound above was found.
+- **Suit isomorphism.** A suit permutation can fix a four-card board only by swapping two suits the board does not hold, so a turn with three or four suits has nothing to collapse (the default turn has four, `3d 4s 9c Qs` three); and `IsoRef::map` is 16-bit.
+- **Hyperthreading as headroom**: 13% (above).
+- **A larger DCFR gamma.** gamma is the one iteration lever that changes nothing per iteration, so it was tried on the default turn before anything else: at 5 instead of 3 every checkpoint from the 125th is 5 to 20% less exploitable (0.110% against 0.117% at 175 iterations, 0.088% against 0.097% at 200), but the solve still first reads under 0.1% at the 200th, so at the worker's cadence of 25 it saves nothing. The hold'em measurement that set 3 (`src/solver/updates.hpp`) stands.
+
+### Where the threads go
+
+The same pass and the same bits, the quiet default turn on three layouts of the machine:
+
+| threads | CPUs | 200 iterations |
+|---|---|---|
+| 20 | one socket, two to a core (CPUs 20-39, a worker slot) | 598.5 s |
+| 40 | all of them | 424.9 s |
+| 20 | one to a core, both sockets (every even CPU) | **391.7 s** |
+
+Twenty threads one to a core beat forty, which is the L2 bound again: two threads on one core share its 256 KB, and the sweep's 139 KB of running totals is most of what each needs.
+So the layout the worker gives a turn - a slot pinned to one socket, two threads to a core, so that two jobs can run side by side - costs a lone turn 1.53x.
+The recorded 537 s for this turn ("The turn's way to a browser") was taken through the worker's code outside its Scheduled Task, which is what pins a slot, and records no pinning, so it is not comparable with the 723.7 s above; unpinned, Windows is free to spread twenty threads over both sockets.
+
+### What it would take to reach five minutes
+
+Not this pass alone.
+The queued job the target was set against (`1ff82ada`, `3d 4s 9c Qs`, 1,686 decisions, 275 iterations in 919 s on a worker slot) should take about 750 s with it: the 1.22x measured on the 5,739-node turn on the same board.
+Five minutes is 300 s, so another 2.5x, and these are what is left, in the order they would pay:
+
+| lever | measured | the default turn | |
+|---|---|---|---|
+| this pass, on a worker slot | yes | 723.7 s -> 598.5 s | landed |
+| one thread a core over both sockets, for a turn that runs alone | yes | 598.5 s -> 391.7 s | a worker change (its slots and their pinning), out of this pass |
+| a looser target, 0.2% of the pot instead of 0.1% | yes, from the curve | 150 iterations instead of 200: 391.7 s -> 309.6 s | a product decision; 0.2% is where a hold'em flop is published |
+| the opponent's fold paid by linearity, where the opponent can only fold or call (the fold's card removal is the whole reach's minus the call's, and the call's sweep already has the call's) | no | at most the card removal left, which was 17.5% of the time before the hero's own folds became free | changes the last bits |
+| float running totals (half the L2 footprint) | no | unknown | changes every bit, and loses precision in sums over 194,580 hands |
+
+The first three together put the default turn at 310 s, just over five minutes, and the queued job at about 390 s (919 s / 1.22 / 1.53 x 0.79, the default turn's own ratio for the looser target). The last two are the engine work that remains for the rest, and each is a guess until it is built.
+
+## Reading a turn back in one process (2026-12-05)
+
+The worker reads a solved turn back one `engine spot` process per document, 6,360 of them for the default turn, and that was about two minutes of an eleven-minute job ("The turn's way to a browser").
+`engine spot --batch` answers a list of requests against one open artifact and writes each document to its own file, byte for byte what the single form prints (`engine/README.md`); `watcher/plo_spots.py` asks for a breadth-first level of the tree at a time, split into as many batches as it has readers.
+
+**Measured first, and the process was not the cost.**
+On the 25-iteration default turn (1,590 decisions, 6,360 documents), eight readers, with another twenty-thread solve running on the other socket:
+
+| | one process a document | `--batch` |
+|---|---|---|
+| `engine spot` before this pass | 231 s | 239 to 242 s |
+| after: a dense subset table for the range report, and a decision's blob decoded once for its four documents | 107 s | 81.5 s and 90.2 s |
+
+Every run of the four published the same bytes (one sha256 over every document).
+Batching alone bought nothing because a document's time was its own work, not the process: the range report (`players`) was 1.09 s of every decision's 1.3 s, most of it a hash map of each hand's card subsets.
+That map is now a dense table indexed by the subset's position (0.68 s a report on its own, about 0.29 s inside a batch, where the blob is already decoded).
+**On the artifact a job actually reads**, the default turn solved to the worker's target (200 iterations, 0.097% of the pot; 6,360 documents, 27.4 MB gzipped), eight readers on CPUs 20-39 with a flop's best response on the other socket:
+
+| | run 1 | run 2 |
+|---|---|---|
+| the deployed engine, one process a document | 134.4 s | 132.2 s |
+| this pass, `--batch` (43 batches, 6.3 of the 8 readers busy on average) | 60.1 s | 59.8 s |
+
+All four published the same bytes (one sha256 over every document), and the deployed engine's time matches the 130 s the worker logged reading that turn on a real job ("The turn's way to a browser").
+The last real turn job (`94fe5523`, 1,688 decisions) read back in 179 s on the deployed engine, so its read should fall to about 80 s; that is an estimate until a job runs the new engine.
+
+**The upload is now the larger part, and it is not measured here.**
+That job uploaded 6,752 documents (43.5 MB gzipped) in 273 s with eight uploaders: a document is a few kilobytes, so the upload is round trips, not bandwidth, and it scales with concurrency until the storage client's connection pool caps it (the Azure SDK's transport keeps ten connections a client by default).
+Raising `HT_UPLOAD_WORKERS` needs a measurement against the real storage account, which this pass did not have the credentials for, so the default stays 8; the worker's publish line now prints the upload's time and the uploader count, so the next turn job measures it.
+
+### What this did not do
+
+- **Raise the upload's concurrency.** Measure 16 and 32 uploaders against the storage account (and the transport's pool size with them) on a real job first.
+- **Read the turn's rivers in parallel inside one process.** A batch is serial; the parallelism is the eight batches side by side.
 
 ## Ground rules that apply
 
@@ -325,11 +903,15 @@ Per-hand state scales with that count:
   The estimate above was the right size; what it did not foresee is that time, not memory, is the cost - minutes where a river takes seconds.
 - **Flop, exact: not feasible.**
   A hold'em flop is 3-6 GB at ~1,000 compact hands; scaling by ~200x puts PLO in the hundreds of gigabytes to terabytes.
+- **Flop, sampled with buckets: done in the engine, and memory is not the problem there either.**
+  Measured ("A flop on the sampled core"): the proxy SRP spot under `monker_plo` is 79 million storage cells, 0.65 GB of regrets and strategy, about 2.3 GB to solve and 7.9 GB once the exact best response has built its 1,176 river tables.
+  What it costs is time to an accuracy worth publishing.
 
 So: **PLO rivers (and maybe turns) exact on the vectorized core; PLO flops on the sampled core with bucketing**, which is how MonkerSolver does it.
 Monker's own numbers give the scale of the bucketed side: 120 buckets per flop board and per turn board, 30 per river board, assigned to hand classes rather than hands (12k to 67k classes per flop against 211,876 hands).
 Depth-limited solving (`docs/perf-plan.md` "The fork", M8d) is the longer-term route to exact-feeling flops.
 Suit isomorphism should buy more in PLO than in hold'em (more suit-symmetric holdings per board); measure it before counting on it.
+It is still unmeasured: PLO reports no suit symmetries yet, so a flop shares no runouts (on `Kh 9h 4c` spades and diamonds could be swapped).
 
 ## New code needed
 
@@ -405,5 +987,8 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 3. **Done 2026-12-04.** Artifact format bump and a minimal way to look at a PLO result (`dump-json`, and `engine spot` for one decision in GTO Wizard's shapes; the frontend view later).
 4. **Done 2026-12-04, in the engine.** An exact PLO turn on the vectorized core ("An exact turn"). It was not in this list when it was written, which sent every tree with a deal in it to the sampled core; a turn turned out to fit exactly.
 5. **Done 2026-12-05.** The turn's way to a browser: the worker's limits and its walk of the tree across the river card, the API's validator, a turn form on `/solver`, and `/plo` dealing a card ("The turn's way to a browser"). The worker publishes every decision of every river at solve time, as it does for a river.
-6. Bucketed PLO flop on the sampled core, using `docs/plo-bucketing.md`: features first, checked against Monker's feature tables, then the equal-width strength rule, then the tiers.
+6. **Done 2026-12-05, in the engine.** Bucketed PLO flop on the sampled core ("A flop on the sampled core"): the features and the equal-width strength rule landed, the tiers are an approximation of Monker's unknown cut points, and the features are not yet checked against Monker's feature tables.
+   What is left of it: the check against the feature tables, the tier cut points and suit symmetry on the runouts. The way past the engine landed on 2026-12-07 ("A flop's way to a browser"): a flop is published at a number of deals, labelled with it, because it cannot be published at a turn's accuracy.
+   And a finer layout: `monker_plo`'s turn and river buckets alone cost 1.4% to 3.6% of the pot on exact turns solved to convergence, so its flop cannot be published at a turn's accuracy at any compute ("The abstraction's floor").
+   Re-solving the later streets exactly does not rescue the layout either: one street down it gives back only a fifth to two fifths of the floor, because the bucketed street above keeps proportions chosen against bucketed values ("Re-solving below a bucketed street").
 7. Node locking, built once for both games.

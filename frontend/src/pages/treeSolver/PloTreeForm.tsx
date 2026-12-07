@@ -1,16 +1,17 @@
 // src/pages/treeSolver/PloTreeForm.tsx
 //
-// The Pot-Limit Omaha half of /solver: a river or a turn spot, typed in.
+// The Pot-Limit Omaha half of /solver: a river, turn or flop spot, typed in.
 //
 // It is not the shared TreeBuilding panel, because almost nothing that panel
 // edits exists here. A PLO range is text (there are 270,725 four-card hands,
-// so there is no 13x13 grid to paint), the tree is one street or two, and
+// so there is no 13x13 grid to paint), the tree is one street to three, and
 // pot-limit sizing has no "a" for all-in: the pot decides whether one is
 // allowed. Which street the tree starts on is the page's control (it is drawn
-// from what the solver reports), and arrives here in the draft: a turn asks
-// for four board cards and sizes for both streets, a river for five and one. What
-// the two do share is borrowed rather than rebuilt: the board slots and card
-// picker, and the panel's input and button styles.
+// from what the solver reports), and arrives here in the draft: a flop asks
+// for three board cards and sizes for every street, with OOP's leads after the
+// flop; a turn for four and two streets; a river for five and one. What the
+// form does share with the panel is borrowed rather than rebuilt: the board
+// slots and card picker, and the panel's input and button styles.
 //
 // Purely a view of a PloDraft: what a draft means, what blocks it and what it
 // uploads live in lib/solver/ploStandalone.ts.
@@ -23,8 +24,10 @@ import { randomBoard } from "@/components/treeBuildingView";
 import {
   PLO_ALLIN_THRESHOLD,
   PLO_MAX_RAISES,
+  defaultPloDraft,
   ploBoardCards,
   ploBoardCount,
+  ploOffersLead,
   ploRangeProblem,
   ploSizes,
   ploStreetSizes,
@@ -118,6 +121,8 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
   const used = useMemo(() => new Set(board), [board]);
   const boardCount = ploBoardCount(value.street);
   const streets = ploStreetsFrom(value.street);
+  // The default sizes of this tree, as each box's placeholder.
+  const defaults = useMemo(() => ({ ...defaultPloDraft(), street: value.street }), [value.street]);
   const [pickerOpen, setPickerOpen] = useState(() => board.length < boardCount);
 
   const set = <K extends keyof PloDraft>(key: K, next: PloDraft[K]) =>
@@ -163,7 +168,8 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
   };
 
   /* The river's boxes keep the ids they had when a river was the only tree;
-     the turn's say which street they are. */
+     the turn's and the flop's say which street they are. One tree is on
+     screen at a time, so a flop tree's turn reuses a turn tree's ids. */
   const idFor = (street: PloStreet, rest: string) =>
     street === "river" ? `plo-${rest}` : `plo-${street}-${rest}`;
 
@@ -173,6 +179,8 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
     const seat = value.seats[role];
     const setSizes = (next: PloSeatSizes) =>
       onChange(withPloStreetSizes(value, street, { ...all, [role]: next }));
+    const placeholder = ploStreetSizes(defaults, street)[role];
+    const lead = role === "oop" && ploOffersLead(value.street, street);
     return (
       <fieldset className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
         <legend className={`${labelCls} px-1`}>
@@ -182,12 +190,23 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
           <SizeBox
             label="Bet"
             value={sizes.bet}
-            placeholder={street === "turn" ? "75" : "50 100"}
+            placeholder={placeholder.bet || "50 100"}
             disabled={disabled}
             testId={idFor(street, `${role}-bet`)}
             ariaLabel={`${seat} ${street} bet sizes, percent of pot`}
             onChange={(bet) => setSizes({ ...sizes, bet })}
           />
+          {lead && (
+            <SizeBox
+              label="Lead"
+              value={sizes.donk ?? ""}
+              placeholder="none"
+              disabled={disabled}
+              testId={idFor(street, "oop-donk")}
+              ariaLabel={`${seat} ${street} lead sizes into the last bettor, percent of pot`}
+              onChange={(donk) => setSizes({ ...sizes, donk })}
+            />
+          )}
           <SizeBox
             label="Raise"
             value={sizes.raise}
@@ -282,7 +301,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
               type="text"
               value={value.board}
               onChange={(e) => set("board", e.target.value)}
-              placeholder={value.street === "turn" ? "Ah Kd 7c 4s" : "Ah Kd 7c 4s 2d"}
+              placeholder={["Ah", "Kd", "7c", "4s", "2d"].slice(0, boardCount).join(" ")}
               aria-label="Board"
               disabled={disabled}
               data-testid="plo-board-text"
@@ -387,6 +406,8 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
           Sizes are a percent of the pot, up to 100: pot-limit allows no bigger bet. A bet of{" "}
           {Math.round(PLO_ALLIN_THRESHOLD * 100)}% of the stack or more goes all-in, where the pot
           allows one.
+          {value.street === "flop" &&
+            " A lead is OOP betting into the player who bet the street before; leave it empty and OOP checks to them."}
         </p>
       </div>
 
@@ -399,6 +420,18 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
           paid for 48 times. With every hand in both ranges, one turn bet size and two river sizes
           is about what the solver holds; narrower ranges buy more. A tree that is too big is
           refused before it is solved, and the solve says so.
+        </p>
+      )}
+
+      {value.street === "flop" && (
+        <p
+          data-testid="plo-flop-note"
+          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
+        >
+          A flop is solved another way: on sampled deals, with similar hands grouped, for a fixed
+          time rather than to an accuracy. Two sizes a street with leads, a pot raise and 96.5bb
+          behind a 7.5bb pot takes about half an hour. The flop is ready when the solve is; each
+          turn and river is worked out the first time you deal its card, in about ten seconds.
         </p>
       )}
     </div>

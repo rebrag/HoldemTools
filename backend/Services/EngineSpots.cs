@@ -248,6 +248,29 @@ namespace PokerRangeAPI2.Services
                 summary["converged"] = solved.TryGetProperty("reached", out var reached) &&
                                        reached.ValueKind == JsonValueKind.True;
             }
+
+            // A sampled solve (a Pot-Limit Omaha flop) has no accuracy of its
+            // own to show: it runs a number of deals instead of solving to a
+            // target, and rating it exactly costs more than solving it. So the
+            // row says what it is - the deals it ran, the deals it was asked
+            // for when it stopped on its time budget first, and the hand
+            // buckets it was solved over - and the page labels it with that,
+            // never with an accuracy it does not have.
+            if (meta.TryGetProperty("sampled", out var sampled) && sampled.ValueKind == JsonValueKind.Object)
+            {
+                var info = new JsonObject { ["deals"] = summary["iterations"]!.GetValue<long>() };
+                if (meta.TryGetProperty("requested_iterations", out var requested) &&
+                    requested.ValueKind == JsonValueKind.Number && requested.TryGetInt64(out var asked))
+                    info["requested_deals"] = asked;
+                if (meta.TryGetProperty("abstraction", out var abstraction) &&
+                    abstraction.ValueKind == JsonValueKind.Object &&
+                    abstraction.TryGetProperty("preset", out var preset) && preset.ValueKind == JsonValueKind.String)
+                    info["abstraction"] = preset.GetString();
+                if (meta.TryGetProperty("solved", out var how) && how.ValueKind == JsonValueKind.Object &&
+                    how.TryGetProperty("stopped_reason", out var why) && why.ValueKind == JsonValueKind.String)
+                    info["stopped_reason"] = why.GetString();
+                summary["sampled"] = info;
+            }
             return summary;
         }
 

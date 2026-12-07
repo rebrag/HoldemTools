@@ -22,6 +22,44 @@ export class PloApiError extends Error {
   }
 }
 
+/**
+ * A 202 from api/plo: the decision is in a street of a flop solve that nobody
+ * has dealt yet, and the solver has been asked for it. Not a failure - the
+ * page waits `retryAfterMs` and asks again - so it is its own class, which a
+ * caller tells from a refusal with `instanceof`.
+ */
+export class PloPendingError extends PloApiError {
+  constructor(
+    message: string,
+    /** "turn" or "river": the street being worked out, when the API said. */
+    readonly street: string | null,
+    readonly retryAfterMs: number
+  ) {
+    super(message, 202);
+    this.name = "PloPendingError";
+  }
+}
+
+/** The longest and shortest wait between asks the page takes from a 202. */
+const RETRY_MS = { min: 500, max: 30_000, fallback: 2_000 };
+
+async function pending(res: Response): Promise<never> {
+  let message = "The solver is working out this street.";
+  let street: string | null = null;
+  let retry = RETRY_MS.fallback;
+  try {
+    const body = (await res.json()) as { pending?: unknown; street?: unknown; retry_after_ms?: unknown };
+    if (typeof body.pending === "string" && body.pending) message = body.pending;
+    if (typeof body.street === "string" && body.street) street = body.street;
+    if (typeof body.retry_after_ms === "number" && Number.isFinite(body.retry_after_ms)) {
+      retry = Math.min(RETRY_MS.max, Math.max(RETRY_MS.min, body.retry_after_ms));
+    }
+  } catch {
+    /* no body, or not JSON: keep the defaults */
+  }
+  throw new PloPendingError(message, street, retry);
+}
+
 async function fail(res: Response, what: string): Promise<never> {
   let message = `${what} could not be loaded (${res.status}).`;
   try {
@@ -69,6 +107,8 @@ export async function fetchNextActions(address: SpotAddress, signal?: AbortSigna
     board: address.board,
   });
   const res = await authedFetch(`/api/plo/next-actions?${params.toString()}`, { signal });
+  // 202 is inside `ok`: it is asked about first.
+  if (res.status === 202) return pending(res);
   if (!res.ok) return fail(res, "This spot");
   return (await res.json()) as NextActionsResponse;
 }
@@ -90,6 +130,7 @@ export async function fetchSolution(
     body: JSON.stringify({ ...address, ...options }),
     signal,
   });
+  if (res.status === 202) return pending(res);
   if (!res.ok) return fail(res, "This spot's strategy");
   return (await res.json()) as SolutionResponse;
 }
@@ -101,6 +142,7 @@ export async function fetchPlayers(address: SpotAddress, signal?: AbortSignal): 
     body: JSON.stringify({ ...address, acting_player_only: true }),
     signal,
   });
+  if (res.status === 202) return pending(res);
   if (!res.ok) return fail(res, "This spot's range report");
   return (await res.json()) as PlayersResponse;
 }

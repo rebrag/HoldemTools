@@ -10,6 +10,27 @@
 
 namespace engine {
 
+// Where a board's running totals live: its live cards numbered 0..n-1 in
+// ascending card order, then every pair of those numbers, then every triple
+// (described under PloRiverEvaluator). A hand is stored as its four live
+// numbers packed in a u32, ascending from the low byte, and its fourteen
+// positions are computed from them when it is read: four bytes a hand where a
+// table of the fourteen was twenty-eight, which halves a turn's 48 river
+// tables (382 MB to 186 MB on the default turn). It did not make a showdown
+// faster (measured 2026-12-05): the sweep is bound by its arithmetic and its
+// reads of the totals, not by streaming the table.
+struct PloSlotMath {
+  std::uint32_t pair[kNumCards] = {};    // pair base + j(j-1)/2: pair (i, j) is pair[j] + i
+  std::uint32_t triple[kNumCards] = {};  // triple base + k(k-1)(k-2)/6
+  std::uint32_t tri[kNumCards] = {};     // j(j-1)/2: triple (i, j, k) is triple[k] + tri[j] + i
+  std::array<std::uint32_t, kNumCards> live{};  // card -> its live number
+  std::size_t num_slots = 0;
+
+  explicit PloSlotMath(std::uint64_t board_mask);
+  // The hand's four live numbers, packed (it holds no board card).
+  std::uint32_t pack(const PloHand& hand) const;
+};
+
 // Card removal alone, on a board of any length: for each hero hand, how much
 // of an opponent's range shares no card with it. This is what a fold is paid
 // against and what turns a counterfactual sum into a per-hand EV, and it needs
@@ -33,9 +54,9 @@ class PloCompat {
   std::size_t bytes() const;
 
  private:
+  PloSlotMath math_;
   std::vector<std::uint8_t> valid_;
-  std::vector<std::uint16_t> slots_;  // per compact hand, its fourteen totals
-  std::size_t num_slots_ = 0;         // 18,472 on a four-card board
+  std::vector<std::uint32_t> quads_;  // per compact hand, its packed live numbers
 };
 
 // Showdown machinery for one five-card board over a PLO HAND UNIVERSE: the
@@ -80,6 +101,26 @@ class PloRiverEvaluator {
   // hero's post-root commitment. out[h] = 0 for hands the board blocks.
   void showdown_2p(const float* opp_reach, double pot, double my_delta, float* out) const;
 
+  // A fold's values: compat_reach(opp_reach) times `utility` (the folder's
+  // loss or the winner's gain), bit for bit what scaling compat_reach's
+  // output in a second pass wrote.
+  void fold_2p(const float* opp_reach, double utility, float* out) const;
+
+  // A fold and a showdown on this board against the SAME opponent reach, in
+  // one sweep: the two terminal children of a river decision where the hero
+  // is the one facing a bet. Writes exactly what fold_2p(opp_reach,
+  // fold_utility) and showdown_2p(opp_reach, pot, my_delta) write, bit for
+  // bit, for the cost of the showdown alone - its last pass reads every
+  // hand's R(h), and that is the whole of a fold.
+  //
+  // There is deliberately no form for two DIFFERENT reach vectors (the
+  // opponent deciding): carrying the fold's reach on a second lane of the
+  // same running totals was measured slower than two sweeps (25.4 ms against
+  // 23.7 ms a pair, twenty threads on one socket, 2026-12-05), because the
+  // doubled totals no longer fit in a core's L2 beside its sibling thread's.
+  void fold_and_showdown_2p(const float* opp_reach, double fold_utility, float* fold_out,
+                            double pot, double my_delta, float* out) const;
+
   // Brute-force O(H^2) reference implementation for tests.
   void showdown_2p_slow(const float* opp_reach, double pot, double my_delta, float* out) const;
 
@@ -102,11 +143,17 @@ class PloRiverEvaluator {
   static constexpr double kCompatVisitCost = 20.0;
 
  private:
+  void showdown_sweep(const float* opp_reach, double pot, double my_delta, float* out,
+                      double fold_utility, float* fold_out) const;
+
   std::vector<std::uint64_t> masks_;
   std::vector<std::uint32_t> strength_;
   // Valid vs this board. A universe member can still be blocked by a runout
   // card that was not on the ROOT board the universe was built against.
   std::vector<std::uint8_t> valid_;
+  // The hands the board blocks, which every output zeroes (the rest are all
+  // written by the sweep, so nothing else needs a pass to clear it).
+  std::vector<std::uint32_t> blocked_;
   // Valid hands in sweep order: ascending (strength, compact index). The
   // index is in the key so the order is one total order rather than whatever
   // a library's sort does with ties, which differs between standard
@@ -114,11 +161,11 @@ class PloRiverEvaluator {
   std::vector<std::uint32_t> sorted_;
   // Tie groups as [begin, end) into sorted_.
   std::vector<std::pair<std::uint32_t, std::uint32_t>> groups_;
-  // Per SORTED position, the fourteen running totals the hand belongs to:
-  // 4 cards, then 6 pairs, then 4 triples. In sweep order so the sweep reads
-  // it front to back.
-  std::vector<std::uint16_t> slots_;
-  std::size_t num_slots_ = 0;  // running totals in all (17,343 on five cards)
+  // Per SORTED position, the hand's packed live numbers (PloSlotMath), in
+  // sweep order so the sweep reads them front to back. 17,343 running totals
+  // on five cards.
+  PloSlotMath math_;
+  std::vector<std::uint32_t> quads_;
 };
 
 }  // namespace engine

@@ -155,6 +155,11 @@ builder.Services.AddSingleton<PokerRangeAPI2.Services.EngineSpotLibrary>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.IPloSolveStore,
     PokerRangeAPI2.Services.AdlsPloSolveStore>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.PloSolveLibrary>();
+// A street of a published PLO flop solve that nobody has dealt yet is asked of
+// the htsolver worker on its node-request queue. Resolved on first use: an
+// instance with no storage has no flop solve to ask about.
+builder.Services.AddSingleton(sp => new PokerRangeAPI2.Services.PloStreetRequests(
+    () => sp.GetRequiredService<PokerRangeAPI2.Services.HtNodeRequestQueue>()));
 
 // === EF Core: AppDbContext ===
 builder.Services.AddDbContext<AppDbContext>(options =>

@@ -13,6 +13,8 @@
 
 namespace engine {
 
+struct InfosetIndexer;
+
 // Flat storage layout for cumulative regrets and cumulative strategy.
 // For decision node d (dense decision_index) with H actor hands and A
 // actions, values live at node_offset[d] + action * H + hand. Both arrays
@@ -126,6 +128,38 @@ class CfrSolver {
   // between runs, not during one.
   std::size_t arenas_created() const { return arenas_.size(); }
 
+  // Solve the ABSTRACT game: at every decision node where `ties` has fewer
+  // rows than hands, the hands of one row play one strategy. Regret matching
+  // reads the sum of the row's members' regrets and both strategy accessors
+  // the sum of their strategy sums, which is CFR on the abstraction with
+  // every chance outcome enumerated (no sampling noise): what the
+  // abstraction can reach, rated by the exact best response. A measuring
+  // instrument for tools/bucket_probe.cpp, never on a product path.
+  //
+  // A bucket's regret is the sum of its members' per-hand regrets, which the
+  // per-cell updates keep true as long as nothing acts on a cell's own sign:
+  // DCFR's discount picks its factor by the sign of the bucket's SUM on a
+  // tied node (pay_discount), and CFR+, whose clamp is per cell, is refused.
+  // Set before the first run(); the indexer must outlive the solver, and its
+  // maps must be keyed by this game's hands. Null (the default) is the
+  // solver bit for bit.
+  void tie_rows(const InfosetIndexer* ties);
+
+  // Hold decision nodes at a fixed strategy: `rows` is by decision_index,
+  // each entry empty (the node is solved as usual) or that node's strategy
+  // hand-major [hand][action], node hands x actions. A frozen node plays its
+  // rows on every iteration, accumulates neither regret nor strategy, and
+  // both accessors return the rows as given. Freeze every decision of the
+  // root street and CFR below it solves each subgame against the reach the
+  // frozen strategy sends it: every subgame re-solved at once, with the
+  // ranges taken as given (the unsafe re-solve). A measuring instrument for
+  // tools/bucket_probe.cpp's --resolve, never on a product path.
+  // Set before the first run(); no frozen node may be a suit-isomorphic
+  // member (they own no rows), and QRE is refused (its reward charge reads a
+  // strategy the node is not learning). Empty (the default) is the solver
+  // bit for bit.
+  void freeze_rows(std::vector<std::vector<float>> rows);
+
   // Estimated bytes for regrets + strategy sums under this layout.
   static std::size_t state_bytes(const Game& game, Precision precision = Precision::F32);
 
@@ -200,9 +234,18 @@ class CfrSolver {
   void acquire_fork_children(int count, std::vector<ForkChild*>& into);
   void release_fork_children(const std::vector<ForkChild*>& from);
 
+  // The abstract game's rows, per decision node (tie_rows): the probability
+  // rows of `values` (action-major, hands wide) summed over each row's
+  // members, normalized, positive part of the SUM first when `positive_part`.
+  // Out is rows x actions, row-major.
+  void tied_rows(std::uint32_t decision_index, const float* values, std::uint32_t hands,
+                 std::uint16_t actions, bool positive_part, std::vector<float>& out) const;
+  bool tied(std::uint32_t decision_index, std::uint32_t hands) const;
+
   const Game& game_;
   UpdateConfig update_;
   QreConfig qre_;
+  const InfosetIndexer* ties_ = nullptr;
   InfosetLayout layout_;
   std::vector<float> regrets_;
   // Strategy sums, in exactly one of two representations (see Precision).
@@ -325,6 +368,24 @@ class CfrSolver {
   // cold, optional field either way.)
   SamplingConfig sampling_;
   std::atomic<std::uint64_t> sampling_skips_{0};
+
+  // ---- paired terminals -------------------------------------------------
+  // By decision_index: the child positions of a fold and a showdown the game
+  // values in one call (Game::fold_and_showdown_values), or -1 where the node
+  // has no such pair or the game pairs nothing. Empty unless it does.
+  struct TerminalPair {
+    std::int8_t fold = -1;
+    std::int8_t showdown = -1;
+  };
+  std::vector<TerminalPair> term_pair_;
+
+  // ---- frozen rows (freeze_rows) ------------------------------------------
+  // By decision_index; empty unless something is frozen, and an empty entry
+  // is a node solved as usual. Last, like the other cold optional fields.
+  std::vector<std::vector<float>> frozen_;
+  bool frozen(std::uint32_t decision_index) const {
+    return !frozen_.empty() && !frozen_[decision_index].empty();
+  }
 };
 
 }  // namespace engine

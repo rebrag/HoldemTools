@@ -21,12 +21,13 @@ struct CliArgs {
   bool compact = false;                   // dump-json / spot --compact (no pretty-print)
   DumpFields fields = DumpFields::kFull;  // dump-json --fields
   std::optional<std::string> out_path;    // dump-json / spot --out (write to file, not stdout)
-  std::string out_dir;                    // dump-streets --out-dir
+  std::string out_dir;                    // dump-streets / spot --batch --out-dir
   std::optional<std::string> through;     // dump-streets --through flop|turn
   std::vector<std::string> seeds;         // dump-streets --seed (repeatable)
   bool equity = false;                    // dump-streets --equity
   SpotOptions spot;                       // spot: the line, the response and its limits
-  bool spot_response_given = false;       // spot --response is required
+  bool spot_response_given = false;       // spot --response is required (one request)
+  std::string spot_batch;                 // spot --batch <requests.json> (with --out-dir)
   bool valid = false;
   std::string error;
 };

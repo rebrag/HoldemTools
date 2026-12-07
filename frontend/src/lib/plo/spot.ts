@@ -65,8 +65,10 @@ export interface SolutionHand {
   hand: string;
   weight: number;
   frequency: number;
-  ev: number;
-  ev_diff: number;
+  /** Null on a sampled solve (a flop): it keeps a strategy per group of
+   *  similar hands and no value per hand, so there is none to show. */
+  ev: number | null;
+  ev_diff: number | null;
 }
 
 export interface ActionSolution {
@@ -103,7 +105,8 @@ export interface EvDiffStats {
 export interface PlayerReport {
   player: SpotPlayer;
   num_combos: number;
-  ev: number;
+  /** Null on a sampled solve, as a hand's is; `ev_data` is then empty. */
+  ev: number | null;
   /** Empty for a seat that is not the one to act. */
   single_cards: ReportRow[];
   ev_data: { hand: string; ev: number; percentile: number }[];
@@ -146,6 +149,34 @@ export interface PloSolve {
   /** False when the solve ran out of time before reaching that target. The
    *  result is still the solver's best strategy; it is labelled, not hidden. */
   converged?: boolean | null;
+  /** A solve on the sampled core (a flop): the deals it ran, where it was
+   *  asked for more and stopped on its time budget first, and the hand groups
+   *  it was solved over. It has no accuracy to show, and this says why. */
+  sampled?: {
+    deals: number;
+    requested_deals?: number;
+    abstraction?: string;
+    /** "budget" (its deals), "time_budget", or another engine reason. */
+    stopped_reason?: string;
+  } | null;
+}
+
+/** "1 billion", "812.4 million", "40,000". */
+export function dealCount(n: number): string {
+  if (n >= 1e9) return `${Number((n / 1e9).toFixed(2))} billion`;
+  if (n >= 1e6) return `${Number((n / 1e6).toFixed(1))} million`;
+  return Math.round(n).toLocaleString("en-US");
+}
+
+/** How a sampled solve was solved, as a sentence; null for an exact one. */
+export function sampledText(solve: PloSolve): string | null {
+  const s = solve.sampled;
+  if (!s) return null;
+  const ran =
+    s.stopped_reason === "time_budget" && s.requested_deals && s.requested_deals > s.deals
+      ? `Stopped at its time limit after ${dealCount(s.deals)} of ${dealCount(s.requested_deals)} sampled deals`
+      : `Solved on ${dealCount(s.deals)} sampled deals`;
+  return `${ran}, with similar hands grouped. Its accuracy is not measured, and there are no hand EVs.`;
 }
 
 /** What a solve is called in a list: its author's name for it, else its id

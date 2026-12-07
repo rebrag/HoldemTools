@@ -58,7 +58,9 @@ def download_json(fs, rel_path: str) -> Optional[Any]:
 
 def upload_gzip_json(fs, rel_path: str, obj: Any) -> bool:
     raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    packed = gzip.compress(raw)
+    # mtime=0: the header would otherwise carry the current second, so the same
+    # document would pack to different bytes a second later (as plo_spots does).
+    packed = gzip.compress(raw, mtime=0)
     try:
         fs.get_file_client(rel_path).upload_data(packed, overwrite=True)
         log(f"  [upload] {rel_path} ({len(packed)} bytes gzipped, {len(raw)} raw)")

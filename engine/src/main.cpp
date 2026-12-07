@@ -2,10 +2,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <new>
+#include <sstream>
 #include <stdexcept>
 
 #include "cli/args.hpp"
@@ -123,7 +125,8 @@ std::unique_ptr<Game> make_game(const SolveConfig& config) {
 int check_memory(const Game& game, const SolveConfig& config, bool print_always) {
   const MemoryEstimate estimate =
       estimate_memory(game, config.threads, config.recalc.enabled, config.update.precision,
-                      &config.sampled, config.export_bucketed);
+                      &config.sampled, config.export_bucketed,
+                      !config.sampled.enabled || config.best_response);
   if (print_always) std::cout << estimate.to_string() << "\n";
   const double limit_bytes = config.memory_limit_gb * 1024.0 * 1024.0 * 1024.0;
   if (static_cast<double>(estimate.total()) > limit_bytes) {
@@ -410,9 +413,13 @@ int run_sampled_solve(const SolveConfig& config, const Game& game, int threads,
   // the best response cannot be COMPUTED rather than merely being inexact.
   // Root EVs still come from the sampled EV pass; the artifact stamps no
   // nashconv, exactly as a team solve does.
-  const bool br_available = !team && (config.game != "nlhe" || game.num_seats() <= 3);
+  const bool br_available = !team && config.best_response &&
+                            (config.game != "nlhe" || game.num_seats() <= 3);
   const bool br_exact = br_available && game.num_seats() <= 3;
-  if (!br_available && !team) {
+  if (!config.best_response) {
+    std::cout << "note: budget.best_response is false, so this solve reports NO nashconv; root "
+                 "EVs come from the sampled EV pass.\n";
+  } else if (!br_available && !team) {
     std::cout << "note: there is no vectorized showdown at " << game.num_seats()
               << " seats, so this solve reports NO nashconv and no per-hand EVs - the "
                  "artifact carries strategy and reach only. Root EVs come from the sampled "
@@ -493,6 +500,10 @@ int run_sampled_solve(const SolveConfig& config, const Game& game, int threads,
       std::cout << "iter " << done << "\n" << std::flush;
       continue;
     }
+    // A PLO flop builds its exact showdown tables only for the best response
+    // (they are most of the memory the sampled solve would otherwise not
+    // need); every other game has them already and this is a no-op.
+    game.prepare_exact_terminals(threads);
     const BrResult br = compute_best_response(game, solver);
     nashconv = br.nashconv();
     const double exploitable = nashconv / game.num_seats();
@@ -523,6 +534,7 @@ int run_sampled_solve(const SolveConfig& config, const Game& game, int threads,
     // is how a baseline gets looked at - never enters the loop, so it never
     // measures anything, and a stamped nashconv of 0.0 would read as "exact".
     // Measure once so the artifact says what the strategy is actually worth.
+    game.prepare_exact_terminals(threads);
     const BrResult br = compute_best_response(game, solver);
     nashconv = br.nashconv();
     stats.convergence.push_back(
@@ -634,10 +646,12 @@ int run_sampled_solve(const SolveConfig& config, const Game& game, int threads,
       write_artifact(store, config.output_path, game, solver, config, stats);
   const PeakMemory peak = peak_memory();
   const std::uint64_t ran_now = done - started_at;
+  // The rate is over solver.run() alone: wall time also holds the best
+  // responses, which on a PLO flop are minutes each.
   std::cout << "solve time " << wall_s << " s (" << ran_now << " iters this run on "
             << threads << " thread" << (threads == 1 ? "" : "s") << ", "
-            << (wall_s > 0.0 ? static_cast<double>(ran_now) / wall_s : 0.0)
-            << " iters/s, " << done << " total)\n";
+            << (solve_s > 0.0 ? static_cast<double>(ran_now) / solve_s : 0.0)
+            << " iters/s over " << solve_s << " s in the solver, " << done << " total)\n";
   std::cout << "wrote " << config.output_path << "  (wall " << wall_s + setup_s
             << " s including setup, peak RSS " << peak.working_set / (1024.0 * 1024.0)
             << " MB";
@@ -659,7 +673,8 @@ int run_solve(const SolveConfig& config, bool dry_run) {
   if (dry_run) {
     const MemoryEstimate estimate =
         estimate_memory(*game, config.threads, config.recalc.enabled,
-                        config.update.precision, &config.sampled, config.export_bucketed);
+                        config.update.precision, &config.sampled, config.export_bucketed,
+                        !config.sampled.enabled || config.best_response);
     std::cout << estimate.to_string() << "\n";
     std::cout << "tree: " << game->tree().size() << " nodes ("
               << game->tree().num_decision_nodes << " decision, "
@@ -938,6 +953,54 @@ int main(int argc, char** argv) {
           std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
       std::cerr << "wrote " << index.at("streets").size() << " streets to " << args.out_dir
                 << " in " << secs << " s\n";
+      return 0;
+    }
+    if (args.subcommand == "spot" && !args.spot_batch.empty()) {
+      // Every request against one open artifact; each document is the bytes
+      // the single form below prints, written to its own file. The first
+      // request that does not resolve stops the batch with exit 1, as the
+      // single form refuses its one line - the caller publishes all of a
+      // tree or none of it.
+      const auto start = std::chrono::steady_clock::now();
+      std::ifstream in(args.spot_batch, std::ios::binary);
+      if (!in) throw std::runtime_error("cannot open --batch file: " + args.spot_batch);
+      nlohmann::json doc;
+      try {
+        doc = nlohmann::json::parse(in);
+      } catch (const nlohmann::json::exception& e) {
+        throw std::runtime_error("--batch file is not JSON: " + std::string(e.what()));
+      }
+      const std::vector<SpotBatchRequest> requests = parse_spot_batch(doc);
+      std::filesystem::create_directories(args.out_dir);
+      LocalStore store;
+      SpotSession session(store, args.input_path);
+      std::size_t bytes = 0;
+      for (std::size_t i = 0; i < requests.size(); ++i) {
+        nlohmann::json spot;
+        try {
+          spot = session.answer(requests[i].options);
+        } catch (const std::runtime_error& e) {
+          throw std::runtime_error("spot batch request " + std::to_string(i) + " (" + requests[i].out +
+                                   "): " + e.what());
+        }
+        const std::string text = args.compact ? spot.dump() : spot.dump(2);
+        const std::string path = (std::filesystem::path(args.out_dir) / requests[i].out).string();
+        // TEXT mode, deliberately: the single form's bytes are what stdout
+        // makes of `text` and a newline, and on Windows stdout writes that
+        // newline as CRLF. A binary file would end in a bare LF and every
+        // document published from a batch would differ from one published
+        // a process at a time.
+        std::ofstream out(path);
+        if (!out) throw std::runtime_error("cannot open " + path);
+        out << text << "\n";
+        out.close();
+        if (!out) throw std::runtime_error("failed writing " + path);
+        bytes += text.size() + 1;
+      }
+      const double secs =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      std::cerr << "wrote " << requests.size() << " documents (" << bytes << " bytes) to "
+                << args.out_dir << " in " << secs << " s\n";
       return 0;
     }
     if (args.subcommand == "spot") {

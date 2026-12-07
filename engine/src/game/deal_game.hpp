@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -14,8 +15,14 @@ namespace engine {
 // handed to one of them, and every terminal's payoffs on a concrete deal sum
 // to the pot exactly - so chip conservation is a property of each sample
 // rather than a correction to fight for.
+// A seat's dealt hand outside every range (the compact universe has no index
+// for it). The deal then weighs nothing.
+inline constexpr std::uint32_t kNoDealHand = 0xFFFFFFFFu;
+
 struct Deal {
-  std::array<std::uint16_t, kMaxSeats> hand{};     // compact hand index per seat
+  // Compact hand index per seat, or kNoDealHand. Thirty-two bits because a
+  // PLO flop universe holds up to C(49,4) = 211,876 four-card hands.
+  std::array<std::uint32_t, kMaxSeats> hand{};
   std::array<std::uint8_t, 2 * kMaxSeats> hole{};  // raw private cards, seat-major
   std::array<std::uint8_t, 5> board{};             // public cards, in chance-deal order
   int hole_per_seat = 0;
@@ -183,6 +190,47 @@ class DealGame {
   virtual void abstraction_equities(std::uint64_t, std::vector<float>&, int&,
                                     std::vector<std::uint8_t>&) const {
     throw std::runtime_error("this game has no hand abstraction");
+  }
+  // The two moments the "moments" and "levels" methods read on a flop or
+  // turn key: mean[h] = E[HS] and second[h] = E[HS^2] over the key's
+  // completions, and on a river key HS and HS^2. The default derives them
+  // from abstraction_equities (completion order, double sums), which is what
+  // the indexer itself did before this hook existed; a game whose
+  // completions are too many to hand over one by one (PLO: 990 per hand on a
+  // flop) overrides it with its own tables.
+  virtual void abstraction_moments(std::uint64_t key, std::vector<double>& mean,
+                                   std::vector<double>& second,
+                                   std::vector<std::uint8_t>& valid) const {
+    std::vector<float> equity;
+    int per_hand = 0;
+    abstraction_equities(key, equity, per_hand, valid);
+    const std::size_t hands = valid.size();
+    mean.assign(hands, 0.0);
+    second.assign(hands, 0.0);
+    for (std::size_t h = 0; h < hands; ++h) {
+      if (!valid[h]) continue;
+      double sum = 0.0;
+      double sum2 = 0.0;
+      const float* row = equity.data() + h * static_cast<std::size_t>(per_hand);
+      for (int j = 0; j < per_hand; ++j) {
+        const double e = static_cast<double>(row[j]);
+        sum += e;
+        sum2 += e * e;
+      }
+      mean[h] = sum / static_cast<double>(per_hand);
+      second[h] = sum2 / static_cast<double>(per_hand);
+    }
+  }
+  // Lossless-or-nearly hand CLASSES per key, for streets the config solves
+  // per class rather than per bucket ("classes"): class_of[h] in
+  // [0, abstraction_class_count(key)), valid[h] = 0 where the key's board
+  // blocks the hand. Games without a class scheme refuse.
+  virtual std::uint32_t abstraction_class_count(std::uint64_t) const {
+    throw std::runtime_error("this game has no hand classes for abstraction");
+  }
+  virtual void abstraction_classes(std::uint64_t, std::vector<std::uint16_t>&,
+                                   std::vector<std::uint8_t>&) const {
+    throw std::runtime_error("this game has no hand classes for abstraction");
   }
   // Symmetries for storage sharing: relabelings that fix the root public
   // state and every seat's range. `abstraction_symmetric_key(i, key)` is the

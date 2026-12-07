@@ -709,3 +709,97 @@ TEST_CASE("spot refuses a line it cannot follow, and says where it stopped") {
   write_artifact(store, path, kuhn, solver, config, stats);
   CHECK(contains(error_of(path, SpotOptions{}), "spot needs a heads-up artifact with real cards"));
 }
+
+TEST_CASE("spot batch: a session answers every request exactly as the single form does") {
+  // The worker publishes the bytes it is handed, so a batch that drifted
+  // from the single form - a board left over from a dealt river, a cached
+  // node - would change a published solve. Each request is asked both ways,
+  // in an order that crosses a deal and comes back, with refusals between.
+  const std::string turn_board = "Qs Jh 2h 8d";
+  std::vector<SpotOptions> asks;
+  for (SpotResponse response : {SpotResponse::NextActions, SpotResponse::Solution, SpotResponse::Players}) {
+    for (const char* turn : {"", "X", "X-X"}) {
+      for (const char* river : {"", "X"}) {
+        for (const char* card : {"", "3c", "Ad"}) {
+          SpotOptions o;
+          o.response = response;
+          o.turn_actions = turn;
+          o.river_actions = river;
+          if (*card) o.board = turn_board + " " + card;
+          o.limit = 7;
+          o.weight_from = response == SpotResponse::Solution ? 0.01 : 0.0;
+          asks.push_back(o);
+        }
+      }
+    }
+  }
+  LocalStore store;
+  SpotSession session(store, plo_turn_artifact());
+  int answered = 0, refused = 0;
+  for (const SpotOptions& o : asks) {
+    std::string single, batched;
+    bool single_threw = false, batch_threw = false;
+    try {
+      single = spot_json(store, plo_turn_artifact(), o).dump();
+    } catch (const std::runtime_error& e) {
+      single_threw = true;
+      single = e.what();
+    }
+    try {
+      batched = session.answer(o).dump();
+    } catch (const std::runtime_error& e) {
+      batch_threw = true;
+      batched = e.what();
+    }
+    CAPTURE(o.turn_actions);
+    CAPTURE(o.river_actions);
+    CAPTURE(o.board);
+    CHECK(single_threw == batch_threw);
+    CHECK(single == batched);
+    (single_threw ? refused : answered) += 1;
+  }
+  // Both kinds were exercised: decisions on both streets, and refusals.
+  CHECK(answered >= 9);
+  CHECK(refused >= 9);
+}
+
+TEST_CASE("spot batch: the request file is held to the CLI's values and to plain file names") {
+  const json ok = json::parse(R"({"requests": [
+      {"response": "plo", "turn_actions": "X", "board": "Qs Jh 2h 8d 3c", "limit": 200,
+       "weight_from": 0.01, "out": "a-1.json"},
+      {"response": "next-actions", "out": "b_2.json"},
+      {"response": "players", "show_zero_action_combos": true, "out": "c.json"}]})");
+  const std::vector<SpotBatchRequest> parsed = parse_spot_batch(ok);
+  REQUIRE(parsed.size() == 3);
+  CHECK(parsed[0].options.response == SpotResponse::Solution);
+  CHECK(parsed[0].options.turn_actions == "X");
+  CHECK(parsed[0].options.limit == 200);
+  CHECK(parsed[0].options.weight_from == doctest::Approx(0.01));
+  CHECK(parsed[1].options.response == SpotResponse::NextActions);
+  CHECK(parsed[1].options.limit == SpotOptions{}.limit);
+  CHECK(parsed[2].options.show_zero_action_combos);
+  CHECK(parsed[2].out == "c.json");
+
+  const auto refused = [](const std::string& text) {
+    try {
+      parse_spot_batch(json::parse(text));
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  };
+  CHECK(contains(refused(R"([])"), "requests"));
+  CHECK(contains(refused(R"({"requests": [{"response": "ev", "out": "x.json"}]})"), "response must be"));
+  CHECK(contains(refused(R"({"requests": [{"response": "plo"}]})"), "out must be a plain file name"));
+  for (const char* name : {"../x.json", "a/b.json", "a\\b.json", ".hidden", "C:x.json", ""}) {
+    CAPTURE(name);
+    CHECK(contains(refused(std::string(R"({"requests": [{"response": "plo", "out": ")") + name + "\"}]}"),
+                   "out must be a plain file name"));
+  }
+  CHECK(contains(refused(R"({"requests": [{"response": "plo", "out": "x.json", "limit": -1}]})"),
+                 "limit"));
+  CHECK(contains(refused(R"({"requests": [{"response": "plo", "out": "x.json", "line": "X"}]})"),
+                 "unknown key 'line'"));
+  CHECK(contains(refused(R"({"requests": [{"response": "plo", "out": "x.json"}, 7]})"),
+                 "request 1"));
+}

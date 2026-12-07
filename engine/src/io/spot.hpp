@@ -1,5 +1,7 @@
 #pragma once
+#include <memory>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -54,5 +56,40 @@ struct SpotOptions {
 };
 
 nlohmann::json spot_json(ArtifactStore& store, const std::string& path, const SpotOptions& options);
+
+// Many spots of ONE artifact in one process (`engine spot --batch`): the
+// file is opened and its metadata and node table read once, and every answer
+// is exactly what spot_json returns for the same options - the worker
+// publishes these bytes as they are, so the two may never differ. A request
+// that does not resolve throws as spot_json does and leaves the session
+// usable.
+class SpotSession {
+ public:
+  SpotSession(ArtifactStore& store, const std::string& path);
+  ~SpotSession();
+  SpotSession(const SpotSession&) = delete;
+  SpotSession& operator=(const SpotSession&) = delete;
+  nlohmann::json answer(const SpotOptions& options);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+// One request of a batch file: the options, and the file name (inside the
+// batch's output directory) its document is written to.
+struct SpotBatchRequest {
+  SpotOptions options;
+  std::string out;
+};
+
+// Parse a batch file's JSON: {"requests": [{"response": "next-actions" |
+// "plo" | "players", "flop_actions", "turn_actions", "river_actions",
+// "board", "limit", "weight_from", "show_zero_action_combos", "out"}]}, every
+// key but `response` and `out` optional with the CLI's defaults. `out` is a
+// plain file name - letters, digits, '.', '_' and '-', not starting with '.'
+// - so a batch can write nowhere but its own directory. Throws
+// std::runtime_error naming the request on anything else.
+std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc);
 
 }  // namespace engine

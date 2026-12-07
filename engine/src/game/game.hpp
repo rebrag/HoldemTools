@@ -66,6 +66,21 @@ class Game {
                                const std::vector<std::vector<float>>& reach,
                                std::vector<float>& out) const = 0;
 
+  // A fold and a showdown that are siblings below the hero's OWN decision -
+  // the two terminal children of a heads-up node where `seat` faces a bet -
+  // valued together, for a game whose terminals share work: both face the
+  // same opponent reach, `opp`, and a PLO river's fold is the showdown
+  // sweep's last pass. Writes exactly what terminal_values() would write for
+  // each, bit for bit: a way to do less work, never a different number.
+  // Returns false, having written nothing, when the game has no shared path
+  // for the pair; the caller then values them one at a time. Heads-up only.
+  virtual bool pairs_terminals() const { return false; }
+  virtual bool fold_and_showdown_values(NodeId /*fold*/, NodeId /*showdown*/, int /*seat*/,
+                                        const float* /*opp*/, float* /*fold_out*/,
+                                        float* /*showdown_out*/) const {
+    return false;
+  }
+
   // out[h] = total weight of the other seats' hand profiles compatible with
   // seat's hand h, given their reach vectors. This is the normalizer that
   // turns counterfactual value sums into conditional per-hand EVs.
@@ -90,6 +105,16 @@ class Game {
   // is enough: override it where a node costs far more than the hand count
   // suggests, or a tree that is small but expensive will never fork.
   virtual double visit_cost(NodeId) const { return 1.0; }
+
+  // Build whatever terminal_values() / compat_weights() need and the game
+  // deferred because the solve itself does not: a PLO flop's 1,176 showdown
+  // tables, which only an exact best response reads. Called before any
+  // vectorized pass over the tree (the best response calls it first), from
+  // one thread, any number of times; a no-op for every other game.
+  virtual void prepare_exact_terminals(int /*threads*/) const {}
+  // Bytes prepare_exact_terminals WILL add, while it has not run: what the
+  // memory estimator charges a solve that is going to measure itself.
+  virtual std::size_t deferred_exact_bytes() const { return 0; }
 
   // Suit-isomorphism redirection. When a node lies inside a runout subtree
   // that is suit-equivalent to an earlier one, `rep` names the corresponding

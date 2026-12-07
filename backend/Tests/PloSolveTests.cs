@@ -35,7 +35,7 @@ namespace HoldemToolsAPI.Tests
     /// the layout this reads is the layout the worker writes, and a change on
     /// either side breaks a test on that side.
     /// </summary>
-    public class PloSolveTests
+    public partial class PloSolveTests
     {
         private const string AdminEmail = "admin@example.com";
         private const string Owner = "user-1";
@@ -264,11 +264,11 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public async Task ATreeThatIsNotAPloRiverOrTurn_Is400_WithTheReason()
+        public async Task ATreeThatIsNotAPloFlopTurnOrRiver_Is400_WithTheReason()
         {
             using var db = NewDb();
-            var (flop, _, blobs) = await Post(db, Upload(EngineTreeValidatorTests.ValidPloTree("Ah Kd 7c")));
-            Assert.Contains("4 or 5 valid cards", Assert.IsType<BadRequestObjectResult>(flop).Value as string);
+            var (preflop, _, blobs) = await Post(db, Upload(EngineTreeValidatorTests.ValidPloTree("Ah Kd")));
+            Assert.Contains("3, 4 or 5 valid cards", Assert.IsType<BadRequestObjectResult>(preflop).Value as string);
             Assert.Empty(blobs.Uploads);
 
             // Seats are positions in postflop order, as for any standalone tree.
@@ -460,9 +460,11 @@ namespace HoldemToolsAPI.Tests
             CompletedAtUtc = SolveJobStatus.Terminal.Contains(status) ? SolvedAt : null,
         };
 
-        private static PloController Controller(AppDbContext db, IPloSolveStore store, string uid = Owner) =>
+        private static PloController Controller(
+            AppDbContext db, IPloSolveStore store, string uid = Owner, PloStreetRequests? streets = null) =>
             // No directory of local artifacts: this is the deployed instance.
-            new(new EngineSpotLibrary(null, null), db, new PloSolveLibrary(store))
+            new(new EngineSpotLibrary(null, null), db, new PloSolveLibrary(store),
+                streets ?? new PloStreetRequests(() => new HtNodeRequestQueue(new FakeQueueClient())))
             {
                 ControllerContext = Context(uid),
             };

@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "cards/combos.hpp"
+#include "cards/plo_hands.hpp"
 #include "io/artifact_format.hpp"
 
 namespace engine {
@@ -96,6 +97,7 @@ ArtifactReader::ArtifactReader(ArtifactStore& store, std::string path)
   }
 
   nlhe_ = metadata_.value("hand_universe", "") == "nlhe_combos_1326";
+  plo_ = metadata_.value("hand_universe", "") == "plo_hands_270725";
   bucketed_ = (flags_ & fmt::kFlagBucketed) != 0;
   if (bucketed_) {
     // Decision indices are dense in node order, which is how the writer
@@ -213,6 +215,9 @@ const std::vector<std::vector<float>>& ArtifactReader::reach_at(std::uint32_t no
         if (nlhe_) {
           const Combo& c = canonical_combos()[dict[h]];
           if (c.hi == card || c.lo == card) reach[s][h] = 0.0f;
+        } else if (plo_) {
+          // A PLO dictionary holds canonical four-card hand indices.
+          if (plo_hand_mask(static_cast<int>(dict[h])) & (1ULL << card)) reach[s][h] = 0.0f;
         } else if (static_cast<int>(dict[h]) == card) {
           reach[s][h] = 0.0f;
         }

@@ -5,9 +5,11 @@
 #include "solver/sample.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -16,7 +18,7 @@ namespace engine {
 
 namespace {
 
-constexpr std::uint16_t kNoHand = std::numeric_limits<std::uint16_t>::max();
+constexpr std::uint32_t kNoHand = kNoDealHand;
 constexpr std::uint32_t kNoJointRow = std::numeric_limits<std::uint32_t>::max();
 // Small fixed bound on actions per node so the pinned-seat hot loop never
 // allocates; every current tree is far below it.
@@ -32,6 +34,29 @@ int tree_depth(const PublicTree& tree) {
     max_depth = std::max(max_depth, depth[i]);
   }
   return max_depth;
+}
+
+// The child of a chance node that deals `card`, or kNoNode. The betting tree
+// (expand_chance) gives a chance node one child per card not yet public, in
+// ascending card order, so that child's index is the number of undealt cards
+// below `card`: one node read instead of a scan of up to 49 children, each on
+// its own cache line, at every chance node of every walk. A tree laid out
+// some other way (the toys) falls back to the scan, and the dealt card is
+// checked either way, so the child found is always the scan's.
+NodeId chance_child(const PublicTree& tree, const Node& node, int card) {
+  if (card >= 0 && card < 64) {
+    const std::uint64_t below = (std::uint64_t{1} << card) - 1;
+    const auto index = static_cast<NodeId>(std::popcount(~node.board_mask & below));
+    if (index < static_cast<NodeId>(node.num_children) &&
+        tree[node.first_child + index].dealt_card == card) {
+      return node.first_child + index;
+    }
+  }
+  for (int c = 0; c < node.num_children; ++c) {
+    const NodeId child = node.first_child + static_cast<NodeId>(c);
+    if (tree[child].dealt_card == card) return child;
+  }
+  return kNoNode;
 }
 
 }  // namespace
@@ -145,6 +170,40 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
   // Abstraction maps are clustered here, once, before any traversal reads
   // them; a no-op in the other two modes.
   indexer_.fit(deals, config_, *pool_);
+  if (pinned_) {
+    // The walk's compact tree (WalkNode). A chance node is indexed by
+    // popcount when its children are exactly the undealt cards in ascending
+    // order, checked here once for every node rather than on every visit.
+    const PublicTree& tree = game.tree();
+    walk_.assign(tree.size(), WalkNode{});
+    for (std::size_t i = 0; i < tree.size(); ++i) {
+      const Node& node = tree[static_cast<NodeId>(i)];
+      WalkNode& w = walk_[i];
+      w.first_child = node.first_child;
+      w.num_children = node.num_children;
+      if (node.kind == NodeKind::Terminal) {
+        w.kind = kWalkTerminal;
+      } else if (node.kind == NodeKind::Chance) {
+        w.aux = node.board_mask;
+        bool dense = true;
+        int c = 0;
+        for (int card = 0; card < 64 && dense; ++card) {
+          if (node.board_mask & (std::uint64_t{1} << card)) continue;
+          if (c >= node.num_children) break;
+          dense = tree[node.first_child + static_cast<NodeId>(c)].dealt_card == card;
+          ++c;
+        }
+        dense = dense && c == node.num_children;
+        w.kind = dense ? kWalkChance : kWalkChanceScan;
+      } else {
+        const std::uint32_t d = node.decision_index;
+        w.kind = kWalkDecision;
+        w.actor = static_cast<std::uint8_t>(node.actor);
+        w.row_base = static_cast<std::uint32_t>(store_offset_[d]);
+        w.map = indexer_.map_of[d];
+      }
+    }
+  }
 }
 
 void SampledCfrSolver::run(std::uint64_t iterations) {
@@ -318,7 +377,7 @@ void SampledCfrSolver::run_iteration(std::uint64_t t, Lane& lane) {
     if (!range_dealt) {
       for (int q = 0; q < seats; ++q) {
         if (q == hero) continue;
-        const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
+        const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
         w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
       }
     }
@@ -342,7 +401,7 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
     deals_.sample_deal(config_.seed, t, lane.deal);
     w = 1.0;
     for (int q = 0; q < seats; ++q) {
-      const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
+      const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(q)];
       w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
     }
   }
@@ -360,30 +419,38 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
 
 double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t,
                                          double opp_w, int chance_depth) {
-  const PublicTree& tree = game_.tree();
-  const Node& node = tree[id];
-  if (node.kind == NodeKind::Terminal) {
+  const WalkNode& wn = walk_[static_cast<std::size_t>(id)];
+  if (wn.kind == kWalkTerminal) {
+    const Node& node = game_.tree()[id];
     if (node.terminal_kind == TerminalKind::Fold) {
       const double share = node.fold_winner == hero ? static_cast<double>(node.pot) : 0.0;
       return opp_w * (share - static_cast<double>(node.commit[hero]));
     }
     return opp_w * deals_.deal_showdown_seat(id, hero, lane.deal, lane.strengths);
   }
-  if (node.kind == NodeKind::Chance) {
+  if (wn.kind != kWalkDecision) {
     const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
+    NodeId child = kNoNode;
+    if (wn.kind == kWalkChance && card >= 0 && card < 64) {
+      // The layout was checked at construction: the child is the dealt
+      // card's rank among the undealt cards.
+      const std::uint64_t below = (std::uint64_t{1} << card) - 1;
+      const auto index = static_cast<NodeId>(std::popcount(~wn.aux & below));
+      if (!(wn.aux & (std::uint64_t{1} << card)) && index < wn.num_children) {
+        child = wn.first_child + index;
       }
+    } else {
+      child = chance_child(game_.tree(), game_.tree()[id], card);
     }
-    throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
+    if (child == kNoNode) {
+      throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
+    }
+    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
   }
 
-  const int actor = node.actor;
-  const std::uint16_t actions = node.num_children;
-  const std::uint32_t d = node.decision_index;
-  const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
+  const int actor = wn.actor;
+  const std::uint16_t actions = wn.num_children;
+  const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
   if (hq == kNoHand) return 0.0;  // outside the universe: the deal weighs nothing anyway
 
   // The actor's current strategy from its ROW: frozen rows for a frozen
@@ -399,8 +466,9 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
       sigma[a] = fr[static_cast<std::size_t>(hq) * actions + a];
     }
   } else {
-    const std::size_t row = indexer_.map(d)[hq];
-    r0 = cell_index(store_offset_[d], actions, row, 0);
+    const std::size_t row =
+        indexer_.map_storage[static_cast<std::size_t>(wn.map) * indexer_.num_hands + hq];
+    r0 = cell_index(wn.row_base, actions, row, 0);
     const float* const master = store_.data();
     float pos_sum = 0.0f;
     for (std::uint16_t a = 0; a < actions; ++a) {
@@ -452,7 +520,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
           break;
         }
       }
-      return traverse_pinned(node.first_child + pick, hero, lane, t, opp_w, chance_depth);
+      return traverse_pinned(wn.first_child + pick, hero, lane, t, opp_w, chance_depth);
     }
     // Chance sampling: enumerate, weighted by the actor's strategy. An action
     // with probability zero contributes nothing anywhere below it - values,
@@ -460,7 +528,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     double v = 0.0;
     for (std::uint16_t a = 0; a < actions; ++a) {
       if (sigma[a] == 0.0f) continue;
-      v += traverse_pinned(node.first_child + a, hero, lane, t,
+      v += traverse_pinned(wn.first_child + a, hero, lane, t,
                            opp_w * static_cast<double>(sigma[a]), chance_depth);
     }
     return v;
@@ -472,7 +540,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   std::array<double, kMaxActionsSampled> vals{};
   double v = 0.0;
   for (std::uint16_t a = 0; a < actions; ++a) {
-    vals[a] = traverse_pinned(node.first_child + a, hero, lane, t, opp_w, chance_depth);
+    vals[a] = traverse_pinned(wn.first_child + a, hero, lane, t, opp_w, chance_depth);
     v += static_cast<double>(sigma[a]) * vals[a];
   }
   for (std::uint16_t a = 0; a < actions; ++a) {
@@ -565,16 +633,13 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
     // Chance is SAMPLED: descend only the child matching the deal's next
     // public card. The pinned seats' cards were drawn from the same deck, so
     // the matching child always exists.
-    const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        traverse(child, hero, lane, opp_w, hero_reach, mate_reach, chance_depth + 1,
-                 depth + 1, out);
-        return;
-      }
+    const NodeId child =
+        chance_child(tree, node, lane.deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) {
+      throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
-    throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
+    traverse(child, hero, lane, opp_w, hero_reach, mate_reach, chance_depth + 1, depth + 1, out);
+    return;
   }
 
   const int actor = node.actor;
@@ -585,7 +650,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
 
   if (actor != hero) {
     out.assign(my_hands, 0.0f);
-    const std::uint16_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
+    const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
     if (hq == kNoHand) return;
     if (agents_.teammate_of[actor] == hero) {
       // THE HERO'S OWN PARTNER. Its policy conditions on the hero's hand,
@@ -702,7 +767,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
       std::size_t hrow;
       const int amate = agents_.teammate_of[actor];
       if (amate >= 0) {
-        const std::uint16_t hm = lane.deal.hand[static_cast<std::size_t>(amate)];
+        const std::uint32_t hm = lane.deal.hand[static_cast<std::size_t>(amate)];
         if (hm == kNoHand) return;
         const std::uint32_t jc =
             joint_class_[static_cast<std::size_t>(hq) *
@@ -742,7 +807,7 @@ void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,
   // terminal values, and therefore deltas are all exactly zero.
   const int mate = agents_.teammate_of[hero];
   if (mate >= 0) {
-    const std::uint16_t hm = lane.deal.hand[static_cast<std::size_t>(mate)];
+    const std::uint32_t hm = lane.deal.hand[static_cast<std::size_t>(mate)];
     if (hm == kNoHand) {
       out.assign(my_hands, 0.0f);
       return;
@@ -1120,7 +1185,7 @@ void SampledCfrSolver::pinned_sigma(NodeId id, int actor, const Deal& deal,
   // everyone else reads the class row.
   const Node& node = game_.tree()[id];
   const std::uint16_t actions = node.num_children;
-  const std::uint16_t hq = deal.hand[static_cast<std::size_t>(actor)];
+  const std::uint32_t hq = deal.hand[static_cast<std::size_t>(actor)];
   const float uniform = 1.0f / static_cast<float>(actions);
   if (frozen_seat_[static_cast<std::size_t>(actor)] &&
       !frozen_rows_[static_cast<std::size_t>(id)].empty()) {
@@ -1187,15 +1252,11 @@ void SampledCfrSolver::ev_walk(NodeId id, double weight, const Deal& deal,
     // traversal: the chance level's card is deal.board[chance_depth]. A
     // preflop tree has no chance nodes, a toy has one level, a flop tree has
     // two - matching board[0] everywhere threw on the river card.
-    const int card = deal.board[static_cast<std::size_t>(chance_depth)];
-    for (int c = 0; c < node.num_children; ++c) {
-      const NodeId child = node.first_child + static_cast<NodeId>(c);
-      if (tree[child].dealt_card == card) {
-        ev_walk(child, weight, deal, strengths, chance_depth + 1, pinned_scratch, ev);
-        return;
-      }
-    }
-    throw std::runtime_error("ev walk: no chance child matches the dealt card");
+    const NodeId child =
+        chance_child(tree, node, deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) throw std::runtime_error("ev walk: no chance child matches the dealt card");
+    ev_walk(child, weight, deal, strengths, chance_depth + 1, pinned_scratch, ev);
+    return;
   }
   float sigma[kMaxActionsSampled];
   pinned_sigma(id, node.actor, deal, sigma);
@@ -1221,7 +1282,7 @@ std::vector<double> SampledCfrSolver::sampled_ev(std::uint64_t num_deals,
       // dealt hand. A combo outside a range weighs 0 and the deal is skipped
       // whole, so it never enters the denominator either.
       for (int q = 0; q < seats; ++q) {
-        const std::uint16_t hq = deal.hand[static_cast<std::size_t>(q)];
+        const std::uint32_t hq = deal.hand[static_cast<std::size_t>(q)];
         w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
       }
     }

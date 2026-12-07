@@ -1,5 +1,6 @@
 #include "solver/cfr.hpp"
 
+#include "solver/infoset_indexer.hpp"
 #include "solver/memory.hpp"  // kHeapBlockOverhead
 #include "solver/sample.hpp"
 
@@ -35,7 +36,11 @@ constexpr int kSlotHandScratch = 2;
 // work when QRE is on; the slot exists unconditionally so the arena sizing
 // (and memory.cpp's per_level term) does not depend on a runtime flag.
 constexpr int kSlotCompat = 3;
-constexpr int kSlotSavedBase = 4;  // + seat index
+// The second child's values of a paired fold and showdown
+// (Game::fold_and_showdown_values). Only ever sized for a game that pairs
+// terminals; memory.cpp counts it then.
+constexpr int kSlotPairValues = 4;
+constexpr int kSlotSavedBase = 5;  // + seat index
 constexpr int kSlotsPerLevel = kSlotSavedBase + kMaxSeats;
 // There is deliberately no per-level "value" slot: an actor decision node
 // accumulates its node value directly into the caller's `out` buffer, so the
@@ -283,6 +288,28 @@ CfrSolver::CfrSolver(const Game& game, UpdateConfig update, int threads, RecalcC
   recalc_.resize(slots);
   recalc_aggress_ = static_cast<double>(recalc_config_.margin);
 
+  // Fold and showdown siblings the game values in one call. Only for a game
+  // that offers it, heads-up, and never inside an iso member subtree (those
+  // are never traversed).
+  if (game.pairs_terminals() && game.num_seats() == 2) {
+    term_pair_.assign(layout_.node_offset.size(), TerminalPair{});
+    for (NodeId id = 0; id < tree.size(); ++id) {
+      const Node& n = tree[id];
+      if (n.kind != NodeKind::Decision || game.iso_rep(id).rep != id) continue;
+      int fold = -1, showdown = -1;
+      for (int c = 0; c < n.num_children && c < 127; ++c) {
+        const Node& child = tree[n.first_child + static_cast<NodeId>(c)];
+        if (child.kind != NodeKind::Terminal) continue;
+        if (child.terminal_kind == TerminalKind::Fold && fold < 0) fold = c;
+        if (child.terminal_kind == TerminalKind::Showdown && showdown < 0) showdown = c;
+      }
+      if (fold >= 0 && showdown >= 0) {
+        term_pair_[n.decision_index] = {static_cast<std::int8_t>(fold),
+                                        static_cast<std::int8_t>(showdown)};
+      }
+    }
+  }
+
   // Suit-isomorphism fold lists: which member children fold from each rep
   // child, and through which hand gather.
   iso_base_.assign(tree.size(), kNoIndex);
@@ -465,6 +492,39 @@ void CfrSolver::pay_discount(std::uint32_t decision_index, std::uint32_t upto) {
   const std::size_t n = static_cast<std::size_t>(layout_.node_hands[decision_index]) *
                         layout_.node_actions[decision_index];
   float* r = regrets_.data() + off;
+  if (ties_ != nullptr && tied(decision_index, layout_.node_hands[decision_index])) {
+    // The abstract game's discount: a bucket's regret is the sum of its
+    // members', so the sign that picks the factor is the SUM's. Scaling every
+    // member by it scales the sum by exactly the factor DCFR gives the
+    // bucket. (The signs cannot change while the node is not visited, so the
+    // compounded factors above stay valid.)
+    const std::uint32_t hands = layout_.node_hands[decision_index];
+    const std::uint16_t actions = layout_.node_actions[decision_index];
+    const std::uint16_t* map = ties_->map(decision_index);
+    const std::uint8_t* valid = ties_->valid(decision_index);
+    std::vector<double> acc(static_cast<std::size_t>(ties_->rows(decision_index)) * actions, 0.0);
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      const float* col = r + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        if (valid != nullptr && !valid[h]) continue;
+        acc[static_cast<std::size_t>(map[h]) * actions + k] += static_cast<double>(col[h]);
+      }
+    }
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = r + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] *= acc[static_cast<std::size_t>(map[h]) * actions + k] > 0.0 ? pos : neg;
+      }
+    }
+    if (update_.precision == Precision::I16) {
+      strat_scale_[decision_index] *= strat;
+      strat_bound_[decision_index] *= strat;
+      return;
+    }
+    float* s = strat_sum_.data() + off;
+    for (std::size_t i = 0; i < n; ++i) s[i] *= strat;
+    return;
+  }
   if (update_.precision == Precision::I16) {
     for (std::size_t i = 0; i < n; ++i) r[i] *= (r[i] > 0.0f ? pos : neg);
     // The strategy discount is ONE sign-independent factor, so it can be
@@ -885,8 +945,33 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   sigma.resize(static_cast<std::size_t>(hands) * actions);
   std::vector<float>& hand_scratch = scratch(arena, depth, kSlotHandScratch);
   hand_scratch.resize(hands);
-  regret_matched_action_major(regrets_.data() + off, hands, actions, sigma.data(),
-                              hand_scratch.data());
+  const bool is_frozen = frozen(node.decision_index);
+  if (is_frozen) {
+    // A fixed strategy (freeze_rows): the given rows, transposed to the
+    // action-major layout the loops below read.
+    const std::vector<float>& fixed = frozen_[node.decision_index];
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = sigma.data() + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] = fixed[static_cast<std::size_t>(h) * actions + k];
+      }
+    }
+  } else if (ties_ != nullptr && tied(node.decision_index, hands)) {
+    // The abstract game (tie_rows): one strategy per row, scattered back to
+    // the row's hands.
+    std::vector<float> rows;
+    tied_rows(node.decision_index, regrets_.data() + off, hands, actions, /*positive_part=*/true, rows);
+    const std::uint16_t* map = ties_->map(node.decision_index);
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      float* col = sigma.data() + static_cast<std::size_t>(k) * hands;
+      for (std::uint32_t h = 0; h < hands; ++h) {
+        col[h] = rows[static_cast<std::size_t>(map[h]) * actions + k];
+      }
+    }
+  } else {
+    regret_matched_action_major(regrets_.data() + off, hands, actions, sigma.data(),
+                                hand_scratch.data());
+  }
 
   if (actor == seat) {
     // The node value accumulates straight into `out` instead of into a
@@ -929,6 +1014,12 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
 
     const auto fold_in = [&](std::uint16_t k, const std::vector<float>& child_vals) {
       const std::size_t col = static_cast<std::size_t>(k) * hands;
+      if (is_frozen) {
+        // The node's value and nothing else: a frozen node learns nothing.
+        const float* sigma_col = sigma.data() + col;
+        for (std::uint32_t h = 0; h < hands; ++h) out[h] += sigma_col[h] * child_vals[h];
+        return;
+      }
       if (use_qre) {
         qre_fold_in(out.data(), regrets_.data() + off + col, sigma.data() + col,
                     child_vals.data(), compat.data(), hands, prob_floor, log_actions);
@@ -944,11 +1035,40 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
       for (std::uint16_t k = 0; k < actions; ++k) fold_in(k, forked[k].out);
     } else {
       std::vector<float>& child_vals = scratch(arena, depth, kSlotChild);
+      // A fold and a showdown below this node face the same opponent reach
+      // (the hero's own action leaves it alone), so the game may value both
+      // from one sweep (Game::fold_and_showdown_values). Folded in at their own positions in child order, so
+      // the arithmetic is the serial walk's.
+      const TerminalPair pair = term_pair_.empty() ? TerminalPair{} : term_pair_[node.decision_index];
+      const int first = std::min<int>(pair.fold, pair.showdown);
+      const int second = std::max<int>(pair.fold, pair.showdown);
+      bool paired = false;
       for (std::uint16_t k = 0; k < actions; ++k) {
+        if (first >= 0 && k == first) {
+          std::vector<float>& later = scratch(arena, depth, kSlotPairValues);
+          child_vals.resize(my_hands);
+          later.resize(my_hands);
+          const bool fold_first = pair.fold < pair.showdown;
+          paired = game_.fold_and_showdown_values(
+              node.first_child + static_cast<NodeId>(pair.fold),
+              node.first_child + static_cast<NodeId>(pair.showdown), seat,
+              reach[static_cast<std::size_t>(1 - seat)].data(),
+              fold_first ? child_vals.data() : later.data(),
+              fold_first ? later.data() : child_vals.data());
+          if (paired) {
+            fold_in(k, child_vals);
+            continue;
+          }
+        }
+        if (paired && k == second) {
+          fold_in(k, scratch(arena, depth, kSlotPairValues));
+          continue;
+        }
         traverse_impl(node.first_child + k, seat, depth + 1, reach, child_vals, arena);
         fold_in(k, child_vals);
       }
     }
+    if (is_frozen) return;  // no regret, no strategy sum
 
     const float sw = static_cast<float>(update_.strategy_weight(t_));
     const bool clamp = update_.clamp_regrets();
@@ -1018,6 +1138,10 @@ void CfrSolver::traverse_impl(NodeId id, int seat, int depth,
   std::vector<float>& child_vals = scratch(arena, depth, kSlotChild);
   std::vector<float>& saved = scratch(arena, depth, kSlotSavedBase + actor);
   saved = reach[actor];
+  // No pairing here: the fold and the showdown below an opponent's decision
+  // face different reach (each weighted by the opponent's own probability of
+  // taking it), and one sweep for two reach vectors measured slower than two
+  // (PloRiverEvaluator::fold_and_showdown_2p).
   for (std::uint16_t k = 0; k < actions; ++k) {
     const float* sigma_col = sigma.data() + static_cast<std::size_t>(k) * hands;
     for (std::uint32_t h = 0; h < hands; ++h) reach[actor][h] = saved[h] * sigma_col[h];
@@ -1048,6 +1172,10 @@ void CfrSolver::strategy_rows(NodeId id, bool current, std::vector<float>& out) 
   }
   const Node& node = game_.tree()[id];
   assert(node.kind == NodeKind::Decision);
+  if (frozen(node.decision_index)) {
+    out = frozen_[node.decision_index];
+    return;
+  }
   const std::uint32_t hands = layout_.node_hands[node.decision_index];
   const std::uint16_t actions = layout_.node_actions[node.decision_index];
   const std::size_t off = layout_.node_offset[node.decision_index];
@@ -1067,9 +1195,91 @@ void CfrSolver::strategy_rows(NodeId id, bool current, std::vector<float>& out) 
   } else {
     values = (current ? regrets_ : strat_sum_).data() + off;
   }
+  if (ties_ != nullptr && tied(node.decision_index, hands)) {
+    std::vector<float> rows;
+    tied_rows(node.decision_index, values, hands, actions, /*positive_part=*/current, rows);
+    const std::uint16_t* map = ties_->map(node.decision_index);
+    for (std::uint32_t h = 0; h < hands; ++h) {
+      const float* src = rows.data() + static_cast<std::size_t>(map[h]) * actions;
+      std::copy(src, src + actions, out.data() + static_cast<std::size_t>(h) * actions);
+    }
+    return;
+  }
   for (std::uint32_t h = 0; h < hands; ++h) {
     row_from_action_major(values, hands, actions, h, /*positive_part=*/current,
                           out.data() + static_cast<std::size_t>(h) * actions);
+  }
+}
+
+void CfrSolver::tie_rows(const InfosetIndexer* ties) {
+  if (ties != nullptr) {
+    if (t_ != 0) throw std::logic_error("tie_rows: set it before the first iteration");
+    if (update_.clamp_regrets()) {
+      throw std::runtime_error("tied rows need an unclamped regret update; CFR+ clamps per cell");
+    }
+    int widest = 0;
+    for (int seat = 0; seat < game_.num_seats(); ++seat) widest = std::max(widest, game_.num_hands(seat));
+    if (ties->num_hands < static_cast<std::uint32_t>(widest) ||
+        ties->rows_of.size() != game_.tree().num_decision_nodes) {
+      throw std::runtime_error("tie_rows: the indexer was not planned on this game");
+    }
+  }
+  ties_ = ties;
+}
+
+void CfrSolver::freeze_rows(std::vector<std::vector<float>> rows) {
+  if (!rows.empty()) {
+    if (t_ != 0) throw std::logic_error("freeze_rows: set it before the first iteration");
+    if (qre_.enabled) throw std::runtime_error("freeze_rows: QRE is not supported on frozen nodes");
+    if (rows.size() != layout_.node_hands.size()) {
+      throw std::runtime_error("freeze_rows: one entry per decision node");
+    }
+    for (std::size_t d = 0; d < rows.size(); ++d) {
+      if (rows[d].empty()) continue;
+      const std::uint32_t hands = layout_.node_hands[d];
+      if (hands == 0) {
+        throw std::runtime_error("freeze_rows: a suit-isomorphic member node owns no rows");
+      }
+      if (rows[d].size() != static_cast<std::size_t>(hands) * layout_.node_actions[d]) {
+        throw std::runtime_error("freeze_rows: a node's rows must be hands x actions");
+      }
+    }
+  }
+  frozen_ = std::move(rows);
+}
+
+bool CfrSolver::tied(std::uint32_t decision_index, std::uint32_t hands) const {
+  return ties_->mode == InfosetIndexer::Mode::Abstraction && ties_->rows(decision_index) < hands;
+}
+
+void CfrSolver::tied_rows(std::uint32_t decision_index, const float* values, std::uint32_t hands,
+                          std::uint16_t actions, bool positive_part, std::vector<float>& out) const {
+  const std::uint32_t rows = ties_->rows(decision_index);
+  const std::uint16_t* map = ties_->map(decision_index);
+  const std::uint8_t* valid = ties_->valid(decision_index);
+  // Summed in double, in hand order, so the result does not depend on how
+  // the traversal was split across threads.
+  std::vector<double> acc(static_cast<std::size_t>(rows) * actions, 0.0);
+  for (std::uint16_t k = 0; k < actions; ++k) {
+    const float* col = values + static_cast<std::size_t>(k) * hands;
+    for (std::uint32_t h = 0; h < hands; ++h) {
+      if (valid != nullptr && !valid[h]) continue;
+      acc[static_cast<std::size_t>(map[h]) * actions + k] += static_cast<double>(col[h]);
+    }
+  }
+  out.resize(static_cast<std::size_t>(rows) * actions);
+  const float uniform = 1.0f / static_cast<float>(actions);
+  for (std::uint32_t r = 0; r < rows; ++r) {
+    double* row = acc.data() + static_cast<std::size_t>(r) * actions;
+    double sum = 0.0;
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      if (positive_part && row[k] < 0.0) row[k] = 0.0;
+      sum += row[k];
+    }
+    float* dst = out.data() + static_cast<std::size_t>(r) * actions;
+    for (std::uint16_t k = 0; k < actions; ++k) {
+      dst[k] = sum > 0.0 ? static_cast<float>(row[k] / sum) : uniform;
+    }
   }
 }
 

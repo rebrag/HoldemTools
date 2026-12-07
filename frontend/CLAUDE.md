@@ -44,9 +44,11 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `CLAUDE.md`. Keep `capabilities.ts`, `standaloneSolve.ts` and `ploStandalone.ts` free of the
   API client so the pure-logic specs can import them; the fetchers are in `solverApi.ts`.
   It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
-  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river or turn (one draft; its `street` is
-  what the page's "Starts on" control sets for that game), whose result opens on `/plo`
-  (`src/pages/plo/`), not in Solutions.
+  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street` is
+  what the page's "Starts on" control sets for that game, and a flop keeps its own sizing
+  block per street in `flopTree`), whose result opens on `/plo` (`src/pages/plo/`), not in
+  Solutions. A flop's later streets are published when first dealt, so `/plo` treats a 202
+  (`PloPendingError`) as "being worked out" and asks again; see the monorepo `CLAUDE.md`.
 
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.

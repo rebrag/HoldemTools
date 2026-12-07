@@ -10,6 +10,7 @@
 #include "config/schema.hpp"
 #include "game/nlhe_preflop.hpp"
 #include "game/nlhe_river.hpp"
+#include "game/plo_river.hpp"
 #include "game/toy/kuhn.hpp"
 #include "game/toy/leduc.hpp"
 #include "solver/agents.hpp"
@@ -174,6 +175,45 @@ constexpr std::uint64_t kLeduc = 0x5f476945c84f7057ULL;
 constexpr std::uint64_t kHuPushfold = 0x8bb9c98340f39586ULL;
 constexpr std::uint64_t kTeamUnaware = 0x92855f2946e744deULL;
 constexpr std::uint64_t kFlop = 0xcd513ade07d95f3aULL;
+// The PINNED hero's walk (traverse_pinned), recorded 2026-12-07 on the walk
+// as it stood before it moved to its own compact tree: external sampling on
+// Leduc and on the hold'em flop above, and a bucketed PLO flop (levels and
+// tiers, so the hand->row maps and the chance nodes' child index are both
+// read).
+constexpr std::uint64_t kPinnedLeduc = 0x7c6ed45ca24a6a7eULL;
+constexpr std::uint64_t kPinnedFlop = 0xe5f2d80110b3f6e0ULL;
+constexpr std::uint64_t kPinnedPloFlop = 0x4b2e86ac2afa0a55ULL;
+
+SampledConfig pinned(std::uint64_t seed, std::uint32_t batch, std::uint32_t lanes) {
+  SampledConfig c = sampled(seed, batch, lanes);
+  c.hero = HeroMode::Pinned;
+  c.update = UpdateScheme::External;
+  return c;
+}
+
+SolveConfig plo_flop_config() {
+  SolveConfig config;
+  config.game = "plo";
+  config.board = "Qs Jh 2h";
+  config.pot = 100;
+  config.isomorphism = false;
+  config.players.push_back({"OOP", 400, "AKQT, JJ99, 7766, QQ:0.5"});
+  config.players.push_back({"IP", 400, "KKTT, AT98, QQ66, 9876"});
+  StreetSizing flop, later;
+  flop.oop.bets = {50.0};
+  flop.ip.bets = {50.0};
+  flop.oop.raises = {100.0};
+  flop.ip.raises = {100.0};
+  flop.max_raises = 2;
+  later.oop.bets = {100.0};
+  later.ip.bets = {100.0};
+  later.max_raises = 1;
+  config.flop_sizing = flop;
+  config.turn_sizing = later;
+  config.river_sizing = later;
+  config.threads = 0;
+  return config;
+}
 
 }  // namespace
 
@@ -219,4 +259,38 @@ TEST_CASE("sampled digest: heads-up flop tree") {
   SampledCfrSolver solver(game, game, sampled(7, 64, 8), config.threads);
   solver.run(5120);
   check_digest("flop", state_digest(solver), kFlop);
+}
+
+TEST_CASE("sampled digest: the pinned hero's walk") {
+  {
+    toy::LeducGame game;
+    SampledCfrSolver solver(game, game, pinned(20260830, 32, 4));
+    solver.run(20000);
+    check_digest("pinned leduc", state_digest(solver), kPinnedLeduc);
+  }
+  {
+    const SolveConfig config = flop_config();
+    NlhePostflopGame game(config);
+    SampledConfig c = pinned(7, 64, 8);
+    c.range_deal = true;
+    SampledCfrSolver solver(game, game, c, config.threads);
+    solver.run(5120);
+    check_digest("pinned flop", state_digest(solver), kPinnedFlop);
+  }
+  {
+    SolveConfig config = plo_flop_config();
+    SampledConfig c = pinned(7, 256, 8);
+    c.range_deal = true;
+    c.abstraction.enabled = true;
+    c.abstraction.method = "levels";
+    c.abstraction.flop = 6;
+    c.abstraction.turn = 5;
+    c.abstraction.river = 4;
+    c.abstraction.tiers = 2;
+    config.sampled = c;
+    const PloPostflopGame game(config);
+    SampledCfrSolver solver(game, game, c, config.threads);
+    solver.run(8192);
+    check_digest("pinned plo flop", state_digest(solver), kPinnedPloFlop);
+  }
 }

@@ -176,9 +176,19 @@ struct AbstractionConfig {
   // E[HS^2] - E[HS]^2 (a draw against a made hand of equal mean), bucket =
   // tiers * strength + tier. The river is strength quantiles under every
   // method (no runout left to have a spread over).
+  // "levels": MonkerSolver's PLO layout (plo-bucketing.md 4.2-4.3) - EQUAL-
+  // WIDTH strength levels of E[HS] (between the board's lowest and highest
+  // hand on the flop, on the fixed 0..1 scale on the turn and river), and
+  // inside each level `tiers` equal-count cuts of E[HS^2] on this board.
+  // Monker's own tier cut points are fixed per level across boards and are
+  // not known, so the tiers are an approximation of his; the levels are his
+  // rule. PLO only.
   std::string method = "equity";
-  // Buckets per street (strength quantiles under "moments"); 0 keeps
-  // per-hand rows on that street.
+  // Buckets per street (strength quantiles under "moments", strength levels
+  // under "levels"); 0 keeps per-hand rows on that street, and kClasses
+  // stores one row per HAND CLASS of the game's own class scheme (PLO:
+  // Monker's flush-only suit classes, plo-bucketing.md 4.1).
+  static constexpr int kClasses = -1;
   int flop = 0;
   int turn = 0;
   int river = 0;
@@ -186,7 +196,9 @@ struct AbstractionConfig {
   // "moments" only: second-feature tiers per strength bucket on flop and
   // turn. Rows on those streets are buckets x tiers.
   int tiers = 1;
-  // A named bundle of the above: "monker" = moments, 30 strength quantiles on
+  // A named bundle of the above: "monker_plo" = levels, 30 x 4 on flop and
+  // turn and 30 on the river (Monker's omahaflop_30_4 / omahaturn_30_4 /
+  // omahariver_30 layout). "monker" = moments, 30 strength quantiles on
   // every street, 4 tiers (30 x 4 on flop and turn, 30 on the river - the
   // decoded holdem*_30_4.ser / holdemriver_30.ser layout, see
   // tools/monker_ser.py). Explicit keys beside it override. Recorded so the
