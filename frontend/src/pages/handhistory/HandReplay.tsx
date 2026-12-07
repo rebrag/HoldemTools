@@ -476,6 +476,8 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
           size={data.state.tableSize}
           seats={tableSeats}
           className="shrink-0"
+          /* Not under a double board, whose upper row covers the print. */
+          brand={data.state.numBoards !== 2}
           maxWidthClassName="max-w-[clamp(15rem,calc((100dvh-21rem)*1.32),62rem)]"
           onSeatAvatarClick={openPhoto}
           seatAvatarLabel={(label) => `View ${label}'s photo`}

@@ -300,8 +300,14 @@ export type StraddleEdit = Pick<
 // legacy UTG straddle, or the auto 3rd blind) follows its position as the
 // button moves, so an edit to that seat goes to the setup fields instead of
 // pinning a straddle to the seat - pinning it would stop it moving with the
-// button. In a rock game nobody holds the rock on a first hand, and the first
-// seat told to straddle is handed it.
+// button.
+//
+// A rock game: while nobody holds the rock (a first hand, or it was just taken
+// off its holder) the first seat told to straddle is handed it. Once it is
+// held, every other seat straddles past it like any other 3rd blind - the rock
+// posts first and their straddles join the chain behind it. Taking the rock
+// off its holder puts it back in nobody's hands, which is also how it moves:
+// take it off one seat, hand it to another.
 export function setSeatStraddle(
   state: AdvancedHandState,
   index: number,
@@ -322,11 +328,26 @@ export function setSeatStraddle(
   if (utgSeat === index) {
     out.utgStraddle = on ? amount : "";
   } else if (autoSeat === index) {
-    // Off skips the auto 3rd blind for this hand only; a new amount becomes
-    // the game's 3rd-blind size (the setup box).
-    out.autoThirdBlindSkipped = !on;
-    if (on && amount !== thirdBlindSizeOf(state)) out.thirdBlind = amount;
-  } else if (on && utgSeat == null && autoSeat == null && state.autoThirdBlind === "rock") {
+    if (!on && state.autoThirdBlind === "rock") {
+      // The rock is not a position, so there is nothing to skip: it leaves
+      // its holder and waits for the next seat it is handed to.
+      out.rockSeat = null;
+      out.autoThirdBlindSkipped = false;
+    } else {
+      // Off skips the auto 3rd blind for this hand only; a new amount becomes
+      // the game's 3rd-blind size (the setup box).
+      out.autoThirdBlindSkipped = !on;
+      if (on && amount !== thirdBlindSizeOf(state)) out.thirdBlind = amount;
+    }
+  } else if (
+    on &&
+    utgSeat == null &&
+    autoSeat == null &&
+    state.autoThirdBlind === "rock" &&
+    // A seat already straddling is having its amount edited, not being
+    // handed the rock.
+    !prior.some((s) => s.seat === index)
+  ) {
     return { ...out, ...giveRock(state, index), thirdBlind: rockSizeEdit(state, amount) };
   } else {
     out.straddles = on
@@ -369,9 +390,9 @@ export interface SeatStraddleChip {
 const CHIP_LABELS = ["S", "2S", "3S"];
 
 // The straddle chip for one seat during setup, or null for a seat that is not
-// dealt in. In a rock game a seat that does not hold the rock offers to take
-// it; everywhere else the chip adds the seat to the straddle chain or takes
-// it out.
+// dealt in. The chip adds the seat to the straddle chain or takes it out. In
+// a rock game with the rock in nobody's hands a seat offers to take it; once
+// it is held, the other seats straddle past it.
 export function seatStraddleChip(
   state: AdvancedHandState,
   index: number,
@@ -381,7 +402,7 @@ export function seatStraddleChip(
   const straddles = straddlesOf(state);
   const k = straddles.findIndex((s) => s.seat === index);
   const rock = state.autoThirdBlind === "rock" && utgStraddleAmountOf(state) == null;
-  if (rock && autoThirdBlindSeat(state) !== index && k < 0) {
+  if (rock && autoThirdBlindSeat(state) == null && k < 0) {
     return { label: "R", active: false, title: `Give ${seatLabel} the rock`, disabled: false };
   }
   if (k >= 0) {
@@ -389,7 +410,7 @@ export function seatStraddleChip(
     return {
       label: isRock ? "R" : CHIP_LABELS[k] ?? "S",
       active: true,
-      title: isRock ? `${seatLabel} skips the rock this hand` : `Remove ${seatLabel}'s straddle`,
+      title: isRock ? `Take the rock off ${seatLabel}` : `Remove ${seatLabel}'s straddle`,
       disabled: false,
     };
   }
@@ -417,7 +438,7 @@ export function toggleSeatStraddle(
   const straddles = straddlesOf(state);
   const k = straddles.findIndex((s) => s.seat === index);
   const rock = state.autoThirdBlind === "rock" && utgStraddleAmountOf(state) == null;
-  if (rock && autoThirdBlindSeat(state) !== index && k < 0) return giveRock(state, index);
+  if (rock && autoThirdBlindSeat(state) == null && k < 0) return giveRock(state, index);
   if (k < 0 && straddles.length >= MAX_STRADDLES) return null;
   const amount =
     k >= 0

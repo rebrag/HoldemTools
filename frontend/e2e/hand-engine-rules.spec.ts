@@ -278,7 +278,7 @@ test.describe("the straddle chip on a seat", () => {
     expect(straddlesOf(s)).toEqual([{ seat: 0, amount: "5" }]);
   });
 
-  test("in a rock game it hands the rock over, and the holder's skips it", () => {
+  test("in a rock game it hands the rock over, and the other seats straddle past it", () => {
     let s = table(6, "1", "2", {}, (st) => {
       st.autoThirdBlind = "rock";
     });
@@ -290,15 +290,67 @@ test.describe("the straddle chip on a seat", () => {
     s = { ...s, ...toggleSeatStraddle(s, 4)! };
     expect(s.rockSeat).toBe(4);
     expect(straddlesOf(s)).toEqual([{ seat: 4, amount: "5" }]);
-    expect(seatStraddleChip(s, 4, "HJ")).toMatchObject({ label: "R", active: true });
-    // Another seat takes it: one rock, not two straddles.
+    expect(seatStraddleChip(s, 4, "HJ")).toMatchObject({
+      label: "R",
+      active: true,
+      title: "Take the rock off HJ",
+    });
+    // Held: another seat is offered a straddle over it, not the rock itself.
+    expect(seatStraddleChip(s, 5, "CO")).toMatchObject({
+      label: "2S",
+      active: false,
+      title: "Straddle from CO",
+    });
+    s = { ...s, ...toggleSeatStraddle(s, 5)! };
+    expect(s.rockSeat).toBe(4);
+    expect(straddlesOf(s)).toEqual([
+      { seat: 4, amount: "5" },
+      { seat: 5, amount: "10" },
+    ]);
+    // ...and a third seat the next one up, which fills the chain.
+    s = { ...s, ...toggleSeatStraddle(s, 0)! };
+    expect(straddlesOf(s)).toEqual([
+      { seat: 4, amount: "5" },
+      { seat: 5, amount: "10" },
+      { seat: 0, amount: "20" },
+    ]);
+    expect(toggleSeatStraddle(s, 3)).toBeNull();
+    s = { ...s, ...toggleSeatStraddle(s, 0)! };
+    // Taken off its holder the rock is nobody's: the straddle behind it moves
+    // up, and any other seat can be handed it.
+    s = { ...s, ...toggleSeatStraddle(s, 4)! };
+    expect(s.rockSeat).toBeNull();
+    expect(s.autoThirdBlindSkipped).toBeFalsy();
+    expect(straddlesOf(s)).toEqual([{ seat: 5, amount: "10" }]);
+    expect(seatStraddleChip(s, 5, "CO")).toMatchObject({ label: "S", active: true });
+    expect(seatStraddleChip(s, 2, "BB")).toMatchObject({
+      label: "R",
+      active: false,
+      title: "Give BB the rock",
+    });
     s = { ...s, ...toggleSeatStraddle(s, 2)! };
     expect(s.rockSeat).toBe(2);
-    expect(straddlesOf(s)).toEqual([{ seat: 2, amount: "5" }]);
-    // Its holder sits this one out of the rock.
-    s = { ...s, ...toggleSeatStraddle(s, 2)! };
-    expect(s.rockSeat).toBe(2);
-    expect(straddlesOf(s)).toEqual([]);
+    expect(straddlesOf(s)).toEqual([
+      { seat: 2, amount: "5" },
+      { seat: 5, amount: "10" },
+    ]);
+  });
+
+  test("the rock and a straddle over it are both posted, and the straddle acts last", () => {
+    // Six-handed 1/2, button on 0: the rock on the cutoff (5), the button
+    // straddling over it. The straddle is the last to act before the flop.
+    let s = table(6, "1", "2", {}, (st) => {
+      st.autoThirdBlind = "rock";
+    });
+    s = { ...s, ...toggleSeatStraddle(s, 5)! };
+    s = { ...s, ...toggleSeatStraddle(s, 0)! };
+    const e = buildEngine(s);
+    const bySeat = (seat: number) => e.players.find((p) => p.seat === seat)!;
+    expect(bySeat(5).committed).toBe(5);
+    expect(bySeat(0).committed).toBe(10);
+    expect(e.currentBet).toBe(10);
+    // Left of the last straddle: the small blind opens the action.
+    expect(e.players[e.toAct!].seat).toBe(1);
   });
 });
 

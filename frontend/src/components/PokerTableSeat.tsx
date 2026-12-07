@@ -76,18 +76,20 @@ export interface PokerTableSeatData {
    *  linked player whose roster row hasn't resolved (renders initials from
    *  `label`). No layout shift when absent. */
   avatarPlayer?: Player | null;
-  /** A small one-tap toggle riding the plate's bottom-right corner (the hand
-   *  recorder's straddle chip). Data, like the avatar, so it sizes with the
-   *  table; it only becomes a target when the table passes `onSeatChipClick`.
-   *  Omit for no chip, which is every table but the recorder's setup. */
+  /** A one-tap toggle at the seat's BET spot (the hand recorder's straddle
+   *  chip). Off, it is a faint outlined chip where the seat's bet would go;
+   *  on, the seat's posted chips (`committedAmount`) are the button and take
+   *  the bet back. Drawn by PokerTable, not the seat, since that is where bets
+   *  are placed; live only when the table passes `onSeatChipClick`. Omit for
+   *  no chip, which is every table but the recorder's setup. */
   chip?: {
     /** One to three characters: "S", "2S", "R". */
     label: string;
-    /** On: filled. Off: a faint outline that offers the toggle. */
+    /** On: the seat's posted chips are the toggle. Off: the outlined chip. */
     active: boolean;
     /** Accessible name + tooltip: what a tap does. */
     title: string;
-    /** Shown but inert (nothing a tap could do right now). */
+    /** Nothing a tap could do right now: not drawn. */
     disabled?: boolean;
   };
 }
@@ -109,8 +111,6 @@ export interface PokerTableSeatProps {
   onAvatarClick?: () => void;
   /** Accessible name + tooltip of that target, e.g. "Edit Josh". */
   avatarLabel?: string;
-  /** Makes `seat.chip` its own target. */
-  onChipClick?: () => void;
   pageVisible: boolean;
 }
 
@@ -125,23 +125,12 @@ const PokerTableSeat: React.FC<PokerTableSeatProps> = ({
   dealerBadgeArmed,
   onAvatarClick,
   avatarLabel,
-  onChipClick,
   pageVisible,
 }) => {
   const px = (n: number) => Math.round(n * scale);
   const gap = Math.max(1, px(2));
   // Invisible hit padding around a clickable avatar (see below).
   const avatarPad = Math.max(4, px(6));
-  // The chip is small on purpose (it must not crowd the plate), so its hit
-  // padding is wide on its two outer sides - and thin on the two that face
-  // the plate and the dealer badge, where a tap belongs to those.
-  const chipSize = Math.max(14, px(16));
-  const chipPad = Math.max(8, 30 - chipSize);
-  const chipPadIn = 2;
-  // Which side of the plate it sits on: the one away from the table's centre
-  // (see the chip below for why).
-  const chipOnLeft = coord.x < 50;
-  const chipLive = !!onChipClick && !!seat.chip && !seat.chip.disabled;
 
   // Folded/sitting-out dimming is applied to the seat's contents, never to
   // the dealer badge: the button marker stays fully visible for the whole
@@ -358,91 +347,6 @@ const PokerTableSeat: React.FC<PokerTableSeatProps> = ({
               {seat.stackText}
             </span>
           )}
-
-        {seat.chip && (
-          /* Beside the plate, on the side that faces AWAY from the table's
-             centre, and set low (its top at the plate's middle). Each part of
-             that is something it ran into:
-               - not ON the plate: on a phone's 8-max table a plate is barely
-                 wider than its label, and a chip on its corner hid the end of
-                 "UTG1";
-               - the outward side, because a seat's posted chips are drawn
-                 toward the centre - under the plate for a seat at the top -
-                 and a straddle chip there sat on the very straddle it posted;
-               - low, and thin-padded above and on the plate's side, because
-                 the dealer badge sits off the card row's right just above it
-                 and took none of its own taps while the chip's hit area
-                 reached up there. On the left, a seat with an avatar (the
-                 plate's top-left) drops it to the bottom corner instead.
-             A child of the plate, so it follows the plate's own height (one
-             line, or two with a stack). `flex`, or the inherited line height
-             pushes the chip down inside its own box. A span with
-             role="button" for the reason those two are (the seat root is a
-             <button>); stopPropagation keeps a tap on it from also opening the
-             seat's editor. The label is re-keyed on toggle so the chip pops
-             once each time it changes - a finite animation, nothing running
-             while the table is idle. */
-          <span
-            role={onChipClick ? "button" : undefined}
-            tabIndex={chipLive ? 0 : undefined}
-            aria-label={onChipClick ? seat.chip.title : undefined}
-            aria-pressed={onChipClick ? seat.chip.active : undefined}
-            aria-disabled={onChipClick && seat.chip.disabled ? true : undefined}
-            title={seat.chip.title}
-            data-seat-chip={seat.chip.active ? "on" : "off"}
-            onClick={
-              onChipClick
-                ? (e) => {
-                    e.stopPropagation();
-                    if (chipLive) onChipClick();
-                  }
-                : undefined
-            }
-            onKeyDown={
-              chipLive
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onChipClick!();
-                    }
-                  }
-                : undefined
-            }
-            className={`absolute z-20 flex ${
-              chipLive ? "cursor-pointer touch-manipulation" : onChipClick ? "cursor-default" : "pointer-events-none"
-            }`}
-            style={{
-              [chipOnLeft ? "right" : "left"]: `calc(100% + ${Math.max(1, px(2)) - chipPadIn}px)`,
-              top:
-                chipOnLeft && seat.avatarPlayer !== undefined
-                  ? `calc(100% - ${px(3) + chipPadIn}px)`
-                  : `calc(50% - ${chipPadIn}px)`,
-              padding: chipOnLeft
-                ? `${chipPadIn}px ${chipPadIn}px ${chipPad}px ${chipPad}px`
-                : `${chipPadIn}px ${chipPad}px ${chipPad}px ${chipPadIn}px`,
-            }}
-          >
-            <span
-              key={seat.chip.active ? "on" : "off"}
-              className={`inline-flex items-center justify-center rounded-full font-bold leading-none shadow-md animate-in zoom-in-50 duration-200 motion-reduce:animate-none ${
-                seat.chip.active
-                  ? "bg-gradient-to-b from-amber-200 to-amber-500 text-amber-950 ring-1 ring-amber-700/70"
-                  : seat.chip.disabled
-                    ? "border border-dashed border-white/20 bg-black/30 text-white/25"
-                    : "border border-dashed border-white/35 bg-black/40 text-white/60 transition hover:border-amber-300 hover:text-amber-200"
-              }`}
-              style={{
-                minWidth: chipSize,
-                height: chipSize,
-                padding: seat.chip.label.length > 1 ? `0 ${Math.max(2, px(3))}px` : 0,
-                fontSize: Math.max(8, px(9)),
-              }}
-            >
-              {seat.chip.label}
-            </span>
-          </span>
-        )}
         </span>
 
         {seat.sittingOut && seat.label.toLowerCase() !== "sitting out" && (

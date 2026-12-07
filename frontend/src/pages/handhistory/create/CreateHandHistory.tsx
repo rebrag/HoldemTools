@@ -35,7 +35,7 @@ import {
   type Engine,
   type Tempo,
 } from "./engine";
-import { buildTableSeats, potView, TableCenter } from "./tableView";
+import { buildTableSeats, potView, SetupCornerNote, TableCenter } from "./tableView";
 import {
   actionsFromEngine,
   buildReplayData,
@@ -1231,9 +1231,10 @@ const CreateHandHistory: React.FC<Props> = ({
   );
 
   const tableSeats = buildTableSeats({ state, engine, labels, unitMode, avatarPlayers });
-  // Setup only: every dealt-in seat carries a straddle chip, so a straddle (or
-  // the rock) is one tap on the table instead of a trip through the seat's
-  // sheet. Hidden while a placement is armed - a tap then means "move here".
+  // Setup only: every dealt-in seat has a straddle chip where its bet goes, so
+  // a straddle (or the rock) is one tap on the table instead of a trip through
+  // the seat's sheet - and once it is posted, its chips are the tap that takes
+  // it back. Hidden while a placement is armed - a tap then means "move here".
   const chipSeats =
     phase === "setup" && !placement
       ? tableSeats.map((s, i) => {
@@ -1405,6 +1406,18 @@ const CreateHandHistory: React.FC<Props> = ({
         size={state.tableSize}
         seats={displayedSeats}
         className="shrink-0"
+        /* A double board is two rows of cards, and the upper one lies over
+           the spot the brand is printed on: half a wordmark peeking out from
+           under the cards reads as a glitch, so it is left off. */
+        brand={state.numBoards !== 2}
+        /* The edit hint and the ante preview ride the table's corner rather
+           than the felt. A banner that is saying something more specific
+           takes their place (it spans the table's top on a phone). */
+        cornerNote={
+          phase === "setup" && !placement && !rockUnheld ? (
+            <SetupCornerNote ante={state.ante} />
+          ) : undefined
+        }
         /* Setup must fit a phone viewport WITH the form below it - cap the
            table's width by the height left over so nothing scrolls. From lg
            the controls sit beside the table, so the table grows with the
@@ -1797,8 +1810,9 @@ const CreateHandHistory: React.FC<Props> = ({
             the 3rd blind box; a double and triple straddle after it each
             default to double the last). Set “Auto 3rd blind” to UTG or BTN in
             a straddle game and it is posted every hand, or to Rock and the
-            winner of each pot posts it the next hand. The small chip beside a
-            seat makes it straddle, or hands it the rock, in one tap. Use the “+ 2nd board” chip
+            winner of each pot posts it the next hand. The outlined chip in
+            front of a seat makes it straddle, or hands it the rock, in one
+            tap; tap the chips it posted to take them back. Use the “+ 2nd board” chip
             on the table to play a double board. “Rotate seats” spins everyone one
             seat clockwise when the drawn table doesn't line up with where you
             actually sat. Then press Start to record the action.

@@ -73,6 +73,12 @@ const SCENE_PADDING = `${PAD_TOP * 100}% ${PAD_X * 100}% ${PAD_BOTTOM * 100}% ${
 // seat plates, for pots and bets alike.
 const POT_PILL = "rounded-full bg-black/50 px-3 py-0.5 text-white shadow";
 const BET_PILL = "rounded-full bg-black/60 px-1.5 py-[1px] text-white shadow";
+// The seat toggle at the bet spot: an outline that offers a bet, or a filled
+// chip for one that is posted but has no chips to draw.
+const CHIP_GHOST =
+  "border border-dashed border-white/45 bg-black/45 text-white/70 shadow transition-colors group-hover:border-amber-300 group-hover:text-amber-200";
+const CHIP_ON =
+  "bg-gradient-to-b from-amber-200 to-amber-500 text-amber-950 ring-1 ring-amber-700/70 shadow-md";
 
 export interface PokerTableProps {
   size: number; // seat count -> seatCoords(size)
@@ -118,14 +124,22 @@ export interface PokerTableProps {
    *  Defaults to the recorder's "Edit {name}"; the replayer, where the photo
    *  opens a lightbox, says what that click does instead. */
   seatAvatarLabel?: (seatLabel: string) => string;
-  /** When set, a seat's `chip` (see PokerTableSeatData) becomes a one-tap
-   *  target of its own. The recorder's setup phase passes it for the
-   *  straddle chip; without it a chip is only drawn. */
+  /** When set, a seat's `chip` (see PokerTableSeatData) is drawn at that
+   *  seat's bet spot as a one-tap target. The recorder's setup phase passes
+   *  it for the straddle chip; without it no chip is drawn. */
   onSeatChipClick?: (index: number) => void;
   /** Chips/bb display toggle ("Show in BB") rendered in the table's top-right
    *  corner. Pass the money display to show it; omit (or null) to hide - the
    *  toggle belongs to the table, so each caller decides per use. */
   moneyToggle?: MoneyToggleMoney | null;
+  /** Print the HoldemTools mark on the felt above the board (see
+   *  PokerTableSurface). For tables that deal a hand - the recorder and the
+   *  replayer; the solver's tables lay their own content there. */
+  brand?: boolean;
+  /** A short caption riding the scene's top-left corner, the mirror of the
+   *  money toggle: in the gutter, clear of every seat. The recorder's setup
+   *  puts its "Tap a card to edit" hint here, off the felt. Takes no events. */
+  cornerNote?: React.ReactNode;
 }
 
 const PokerTable: React.FC<PokerTableProps> = ({
@@ -148,6 +162,8 @@ const PokerTable: React.FC<PokerTableProps> = ({
   onSeatChipClick,
   dealerBadgeArmed,
   moneyToggle,
+  brand = false,
+  cornerNote,
 }) => {
   const coords = coordsOverride ?? seatCoords(size);
   const bets = betCoords(size);
@@ -169,6 +185,12 @@ const PokerTable: React.FC<PokerTableProps> = ({
   // One chip size everywhere: real layout boxes (no transform:scale hacks),
   // and the pot's chips match the players' bet chips.
   const chipRadius = Math.max(7, px(10.5));
+  // The seat toggle at the bet spot (the recorder's straddle chip): an outlined
+  // chip the size of a real one, a smaller badge when it rides a blind's
+  // chips, and the hit padding that brings either up to a thumb's width.
+  const chipGhost = Math.max(18, chipRadius * 2);
+  const chipBadge = Math.max(13, px(14));
+  const chipHitPad = Math.max(4, px(6));
 
   // Pot layer: a single row (chip spread + street/pot pill) so the pot never
   // grows upward into the board. The presentation is owned here, not by
@@ -210,10 +232,14 @@ const PokerTable: React.FC<PokerTableProps> = ({
       {moneyToggle && (
         <MoneyToggle money={moneyToggle} className="absolute right-0 top-0 z-40" />
       )}
+      {cornerNote != null && (
+        <div className="pointer-events-none absolute left-0 top-0 z-40">{cornerNote}</div>
+      )}
 
     <PokerTableSurface
       feltStyle={feltStyle}
       innerRef={innerRef}
+      brand={brand}
       innerClassName="relative w-full aspect-[7/5]"
     >
       {/* center slot */}
@@ -272,24 +298,117 @@ const PokerTable: React.FC<PokerTableProps> = ({
         // the center content (board + pot row), see betCoords.
         const bet = bets[i];
         const hasBet = seat.committedAmount != null && seat.committedAmount > 0;
+        // The seat's one-tap toggle, drawn at the bet spot (see `chip` on
+        // PokerTableSeatData). Only a live one is drawn: the spot is felt
+        // other things sit on, so a control that can do nothing stays off it.
+        const chip =
+          onSeatChipClick && seat.chip && !seat.chip.disabled ? seat.chip : null;
+        const chipPadX = bet?.vertical ? 2 : chipHitPad;
+        const betChips = hasBet ? (
+          <ChipStack
+            amount={seat.committedAmount!}
+            chipRadius={chipRadius}
+            horizontal={!bet?.vertical}
+            showAmount={!!seat.committedText}
+            amountText={seat.committedText}
+            amountPlacement={bet?.labelBelow ? "below" : "right"}
+            amountClassName={BET_PILL}
+          />
+        ) : null;
 
         return (
           <React.Fragment key={seat.key}>
-            {hasBet && bet && (
+            {bet && (hasBet || chip) && (
               <div
                 className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
                 style={{ left: `${bet.x}%`, top: `${bet.y}%` }}
-                aria-hidden="true"
               >
-                <ChipStack
-                  amount={seat.committedAmount!}
-                  chipRadius={chipRadius}
-                  horizontal={!bet.vertical}
-                  showAmount={!!seat.committedText}
-                  amountText={seat.committedText}
-                  amountPlacement={bet.labelBelow ? "below" : "right"}
-                  amountClassName={BET_PILL}
-                />
+                {hasBet && !chip && <div aria-hidden="true">{betChips}</div>}
+                {hasBet && chip && (
+                  /* The chips are the button. A posted straddle (or the rock)
+                     is taken back by tapping it; a blind's chips carry a small
+                     outlined badge and post the straddle on top of the blind.
+                     The padding is hit area only: it is the same on opposite
+                     sides, so the chips stay centred on the bet anchor - and
+                     thin beside a tower, which stands a few pixels from the
+                     board's first card and must not take that card's taps. */
+                  <button
+                    type="button"
+                    data-seat-chip={chip.active ? "on" : "off"}
+                    aria-label={chip.title}
+                    aria-pressed={chip.active}
+                    title={chip.title}
+                    onClick={() => onSeatChipClick!(i)}
+                    className="group pointer-events-auto relative block cursor-pointer touch-manipulation rounded-xl outline-none transition-transform duration-100 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-95 motion-reduce:transition-none"
+                    style={{ padding: `${chipHitPad}px ${chipPadX}px` }}
+                  >
+                    {/* Re-keyed on toggle so the chips pop once as they land:
+                        finite, and on an inner box because the wrapper's own
+                        transform is what centres it on the anchor. */}
+                    <span
+                      key={chip.active ? "on" : "off"}
+                      className={`block ${
+                        chip.active
+                          ? "animate-in zoom-in-75 duration-200 motion-reduce:animate-none"
+                          : ""
+                      }`}
+                    >
+                      {betChips}
+                    </span>
+                    {!chip.active && (
+                      <span
+                        className={`absolute flex items-center justify-center rounded-full font-bold leading-none ${CHIP_GHOST}`}
+                        style={{
+                          // On the cluster's corner that faces the table's
+                          // centre, flush with the chips' own edge: the other
+                          // side is the seat's cards and plate, and past the
+                          // edge is the board or a neighbour's bet. The top
+                          // corner - except on a row below the board, where
+                          // the top corner is the board's (or the 2nd-board
+                          // control's) and the bottom one is open felt.
+                          [bet.x < 50 ? "right" : "left"]: chipPadX,
+                          [!bet.labelBelow && bet.y > 58 ? "bottom" : "top"]: 0,
+                          minWidth: chipBadge,
+                          height: chipBadge,
+                          padding: chip.label.length > 1 ? `0 ${Math.max(2, px(2))}px` : 0,
+                          fontSize: Math.max(7, px(8)),
+                        }}
+                        aria-hidden="true"
+                      >
+                        {chip.label}
+                      </span>
+                    )}
+                  </button>
+                )}
+                {!hasBet && chip && (
+                  /* Nothing posted: an outlined chip where the bet would go.
+                     (Filled when the seat is straddling for an amount that
+                     cannot be drawn as chips, so it can still be taken back.) */
+                  <button
+                    type="button"
+                    data-seat-chip={chip.active ? "on" : "off"}
+                    aria-label={chip.title}
+                    aria-pressed={chip.active}
+                    title={chip.title}
+                    onClick={() => onSeatChipClick!(i)}
+                    className="group pointer-events-auto block cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-100 focus-visible:ring-2 focus-visible:ring-amber-300 active:scale-90 motion-reduce:transition-none"
+                    style={{ padding: Math.max(chipHitPad, Math.round((32 - chipGhost) / 2)) }}
+                  >
+                    <span
+                      className={`flex items-center justify-center rounded-full font-bold leading-none animate-in fade-in zoom-in-75 duration-200 motion-reduce:animate-none ${
+                        chip.active ? CHIP_ON : CHIP_GHOST
+                      }`}
+                      style={{
+                        minWidth: chipGhost,
+                        height: chipGhost,
+                        padding: chip.label.length > 1 ? `0 ${Math.max(2, px(3))}px` : 0,
+                        fontSize: Math.max(8, px(9)),
+                      }}
+                    >
+                      {chip.label}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
             <PokerTableSeat
@@ -307,7 +426,6 @@ const PokerTable: React.FC<PokerTableProps> = ({
                   : undefined
               }
               avatarLabel={seatAvatarLabel(seat.label)}
-              onChipClick={onSeatChipClick && seat.chip ? () => onSeatChipClick(i) : undefined}
               pageVisible={pageVisible}
             />
           </React.Fragment>

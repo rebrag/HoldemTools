@@ -5,13 +5,15 @@ import { handText } from "./shareHands";
 /**
  * Three things on the recorder's setup table.
  *
- * The straddle chip: a small toggle on each seat's plate that posts (or takes
- * back) that seat's straddle in one tap, where it used to take opening the
- * seat's sheet and ticking a box.
+ * The straddle chip: an outlined chip where a seat's bet goes, which posts
+ * that seat's straddle in one tap, where it used to take opening the seat's
+ * sheet and ticking a box. Once posted there is no chip: the posted chips are
+ * the button, and a tap on them takes the straddle back.
  *
  * The rock: an "Auto 3rd blind" that is not a position. Whoever won the last
  * pot posts it, so a table set up from the last saved hand already has it on
- * that hand's winner; on a first hand the same chip hands it to a seat.
+ * that hand's winner; on a first hand the same chip hands it to a seat. Once
+ * a seat holds it, the others straddle past it like any other 3rd blind.
  *
  * The card-entry style: Keypad (the default), Grid or Type, one remembered
  * choice shared by the seat sheet and the board sheet.
@@ -41,9 +43,12 @@ test.describe("the straddle chip", () => {
     await page.getByRole("button", { name: "Straddle from UTG", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByText(/^Str [\d.]+$/)).toBeVisible();
+    // The posted chips are the button now, and the outlined chip is gone.
     const on = page.getByRole("button", { name: "Remove UTG's straddle", exact: true });
     await expect(on).toHaveAttribute("aria-pressed", "true");
+    await expect(on).toContainText(/Str [\d.]+/);
     await expect(chipsOn(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Straddle from UTG", exact: true })).toHaveCount(0);
 
     // The seat's own sheet agrees: its box is already ticked.
     await page.getByRole("button", { name: "Seat UTG", exact: true }).click();
@@ -68,7 +73,7 @@ test.describe("the straddle chip", () => {
 });
 
 test.describe("the rock", () => {
-  test("on a first hand a seat's chip hands it over, and only one seat holds it", async ({
+  test("on a first hand a seat's chip hands it over, and the others straddle past it", async ({
     page,
   }) => {
     await open(page);
@@ -79,17 +84,25 @@ test.describe("the rock", () => {
     await page.getByRole("button", { name: "Give CO the rock", exact: true }).click();
     await expect(page.getByTestId("rock-hint")).toBeHidden();
     await expect(page.getByText(/^Rock [\d.]+$/)).toHaveCount(1);
-    // The chip is named for what a tap does next: its holder may sit it out.
-    await expect(chipsOn(page)).toHaveAttribute("aria-label", "CO skips the rock this hand");
+    // The rock's chips are named for what a tap on them does.
+    await expect(chipsOn(page)).toHaveAttribute("aria-label", "Take the rock off CO");
 
-    await page.getByRole("button", { name: "Give BTN the rock", exact: true }).click();
+    // Held: the other seats are offered a straddle over it, not the rock.
+    await expect(page.getByRole("button", { name: "Give BTN the rock", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Straddle from BTN", exact: true }).click();
     await expect(page.getByText(/^Rock [\d.]+$/)).toHaveCount(1);
-    await expect(chipsOn(page)).toHaveAttribute("aria-label", "BTN skips the rock this hand");
+    await expect(page.getByText(/^2Str [\d.]+$/)).toHaveCount(1);
+    await expect(chipsOn(page)).toHaveCount(2);
 
-    // Skipped for this hand: nothing is posted, and it is still BTN's to post.
-    await chipsOn(page).click();
+    // Taken off its holder it is nobody's again: the straddle behind it moves
+    // up, and the hint is back until another seat is handed it.
+    await page.getByRole("button", { name: "Take the rock off CO", exact: true }).click();
     await expect(page.getByText(/^Rock [\d.]+$/)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "BTN posts the rock", exact: true })).toBeVisible();
+    await expect(page.getByText(/^Str [\d.]+$/)).toHaveCount(1);
+    await expect(page.getByTestId("rock-hint")).toBeVisible();
+    await page.getByRole("button", { name: "Give HJ the rock", exact: true }).click();
+    await expect(page.getByText(/^Rock [\d.]+$/)).toHaveCount(1);
+    await expect(page.getByText(/^2Str [\d.]+$/)).toHaveCount(1);
     await expect(page.getByTestId("rock-hint")).toBeHidden();
   });
 
@@ -122,7 +135,7 @@ test.describe("the rock", () => {
 
     // The button moved on to seat 1, which also won: the button posts the rock.
     await expect(page.getByLabel("Auto 3rd blind")).toHaveValue("rock");
-    await expect(chipsOn(page)).toHaveAttribute("aria-label", "BTN skips the rock this hand");
+    await expect(chipsOn(page)).toHaveAttribute("aria-label", "Take the rock off BTN");
     await expect(page.getByText(/^Rock 5$/)).toBeVisible();
     await expect(page.getByTestId("rock-hint")).toBeHidden();
 
