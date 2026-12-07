@@ -25,6 +25,7 @@ import SeatEditorModal, { type SeatEditResult } from "./SeatEditorModal";
 import BoardEditorModal from "./BoardEditorModal";
 import QuickSetupDrawer, { type QuickSetupRow } from "./QuickSetupDrawer";
 import ActionPanel from "./ActionPanel";
+import { useCardEntryMode } from "./cardEntry";
 import { positionLabelsForSeats } from "./positions";
 import {
   applyAction,
@@ -32,6 +33,7 @@ import {
   setWinners,
   type ActionKind,
   type Engine,
+  type Tempo,
 } from "./engine";
 import { buildTableSeats, potView, TableCenter } from "./tableView";
 import {
@@ -79,12 +81,12 @@ import {
   straddlesOf,
   thirdBlindSizeOf,
   autoThirdBlindSeat,
+  seatStraddleChip,
+  setSeatStraddle,
+  toggleSeatStraddle,
   type AutoThirdBlind,
   usedCards,
-  utgStraddleAmountOf,
-  utgStraddleSeat,
   type AdvancedHandState,
-  type StraddlePost,
 } from "./types";
 
 // Setup-phase tap-to-place mode: after arming it, the next seat tap either moves
@@ -149,6 +151,11 @@ function applyDefaults(base: AdvancedHandState, d: HandDefaults): AdvancedHandSt
     next.buttonSeat = nextActiveSeat(next.seats, next.buttonSeat);
   if (!isActiveSeat(next.seats[next.heroSeat]))
     next.heroSeat = nextActiveSeat(next.seats, next.heroSeat);
+  // Results-path defaults in a rock game name the seat that won the last pot.
+  // The rock is never snapped onto a neighbour: a holder who is not dealt in
+  // simply posts nothing (autoThirdBlindSeat).
+  if (d.rockSeat != null) next.rockSeat = d.rockSeat < size ? d.rockSeat : null;
+  if (next.autoThirdBlind !== "rock" && next.rockSeat != null) next.rockSeat = null;
   return next;
 }
 
@@ -483,6 +490,7 @@ const CreateHandHistory: React.FC<Props> = ({
       seats: resizeSeats(prev.seats, size),
       buttonSeat: Math.min(prev.buttonSeat, size - 1),
       heroSeat: Math.min(prev.heroSeat, size - 1),
+      ...(prev.rockSeat != null && prev.rockSeat >= size ? { rockSeat: null } : {}),
     }));
   };
 
@@ -509,48 +517,15 @@ const CreateHandHistory: React.FC<Props> = ({
       satOut && idx === index && seats.some((s) => isActiveSeat(s))
         ? nextActiveSeat(seats, index)
         : idx;
-    // Straddles keep their posting order: an existing straddle updates its
-    // amount in place; a new one joins the end of the chain (as the double or
-    // triple straddle); unchecking removes it and lets the later ones move up.
-    // A derived straddle (a legacy UTG straddle, or the auto 3rd blind) follows
-    // its position as the button moves, so edits to that seat route to the
-    // setup fields instead of pinning a straddle to the seat — pinning it would
-    // stop it moving with the button.
-    const utgSeat = utgStraddleAmountOf(state) != null ? utgStraddleSeat(state) : null;
-    const autoSeat = utgSeat == null ? autoThirdBlindSeat(state) : null;
-    const derivedSeat = utgSeat ?? autoSeat;
-    const priorStraddles = explicitStraddlesOf(state).filter((s) => s.seat !== derivedSeat);
-    let utgStraddle = state.utgStraddle;
-    let thirdBlind = state.thirdBlind;
-    let autoThirdBlindSkipped = state.autoThirdBlindSkipped;
-    let straddles: StraddlePost[];
-    if (utgSeat === index) {
-      utgStraddle = makeStraddle ? straddleAmount : "";
-      straddles = priorStraddles;
-    } else if (autoSeat === index) {
-      // Unticking skips the auto 3rd blind for this hand only; a new amount
-      // becomes the game's 3rd-blind size (the setup box).
-      autoThirdBlindSkipped = !makeStraddle;
-      if (makeStraddle && straddleAmount !== thirdBlindSizeOf(state)) thirdBlind = straddleAmount;
-      straddles = priorStraddles;
-    } else {
-      straddles = makeStraddle
-        ? priorStraddles.some((s) => s.seat === index)
-          ? priorStraddles.map((s) =>
-              s.seat === index ? { ...s, amount: straddleAmount } : s
-            )
-          : [...priorStraddles, { seat: index, amount: straddleAmount }]
-        : priorStraddles.filter((s) => s.seat !== index);
-    }
+    // What ticking or unticking the straddle means for this seat (a pinned
+    // straddle, the auto 3rd blind's skip, the rock) is setSeatStraddle's to
+    // say, so the chip on the seat and this sheet make the same edit.
     const nextState: AdvancedHandState = {
       ...state,
       seats,
       buttonSeat: makeButton ? index : reassign(state.buttonSeat),
       heroSeat: makeHero ? index : reassign(state.heroSeat),
-      straddles,
-      utgStraddle,
-      thirdBlind,
-      autoThirdBlindSkipped,
+      ...setSeatStraddle(state, index, makeStraddle, straddleAmount),
     };
     setState(nextState);
     // Mid-hand edits (stack, revealed hole cards, name, straddle) are applied by
@@ -571,6 +546,16 @@ const CreateHandHistory: React.FC<Props> = ({
       setRedoStack([]);
     }
     setEditingSeat(null);
+  };
+
+  // The straddle chip on a seat (setup only): one tap puts the seat in the
+  // straddle chain or takes it out, and in a rock game hands it the rock,
+  // without opening the seat's sheet.
+  const toggleStraddle = (index: number) => {
+    const edit = toggleSeatStraddle(state, index);
+    if (!edit) return;
+    touchedRef.current = true;
+    setState((prev) => ({ ...prev, ...edit }));
   };
 
   // Apply the Quick setup drawer's rows: every seat's occupancy, name, and
@@ -606,6 +591,8 @@ const CreateHandHistory: React.FC<Props> = ({
         buttonSeat: snap(prev.buttonSeat),
         heroSeat: snap(prev.heroSeat),
         straddles: explicitStraddlesOf(prev).filter((st) => isActiveSeat(seats[st.seat])),
+        // The rock belongs to a player, not a chair: it leaves with them.
+        ...(prev.rockSeat != null && !seats[prev.rockSeat]?.occupied ? { rockSeat: null } : {}),
       };
     });
     setQuickSetupOpen(false);
@@ -625,6 +612,8 @@ const CreateHandHistory: React.FC<Props> = ({
       buttonSeat: swap(prev.buttonSeat),
       heroSeat: swap(prev.heroSeat),
       straddles: explicitStraddlesOf(prev).map((s) => ({ ...s, seat: swap(s.seat) })),
+      // The rock belongs to the player, so it moves with them.
+      ...(prev.rockSeat != null ? { rockSeat: swap(prev.rockSeat) } : {}),
     }));
   };
 
@@ -650,6 +639,7 @@ const CreateHandHistory: React.FC<Props> = ({
         buttonSeat: shift(prev.buttonSeat),
         heroSeat: shift(prev.heroSeat),
         straddles: explicitStraddlesOf(prev).map((s) => ({ ...s, seat: shift(s.seat) })),
+        ...(prev.rockSeat != null ? { rockSeat: shift(prev.rockSeat) } : {}),
       };
     });
   };
@@ -672,6 +662,8 @@ const CreateHandHistory: React.FC<Props> = ({
         buttonSeat: reassign(prev.buttonSeat),
         heroSeat: reassign(prev.heroSeat),
         straddles: explicitStraddlesOf(prev).filter((s) => s.seat !== index),
+        // The rock leaves with its player: nobody holds it until it is handed on.
+        ...(prev.rockSeat === index ? { rockSeat: null } : {}),
       };
     });
     setEditingSeat(null);
@@ -870,13 +862,13 @@ const CreateHandHistory: React.FC<Props> = ({
     setPhase("action");
   };
 
-  const act = (kind: ActionKind, amountTo?: number) => {
+  const act = (kind: ActionKind, amountTo?: number, tempo?: Tempo | null) => {
     if (!engine) return;
     setHistory([...history, engine]);
     // A new action diverges from any undone line - the stored frames no
     // longer follow from here.
     setRedoStack([]);
-    setEngine(applyAction(engine, kind, amountTo));
+    setEngine(applyAction(engine, kind, amountTo, tempo));
   };
 
   const undo = () => {
@@ -1225,6 +1217,10 @@ const CreateHandHistory: React.FC<Props> = ({
   // when seats or the roster actually change. Rows are passed as data (the
   // seat renders the avatar itself, sized to the table); `null` keeps the
   // avatar visible as initials while a linked player's row is still loading.
+  // How cards are entered (keypad / grid / typed): one remembered choice,
+  // held here so the seat sheet and both board sheets always agree.
+  const [cardEntryMode, setCardEntryMode] = useCardEntryMode();
+
   const { byId: playersById } = usePlayers();
   const avatarPlayers = useMemo(
     () =>
@@ -1235,15 +1231,29 @@ const CreateHandHistory: React.FC<Props> = ({
   );
 
   const tableSeats = buildTableSeats({ state, engine, labels, unitMode, avatarPlayers });
+  // Setup only: every dealt-in seat carries a straddle chip, so a straddle (or
+  // the rock) is one tap on the table instead of a trip through the seat's
+  // sheet. Hidden while a placement is armed - a tap then means "move here".
+  const chipSeats =
+    phase === "setup" && !placement
+      ? tableSeats.map((s, i) => {
+          const chip = seatStraddleChip(state, i, s.label);
+          return chip ? { ...s, chip } : s;
+        })
+      : tableSeats;
   // While placing, highlight the seats a tap can target: occupied seats for a
   // button move, every other seat for a player move.
   const displayedSeats = placement
-    ? tableSeats.map((s, i) => {
+    ? chipSeats.map((s, i) => {
         const targetable =
           placement.kind === "button" ? isActiveSeat(state.seats[i]) : i !== placement.from;
         return targetable ? { ...s, highlighted: true } : s;
       })
-    : tableSeats;
+    : chipSeats;
+  // A rock game with the rock in nobody's hands (a first hand, or its holder
+  // left): say how to hand it over.
+  const rockUnheld =
+    phase === "setup" && state.autoThirdBlind === "rock" && autoThirdBlindSeat(state) == null;
   const pot = potView(engine, unitMode);
 
   return (
@@ -1379,6 +1389,18 @@ const CreateHandHistory: React.FC<Props> = ({
           </div>
         </div>
       )}
+      {/* Same overlay slot, same reason (no flow height): a rock game with the
+          rock in nobody's hands. Taps pass straight through it to the seats. */}
+      {rockUnheld && !placement && (
+        <div className="pointer-events-none absolute left-1/2 top-1 z-40 -translate-x-1/2">
+          <div
+            data-testid="rock-hint"
+            className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-500/95 px-3 py-1 text-xs font-medium text-amber-950 shadow"
+          >
+            Tap a seat&apos;s R chip to hand it the rock
+          </div>
+        </div>
+      )}
       <PokerTable
         size={state.tableSize}
         seats={displayedSeats}
@@ -1416,6 +1438,7 @@ const CreateHandHistory: React.FC<Props> = ({
             : undefined
         }
         dealerBadgeArmed={placement?.kind === "button"}
+        onSeatChipClick={phase === "setup" && !placement ? toggleStraddle : undefined}
         potAmount={pot?.amount}
         potLabel={pot?.label}
         sidePots={pot?.sidePots}
@@ -1708,7 +1731,8 @@ const CreateHandHistory: React.FC<Props> = ({
               </select>
             </Field>
             {/* Straddle games: post the 3rd blind from this position every
-                hand (it follows the button), sized by the 3rd blind box. */}
+                hand (it follows the button), sized by the 3rd blind box. Rock
+                is not a position: the winner of the last pot posts it. */}
             <Field label="Auto 3rd blind">
               <select
                 className={inputCls}
@@ -1723,6 +1747,7 @@ const CreateHandHistory: React.FC<Props> = ({
                 <option value="">Off</option>
                 <option value="utg">UTG</option>
                 <option value="btn">BTN</option>
+                <option value="rock">Rock</option>
               </select>
             </Field>
           </div>
@@ -1771,7 +1796,9 @@ const CreateHandHistory: React.FC<Props> = ({
             button, your own seat (hero), or the optional 3rd blind (sized from
             the 3rd blind box; a double and triple straddle after it each
             default to double the last). Set “Auto 3rd blind” to UTG or BTN in
-            a straddle game and it is posted every hand. Use the “+ 2nd board” chip
+            a straddle game and it is posted every hand, or to Rock and the
+            winner of each pot posts it the next hand. The small chip beside a
+            seat makes it straddle, or hands it the rock, in one tap. Use the “+ 2nd board” chip
             on the table to play a double board. “Rotate seats” spins everyone one
             seat clockwise when the drawn table doesn't line up with where you
             actually sat. Then press Start to record the action.
@@ -1826,6 +1853,15 @@ const CreateHandHistory: React.FC<Props> = ({
           straddleOrder={straddleOrder}
           straddleAmount={straddleAmount}
           canStraddle={existingIdx >= 0 || straddles.length < MAX_STRADDLES}
+          /* In a rock game the tick box on the holder's seat - or on any
+             seat while nobody holds it - is the rock, and says so. */
+          rock={
+            state.autoThirdBlind === "rock" &&
+            (autoThirdBlindSeat(state) === seatIdx ||
+              (autoThirdBlindSeat(state) == null && existingIdx < 0))
+          }
+          cardEntryMode={cardEntryMode}
+          onCardEntryModeChange={setCardEntryMode}
           capacity={cardsPerHand}
           otherUsed={usedCards(state, state.seats[seatIdx].holeCards)}
           onSave={(result) => saveSeat(seatIdx, result)}
@@ -1848,6 +1884,8 @@ const CreateHandHistory: React.FC<Props> = ({
         otherUsed={usedCards(state, state.board)}
         title={state.numBoards === 2 ? "Board 1" : "Board"}
         autoCloseAt={boardAutoClose}
+        cardEntryMode={cardEntryMode}
+        onCardEntryModeChange={setCardEntryMode}
         onSave={(board) => {
           update({ board });
           setEditingBoard(false);
@@ -1860,6 +1898,8 @@ const CreateHandHistory: React.FC<Props> = ({
         board={state.board2}
         otherUsed={usedCards(state, state.board2)}
         title="Board 2"
+        cardEntryMode={cardEntryMode}
+        onCardEntryModeChange={setCardEntryMode}
         onSave={(board2) => {
           update({ board2 });
           setEditingBoard2(false);

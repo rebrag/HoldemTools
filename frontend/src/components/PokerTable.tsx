@@ -118,6 +118,10 @@ export interface PokerTableProps {
    *  Defaults to the recorder's "Edit {name}"; the replayer, where the photo
    *  opens a lightbox, says what that click does instead. */
   seatAvatarLabel?: (seatLabel: string) => string;
+  /** When set, a seat's `chip` (see PokerTableSeatData) becomes a one-tap
+   *  target of its own. The recorder's setup phase passes it for the
+   *  straddle chip; without it a chip is only drawn. */
+  onSeatChipClick?: (index: number) => void;
   /** Chips/bb display toggle ("Show in BB") rendered in the table's top-right
    *  corner. Pass the money display to show it; omit (or null) to hide - the
    *  toggle belongs to the table, so each caller decides per use. */
@@ -141,6 +145,7 @@ const PokerTable: React.FC<PokerTableProps> = ({
   onDealerBadgeClick,
   onSeatAvatarClick,
   seatAvatarLabel = (label) => `Edit ${label}`,
+  onSeatChipClick,
   dealerBadgeArmed,
   moneyToggle,
 }) => {
@@ -302,6 +307,7 @@ const PokerTable: React.FC<PokerTableProps> = ({
                   : undefined
               }
               avatarLabel={seatAvatarLabel(seat.label)}
+              onChipClick={onSeatChipClick && seat.chip ? () => onSeatChipClick(i) : undefined}
               pageVisible={pageVisible}
             />
           </React.Fragment>

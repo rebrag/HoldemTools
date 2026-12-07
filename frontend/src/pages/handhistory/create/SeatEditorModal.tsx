@@ -11,8 +11,8 @@
 // animation plays; internal state re-seeds from props each time it opens.
 import React, { useEffect, useId, useState } from "react";
 import PlayingCard from "@/components/PlayingCard";
-import RankSuitKeypad from "@/components/RankSuitKeypad";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
+import CardEntry, { CardEntryModeSwitch, type CardEntryMode } from "./cardEntry";
 import PlayerCombobox from "./PlayerCombobox";
 import type { HoleCards, Seat } from "./types";
 
@@ -39,6 +39,13 @@ interface Props {
    *  straddles, otherwise double the previous straddle (or the 3rd-blind size for the first). */
   straddleAmount: string;
   canStraddle: boolean; // false once all straddle slots are taken by other seats
+  /** A rock game, and ticking the straddle here posts the ROCK (this seat
+   *  holds it, or nobody does yet): the row says so instead of "3rd blind". */
+  rock?: boolean;
+  /** How cards are entered (keypad / grid / typed) and the switch that changes
+   *  it. The page owns the preference; the board sheet shares it. */
+  cardEntryMode?: CardEntryMode;
+  onCardEntryModeChange?: (mode: CardEntryMode) => void;
   capacity: number; // hole cards for this game (2 / 4 / 5)
   otherUsed: Set<string>; // cards assigned elsewhere (other seats + board)
   onSave: (result: SeatEditResult) => void;
@@ -88,6 +95,9 @@ const SeatEditorModal: React.FC<Props> = ({
   straddleOrder,
   straddleAmount,
   canStraddle,
+  rock = false,
+  cardEntryMode = "keypad",
+  onCardEntryModeChange,
   capacity,
   otherUsed,
   onSave,
@@ -261,9 +271,11 @@ const SeatEditorModal: React.FC<Props> = ({
               <>
                 <ToggleRow
                   label={
-                    ["Posts a 3rd blind", "Posts the double straddle", "Posts the triple straddle"][
-                      straddleOrder
-                    ] ?? "Posts a 3rd blind"
+                    rock
+                      ? "Posts the rock"
+                      : ["Posts a 3rd blind", "Posts the double straddle", "Posts the triple straddle"][
+                          straddleOrder
+                        ] ?? "Posts a 3rd blind"
                   }
                   checked={!sittingOut && makeStraddle}
                   disabled={sittingOut}
@@ -272,8 +284,10 @@ const SeatEditorModal: React.FC<Props> = ({
                 {!sittingOut && makeStraddle && (
                   <div className="flex items-center justify-between gap-3 px-3 pb-1.5 pt-0.5">
                     <span className="text-xs text-slate-400">
-                      {["3rd blind", "Double straddle", "Triple straddle"][straddleOrder] ??
-                        "3rd blind"}{" "}
+                      {rock
+                        ? "Rock"
+                        : ["3rd blind", "Double straddle", "Triple straddle"][straddleOrder] ??
+                          "3rd blind"}{" "}
                       amount
                     </span>
                     <input
@@ -324,17 +338,22 @@ const SeatEditorModal: React.FC<Props> = ({
           {/* ── Hole cards (a sitting-out seat isn't dealt any) ───────── */}
           {!sittingOut && (
             <div className="mt-3">
-              <div className="mb-1 flex items-center justify-between">
+              <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-300">Hole cards</span>
-                {selected.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setHole(pad([]))}
-                    className="text-[11px] text-slate-400 underline underline-offset-2 transition-colors hover:text-slate-200"
-                  >
-                    Clear
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {selected.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setHole(pad([]))}
+                      className="text-[11px] text-slate-400 underline underline-offset-2 transition-colors hover:text-slate-200"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  {onCardEntryModeChange && (
+                    <CardEntryModeSwitch mode={cardEntryMode} onChange={onCardEntryModeChange} />
+                  )}
+                </div>
               </div>
               <div className="mb-1.5 flex flex-wrap gap-2">
                 {Array.from({ length: capacity }, (_, i) => hole[i] ?? null).map((c, i) =>
@@ -364,14 +383,22 @@ const SeatEditorModal: React.FC<Props> = ({
                   )
                 )}
               </div>
-              <RankSuitKeypad
+              <CardEntry
+                mode={cardEntryMode}
                 used={gridUsed}
+                otherUsed={otherUsed}
+                cards={selected}
+                capacity={capacity}
                 onPick={handlePick}
+                onSetCards={(cards) => setHole(pad(cards))}
                 compact
                 targetLabel={
                   selected.length < capacity ? name.trim() || positionLabel : undefined
                 }
-                className="rounded-xl border border-slate-700 bg-slate-900 p-2"
+                typedLabel={`${name.trim() || positionLabel} hole cards`}
+                open={open}
+                onSubmit={save}
+                keypadClassName="rounded-xl border border-slate-700 bg-slate-900 p-2"
               />
             </div>
           )}

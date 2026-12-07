@@ -12,9 +12,12 @@ import { stubSolverApi, type ApiStub } from "./fixtures/api";
  * dead space from below it to above it.
  *
  * The action panel's sizing row is deliberately short: 1/2 and Pot are the only
- * pot fractions worth a permanent button, All in sits beside them, and the
- * nudgers move in half a big blind rather than a single chip (at real stakes one
- * chip is a rounding error).
+ * pot fractions worth a permanent button, All in sits beside them, and any other
+ * size is typed (the - / + nudgers are gone).
+ *
+ * Snap and Tank are two pills in the Undo / Forward row. One tags the NEXT
+ * action only: the buttons read "Snap call" while it is armed, and it clears
+ * once that action is recorded.
  */
 
 let api: ApiStub;
@@ -68,10 +71,7 @@ test("on desktop the panel stays beside the table, top-aligned", async ({ page, 
   expect(Math.abs(boxes.cTop - boxes.tTop)).toBeLessThanOrEqual(1); // not pushed down
 });
 
-test("sizing offers 1/2, Pot and All in - and nudges by half a big blind", async ({
-  page,
-}) => {
-  // 2/5: a big blind of 5 makes the 0.5BB step (2.5) unmistakably not 1 chip.
+test("sizing offers 1/2, Pot and All in, a typed amount, and no nudgers", async ({ page }) => {
   await page.getByLabel("Small blind").fill("2");
   await page.getByLabel("Big blind").fill("5");
   await page.getByRole("button", { name: /Start/ }).click();
@@ -84,18 +84,82 @@ test("sizing offers 1/2, Pot and All in - and nudges by half a big blind", async
   await expect(panel.getByRole("button", { name: "1/4", exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "3/4", exact: true })).toHaveCount(0);
 
-  const size = panel.locator('input[inputmode="decimal"]');
-  const read = async () => Number(await size.inputValue());
+  await expect(panel.getByLabel("Increase")).toHaveCount(0);
+  await expect(panel.getByLabel("Decrease")).toHaveCount(0);
 
-  const before = await read();
-  await panel.getByLabel("Increase").click();
-  expect(await read()).toBeCloseTo(before + 2.5, 5);
-  await panel.getByLabel("Decrease").click();
-  expect(await read()).toBeCloseTo(before, 5);
+  const size = panel.getByLabel("Raise to");
+  const read = async () => Number(await size.inputValue());
+  // The smallest legal raise over a big blind of 5 is to 10.
+  expect(await read()).toBe(10);
 
   // All in is the largest sizing on offer - strictly above a pot-sized bet.
   await panel.getByRole("button", { name: "Pot", exact: true }).click();
   const pot = await read();
   await panel.getByRole("button", { name: "All in", exact: true }).click();
   expect(await read()).toBeGreaterThan(pot);
+
+  // Any other size is typed, and the raise button says what it will record.
+  await size.fill("35");
+  await expect(panel.getByRole("button", { name: /^Raise/ })).toContainText("35");
+});
+
+test("the minimum re-raise is the size of the last raise", async ({ page }) => {
+  await page.getByLabel("Table size").selectOption("3");
+  await page.getByLabel("Small blind").fill("1");
+  await page.getByLabel("Big blind").fill("2");
+  await page.getByRole("button", { name: /Start/ }).click();
+
+  const panel = page.locator('[data-testid="hh-controls"]');
+  const size = panel.getByLabel("Raise to");
+  // BTN opens to 6 (a raise of 4), the SB folds, the BB makes it 18 (a raise
+  // of 12): the button may now re-raise to 30, not to 18 plus the BB's 16 chips.
+  await size.fill("6");
+  await panel.getByRole("button", { name: /^Raise/ }).click();
+  await panel.getByRole("button", { name: "Fold", exact: true }).click();
+  await expect(size).toHaveValue("10");
+  await size.fill("18");
+  await panel.getByRole("button", { name: /^Raise/ }).click();
+  await expect(size).toHaveValue("30");
+
+  // Below the minimum is refused, with the range it has to be in.
+  await size.fill("29");
+  await panel.getByRole("button", { name: /^Raise/ }).click();
+  await expect(panel.getByRole("alert")).toContainText("30");
+});
+
+test("Snap and Tank tag the next action and then clear", async ({ page }) => {
+  await page.getByRole("button", { name: /Start/ }).click();
+
+  const panel = page.locator('[data-testid="hh-controls"]');
+  const snap = panel.getByRole("button", { name: "Snap", exact: true });
+  const tank = panel.getByRole("button", { name: "Tank", exact: true });
+  await expect(snap).toHaveAttribute("aria-pressed", "false");
+  await expect(tank).toHaveAttribute("aria-pressed", "false");
+
+  const fold = panel.getByRole("button", { name: "Fold", exact: true });
+  const plainHeight = (await fold.boundingBox())!.height;
+
+  // Armed: every action button says what it is about to record.
+  await snap.click();
+  await expect(snap).toHaveAttribute("aria-pressed", "true");
+  // ...on one line, so the row under the thumb does not grow.
+  const armed = (await panel.getByRole("button", { name: "Snap fold", exact: true }).boundingBox())!;
+  expect(Math.abs(armed.height - plainHeight)).toBeLessThanOrEqual(1);
+  await expect(panel.getByRole("button", { name: "Snap fold", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Snap call/ })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Snap raise/ })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Fold", exact: true })).toHaveCount(0);
+
+  // One at a time: Tank replaces Snap, and a second tap takes it off.
+  await tank.click();
+  await expect(snap).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByRole("button", { name: "Tank fold", exact: true })).toBeVisible();
+  await tank.click();
+  await expect(panel.getByRole("button", { name: "Fold", exact: true })).toBeVisible();
+
+  // Spent by the action it was armed for: the next player's is ordinary.
+  await tank.click();
+  await panel.getByRole("button", { name: /^Tank call/ }).click();
+  await expect(tank).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByRole("button", { name: "Fold", exact: true })).toBeVisible();
 });
