@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -125,6 +126,15 @@ class SampledCfrSolver final : public StrategySource {
 
   const InfosetLayout& layout() const { return layout_; }
   std::size_t max_log_entries() const { return max_log_entries_; }
+  // What this core holds beside its store and its lanes, from the counts the
+  // constructor sizes it with: the fitted indexer, the per-decision arrays
+  // and the layout, the frozen-row slots, the fold shards' map, the pinned
+  // walk's tree and a team's joint quotient (`joint_class_entries`, 0
+  // without one). The memory estimator's index term. On the page's default
+  // PLO flop it is 0.80 GB, 0.73 GB of it the indexer's maps - more than
+  // three times the regrets and strategy sums it indexes.
+  static std::size_t index_bytes(const Game& game, const InfosetIndexer& indexer,
+                                 const SampledConfig& config, std::size_t joint_class_entries);
   const InfosetIndexer& indexer() const { return indexer_; }
   const Game& game() const { return game_; }
   // Read seams for the determinism tests and the checkpoint: bitwise

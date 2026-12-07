@@ -707,7 +707,7 @@ The `/solver` form's default flop, through the worker's own code with the real e
 | Solve | one billion deals in 1,354 s (22.6 minutes), 739k deals a second; stopped by its deal budget |
 | Whole job | 1,410 s, from claim to Done |
 | Memory | 2.91 GB of commit at the peak, 2.68 GB resident (1.99 GB at the end of the solve loop) |
-| Engine's memory estimate | 0.97 GB: a third of the peak, see below |
+| Engine's memory estimate | 0.97 GB: a third of the peak, see below (1.89 GB since "The sampled flop's memory estimate") |
 | Root EVs | 901.36 and 1,098.64, which sum to the 2,000-chip pot |
 | Artifact | 0.67 GB |
 | The flop at Done | 10 decisions read in 5.9 s, 40 documents, 133 KB gzipped |
@@ -717,16 +717,60 @@ The upload times are not measured: the store was in memory, so the artifact's up
 The deep proxy spot is a larger tree (1,072,228 decisions at an SPR of about 13) and deals slower: one billion deals in 33.8 minutes ("Time to the floor").
 Reading one street of ten decisions from the proxy spot's 641 MB artifact with eight readers took 5.4 to 5.8 s, the same as the default's, so the page says about ten seconds with the upload and the poll.
 
-**The engine's memory estimate is below the measured peak on this flop** (0.97 GB against 2.91 GB of commit). It is harmless under the worker's PLO limit (`HT_PLO_MEMORY_LIMIT_GB`, tens of gigabytes), but an estimate below reality is not a ceiling, and the gap is not yet accounted for. The proxy spot's estimate (11.52 GB) includes the exact best response's tables, which this solve does not build.
+**The engine's memory estimate was below the measured peak on this flop** (0.97 GB against 2.91 GB of commit). It was harmless under the worker's PLO limit (`HT_PLO_MEMORY_LIMIT_GB`, tens of gigabytes), but an estimate below reality is not a ceiling; the same day it was accounted for and fixed, and the peak came down with it ("The sampled flop's memory estimate", next). The proxy spot's estimate (11.52 GB) includes the exact best response's tables, which this solve does not build.
 
 ### What this did not do
 
 - **A running accuracy for a flop.** It needs the exact best response, which costs more than the solve.
 - **A flop's turns published ahead of the first deal**, which would trade storage and worker time for the ten-second wait on the streets most often dealt.
 - **A MonkerSolver comparison on a flop.**
-- **The sampled flop's memory estimate**, a third of the measured peak above: which term it leaves out, and a fix in `src/solver/memory.cpp`.
 - **The upload of a flop's artifact to storage**, timed on the server.
 - **Deleting a solve**: its documents and its artifact stay under `plosolutions/` with the job row, as every PLO solve's do.
+
+## The sampled flop's memory estimate (2026-12-07)
+
+The engine estimated 0.97 GB for the page's default flop, which peaked at 2.90 GB of commit, and 1.30 GB for the proxy spot, which peaked at 2.43 GB.
+Both now estimate 1.89 GB, above peaks that came down to 1.86 and 1.90 GB.
+
+### Where the gap was
+
+Both spots were run with temporary probes reading the process's commit at each phase: 20 million deals on twenty threads, `best_response: false`, the bucketed export, the queue idle.
+The peak at 20 million deals is the peak at a billion: on the default flop it was 2.90 GB here and 2.91 GB in the worker's billion-deal job.
+Four things were left out of the estimate, and none was small:
+
+| (MB, as the engine prints them) | default flop | proxy spot |
+|---|---|---|
+| The abstraction's hand -> row maps: a u16 and a validity byte per board and hand, 1,226 boards | 743 | 342 |
+| The sampled core's arrays beside the store: the layout, the per-decision offsets and rows, the frozen-row slots, the pinned walk's tree, the fold shards' map | 71 | 194 |
+| Each pinned lane's block index, which only the sparse deltas read | 30 | 82 |
+| The fit pass's scratch while it clusters, one board per worker | 93 | |
+| The export over the solve's plateau: the bucket map built whole in memory and grown by doubling, the node table's 80 bytes a node, the index copied into bytes | 1,058 | 479 |
+
+The first three are resident for the whole solve.
+The export's share is what set the peak on both spots, and on the default flop the bucket map alone did it: 0.49 GB of bytes, which raised commit by 1.03 GB at the moment the vector last grew.
+The maps were also allocated by the estimator itself, which runs `InfosetIndexer::plan` to size the store: a 743 MB transient before anything was solved.
+
+### What changed
+
+- **Counted, each from the allocation's own arithmetic.** `InfosetIndexer::fitted_bytes` and `SampledCfrSolver::index_bytes` are a new `index` term in the estimate's line. `InfosetIndexer::fit_workspace_bytes`, with the game's own share through `DealGame::abstraction_feature_bytes`, goes in the workspace term as the larger of it and the best response's arenas, because the fit runs in the constructor and is done before any arena is checked out. `bucketed_export_bytes` replaces the export term's old guess.
+- **Removed rather than counted.** `plan()` no longer allocates the maps; `fit()` does, at exactly the size `fitted_bytes` counts. The export writes every section except the blobs through one 1 MB buffer, and reserves its rows, blob and index buffers once. A pinned lane no longer allocates the block index.
+- **The files are byte for byte the same.** The node table, the dictionaries, the bucket map, every blob and the index hashed identical before and after on both spots; only the metadata's timings and memory figures moved.
+- `tests/test_plo_flop.cpp` holds the arithmetic to the allocations: the maps' capacity after `fit()`, a planned indexer's `fitted_bytes` equal to the fitted one's, and each term equal to the function that sizes it.
+
+### What it measured
+
+| | default flop | proxy spot |
+|---|---|---|
+| Estimate, before and after | 968 -> 1,934 MB | 1,329 -> 1,939 MB |
+| Peak commit, before and after | 2,900 -> 1,862 MB | 2,426 -> 1,903 MB |
+| Where the peak is now | the fit pass, in the solver's constructor | the export |
+| Estimate over the peak | 72 MB (3.9%) | 35 MB (1.8%) |
+
+Ruled out: the freed nodes of `plan()`'s group registry (an `unordered_map`, a heap block per group) as a share of the peak. It was replaced by one open-addressing table and both peaks moved by under a megabyte, so the map stayed.
+
+Not counted yet: about 30 to 40 MB of the solve's plateau (12 MB of it the game's, on the proxy spot, against what `auxiliary_bytes` reports; the rest the solver's).
+Today that sits inside the margin, which is mostly the fit term: that scratch is gone before the solve starts, so the margin is not a property of the estimate.
+It is under 2% of either total, but it grows with the tree, and a larger flop could put the estimate under its peak again.
 
 ## A faster exact turn (2026-12-05)
 

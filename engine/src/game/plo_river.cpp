@@ -879,6 +879,17 @@ void PloPostflopGame::abstraction_classes(std::uint64_t key, std::vector<std::ui
   }
 }
 
+std::size_t PloPostflopGame::abstraction_feature_bytes(Street) const {
+  // Per hand of the universe, on any street: the moments are two doubles;
+  // the classes a key and its sorted copy (u32 each) and the class id; the
+  // strengths one u32 on a flop root (a turn or river root, which the
+  // sampled core never solves, copies its showdown table's instead).
+  const std::size_t per_hand =
+      std::max({2 * sizeof(double), 2 * sizeof(std::uint32_t) + sizeof(std::uint16_t),
+                sizeof(std::uint32_t)});
+  return static_cast<std::size_t>(universe_.size()) * per_hand;
+}
+
 std::uint32_t PloPostflopGame::abstraction_class_count(std::uint64_t key) const {
   std::vector<std::uint16_t> class_of;
   std::vector<std::uint8_t> valid;

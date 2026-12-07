@@ -40,9 +40,17 @@ struct MemoryEstimate {
   // strategy and is the high-water mark of the whole run, so a limit check
   // that leaves it out waves through solves that then thrash the box.
   std::size_t export_bytes = 0;
+  // The sampled core's index beside its store (SampledCfrSolver::index_bytes):
+  // the hand -> row maps and the per-node and per-group arrays. 0 on the
+  // vectorized core, whose layout is part of regrets+strategy's arithmetic.
+  // Under PLO abstraction the maps are three bytes per board and hand -
+  // 0.73 GB on a full-range flop, where the regrets and strategy sums they
+  // index are 0.23 GB - and leaving them out put the estimate for the
+  // page's default flop at a third of its measured peak (2026-12-07).
+  std::size_t index_bytes = 0;
   std::size_t total() const {
     return regret_strategy_bytes + tree_bytes + showdown_bytes + recalc_bytes +
-           workspace_bytes + export_bytes;
+           workspace_bytes + export_bytes + index_bytes;
   }
   std::string to_string() const;
 };
@@ -58,6 +66,9 @@ struct MemoryEstimate {
 // `export_bucketed` sizes the export term for output.export "bucketed"
 // (one strategy blob per storage group, no per-node records) instead of the
 // per-hand export pass.
+// Under abstraction the workspace also covers the sampled core's fit pass
+// (InfosetIndexer::fit_workspace_bytes), the larger of the two: the fit runs
+// in the constructor and is done before any arena is checked out.
 // `best_response` says whether the solve will run an exact best response.
 // The vectorized core always does; on the sampled core it is the only
 // vectorized walk there is, so a pinned solve that never measures itself

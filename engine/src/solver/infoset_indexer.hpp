@@ -86,6 +86,9 @@ struct InfosetIndexer {
   // Concatenated hand -> row maps, each num_hands long, and (Abstraction
   // only) a parallel validity byte per hand: 0 where the map's board blocks
   // the hand, whose row is then a harmless 0 - its reach is zero everywhere.
+  // In Abstraction mode plan() holds only map 0 (the identity) and fit()
+  // allocates the rest: they are three bytes per map and hand - 743 MB on a
+  // full-range PLO flop - and the memory estimator calls plan() too.
   std::vector<std::uint16_t> map_storage;
   std::vector<std::uint8_t> valid_storage;
 
@@ -120,6 +123,18 @@ struct InfosetIndexer {
   // clustered per canonical board (parallel over boards, serial and seeded
   // within one), then the composed maps. No-op outside Abstraction mode.
   void fit(const DealGame& deals, const SampledConfig& config, ThreadPool& pool);
+
+  // Bytes the indexer holds once fit() has run - the per-decision and
+  // per-group arrays and every map - from the counts plan() sized them with,
+  // so a planned indexer answers for the fitted one. The memory estimator's
+  // share of the sampled core's index (SampledCfrSolver::index_bytes).
+  std::size_t fitted_bytes() const;
+  // A ceiling on what fit() holds while it runs, beyond the maps: one board
+  // map's scratch per concurrent task (the pool runs `threads` at once, never
+  // more than there are boards to fit), the game's feature calls included
+  // (DealGame::abstraction_feature_bytes). 0 outside Abstraction mode.
+  std::size_t fit_workspace_bytes(const DealGame& deals, const SampledConfig& config,
+                                  int threads) const;
 
   std::uint32_t rows(std::uint32_t d) const { return rows_of[d]; }
   std::uint32_t group(std::uint32_t d) const { return group_of[d]; }

@@ -232,6 +232,13 @@ class DealGame {
                                    std::vector<std::uint8_t>&) const {
     throw std::runtime_error("this game has no hand classes for abstraction");
   }
+  // A ceiling on the bytes one call of any feature hook above allocates for
+  // a key of `street`, its outputs included - all but `valid`, which the
+  // caller has already sized. The indexer's fit pass makes one such call per
+  // board on each worker at once, and the memory estimator charges it per
+  // worker (InfosetIndexer::fit_workspace_bytes). 0 for a game with no
+  // abstraction, which never gets that far.
+  virtual std::size_t abstraction_feature_bytes(Street) const { return 0; }
   // Symmetries for storage sharing: relabelings that fix the root public
   // state and every seat's range. `abstraction_symmetric_key(i, key)` is the
   // key's image under symmetry i, and a state with that image key reads the

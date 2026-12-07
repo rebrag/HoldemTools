@@ -115,6 +115,13 @@ struct SolveStats {
 // limit check depends on it. Pure sizing: allocates nothing, solves nothing.
 std::size_t export_pass_bytes(const Game& game);
 
+// What output.export "bucketed" holds beside the solver, from the counts
+// write_artifact sizes it with: the hand dictionaries, the blob index, the
+// decision -> node table, one storage group's rows and blob, and the buffer
+// every other section is streamed through. No per-node export records - the
+// reason that export exists - so on a PLO flop it is tens of megabytes.
+std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer);
+
 // Write a version-1 .hta artifact for a solved 2-seat game. Layout per
 // engine/docs/artifact-format.md: header, metadata JSON, node table, hand
 // dictionaries, per-decision-node blobs (sparse per-hand reach/EV/strategy,

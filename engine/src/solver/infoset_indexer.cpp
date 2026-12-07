@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "solver/memory.hpp"
+
 namespace engine {
 
 namespace {
@@ -602,8 +604,7 @@ InfosetIndexer InfosetIndexer::plan(const Game& game, const DealGame& deals,
     ix.group_offset[g] = ix.store_total;
     ix.store_total += group_cells[g];
   }
-  ix.map_storage.resize(static_cast<std::size_t>(ix.num_maps) * ix.num_hands, 0);
-  ix.valid_storage.resize(static_cast<std::size_t>(ix.num_maps) * ix.num_hands, 1);
+  // The maps themselves are fit()'s to allocate (see map_storage).
   return ix;
 }
 
@@ -614,6 +615,13 @@ void InfosetIndexer::fit(const DealGame& deals, const SampledConfig& config, Thr
   }
   const AbstractionConfig& ab = config.abstraction;
   const std::size_t H = num_hands;
+  // Map 0, the identity, is plan()'s; the others start here, at exactly the
+  // size fitted_bytes() counts.
+  const std::size_t cells = static_cast<std::size_t>(num_maps) * H;
+  map_storage.reserve(cells);
+  map_storage.resize(cells, 0);
+  valid_storage.reserve(cells);
+  valid_storage.resize(cells, 1);
   pool.parallel_for(static_cast<int>(board_maps.size()), [&](int i) {
     const BoardMap& bm = board_maps[static_cast<std::size_t>(i)];
     std::uint16_t* out = map_storage.data() + static_cast<std::size_t>(bm.map_index) * H;
@@ -741,6 +749,78 @@ void InfosetIndexer::fit(const DealGame& deals, const SampledConfig& config, Thr
     }
   }
   fitted = true;
+}
+
+std::size_t InfosetIndexer::fitted_bytes() const {
+  // The arrays plan() built are final, so their capacity is what the solver
+  // holds; an Abstraction mode's maps are fit()'s, a map and a validity byte
+  // per map and hand, reserved to exactly that.
+  std::size_t bytes = group_of.capacity() * sizeof(std::uint32_t) +
+                      rows_of.capacity() * sizeof(std::uint32_t) +
+                      map_of.capacity() * sizeof(std::uint32_t) +
+                      perm_of.capacity() * sizeof(std::uint16_t) +
+                      group_offset.capacity() * sizeof(std::size_t) +
+                      group_rep.capacity() * sizeof(std::uint32_t) +
+                      board_maps.capacity() * sizeof(BoardMap) +
+                      composed_maps.capacity() * sizeof(ComposedMap);
+  if (mode == Mode::Abstraction) {
+    bytes += static_cast<std::size_t>(num_maps) * num_hands *
+             (sizeof(std::uint16_t) + sizeof(std::uint8_t));
+  } else {
+    bytes += map_storage.capacity() * sizeof(std::uint16_t) +
+             valid_storage.capacity() * sizeof(std::uint8_t);
+  }
+  return bytes;
+}
+
+std::size_t InfosetIndexer::fit_workspace_bytes(const DealGame& deals, const SampledConfig& config,
+                                                int threads) const {
+  if (mode != Mode::Abstraction || board_maps.empty()) return 0;
+  const AbstractionConfig& ab = config.abstraction;
+  const std::size_t H = num_hands;
+  // Per board, fit()'s own vectors beside the game's feature call: `valid`
+  // and `rep` always, then the method's. Two rules make it a ceiling: a
+  // vector grown by push_back may hold twice its elements, and a
+  // stable_sort may take a buffer as long as what it sorts.
+  constexpr std::size_t kSortBuffer = sizeof(std::uint32_t);
+  std::size_t worst = 0;
+  for (const BoardMap& bm : board_maps) {
+    std::size_t per_hand = sizeof(std::uint8_t) + sizeof(std::uint32_t);
+    std::size_t fixed = 0;
+    if (bm.classes) {
+      // The class ids are the game's output.
+    } else if (ab.method == "levels") {
+      // bucket_levels: `level`, `members` (pushed back), the sort buffer.
+      per_hand += sizeof(std::uint32_t) + 2 * sizeof(std::uint32_t) + kSortBuffer;
+      fixed += static_cast<std::size_t>(bm.buckets) *
+               (sizeof(std::vector<std::uint32_t>) + kHeapBlockOverhead);
+    } else if (bm.street == Street::River) {
+      // `score`, then bucket_by_score's `order` and its sort buffer.
+      per_hand += sizeof(double) + sizeof(std::uint32_t) + kSortBuffer;
+    } else if (ab.method == "moments") {
+      // `spread`, `strength_bucket`, `tier`, and one bucket_by_score at a time.
+      per_hand += sizeof(double) + 2 * sizeof(std::uint16_t) + sizeof(std::uint32_t) + kSortBuffer;
+    } else if (ab.method == "histogram") {
+      // The moments are fit()'s own here, then `hist`, then bucket_kmeans:
+      // `points` (pushed back), `best`, `assign`, and per cluster the
+      // centers, the sums and five small arrays.
+      const std::size_t bins = static_cast<std::size_t>(std::max(1, ab.bins));
+      const std::size_t k = bm.buckets;
+      per_hand += 2 * sizeof(double) + bins * sizeof(double) + 2 * sizeof(std::uint32_t) +
+                  sizeof(double) + sizeof(std::uint32_t);
+      fixed += 2 * k * bins * sizeof(double) +
+               k * (sizeof(double) + 3 * sizeof(std::uint32_t) + sizeof(std::uint16_t));
+    } else {
+      // bucket_by_score over the mean: `order` and its sort buffer.
+      per_hand += sizeof(std::uint32_t) + kSortBuffer;
+    }
+    const std::size_t bytes = per_hand * H + fixed + 16 * kHeapBlockOverhead +
+                              deals.abstraction_feature_bytes(bm.street);
+    worst = std::max(worst, bytes);
+  }
+  const std::size_t tasks =
+      std::min(static_cast<std::size_t>(resolve_thread_count(threads)), board_maps.size());
+  return tasks * worst;
 }
 
 std::uint64_t InfosetIndexer::fingerprint() const {

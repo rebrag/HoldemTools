@@ -13,8 +13,10 @@
 #include "config/schema.hpp"
 #include "eval/hand_eval.hpp"
 #include "game/plo_river.hpp"
+#include "io/artifact_writer.hpp"
 #include "solver/best_response.hpp"
 #include "solver/infoset_indexer.hpp"
+#include "solver/memory.hpp"
 #include "solver/sampled_cfr.hpp"
 #include "solver/updates.hpp"
 #include "util/parallel.hpp"
@@ -308,6 +310,58 @@ TEST_CASE("PLO flop buckets: levels x tiers per street, the same at any thread c
   }
   CHECK(counted > 0);
   CHECK(bad == 0);
+}
+
+TEST_CASE("a PLO flop's memory estimate counts the bucket maps, the index and the export") {
+  // The estimate for the page's default flop was 0.97 GB against a measured
+  // peak of 2.90 GB (2026-12-07): it left out the maps (three bytes per
+  // board and hand), the solver's per-node arrays, the fit pass's scratch,
+  // and the export's section buffers. Each is now counted from the same
+  // arithmetic its allocation is made from, which is what this holds.
+  SolveConfig config = plo_flop_config(true);
+  config.sampled = classes_cfg();
+  AbstractionConfig& ab = config.sampled.abstraction;
+  ab.flop = 6;
+  ab.turn = 5;
+  ab.river = 4;
+  ab.tiers = 2;
+  const SampledConfig& sc = config.sampled;
+  const PloPostflopGame game(config);
+  constexpr int kThreads = 4;
+
+  // plan() holds the identity map alone; fit() allocates the others at
+  // exactly the size fitted_bytes() counts, so the planned indexer the
+  // estimator sees answers for the fitted one the solver holds.
+  const InfosetIndexer planned = InfosetIndexer::plan(game, game, sc, {}, 0);
+  CHECK(planned.map_storage.size() == planned.num_hands);
+  SampledCfrSolver solver(game, game, sc, kThreads);
+  const InfosetIndexer& fitted = solver.indexer();
+  const std::size_t map_cells = static_cast<std::size_t>(fitted.num_maps) * fitted.num_hands;
+  REQUIRE(fitted.num_maps > 1);
+  CHECK(fitted.map_storage.size() == map_cells);
+  CHECK(fitted.map_storage.capacity() == map_cells);
+  CHECK(fitted.valid_storage.capacity() == map_cells);
+  CHECK(planned.fitted_bytes() == fitted.fitted_bytes());
+  CHECK(fitted.fitted_bytes() > 3 * map_cells);
+
+  const MemoryEstimate est =
+      estimate_memory(game, kThreads, false, Precision::F32, &sc, true, false);
+  CHECK(est.index_bytes == SampledCfrSolver::index_bytes(game, fitted, sc, 0));
+  CHECK(est.index_bytes > fitted.fitted_bytes());
+  CHECK(est.export_bytes == bucketed_export_bytes(game, fitted));
+  // No best response, so the only workspace is the fit pass: one board's
+  // scratch per worker, the game's feature call included.
+  const std::size_t fit = planned.fit_workspace_bytes(game, sc, kThreads);
+  CHECK(est.workspace_bytes == fit);
+  CHECK(fit >= kThreads * game.abstraction_feature_bytes(Street::Flop));
+  CHECK(est.total() == est.regret_strategy_bytes + est.tree_bytes + est.showdown_bytes +
+                           est.recalc_bytes + est.workspace_bytes + est.export_bytes +
+                           est.index_bytes);
+  // A best response's arenas and the fit pass never coexist: the larger
+  // stands for both.
+  const MemoryEstimate with_br =
+      estimate_memory(game, kThreads, false, Precision::F32, &sc, true, true);
+  CHECK(with_br.workspace_bytes >= fit);
 }
 
 TEST_CASE("config: a PLO flop is the sampled core's, with the pinned hero") {
