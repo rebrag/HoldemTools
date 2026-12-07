@@ -11,6 +11,7 @@
 #include "solver/cfr.hpp"
 #include "solver/fork_plan.hpp"
 #include "solver/infoset_indexer.hpp"
+#include "solver/sampled_cfr.hpp"
 #include "util/parallel.hpp"
 
 #if defined(_WIN32)
@@ -47,7 +48,8 @@ std::string MemoryEstimate::to_string() const {
       << ", showdown " << human(showdown_bytes)
       << ", recalc " << human(recalc_bytes)
       << ", workspace ceiling " << human(workspace_bytes)
-      << ", artifact export " << human(export_bytes) << ")";
+      << ", artifact export " << human(export_bytes)
+      << ", index " << human(index_bytes) << ")";
   return out.str();
 }
 
@@ -152,6 +154,7 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
                                Precision precision, const SampledConfig* sampled,
                                bool export_bucketed, bool best_response) {
   MemoryEstimate est;
+  std::size_t fit_bytes = 0;
   est.regret_strategy_bytes = CfrSolver::state_bytes(game, precision);
   est.tree_bytes = game.tree().size() * sizeof(Node);
   est.showdown_bytes = game.auxiliary_bytes();
@@ -173,8 +176,8 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
       // orbit - dominant when present, so the estimate must count it.
       std::vector<int> teammate_of;
       int joint_classes = 0;
+      std::vector<std::uint32_t> jc;
       if (!sampled->partition_team.empty()) {
-        std::vector<std::uint32_t> jc;
         if (deal_game->joint_hand_classes(jc, joint_classes)) {
           teammate_of.assign(static_cast<std::size_t>(game.num_seats()), -1);
           teammate_of[static_cast<std::size_t>(sampled->partition_team[0])] =
@@ -195,19 +198,13 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
           (static_cast<std::size_t>(sampled->batch) + sampled->lanes - 1) / sampled->lanes;
       lane_cells = std::min(total, lane_bound(game.tree(), ix, game.tree().root(), deals_per_lane));
       lane_index_bytes = static_cast<std::size_t>(ix.num_groups) * sizeof(std::uint32_t);
-      if (export_bucketed) {
-        // The bucketed export streams one group's blob at a time; what it
-        // holds is the index (one entry per group) and one blob.
-        std::size_t max_cells = 0;
-        for (const Node& n : game.tree().nodes) {
-          if (n.kind != NodeKind::Decision) continue;
-          max_cells = std::max(max_cells, static_cast<std::size_t>(ix.rows(n.decision_index)) *
-                                              n.num_children);
-        }
-        est.export_bytes = static_cast<std::size_t>(ix.num_groups) * 24 + max_cells * 4 +
-                           static_cast<std::size_t>(game.num_seats()) *
-                               static_cast<std::size_t>(ix.num_hands) * sizeof(float);
-      }
+      // What the solver holds beside the store, and what its fit pass holds
+      // while it clusters - both from this same plan.
+      est.index_bytes = SampledCfrSolver::index_bytes(game, ix, *sampled, jc.size());
+      fit_bytes = ix.fit_workspace_bytes(*deal_game, *sampled, threads);
+      // The bucketed export streams one group's blob at a time and every
+      // other section through a bounded buffer.
+      if (export_bucketed) est.export_bytes = bucketed_export_bytes(game, ix);
     }
     // Master plus per-lane sparse blocks: regrets/strategy always; a team
     // adds the conditioned-EV numerator/denominator pair (same size, same
@@ -217,8 +214,9 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
         static_cast<std::size_t>(sampled->lanes) *
         (arrays_per_tier * lane_cells * sizeof(float) + lane_index_bytes);
     if (sampled->hero == HeroMode::Pinned) {
-      // No blocks: a log of 12-byte entries plus its partitioned copy, per
-      // lane, bounded by the tree walk above, and the lane's shard offsets.
+      // No blocks and no block index: a log of 12-byte entries plus its
+      // partitioned copy, per lane, bounded by the tree walk above, and the
+      // lane's shard offsets.
       const std::size_t entries = pinned_log_entries_per_lane(game, *sampled);
       const std::size_t shards =
           sampled->fold_shards > 0 ? sampled->fold_shards
@@ -289,6 +287,10 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
     est.workspace_bytes =
         best_response ? arena * static_cast<std::size_t>(resolved_threads + 1) : 0;
   }
+  // The abstraction's fit pass runs inside the sampled core's constructor and
+  // has freed its scratch before any traversal or best response checks out
+  // an arena, so the two never coexist.
+  est.workspace_bytes = std::max(est.workspace_bytes, fit_bytes);
   return est;
 }
 

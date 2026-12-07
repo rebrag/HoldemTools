@@ -217,6 +217,7 @@ class NlhePostflopGame final : public Game, public DealGame {
   void abstraction_strengths(std::uint64_t key, std::vector<std::uint32_t>& out) const override;
   void abstraction_equities(std::uint64_t key, std::vector<float>& out, int& per_hand,
                             std::vector<std::uint8_t>& valid) const override;
+  std::size_t abstraction_feature_bytes(Street street) const override;
   int abstraction_symmetries() const override { return static_cast<int>(root_syms_.size()); }
   std::uint64_t abstraction_symmetric_key(int sym, std::uint64_t key) const override;
   int abstraction_symmetric_card(int sym, int card) const override {

@@ -588,6 +588,66 @@ void encode_node_blob(const Game& game, const Node& node, const NodeSlice<const 
   }
 }
 
+// Every section but the node blobs goes to the file through one bounded
+// buffer, written out whenever it passes kWriteChunk, so a section costs that
+// much memory however long it is. Built whole, the bucket map of the page's
+// default PLO flop was 0.49 GB, and growing it took the run's peak 1.03 GB
+// above the solve's (2026-12-07); the node table is 80 bytes a node. The
+// file is byte for byte what one write per section produced.
+constexpr std::size_t kWriteChunk = std::size_t{1} << 20;
+// The most one append adds before the buffer is checked: a node record.
+constexpr std::size_t kWriteSlack = 128;
+static_assert(fmt::kNodeRecordSize <= kWriteSlack, "a node record must fit the write slack");
+
+class SectionWriter {
+ public:
+  explicit SectionWriter(ArtifactStore& store) : store_(store) {
+    buffer_.reserve(kWriteChunk + kWriteSlack);
+  }
+  // Append through this, then call spill().
+  std::vector<std::uint8_t>& buffer() { return buffer_; }
+  template <class T>
+  void put(T value) {
+    fmt::put<T>(buffer_, value);
+    spill();
+  }
+  void spill() {
+    if (buffer_.size() >= kWriteChunk) flush();
+  }
+  // Before anything reads the file position.
+  void flush() {
+    if (buffer_.empty()) return;
+    store_.write(buffer_.data(), buffer_.size());
+    buffer_.clear();
+  }
+
+ private:
+  ArtifactStore& store_;
+  std::vector<std::uint8_t> buffer_;
+};
+
+// The index's in-memory entry, one per blob.
+struct IndexEntry {
+  std::uint32_t node_id;
+  std::uint64_t offset;
+  std::uint64_t length;
+};
+
+// A bucketed blob: the four u16 and the u32 of its header, then one value a
+// cell.
+constexpr std::size_t kBucketBlobHeader = 4 * sizeof(std::uint16_t) + sizeof(std::uint32_t);
+
+// The widest storage group, in cells: what one bucketed blob's rows hold.
+std::size_t max_group_cells(const PublicTree& tree, const InfosetIndexer& ix) {
+  std::size_t widest = 0;
+  for (const Node& n : tree.nodes) {
+    if (n.kind != NodeKind::Decision) continue;
+    widest = std::max(widest,
+                      static_cast<std::size_t>(ix.rows(n.decision_index)) * n.num_children);
+  }
+  return widest;
+}
+
 void pad_to(ArtifactStore& store, std::uint64_t alignment) {
   static const std::uint8_t zeros[64] = {};
   const std::uint64_t pos = store.tell();
@@ -600,6 +660,22 @@ void pad_to(ArtifactStore& store, std::uint64_t alignment) {
 std::size_t export_pass_bytes(const Game& game) {
   const ExportSizing sizing = size_export(game, nullptr);
   return export_store_bytes(sizing) + export_window_bytes(sizing);
+}
+
+std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer) {
+  const PublicTree& tree = game.tree();
+  std::size_t dict_entries = 0;
+  for (int s = 0; s < game.num_seats(); ++s) {
+    dict_entries += static_cast<std::size_t>(game.num_hands(s));
+  }
+  // rows is f32 and a blob at most f32 a cell; both are reserved once.
+  const std::size_t cells = max_group_cells(tree, indexer);
+  constexpr std::size_t kBlocks = 8;  // dicts, index, node_of_decision, rows, blob, section buffer
+  return dict_entries * sizeof(std::uint32_t) +
+         static_cast<std::size_t>(indexer.num_groups) * sizeof(IndexEntry) +
+         static_cast<std::size_t>(tree.num_decision_nodes) * sizeof(NodeId) +
+         cells * sizeof(float) + kBucketBlobHeader + cells * sizeof(float) + kWriteChunk +
+         kWriteSlack + (kBlocks + static_cast<std::size_t>(game.num_seats())) * kHeapBlockOverhead;
 }
 
 double write_artifact(ArtifactStore& store, const std::string& path, const Game& game,
@@ -667,14 +743,14 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   store.write(header.data(), header.size());
 
   // Node table.
+  SectionWriter out(store);
   pad_to(store, 8);
   const std::uint64_t node_table_off = store.tell();
-  {
-    std::vector<std::uint8_t> records;
-    records.reserve(tree.size() * fmt::kNodeRecordSize);
-    for (NodeId id = 0; id < tree.size(); ++id) append_node_record(records, id, tree[id]);
-    store.write(records.data(), records.size());
+  for (NodeId id = 0; id < tree.size(); ++id) {
+    append_node_record(out.buffer(), id, tree[id]);
+    out.spill();
   }
+  out.flush();
   const std::uint64_t node_table_len = store.tell() - node_table_off;
 
   // Hand dictionaries.
@@ -682,12 +758,11 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   for (int s = 0; s < game.num_seats(); ++s) {
     pad_to(store, 8);
     const std::uint64_t off = store.tell();
-    std::vector<std::uint8_t> bytes;
-    fmt::put<std::uint32_t>(bytes, static_cast<std::uint32_t>(dicts[s].size()));
+    out.put<std::uint32_t>(static_cast<std::uint32_t>(dicts[s].size()));
     const bool wide_ids = fmt::dict_id_bytes(version) == sizeof(std::uint32_t);
     for (std::uint32_t id : dicts[s]) {
       if (wide_ids) {
-        fmt::put<std::uint32_t>(bytes, id);
+        out.put<std::uint32_t>(id);
         continue;
       }
       // Format 1 stores dictionary ids as u16. Every game written as format 1
@@ -697,9 +772,9 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
         throw std::runtime_error("hand dictionary id " + std::to_string(id) +
                                  " does not fit artifact format 1's 16-bit ids");
       }
-      fmt::put<std::uint16_t>(bytes, static_cast<std::uint16_t>(id));
+      out.put<std::uint16_t>(static_cast<std::uint16_t>(id));
     }
-    store.write(bytes.data(), bytes.size());
+    out.flush();
     dict_meta.push_back({{"seat", s},
                          {"offset", off},
                          {"length", store.tell() - off},
@@ -714,20 +789,19 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
     const InfosetIndexer& ix = *indexer;
     pad_to(store, 8);
     const std::uint64_t off = store.tell();
-    std::vector<std::uint8_t> bytes;
-    fmt::put<std::uint32_t>(bytes, ix.num_maps);
-    fmt::put<std::uint32_t>(bytes, ix.num_hands);
-    for (std::uint16_t v : ix.map_storage) fmt::put<std::uint16_t>(bytes, v);
-    fmt::put<std::uint32_t>(bytes, ix.num_groups);
+    out.put<std::uint32_t>(ix.num_maps);
+    out.put<std::uint32_t>(ix.num_hands);
+    for (std::uint16_t v : ix.map_storage) out.put<std::uint16_t>(v);
+    out.put<std::uint32_t>(ix.num_groups);
     for (std::uint32_t g = 0; g < ix.num_groups; ++g) {
-      fmt::put<std::uint32_t>(bytes, ix.rows(ix.group_rep[g]));
+      out.put<std::uint32_t>(ix.rows(ix.group_rep[g]));
     }
-    fmt::put<std::uint32_t>(bytes, tree.num_decision_nodes);
+    out.put<std::uint32_t>(tree.num_decision_nodes);
     for (std::uint32_t d = 0; d < tree.num_decision_nodes; ++d) {
-      fmt::put<std::uint32_t>(bytes, ix.group(d));
-      fmt::put<std::uint32_t>(bytes, ix.map_of[d]);
+      out.put<std::uint32_t>(ix.group(d));
+      out.put<std::uint32_t>(ix.map_of[d]);
     }
-    store.write(bytes.data(), bytes.size());
+    out.flush();
     bucket_map_meta = {{"offset", off},
                        {"length", store.tell() - off},
                        {"maps", ix.num_maps},
@@ -737,16 +811,15 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
 
     pad_to(store, 8);
     const std::uint64_t roff = store.tell();
-    std::vector<std::uint8_t> rbytes;
-    fmt::put<std::uint32_t>(rbytes, static_cast<std::uint32_t>(game.num_seats()));
-    fmt::put<std::uint32_t>(rbytes, ix.num_hands);
+    out.put<std::uint32_t>(static_cast<std::uint32_t>(game.num_seats()));
+    out.put<std::uint32_t>(ix.num_hands);
     for (int s = 0; s < game.num_seats(); ++s) {
       const std::vector<float>& range = game.initial_range(s);
       for (std::uint32_t h = 0; h < ix.num_hands; ++h) {
-        fmt::put<float>(rbytes, h < range.size() ? range[h] : 0.0f);
+        out.put<float>(h < range.size() ? range[h] : 0.0f);
       }
     }
-    store.write(rbytes.data(), rbytes.size());
+    out.flush();
     root_reach_meta = {{"offset", roff},
                        {"length", store.tell() - roff},
                        {"seats", game.num_seats()},
@@ -756,11 +829,6 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // Node blobs, collecting the index: one per decision node (keyed by node
   // id) in the per-hand export, one per storage group (keyed by group id)
   // in the bucketed one.
-  struct IndexEntry {
-    std::uint32_t node_id;
-    std::uint64_t offset;
-    std::uint64_t length;
-  };
   std::vector<IndexEntry> index;
   if (bucketed) {
     const InfosetIndexer& ix = *indexer;
@@ -768,8 +836,14 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
     for (NodeId id = 0; id < tree.size(); ++id) {
       if (tree[id].kind == NodeKind::Decision) node_of_decision[tree[id].decision_index] = id;
     }
+    // Every buffer at its final size up front, which is what
+    // bucketed_export_bytes counts: grown by doubling, each could hold twice it.
+    index.reserve(ix.num_groups);
+    const std::size_t widest = max_group_cells(tree, ix);
     std::vector<float> rows;
+    rows.reserve(widest);
     std::vector<std::uint8_t> blob;
+    blob.reserve(kBucketBlobHeader + widest * sizeof(float));
     for (std::uint32_t g = 0; g < ix.num_groups; ++g) {
       const Node& rep = tree[node_of_decision[ix.group_rep[g]]];
       const std::uint32_t nrows = ix.rows(ix.group_rep[g]);
@@ -1157,17 +1231,13 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // Index, sorted by node id (already in order), at EOF.
   pad_to(store, 8);
   const std::uint64_t index_off = store.tell();
-  {
-    std::vector<std::uint8_t> bytes;
-    bytes.reserve(index.size() * fmt::kIndexEntrySize);
-    for (const IndexEntry& e : index) {
-      fmt::put<std::uint32_t>(bytes, e.node_id);
-      fmt::put<std::uint32_t>(bytes, 0);
-      fmt::put<std::uint64_t>(bytes, e.offset);
-      fmt::put<std::uint64_t>(bytes, e.length);
-    }
-    store.write(bytes.data(), bytes.size());
+  for (const IndexEntry& e : index) {
+    out.put<std::uint32_t>(e.node_id);
+    out.put<std::uint32_t>(0);
+    out.put<std::uint64_t>(e.offset);
+    out.put<std::uint64_t>(e.length);
   }
+  out.flush();
   const std::uint64_t index_len = store.tell() - index_off;
 
   // Patch the header.

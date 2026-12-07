@@ -201,6 +201,22 @@ std::uint64_t NlhePostflopGame::abstraction_symmetric_key(int sym, std::uint64_t
   return perm_mask(root_syms_[static_cast<std::size_t>(sym)], key);
 }
 
+std::size_t NlhePostflopGame::abstraction_feature_bytes(Street street) const {
+  // A river key copies its evaluator's strengths, one u32 a hand. A flop or
+  // turn key materializes abstraction_equities' matrix - one float per hand
+  // per completion - with its four per-hand scratch vectors (fill, uniform,
+  // share, compat), and the default abstraction_moments, which calls it,
+  // adds two doubles a hand.
+  const std::size_t hands = static_cast<std::size_t>(universe_.size());
+  if (street == Street::River) return hands * sizeof(std::uint32_t);
+  const std::size_t free_cards =
+      static_cast<std::size_t>(kNumCards) - (street == Street::Flop ? 3 : 4) - 2;
+  const std::size_t per_hand =
+      street == Street::Flop ? free_cards * (free_cards - 1) / 2 : free_cards;
+  return hands * (per_hand * sizeof(float) + sizeof(int) + 3 * sizeof(float) +
+                  2 * sizeof(double));
+}
+
 void NlhePostflopGame::abstraction_equities(std::uint64_t key, std::vector<float>& out,
                                             int& per_hand,
                                             std::vector<std::uint8_t>& valid) const {

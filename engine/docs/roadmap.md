@@ -1610,8 +1610,17 @@ Not done: another pruning schedule (late, by street, or falling), overlapping se
 Half an hour for two sizes a street with leads and a pot raise at an SPR of about 13 was judged acceptable, so the worker solves a flop on the configuration "Time to the floor" timed - pinned hero, external sampling, `monker_plo`, the bucketed export - to one billion deals or 45 minutes, whichever comes first, and labels it with the deals it ran, never with an accuracy: the exact best response that would measure one costs more than the solve.
 A flop tree has hundreds of thousands of decisions or more (the default flop 393,676, the proxy spot 1,072,228, against the default turn's 1,590), so only the flop is published at solve time, with the artifact beside it; a later street is a 202 from `api/plo` and a message on the node-request queue, and the worker reads it from the artifact through `engine spot --batch` the first time somebody deals its card - 5.4 to 5.8 s for a street of ten decisions from the proxy spot's 641 MB artifact with eight readers.
 The page's default flop (every hand, a 20bb pot with 80bb behind, 393,676 decisions) ran through the worker's own code: one billion deals in 22.6 minutes on one socket, 23.5 minutes for the whole job, 2.91 GB at the peak, a 0.67 GB artifact, and 5.7 to 5.9 s for each street read.
-The engine estimated 0.97 GB for that solve, a third of the measured peak; the gap is not yet accounted for.
-Not done: a running accuracy for a flop, a flop's turns published ahead of the first deal, a MonkerSolver comparison on a flop, and the sampled flop's memory estimate.
+The engine estimated 0.97 GB for that solve, a third of the measured peak; the next entry accounts for the gap.
+Not done: a running accuracy for a flop, a flop's turns published ahead of the first deal, and a MonkerSolver comparison on a flop.
+
+**The sampled flop's memory estimate (2026-12-07, engine).**
+The estimate for the page's default flop was 0.97 GB against a peak of 2.90 GB of commit, and for the proxy spot 1.30 GB against 2.43 GB (`docs/plo-plan.md`, "The sampled flop's memory estimate").
+Measured phase by phase, it left out four things: the abstraction's hand -> row maps (743 MB on the default flop, three bytes per board and hand over 1,226 boards), the sampled core's other per-node arrays (71 and 194 MB), the fit pass's scratch (93 MB), and an export that built the bucket map whole in memory and set the peak (1,058 MB above the solve's plateau on the default flop, 479 MB on the proxy spot).
+The first three are now counted from the allocations' own arithmetic: a new `index` term, and the fit pass inside the workspace term.
+Three were removed rather than counted: `fit()` allocates the maps, not the `plan()` the estimator also runs; every export section except the blobs goes through a 1 MB buffer, and the files hash identical; a pinned lane no longer allocates the block index it never reads (30 and 82 MB).
+Both spots now estimate 1.89 GB, against peaks of 1.86 and 1.90 GB that came down by 36% and 22%.
+Ruled out as the rest of the gap: the freed nodes of `plan()`'s hash map (a flat table moved neither peak by a megabyte).
+Not done: about 30 to 40 MB of the solve's plateau, under 2%, that no term counts yet and that sits inside the fit term's margin.
 
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 

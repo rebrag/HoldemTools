@@ -180,6 +180,7 @@ class PloPostflopGame final : public Game, public DealGame {
   std::uint32_t abstraction_class_count(std::uint64_t key) const override;
   void abstraction_classes(std::uint64_t key, std::vector<std::uint16_t>& class_of,
                            std::vector<std::uint8_t>& valid) const override;
+  std::size_t abstraction_feature_bytes(Street street) const override;
 
  private:
   // One table per five-card board a terminal sits on, built in parallel, and

@@ -61,6 +61,25 @@ NodeId chance_child(const PublicTree& tree, const Node& node, int card) {
 
 }  // namespace
 
+std::size_t SampledCfrSolver::index_bytes(const Game& game, const InfosetIndexer& indexer,
+                                          const SampledConfig& config,
+                                          std::size_t joint_class_entries) {
+  const PublicTree& tree = game.tree();
+  const std::size_t nodes = tree.size();
+  const std::size_t decisions = tree.num_decision_nodes;
+  // Per decision index: layout_ (offset, hands, actions) and the four arrays
+  // copied out of the indexer (offset, rows, cells, actions).
+  const std::size_t per_decision =
+      sizeof(std::size_t) + sizeof(std::uint32_t) + sizeof(std::uint16_t) +
+      sizeof(std::size_t) + 2 * sizeof(std::uint32_t) + sizeof(std::uint16_t);
+  std::size_t bytes = indexer.fitted_bytes() + decisions * per_decision +
+                      nodes * sizeof(std::vector<float>) +                  // frozen_rows_'s slots
+                      indexer.num_groups * sizeof(std::uint32_t) +          // group_shard_
+                      joint_class_entries * sizeof(std::uint32_t);          // joint_class_
+  if (config.hero == HeroMode::Pinned) bytes += nodes * sizeof(WalkNode);  // walk_
+  return bytes;
+}
+
 SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
                                    const SampledConfig& config, int threads, AgentMap agents)
     : game_(game), deals_(deals), config_(config), agents_(std::move(agents)) {
@@ -116,7 +135,10 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
   max_depth_ = tree_depth(game.tree());
   lanes_.resize(config_.lanes);
   for (Lane& lane : lanes_) {
-    lane.block_of.assign(indexer_.num_groups, kNoBlock);
+    // The block index is the sparse deltas' (touch()); a pinned lane keeps a
+    // log instead and never reads it - 4 bytes a group a lane, 82 MB on the
+    // PLO proxy flop.
+    if (config_.hero != HeroMode::Pinned) lane.block_of.assign(indexer_.num_groups, kNoBlock);
     lane.class_sigma.resize(static_cast<std::size_t>(max_depth_) + 2);
     lane.mate_stack.resize(static_cast<std::size_t>(max_depth_) + 2);
     lane.sigma_stack.resize(static_cast<std::size_t>(max_depth_) + 2);
