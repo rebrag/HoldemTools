@@ -38,6 +38,9 @@ export interface PokerTableSurfaceProps {
   fill?: boolean;
   /** Ref to the inner content box, e.g. for measuring the rendered table. */
   innerRef?: React.Ref<HTMLDivElement>;
+  /** Print the HoldemTools mark on the felt, above where a board goes. Off by
+   *  default: the backdrop and the solver's tables lay other things there. */
+  brand?: boolean;
   children?: React.ReactNode;
 }
 
@@ -50,6 +53,7 @@ const PokerTableSurface: React.FC<PokerTableSurfaceProps> = ({
   innerClassName,
   fill = false,
   innerRef,
+  brand = false,
   children,
 }) => (
   <div className={`relative ${fill ? "h-full" : ""} ${className ?? ""}`}>
@@ -118,9 +122,52 @@ const PokerTableSurface: React.FC<PokerTableSurfaceProps> = ({
         aria-hidden="true"
       />
 
+      {brand && <FeltBrand />}
+
       {children}
     </div>
   </div>
+);
+
+// Where the brand is printed, as percentages of the surface: centred, in the
+// band of felt between the top seats' bet rows (which end near 31%) and the
+// board (which starts at 42%, see pokerGeometry). Nothing else is ever laid
+// out there, so it reads at every point of a hand; a top seat's chips can
+// still come to rest on its edge, as chips do on a printed felt.
+const BRAND_Y = 36;
+const BRAND_WIDTH = 28;
+
+/**
+ * The HoldemTools mark printed on the felt: the spade and the wordmark in one
+ * pale ink, the way a card room's name is screened onto its tables. An SVG
+ * sized as a percentage of the surface, so it scales with the table without
+ * being told the table's scale; `textLength` pins the wordmark's width, so a
+ * fallback font cannot push it off the mark. Static, and it takes no events.
+ */
+const FeltBrand: React.FC = () => (
+  <svg
+    data-testid="table-brand"
+    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none"
+    style={{ left: "50%", top: `${BRAND_Y}%`, width: `${BRAND_WIDTH}%` }}
+    viewBox="0 0 132 20"
+    role="img"
+    aria-label="HoldemTools"
+  >
+    <g fill="rgb(209,250,229)" fillOpacity={0.26}>
+      <path d="M9 1C9 1 2 7.4 2 11.4c0 2.4 1.9 4 3.9 4 1.2 0 2.2-.5 2.8-1.3-.1 1.7-.7 3-1.7 3.9h4c-1-.9-1.6-2.2-1.7-3.9.6.8 1.6 1.3 2.8 1.3 2 0 3.9-1.6 3.9-4C16 7.4 9 1 9 1Z" />
+      <text
+        x="23"
+        y="14.4"
+        fontSize="11.5"
+        fontWeight="700"
+        fontFamily="inherit"
+        textLength="107"
+        lengthAdjust="spacingAndGlyphs"
+      >
+        HOLDEMTOOLS
+      </text>
+    </g>
+  </svg>
 );
 
 /**

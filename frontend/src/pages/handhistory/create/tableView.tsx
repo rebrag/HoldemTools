@@ -196,21 +196,10 @@ export const TableCenter: React.FC<{
   onRemoveBoard,
 }) => {
   const revealCount = engine ? revealedBoardCount(engine.street) : 0;
-  return (
+  // The pot (chips + label) is rendered by <PokerTable> as its own movable
+  // layer so it can slide toward the winner; see potView() above.
+  const boards = (
     <>
-      {/* The pot (chips + label) is rendered by <PokerTable> as its own movable
-          layer so it can slide toward the winner; see potView() below. Here we
-          only show the setup hint before the hand begins. */}
-      {!engine && (
-        <span className="rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-medium text-white/80">
-          Tap a card to edit
-        </span>
-      )}
-      {!engine && parseFloat(state.ante) > 0 && (
-        <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-[9px] font-bold text-amber-950">
-          Ante ${fmtNum(parseFloat(state.ante))}
-        </span>
-      )}
       <BoardRow
         board={state.board}
         revealCount={revealCount}
@@ -240,26 +229,48 @@ export const TableCenter: React.FC<{
             </button>
           )}
         </div>
-      ) : (
-        editable &&
-        !engine && (
-          <button
-            type="button"
-            onClick={onAddBoard}
-            className="rounded-full border border-white/25 bg-black/40 px-2 py-0.5 text-[9px] font-semibold text-white/80 hover:bg-black/60"
-          >
-            + 2nd board
-          </button>
-        )
-      )}
-      {/* Watermark fills the felt under the board only while the table is
-          being set up. Once the hand is live the pot sits there instead (see
-          PokerTable's pot layer), and on a phone the two overlap. */}
-      {!engine && (
-        <span className="text-[9px] font-semibold uppercase tracking-widest text-white/25">
-          HoldemTools
+      ) : null}
+    </>
+  );
+  if (!editable || engine || state.numBoards === 2) return boards;
+  // Setup: the 2nd-board control sits UNDER the board, and it is the only
+  // thing there - the bottom seats' bets start just below it, and anything
+  // wider runs into them. The felt above the board carries the table's
+  // printed brand (see PokerTableSurface), so nothing is laid there any more:
+  // the "Tap a card to edit" hint and the ante preview are the page's, in the
+  // table's corner (setupCornerNote). The empty first row is the same `1fr`
+  // as the last, so the board stays on the table's centre line, where the bet
+  // ring and the brand expect it.
+  return (
+    <div className="grid grid-rows-[1fr_auto_1fr] justify-items-center gap-1.5">
+      <span aria-hidden="true" />
+      <div className="flex flex-col items-center gap-1.5">{boards}</div>
+      <button
+        type="button"
+        onClick={onAddBoard}
+        className="self-start whitespace-nowrap rounded-full border border-white/25 bg-black/40 px-2 py-0.5 text-[9px] font-semibold text-white/80 hover:bg-black/60"
+      >
+        + 2nd board
+      </button>
+    </div>
+  );
+};
+
+/** What the recorder's setup table says in its top-left corner (PokerTable's
+ *  `cornerNote`): how to edit, and the ante that will be posted. Off the
+ *  felt, which is spoken for - the brand above the board, bets all round. */
+export const SetupCornerNote: React.FC<{ ante: string }> = ({ ante }) => {
+  const n = parseFloat(ante);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="whitespace-nowrap rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-medium text-white/80">
+        Tap a card to edit
+      </span>
+      {n > 0 && (
+        <span className="whitespace-nowrap rounded-full bg-amber-400/90 px-2 py-0.5 text-[9px] font-bold text-amber-950">
+          Ante ${fmtNum(n)}
         </span>
       )}
-    </>
+    </div>
   );
 };
