@@ -344,6 +344,31 @@ class SampledCfrSolver final : public StrategySource {
   std::vector<float> ev_store_;
   std::vector<std::uint16_t> store_actions_;  // by decision_index
   double prune_lift_ = 1.0;  // 1 / (1 - prune_probability) when pruning, else 1
+  // The pinned walk's own copy of the tree: one 24-byte entry per node id,
+  // holding exactly what the walk reads at a decision or chance node - where
+  // the node's storage rows start, which hand->row map it reads, and the
+  // board for a chance node's child index - so a decision costs one read of
+  // this array and one of the store, where the shared tree spends a 136-byte
+  // Node plus the per-decision offset and map arrays (2.8M nodes and 1.1M
+  // decisions on the PLO proxy flop, none of it cache-resident). A layout,
+  // not an algorithm: every value the walk computes is bitwise the same.
+  // Terminals still read the full Node (fold payoffs, the showdown).
+  struct WalkNode {
+    std::uint64_t aux = 0;          // chance: board_mask; decision: pot (chips)
+    std::uint32_t first_child = 0;
+    std::uint32_t row_base = 0;     // decision: the node's first store cell
+    std::uint32_t map = 0;          // decision: map index, in units of num_hands
+    std::uint16_t num_children = 0;
+    std::uint8_t kind = 0;          // a WalkKind
+    std::uint8_t actor = 0;         // decision: the seat to act
+  };
+  enum WalkKind : std::uint8_t {
+    kWalkDecision = 0,
+    kWalkChance = 1,      // children are one per undealt card, ascending: index by popcount
+    kWalkChanceScan = 2,  // any other chance layout: find the child in the shared tree
+    kWalkTerminal = 3,
+  };
+  std::vector<WalkNode> walk_;  // pinned hero only
   // One canonical (action-major per group) half of an interleaved array.
   std::vector<float> canonical(const std::vector<float>& interleaved, std::size_t half) const;
   static std::size_t cell_index(std::size_t offset, std::uint16_t actions, std::size_t row,

@@ -180,6 +180,41 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
   // Abstraction maps are clustered here, once, before any traversal reads
   // them; a no-op in the other two modes.
   indexer_.fit(deals, config_, *pool_);
+  if (pinned_) {
+    // The walk's compact tree (WalkNode). A chance node is indexed by
+    // popcount when its children are exactly the undealt cards in ascending
+    // order, checked here once for every node rather than on every visit.
+    const PublicTree& tree = game.tree();
+    walk_.assign(tree.size(), WalkNode{});
+    for (std::size_t i = 0; i < tree.size(); ++i) {
+      const Node& node = tree[static_cast<NodeId>(i)];
+      WalkNode& w = walk_[i];
+      w.first_child = node.first_child;
+      w.num_children = node.num_children;
+      if (node.kind == NodeKind::Terminal) {
+        w.kind = kWalkTerminal;
+      } else if (node.kind == NodeKind::Chance) {
+        w.aux = node.board_mask;
+        bool dense = true;
+        int c = 0;
+        for (int card = 0; card < 64 && dense; ++card) {
+          if (node.board_mask & (std::uint64_t{1} << card)) continue;
+          if (c >= node.num_children) break;
+          dense = tree[node.first_child + static_cast<NodeId>(c)].dealt_card == card;
+          ++c;
+        }
+        dense = dense && c == node.num_children;
+        w.kind = dense ? kWalkChance : kWalkChanceScan;
+      } else {
+        const std::uint32_t d = node.decision_index;
+        w.kind = kWalkDecision;
+        w.actor = static_cast<std::uint8_t>(node.actor);
+        w.aux = static_cast<std::uint64_t>(node.pot);
+        w.row_base = static_cast<std::uint32_t>(store_offset_[d]);
+        w.map = indexer_.map_of[d];
+      }
+    }
+  }
 }
 
 void SampledCfrSolver::run(std::uint64_t iterations) {
@@ -404,27 +439,37 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
 
 double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t,
                                          double opp_w, int chance_depth, double lift) {
-  const PublicTree& tree = game_.tree();
-  const Node& node = tree[id];
-  if (node.kind == NodeKind::Terminal) {
+  const WalkNode& wn = walk_[static_cast<std::size_t>(id)];
+  if (wn.kind == kWalkTerminal) {
+    const Node& node = game_.tree()[id];
     if (node.terminal_kind == TerminalKind::Fold) {
       const double share = node.fold_winner == hero ? static_cast<double>(node.pot) : 0.0;
       return opp_w * (share - static_cast<double>(node.commit[hero]));
     }
     return opp_w * deals_.deal_showdown_seat(id, hero, lane.deal, lane.strengths);
   }
-  if (node.kind == NodeKind::Chance) {
-    const NodeId child =
-        chance_child(tree, node, lane.deal.board[static_cast<std::size_t>(chance_depth)]);
+  if (wn.kind != kWalkDecision) {
+    const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
+    NodeId child = kNoNode;
+    if (wn.kind == kWalkChance && card >= 0 && card < 64) {
+      // The layout was checked at construction: the child is the dealt
+      // card's rank among the undealt cards.
+      const std::uint64_t below = (std::uint64_t{1} << card) - 1;
+      const auto index = static_cast<NodeId>(std::popcount(~wn.aux & below));
+      if (!(wn.aux & (std::uint64_t{1} << card)) && index < wn.num_children) {
+        child = wn.first_child + index;
+      }
+    } else {
+      child = chance_child(game_.tree(), game_.tree()[id], card);
+    }
     if (child == kNoNode) {
       throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
     return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1, lift);
   }
 
-  const int actor = node.actor;
-  const std::uint16_t actions = node.num_children;
-  const std::uint32_t d = node.decision_index;
+  const int actor = wn.actor;
+  const std::uint16_t actions = wn.num_children;
   const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
   if (hq == kNoHand) return 0.0;  // outside the universe: the deal weighs nothing anyway
 
@@ -443,8 +488,9 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
       sigma[a] = fr[static_cast<std::size_t>(hq) * actions + a];
     }
   } else {
-    const std::size_t row = indexer_.map(d)[hq];
-    r0 = cell_index(store_offset_[d], actions, row, 0);
+    const std::size_t row =
+        indexer_.map_storage[static_cast<std::size_t>(wn.map) * indexer_.num_hands + hq];
+    r0 = cell_index(wn.row_base, actions, row, 0);
     float pos_sum = 0.0f;
     for (std::uint16_t a = 0; a < actions; ++a) {
       const float r = master[2 * (r0 + a) + kRegret];
@@ -496,7 +542,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
           break;
         }
       }
-      return traverse_pinned(node.first_child + pick, hero, lane, t, opp_w, chance_depth, lift);
+      return traverse_pinned(wn.first_child + pick, hero, lane, t, opp_w, chance_depth, lift);
     }
     // Chance sampling: enumerate, weighted by the actor's strategy. An action
     // with probability zero contributes nothing anywhere below it - values,
@@ -504,7 +550,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     double v = 0.0;
     for (std::uint16_t a = 0; a < actions; ++a) {
       if (sigma[a] == 0.0f) continue;
-      v += traverse_pinned(node.first_child + a, hero, lane, t,
+      v += traverse_pinned(wn.first_child + a, hero, lane, t,
                            opp_w * static_cast<double>(sigma[a]), chance_depth, lift);
     }
     return v;
@@ -535,16 +581,16 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   // for prune_pots pots at this node.
   const bool cutting = config_.prune_pots > 0.0 && positive;
   const double cut = cutting ? -config_.prune_pots * static_cast<double>(t + 1) * opp_w *
-                                   static_cast<double>(node.pot)
+                                   static_cast<double>(wn.aux)
                              : 0.0;
   std::array<double, kMaxActionsSampled> vals{};
   std::array<double, kMaxActionsSampled> lifts{};
   std::array<bool, kMaxActionsSampled> walked{};
   double v = 0.0;
   for (std::uint16_t a = 0; a < actions; ++a) {
-    const NodeId child = node.first_child + a;
+    const NodeId child = wn.first_child + a;
     double child_lift = lift;
-    if (cutting && tree[child].kind != NodeKind::Terminal &&
+    if (cutting && walk_[static_cast<std::size_t>(child)].kind != kWalkTerminal &&
         static_cast<double>(master[2 * (r0 + a) + kRegret]) < cut) {
       if (lane.prune) continue;
       child_lift = prune_lift_;
