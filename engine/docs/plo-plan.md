@@ -679,7 +679,7 @@ The engine did not change in this pass.
 
 ### The choice: publish the flop, and a street when it is dealt
 
-A turn is published whole when it is solved ("The turn's way to a browser"). A flop cannot be: the proxy tree has 1,072,228 decisions where the default turn has 1,590. At the turn's rate of reading (1,590 decisions in 130 s) and its size per decision (27.4 MB for the 1,590), all of them would be about a day of reading and about 18 GB of documents - estimates from the turn's numbers, not measured - for a tree whose reader opens a handful of streets.
+A turn is published whole when it is solved ("The turn's way to a browser"). A flop cannot be: the proxy tree has 1,072,228 decisions and the page's default flop 393,676, where the default turn has 1,590. At the turn's rate of reading (1,590 decisions in 130 s) and its size per decision (27.4 MB for the 1,590), all of them would be about a day of reading and about 18 GB of documents - estimates from the turn's numbers, not measured - for a tree whose reader opens a handful of streets.
 
 So the flop is published at solve time, and the rest on request:
 
@@ -699,13 +699,33 @@ So the flop is published at solve time, and the rest on request:
 
 ### What it measured
 
-- **Reading one street** of ten decisions from the proxy spot's 641 MB artifact with eight `engine spot` readers: 5.4 to 5.8 s (2026-12-07), so the page says about ten seconds with the upload and the poll.
+The `/solver` form's default flop, through the worker's own code with the real engine and an in-memory store (2026-12-07): `Kh 9h 4c`, every hand for both seats, a 20bb pot with 80bb behind (2000 and 8000 chips, an SPR of 4), the default sizes. Twenty threads pinned to one socket, as a worker slot runs, with the queue idle.
+
+| | |
+|---|---|
+| Tree | 393,676 decisions; 27,345,120 storage cells under `monker_plo` |
+| Solve | one billion deals in 1,354 s (22.6 minutes), 739k deals a second; stopped by its deal budget |
+| Whole job | 1,410 s, from claim to Done |
+| Memory | 2.91 GB of commit at the peak, 2.68 GB resident (1.99 GB at the end of the solve loop) |
+| Engine's memory estimate | 0.97 GB: a third of the peak, see below |
+| Root EVs | 901.36 and 1,098.64, which sum to the 2,000-chip pot |
+| Artifact | 0.67 GB |
+| The flop at Done | 10 decisions read in 5.9 s, 40 documents, 133 KB gzipped |
+| A street on request | the turn after a checked flop (`2s`): 10 decisions in 5.8 s; a river below it (`7d`): 10 in 5.7 s; about 140 KB each |
+
+The upload times are not measured: the store was in memory, so the artifact's upload to storage at Done (0.67 GB) is still to be timed on the server.
+The deep proxy spot is a larger tree (1,072,228 decisions at an SPR of about 13) and deals slower: one billion deals in 33.8 minutes ("Time to the floor").
+Reading one street of ten decisions from the proxy spot's 641 MB artifact with eight readers took 5.4 to 5.8 s, the same as the default's, so the page says about ten seconds with the upload and the poll.
+
+**The engine's memory estimate is below the measured peak on this flop** (0.97 GB against 2.91 GB of commit). It is harmless under the worker's PLO limit (`HT_PLO_MEMORY_LIMIT_GB`, tens of gigabytes), but an estimate below reality is not a ceiling, and the gap is not yet accounted for. The proxy spot's estimate (11.52 GB) includes the exact best response's tables, which this solve does not build.
 
 ### What this did not do
 
 - **A running accuracy for a flop.** It needs the exact best response, which costs more than the solve.
 - **A flop's turns published ahead of the first deal**, which would trade storage and worker time for the ten-second wait on the streets most often dealt.
 - **A MonkerSolver comparison on a flop.**
+- **The sampled flop's memory estimate**, a third of the measured peak above: which term it leaves out, and a fix in `src/solver/memory.cpp`.
+- **The upload of a flop's artifact to storage**, timed on the server.
 - **Deleting a solve**: its documents and its artifact stay under `plosolutions/` with the job row, as every PLO solve's do.
 
 ## A faster exact turn (2026-12-05)
