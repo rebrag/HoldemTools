@@ -120,6 +120,10 @@ River decision nodes dominate a multistreet tree's node count and their strategy
 Order-of-magnitude space reduction claimed, growing with game size, exactness preserved.
 Note the existing warning: anything that reads regrets or strategy sums must run inside the traversal or flush the deferred discount first.
 
+> **A different pruning was measured on the SAMPLED core on 2026-12-07 and taken out** - Pluribus's, on the pinned hero's walk: skip actions below a negative regret cut on most iterations, lift the updates below them on the rest.
+> It dealt 1.4 to 3.3 times as fast on a PLO flop and reached each exploitability about a quarter later at its best (`docs/plo-plan.md`, "Time to the floor").
+> That says nothing about this tier, which is exact and prunes with a regret bound rather than a coin; it is still untried on the vectorized core.
+
 **Not on the ladder, and prefetch tuning aside: skip NUMA.**
 The 9800X3D is single-socket, single-node.
 It only pays on a deploy server or cloud instance.

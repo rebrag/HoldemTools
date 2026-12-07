@@ -1596,6 +1596,15 @@ The whole machine deals 1.35 times what one socket does on both layouts (671k ag
 Ruled out by measurement: smaller batches (4096, 1024 and 256 rate 29.89%, 29.69% and 29.63% at 26.9M deals), and a per-street memo of the hero's storage row (no faster).
 Not done: a layout finer than four times `monker_plo`, a seed spread, suit-symmetric runouts and depth-limiting on a PLO flop.
 
+**PLO flop, time to the floor: a compact walk, and pruning ruled out (2026-12-07, an engine speed-up and measurements).**
+The question: with the floor left where the layout puts it, how much sooner can a flop reach it? Two ways were measured on the proxy spot (`docs/plo-plan.md`, "Time to the floor").
+Reading less per node landed: the pinned walk reads its own 24-byte `WalkNode` per node instead of the shared tree's 136-byte `Node` and two per-decision arrays, 12% more deals a second (491.6k and 485.5k against 543.1k and 549.0k on one socket, alternated twice) with every number bit for bit the same; the unpruned curve on that build reaches 280M, 500M and 1B deals in 9.4, 16.9 and 33.8 minutes of one socket, where the floor run took 10.2, 18.4 and 37.0.
+Walking fewer nodes was ruled out: negative-regret pruning on the pinned walk (Pluribus's, with the updates below a pruned action lifted on the full iterations so every expectation is the unpruned walk's, and bitwise across thread counts) dealt 1.4 to 3.3 times as fast and was behind at equal solver time at every setting rated.
+Its best, a cut at 3 or 10 times the row's positive regret at probability 0.8, rated 12.7% and 11.5% of the pot at 280M deals (5.1 and 6.0 minutes; the unpruned solve is at 11.1% and 10.3% by then) and 7.9% and 7.6% at 1B (16.9 and 19.5 minutes; unpruned 7.3% and 7.1%): a pruned deal is worth 0.37 to 0.50 of an unpruned one, so it reaches each accuracy about a quarter later. A cut in pots, the first one built, was far worse (25.4% at 280M deals, 13.8% at 1B).
+Leduc did not predict it (every cut there cost little per iteration), and the reading is that the other seat's play below a pruned action trains on a fraction of the deals while the best response goes exactly there. The code was taken out; the commits that built it are named in the plan.
+Also ruled out: prefetching the rows the walk reads next (1% and 3% on the A/B, inside its spread).
+Not done: another pruning schedule (late, by street, or falling), overlapping several walks' store reads on one thread, and a solve on both sockets rated to the floor - forty threads deal 1.35 times what twenty do and remain the largest lever on the time.
+
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 
 Out of scope, permanently (do not build speculatively): TMECor / coordination-without-card-visibility, cloud SDKs inside the engine.

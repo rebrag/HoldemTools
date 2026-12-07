@@ -5,6 +5,7 @@ Written 2026-12-03 from a read-only review of the engine.
 **Steps 1 to 3 of the suggested order landed on 2026-12-04**: an exact heads-up PLO river solves from a config, writes an artifact and can be looked at.
 An exact turn followed the same day, in the engine only, and reached the browser the next ("The turn's way to a browser").
 On 2026-12-05 a flop solved on the sampled core, the exact turn got faster, and the worker's read of a turn went to one process a batch ("A flop on the sampled core", "A faster exact turn", "Reading a turn back in one process").
+On 2026-12-06 and 2026-12-07 a flop was solved to its floor and timed, and the time to it measured against two ways of shortening it ("A flop solved to its floor, timed", "Time to the floor").
 "What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
@@ -601,6 +602,73 @@ What that says:
 - **A finer layout than four times `monker_plo`**: the trend says more rows lower the floor further at more memory and a later crossover, and this machine has the memory (a layout sixteen times `monker_plo` would be about 10 GB of store), but it is not measured.
 - **A seed spread**: every number here is seed 1, and the 6B point's rise says the plateau's last digit is noise.
 - **Suit symmetry on the runouts and depth-limiting**, the two levers left from "What it would take to reach ten minutes".
+
+## Time to the floor: a compact walk, and pruning ruled out (2026-12-07)
+
+"A flop solved to its floor, timed" found where `monker_plo`'s floor is on the proxy flop (about 6% of the pot) and that the layout and the board set it, not the engine.
+This pass is about the time to get there, with the floor left where it is, two ways: read less memory at each node of the walk, and walk fewer nodes per deal.
+The first landed: the pinned walk reads its own 24-byte copy of the tree, 12% more deals a second with every number bit for bit the same.
+The second, negative-regret pruning (Pluribus's), deals 1.4 to 3.3 times as fast and was behind at equal solver time at every setting rated, about a quarter slower to the same accuracy at its best, so it was taken out again.
+
+### How it is measured
+
+- **The proxy spot as before** (`configs/plo_flop_srp.json`, `monker_plo`, seed 1, twenty lanes, batch 4096), solved in segments to deal marks on socket A (CPUs 0-19, twenty threads), each mark's checkpoint rated afterwards by the exact best response on socket B, as in "A flop solved to its floor, timed". Solver time is the engine's own, summed over the segments.
+- **The unpruned curve is the floor run's.** The compact walk changes no bit, so a mark's rating is the floor run's rating at the same deals; only its time axis was taken again, on the compact walk's build, to 1B deals.
+- **"At equal time" is read off that curve**: its deals at a pruned solve's solver time from the measured segment rates, its rating on the log-log line between the two marks around them. Those are interpolations; the marks are measurements.
+- Every solve ran with a best response on the other socket, as the floor runs did; the engine's own build and test suite also ran on socket B, pinned there, during some segments, which costs the other socket a few percent. The worker took no job during the runs.
+
+### The compact walk (landed)
+
+The pinned hero's walk read the shared tree's 136-byte `Node` at every node it visited, and at a decision also the per-decision store-offset and map-index arrays: on the proxy flop 2.8M nodes and 1.1M decisions, none of it cache-resident, read on a walk that is bound by its reads (61% of the solve's CPU, "Rate, and what bought it").
+It now reads one 24-byte `WalkNode` (`src/solver/sampled_cfr.hpp`) carrying the node's kind, actor and child range, where its storage rows start, which hand-to-row map it reads, and for a chance node the board its child index is a popcount of; the chance-node layout is checked once at construction, with the scan kept for any other. Terminals still read the full `Node`.
+
+- **Measured**: on the same 20.5M-deal solve, alternated twice on socket A with a best response on socket B, 491.6k and 485.5k deals a second before, 543.1k and 549.0k after (12% more), sampled EVs identical to the last digit (362.841 / 387.159).
+- **Bit for bit**: four digests of the pinned walk (Leduc, the hold'em flop, a bucketed PLO flop, and Leduc pruned) were recorded on the walk before the change and are unchanged by it (`tests/test_sampled_digest.cpp`, "the pinned hero's walk"; the pruned one left with pruning).
+- **On the proxy flop**, unpruned on the compact walk's build: 0.85, 3.2, 9.4, 16.9 and 33.8 minutes at 26.9M, 97.1M, 280M, 500M and 1B deals, against 1.0, 3.5, 10.2, 18.4 and 37.0 on the floor run's build. The long run gains less than the short A/B (the 1B mark in 9% less time, where the A/B dealt 12% faster): a short run from scratch overstates the long-run rate ("Rate, and what bought it"), and parts of this one shared the machine with the engine's build and tests.
+  The floor run's 6.0% at 2B deals (75 minutes) is therefore about 68 minutes of one socket now, by that factor - an estimate, not a run to 2B.
+
+### Pruning (measured, taken out)
+
+What was built, on the pinned walk only: on a pruning iteration - a coin per iteration with probability `p`, drawn from a counter keyed on the iteration alone, so every thread and lane agrees - the hero does not walk an action whose regret is below a negative cut.
+Such an action has probability zero, so the node's value is unchanged; what is skipped is its subtree.
+On the other iterations it is walked and every update below it is multiplied by 1 / (1 - p), the **lift**, so each update's expectation is the unpruned walk's.
+Without the lift the average strategy leans toward the other seat's weaker iterates (an action is cut exactly when that seat's play below it is strong) and Leduc's exploitability grew with iterations (0.128 -> 0.133 -> 0.170 at 0.1M / 0.8M / 3.2M iterations); with it every cut converged on Leduc, and every solve stayed bitwise identical across thread counts.
+
+Two cuts were tried:
+
+- **A number of pots** at the node, scaled by the iteration and the opponents' reach: the first one built, and the closer copy of Pluribus's fixed threshold. It ignores that regret noise grows like the square root of the iterations, so on rows visited millions of times it cut actions an equilibrium mixes.
+- **A ratio of the row's own positive regret** (an action is cut when its regret is below -ratio x the row's summed positive regret): scale-free, so an action is cut only when the row's own measure says it is dominated.
+
+The proxy flop, unpruned against four rated settings (minutes of one socket; "unpruned then" is the unpruned curve at the pruned solve's time):
+
+| cut | p | deals a second at 97M deals | to 280M | rated | unpruned then | to 1B | rated | unpruned then |
+|---|---|---|---|---|---|---|---|---|
+| none | | 1.00x | 9.4 | 8.51 | | 33.8 | 6.42 | |
+| 10 pots | 0.95 | 2.85x | 3.0 | 25.44 | 14.2 | 10.2 | 13.79 | 8.3 |
+| ratio 3 | 0.8 | 1.71x | 5.1 | 12.73 | 11.1 | 16.9 | 7.88 | 7.3 |
+| ratio 10 | 0.8 | 1.49x | 6.0 | 11.54 | 10.3 | 19.5 | 7.59 | 7.1 |
+
+Timed and not rated (deals a second at 97M deals, against unpruned): ratio 1 at 0.8 2.03x, ratio 10 at 0.95 1.63x, ratio 30 at 0.8 1.36x, and 10 pots at 0.8 2.2x (on the build before the compact walk, against that build's unpruned time).
+The 10-pot rows are two solves that deal the same bits, rated on the build before the compact walk and timed on the compact walk's.
+
+What that says:
+
+- **The speed is real and grows as the regrets settle** (ratio 3: 1.71x the deals a second at 97M deals, 1.84x at 280M and 2.0x at 1B), **and a pruned deal is worth less than an unpruned one.** Read off the unpruned curve, ratio 10's 1B deals rate what about 0.43B unpruned deals do, and ratio 3's what about 0.37B do (0.14B and 0.11B for their 280M). Multiplied out, both cuts make about three quarters of the unpruned solve's progress a second, at both marks: **a quarter slower to the same accuracy.**
+- **The reading** (not a measurement): below an action the hero has stopped playing, the other seat's strategy trains only on the full iterations - a fifth of them at p = 0.8, a twentieth at 0.95 - so it learns from that many fewer deals. The lift keeps the expectation right and leaves the noise of the fewer samples, and a best response deviates into exactly those lines. Pluribus pruned a blueprint nobody graded by exploitability, and searched its postflop play in real time.
+- **The pot-based cut was far worse**: 25.4% of the pot at 280M deals and 13.8% at 1B, where the unpruned solve is at 14.2% and 8.3% at the same times.
+- **Leduc did not predict the flop.** There every ratio cut cost little per iteration (ratio 10 at 0.8: 0.138 -> 0.054 -> 0.021 at 0.1M / 0.8M / 3.2M iterations, against 0.120 -> 0.048 -> 0.020 unpruned), which is why the flop runs were made at all.
+- **It is out of the engine.** The commits that built it stay in the history - `065e7ac` (the walk and the pot cut), `318af70` (the lift), `2208493` (the ratio cut) - and the one after them takes it out, keeping the compact walk. Start from `2208493` to try a different schedule; the table above is what it has to beat.
+
+### Ruled out on the way
+
+- **Prefetching the rows the walk reads next** (every child's row at the hero's own node, so their misses overlap, and the drawn child's at the other seat's): 541k and 546k deals a second without, 547k and 561k with, on the same 20.5M-deal A/B - 1% and 3%, inside the A/B's spread. One walk's reads are a dependent chain (node, then its map entry, then its row), and the siblings a hero node prefetches are read only after the first one's subtree has been walked. Reverted.
+
+### What this did not do
+
+- **A pruned solve to the floor.** The rated marks stop at 1B deals; at 280M and at 1B both ratio cuts made the same three quarters of the unpruned progress a second, and nothing in that says the curves cross later.
+- **Another pruning schedule**: starting late (Pluribus pruned from 200 minutes on), pruning only some streets, or a probability that falls as the solve goes on. The cost per pruned deal did not shrink from 280M to 1B deals, which a late start would not change; the rest are untried.
+- **Overlapping the store reads of several walks** (two or more deals in flight on one thread, the one way left to hide the walk's read latency): a restructuring of the walk, not tried.
+- **The whole machine**, still the largest lever for the time to the floor: forty threads on forty lanes deal 1.35 times what one socket does ("Rate, and what bought it"), at the cost of both worker slots.
 
 ## A faster exact turn (2026-12-05)
 
