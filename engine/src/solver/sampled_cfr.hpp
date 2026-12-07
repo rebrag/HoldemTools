@@ -261,8 +261,12 @@ class SampledCfrSolver final : public StrategySource {
   // instead was measured to freeze the average below any opponent action
   // whose probability reached zero (Leduc stuck at 5% of pot). Returns the
   // hero's value.
+  // `lift` multiplies every update the walk logs below this point: 1, or
+  // 1 / (1 - prune_probability) below an action the cut would prune, which
+  // only a full iteration walks - so each update's expectation is the
+  // unpruned walk's (see the hero branch).
   double traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t, double opp_w,
-                         int chance_depth);
+                         int chance_depth, double lift);
   // Fold the lanes' logs into the master, parallel over cell-range shards,
   // lanes in lane order and entries in append order inside each.
   void fold_logs(float weight);
@@ -339,6 +343,7 @@ class SampledCfrSolver final : public StrategySource {
   std::vector<float> store_;
   std::vector<float> ev_store_;
   std::vector<std::uint16_t> store_actions_;  // by decision_index
+  double prune_lift_ = 1.0;  // 1 / (1 - prune_probability) when pruning, else 1
   // One canonical (action-major per group) half of an interleaved array.
   std::vector<float> canonical(const std::vector<float>& interleaved, std::size_t half) const;
   static std::size_t cell_index(std::size_t offset, std::uint16_t actions, std::size_t row,

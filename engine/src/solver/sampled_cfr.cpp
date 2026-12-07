@@ -157,6 +157,13 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
     lane.shard_touched.resize(static_cast<std::size_t>(fold_shards_));
   }
   pinned_ = config_.hero == HeroMode::Pinned;
+  if (config_.prune_pots > 0.0) {
+    if (!(config_.prune_probability > 0.0 && config_.prune_probability < 1.0)) {
+      throw std::runtime_error("sampled pruning needs a probability in (0, 1): its full "
+                               "iterations are what keep the estimates unbiased");
+    }
+    prune_lift_ = 1.0 / (1.0 - config_.prune_probability);
+  }
   external_ = config_.update == UpdateScheme::External;
   if (pinned_ && agents_.has_team()) {
     throw std::runtime_error("the pinned hero does not support hand-sharing teams");
@@ -391,12 +398,12 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
     // proportional deal every hand is already drawn by its range, so `w`
     // (the conditioning masses) completes the measure; under the uniform
     // deal `w` holds every seat's range weight explicitly.
-    traverse_pinned(game_.tree().root(), hero, lane, t, w, 0);
+    traverse_pinned(game_.tree().root(), hero, lane, t, w, 0, 1.0);
   }
 }
 
 double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t,
-                                         double opp_w, int chance_depth) {
+                                         double opp_w, int chance_depth, double lift) {
   const PublicTree& tree = game_.tree();
   const Node& node = tree[id];
   if (node.kind == NodeKind::Terminal) {
@@ -412,7 +419,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     if (child == kNoNode) {
       throw std::runtime_error("sampled traversal: no chance child matches the dealt card");
     }
-    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1);
+    return traverse_pinned(child, hero, lane, t, opp_w, chance_depth + 1, lift);
   }
 
   const int actor = node.actor;
@@ -467,7 +474,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     // average there at whatever early iterations left - measured as Leduc
     // stuck at 5% of pot. A frozen seat's rows are read-only.
     if (!frozen_seat_[static_cast<std::size_t>(actor)]) {
-      const float sw = static_cast<float>(opp_w);
+      const float sw = static_cast<float>(opp_w * lift);
       for (std::uint16_t a = 0; a < actions; ++a) {
         lane.log.push_back({static_cast<std::uint32_t>(r0 + a), 0.0f, sw * sigma[a]});
       }
@@ -489,7 +496,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
           break;
         }
       }
-      return traverse_pinned(node.first_child + pick, hero, lane, t, opp_w, chance_depth);
+      return traverse_pinned(node.first_child + pick, hero, lane, t, opp_w, chance_depth, lift);
     }
     // Chance sampling: enumerate, weighted by the actor's strategy. An action
     // with probability zero contributes nothing anywhere below it - values,
@@ -498,7 +505,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     for (std::uint16_t a = 0; a < actions; ++a) {
       if (sigma[a] == 0.0f) continue;
       v += traverse_pinned(node.first_child + a, hero, lane, t,
-                           opp_w * static_cast<double>(sigma[a]), chance_depth);
+                           opp_w * static_cast<double>(sigma[a]), chance_depth, lift);
     }
     return v;
   }
@@ -507,35 +514,50 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   // strategy is accumulated during the other seats' walks (above). A frozen
   // hero never traverses, so r0 is the regret-matched row here.
   //
-  // Pruning (SampledConfig::prune_pots): on a pruning iteration an action
-  // whose regret is below the cut is not walked and gets no regret entry.
-  // The cut is negative and only applies when the row's sigma is regret-
-  // matched (`positive`), so a pruned action has sigma exactly zero and the
-  // node's value v is the value the full walk returns: what pruning drops is
-  // the hopeless subtree and that action's own update, never a term of v.
+  // Pruning (SampledConfig::prune_pots): an action whose regret is below the
+  // cut is not walked on a pruning iteration, and is walked on a full one
+  // with every update below it - its own regret included - lifted by
+  // 1 / (1 - prune_probability). The cut is negative and only applies when
+  // the row's sigma is regret-matched (`positive`), so a cut action has sigma
+  // exactly zero and the node's value v is the full walk's whatever is
+  // skipped. The lift is what keeps the average strategy honest: the other
+  // seat's strategy sums below a cut action are logged only on the
+  // iterations that walk it, and an action is cut exactly when that seat's
+  // play below it is strong, so without the lift its average leans toward
+  // its weaker iterates (measured on Leduc as exploitability that GREW with
+  // iterations). With it, whether an update is logged is a coin independent
+  // of the solver's state and every update's expectation is the unpruned
+  // walk's; the price is variance. The lift does not compound - every walk
+  // below a cut action is a full iteration's, logged with probability
+  // 1 - prune_probability whatever the depth.
   // The regret is in the master's units, weight x opp_w x chips with the
   // linear discount's weight about t (run()), so the cut is that product
   // for prune_pots pots at this node.
-  const bool prune = lane.prune && positive;
-  const double cut = prune ? -config_.prune_pots * static_cast<double>(t + 1) * opp_w *
-                                 static_cast<double>(node.pot)
-                           : 0.0;
+  const bool cutting = config_.prune_pots > 0.0 && positive;
+  const double cut = cutting ? -config_.prune_pots * static_cast<double>(t + 1) * opp_w *
+                                   static_cast<double>(node.pot)
+                             : 0.0;
   std::array<double, kMaxActionsSampled> vals{};
+  std::array<double, kMaxActionsSampled> lifts{};
   std::array<bool, kMaxActionsSampled> walked{};
   double v = 0.0;
   for (std::uint16_t a = 0; a < actions; ++a) {
     const NodeId child = node.first_child + a;
-    if (prune && tree[child].kind != NodeKind::Terminal &&
+    double child_lift = lift;
+    if (cutting && tree[child].kind != NodeKind::Terminal &&
         static_cast<double>(master[2 * (r0 + a) + kRegret]) < cut) {
-      continue;
+      if (lane.prune) continue;
+      child_lift = prune_lift_;
     }
     walked[a] = true;
-    vals[a] = traverse_pinned(child, hero, lane, t, opp_w, chance_depth);
+    lifts[a] = child_lift;
+    vals[a] = traverse_pinned(child, hero, lane, t, opp_w, chance_depth, child_lift);
     v += static_cast<double>(sigma[a]) * vals[a];
   }
   for (std::uint16_t a = 0; a < actions; ++a) {
     if (!walked[a]) continue;
-    lane.log.push_back({static_cast<std::uint32_t>(r0 + a), static_cast<float>(vals[a] - v), 0.0f});
+    lane.log.push_back({static_cast<std::uint32_t>(r0 + a),
+                        static_cast<float>((vals[a] - v) * lifts[a]), 0.0f});
   }
   return v;
 }

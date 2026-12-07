@@ -248,7 +248,13 @@ TEST_CASE("pinned hero: the memory estimator's log term bounds what a lane held"
 // regret reaches is bitwise the unpruned solve (the field costs nothing when
 // it never fires), a cut that fires is still bitwise identical at any thread
 // count, and the pruned solve still converges on the toys whose best
-// response is exact.
+// response is exact. Before the lift (updates below a cut action weighted by
+// 1 / (1 - probability) on the iterations that walk it) Leduc's
+// exploitability GREW with iterations at every cut from 0.05 to 100 pots
+// (0.128 -> 0.133 -> 0.170 at 100 pots, 0.1M / 0.8M / 3.2M iterations);
+// with it every cut converges, slower per iteration than the unpruned
+// solve's 0.120 -> 0.048 -> 0.020 (10 pots: 0.154 -> 0.072 -> 0.034 at
+// probability 0.8, 0.236 -> 0.104 -> 0.045 at 0.95).
 TEST_CASE("pinned hero pruning: off-equivalent when nothing is cut, thread-invariant when it is") {
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
     auto leduc = [update](double pots, double probability, int threads) {
@@ -261,7 +267,7 @@ TEST_CASE("pinned hero pruning: off-equivalent when nothing is cut, thread-invar
       return std::make_pair(solver.regrets(), solver.strategy_sums());
     };
     const auto off = leduc(0.0, 0.95, 4);
-    const auto unreachable = leduc(1e30, 1.0, 4);
+    const auto unreachable = leduc(1e30, 0.95, 4);
     CHECK(same_bits(off.first, unreachable.first));
     CHECK(same_bits(off.second, unreachable.second));
 
@@ -293,7 +299,8 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
     toy::KuhnGame kuhn;
     SampledConfig kc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
-    kc.prune_pots = 0.05;
+    kc.prune_pots = 10.0;
+    kc.prune_probability = 0.8;
     SampledCfrSolver ks(kuhn, kuhn, kc);
     ks.run(400000);
     const BrResult kbr = compute_best_response(kuhn, ks);
@@ -302,7 +309,8 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
 
     toy::LeducGame leduc;
     SampledConfig lc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
-    lc.prune_pots = 0.05;
+    lc.prune_pots = 10.0;
+    lc.prune_probability = 0.8;
     SampledCfrSolver ls(leduc, leduc, lc);
     ls.run(100000);
     const BrResult early = compute_best_response(leduc, ls);
@@ -317,3 +325,4 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
     CHECK(late.ev[0] + late.ev[1] == doctest::Approx(2.0).epsilon(1e-4));
   }
 }
+
