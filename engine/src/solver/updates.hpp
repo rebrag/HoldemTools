@@ -266,19 +266,23 @@ struct SampledConfig {
   bool symmetry = true;
   bool symmetry_explicit = false;
   // Negative-regret pruning on the PINNED hero's walk (algorithm.sampled.prune,
-  // Pluribus's idea with a scale-free cut and an unbiased weighting). On a
-  // pruning iteration - drawn per iteration with `prune_probability` - the
-  // hero does not walk an action whose regret is below -prune_pots x (t + 1)
-  // x the walk's weight x the node's pot: "it would take more than
-  // prune_pots pot-sized swings at the current discount weight to give this
-  // action any probability again". On a full iteration it walks it, and
-  // every update below it is lifted by 1 / (1 - prune_probability), so each
-  // update's expectation is the unpruned walk's (SampledCfrSolver's hero
-  // branch says why that matters). Such an action has probability zero, so
-  // the node's value is unchanged; what is skipped is its subtree. Actions
-  // into a terminal are always walked (they cost one read). 0 = off, and off
-  // is bitwise the solver without this field.
-  double prune_pots = 0.0;
+  // Pluribus's idea with a noise-relative cut and an unbiased weighting). On
+  // a pruning iteration - drawn per iteration with `prune_probability` - the
+  // hero does not walk an action whose regret is below -prune_ratio times
+  // its row's summed positive regret: a regret that far below the actions
+  // the row is playing is a dominated action, not one a regret matcher's
+  // noise will bring back. (A cut in pots, independent of the row's own
+  // regret scale, was measured first and cut equilibrium-mixed actions on
+  // rows visited millions of times, whose regrets wander by far more than
+  // any fixed number of pots: docs/plo-plan.md.) On a full iteration the cut
+  // action is walked and every update below it is lifted by
+  // 1 / (1 - prune_probability), so each update's expectation is the
+  // unpruned walk's (SampledCfrSolver's hero branch says why that matters).
+  // Such an action has probability zero, so the node's value is unchanged;
+  // what is skipped is its subtree. Actions into a terminal are always
+  // walked (they cost one read). 0 = off, and off is bitwise the solver
+  // without this field.
+  double prune_ratio = 0.0;
   double prune_probability = 0.95;
   // The hand-sharing pair from agents.partition, copied here at parse time
   // purely so the memory estimator can size the joint rows without a

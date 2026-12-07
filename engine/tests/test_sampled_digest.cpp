@@ -179,11 +179,13 @@ constexpr std::uint64_t kFlop = 0xcd513ade07d95f3aULL;
 // as it stood before it moved to its own compact tree (with pruning, off in
 // the first three): external sampling on Leduc and on the hold'em flop
 // above, a bucketed PLO flop (levels and tiers, so the hand->row maps and
-// the chance nodes' child index are both read), and Leduc with pruning on.
+// the chance nodes' child index are both read), and Leduc with pruning on
+// (that one re-recorded the same day when the cut became a ratio of the
+// row's positive regret).
 constexpr std::uint64_t kPinnedLeduc = 0x7c6ed45ca24a6a7eULL;
 constexpr std::uint64_t kPinnedFlop = 0xe5f2d80110b3f6e0ULL;
 constexpr std::uint64_t kPinnedPloFlop = 0x4b2e86ac2afa0a55ULL;
-constexpr std::uint64_t kPrunedLeduc = 0x7bf060184abbc8d1ULL;
+constexpr std::uint64_t kPrunedLeduc = 0x70def693b46bef65ULL;
 
 SampledConfig pinned(std::uint64_t seed, std::uint32_t batch, std::uint32_t lanes) {
   SampledConfig c = sampled(seed, batch, lanes);
@@ -297,7 +299,7 @@ TEST_CASE("sampled digest: the pinned hero's walk") {
   {
     toy::LeducGame game;
     SampledConfig c = pinned(20260830, 32, 4);
-    c.prune_pots = 0.05;
+    c.prune_ratio = 3.0;
     SampledCfrSolver solver(game, game, c);
     solver.run(20000);
     check_digest("pruned leduc", state_digest(solver), kPrunedLeduc);

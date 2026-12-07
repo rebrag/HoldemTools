@@ -249,18 +249,19 @@ TEST_CASE("pinned hero: the memory estimator's log term bounds what a lane held"
 // it never fires), a cut that fires is still bitwise identical at any thread
 // count, and the pruned solve still converges on the toys whose best
 // response is exact. Before the lift (updates below a cut action weighted by
-// 1 / (1 - probability) on the iterations that walk it) Leduc's
-// exploitability GREW with iterations at every cut from 0.05 to 100 pots
-// (0.128 -> 0.133 -> 0.170 at 100 pots, 0.1M / 0.8M / 3.2M iterations);
-// with it every cut converges, slower per iteration than the unpruned
-// solve's 0.120 -> 0.048 -> 0.020 (10 pots: 0.154 -> 0.072 -> 0.034 at
-// probability 0.8, 0.236 -> 0.104 -> 0.045 at 0.95).
+// 1 / (1 - probability) on the iterations that walk it), and under the first
+// cut, a fixed number of pots, Leduc's exploitability GREW with iterations
+// (0.128 -> 0.133 -> 0.170 at 100 pots, 0.1M / 0.8M / 3.2M iterations).
+// With the lift every cut converges, slower per iteration than the unpruned
+// solve's 0.120 -> 0.048 -> 0.020: the ratio cut at 10 is 0.138 -> 0.054 ->
+// 0.021 at probability 0.8 and 0.167 -> 0.056 -> 0.029 at 0.95, at 1 it is
+// 0.157 -> 0.061 -> 0.028 at 0.8 (2026-12-07, seed 20260830, external).
 TEST_CASE("pinned hero pruning: off-equivalent when nothing is cut, thread-invariant when it is") {
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
-    auto leduc = [update](double pots, double probability, int threads) {
+    auto leduc = [update](double ratio, double probability, int threads) {
       toy::LeducGame game;
       SampledConfig c = cfg(7, 32, 8, HeroMode::Pinned, update);
-      c.prune_pots = pots;
+      c.prune_ratio = ratio;
       c.prune_probability = probability;
       SampledCfrSolver solver(game, game, c, threads);
       solver.run(40000);
@@ -279,12 +280,12 @@ TEST_CASE("pinned hero pruning: off-equivalent when nothing is cut, thread-invar
     CHECK_FALSE(same_bits(off.first, pruned_one.first));
   }
 
-  auto flop = [](double pots, int threads) {
+  auto flop = [](double ratio, int threads) {
     const SolveConfig config = flop_config();
     NlhePostflopGame game(config);
     SampledConfig c = cfg(7, 64, 8, HeroMode::Pinned, UpdateScheme::External);
     c.range_deal = true;
-    c.prune_pots = pots;
+    c.prune_ratio = ratio;
     SampledCfrSolver solver(game, game, c, threads);
     solver.run(8192);
     return std::make_pair(solver.regrets(), solver.strategy_sums());
@@ -299,7 +300,7 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
     toy::KuhnGame kuhn;
     SampledConfig kc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
-    kc.prune_pots = 10.0;
+    kc.prune_ratio = 10.0;
     kc.prune_probability = 0.8;
     SampledCfrSolver ks(kuhn, kuhn, kc);
     ks.run(400000);
@@ -309,7 +310,7 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
 
     toy::LeducGame leduc;
     SampledConfig lc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
-    lc.prune_pots = 10.0;
+    lc.prune_ratio = 10.0;
     lc.prune_probability = 0.8;
     SampledCfrSolver ls(leduc, leduc, lc);
     ls.run(100000);
@@ -325,4 +326,3 @@ TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
     CHECK(late.ev[0] + late.ev[1] == doctest::Approx(2.0).epsilon(1e-4));
   }
 }
-

@@ -227,7 +227,7 @@ class SampledCfrSolver final : public StrategySource {
     // groups are independent) and is kept only so the walk is reproducible.
     std::vector<std::vector<std::uint32_t>> shard_touched;
     Deal deal;
-    // Whether this iteration's walks prune (SampledConfig::prune_pots), drawn
+    // Whether this iteration's walks prune (SampledConfig::prune_ratio), drawn
     // once per iteration from a counter keyed on t, so every hero's walk of
     // the deal agrees and no thread or seat enters the draw.
     bool prune = false;
@@ -354,7 +354,7 @@ class SampledCfrSolver final : public StrategySource {
   // not an algorithm: every value the walk computes is bitwise the same.
   // Terminals still read the full Node (fold payoffs, the showdown).
   struct WalkNode {
-    std::uint64_t aux = 0;          // chance: board_mask; decision: pot (chips)
+    std::uint64_t aux = 0;          // chance: board_mask
     std::uint32_t first_child = 0;
     std::uint32_t row_base = 0;     // decision: the node's first store cell
     std::uint32_t map = 0;          // decision: map index, in units of num_hands

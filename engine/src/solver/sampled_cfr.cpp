@@ -157,7 +157,7 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
     lane.shard_touched.resize(static_cast<std::size_t>(fold_shards_));
   }
   pinned_ = config_.hero == HeroMode::Pinned;
-  if (config_.prune_pots > 0.0) {
+  if (config_.prune_ratio > 0.0) {
     if (!(config_.prune_probability > 0.0 && config_.prune_probability < 1.0)) {
       throw std::runtime_error("sampled pruning needs a probability in (0, 1): its full "
                                "iterations are what keep the estimates unbiased");
@@ -209,7 +209,6 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
         const std::uint32_t d = node.decision_index;
         w.kind = kWalkDecision;
         w.actor = static_cast<std::uint8_t>(node.actor);
-        w.aux = static_cast<std::uint64_t>(node.pot);
         w.row_base = static_cast<std::uint32_t>(store_offset_[d]);
         w.map = indexer_.map_of[d];
       }
@@ -422,7 +421,7 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
   // node can have (ids are 32-bit), so it is independent of every action
   // draw of the walk.
   lane.prune = false;
-  if (config_.prune_pots > 0.0) {
+  if (config_.prune_ratio > 0.0) {
     const double u =
         static_cast<double>(sample_draw(kPruneDrawKey, t, 0) >> 11) * 0x1.0p-53;
     lane.prune = u < config_.prune_probability;
@@ -480,7 +479,7 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   std::array<float, kMaxActionsSampled> sigma{};
   std::size_t r0 = 0;
   const float* const master = store_.data();
-  bool positive = false;  // some action has positive regret: sigma is regret-matched, not uniform
+  float pos_sum = 0.0f;  // the row's summed positive regret: > 0 when sigma is regret-matched
   if (frozen_seat_[static_cast<std::size_t>(actor)] &&
       !frozen_rows_[static_cast<std::size_t>(id)].empty()) {
     const std::vector<float>& fr = frozen_rows_[static_cast<std::size_t>(id)];
@@ -491,14 +490,12 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     const std::size_t row =
         indexer_.map_storage[static_cast<std::size_t>(wn.map) * indexer_.num_hands + hq];
     r0 = cell_index(wn.row_base, actions, row, 0);
-    float pos_sum = 0.0f;
     for (std::uint16_t a = 0; a < actions; ++a) {
       const float r = master[2 * (r0 + a) + kRegret];
       sigma[a] = r > 0.0f ? r : 0.0f;
       pos_sum += sigma[a];
     }
     if (pos_sum > 0.0f) {
-      positive = true;
       for (std::uint16_t a = 0; a < actions; ++a) sigma[a] /= pos_sum;
     } else {
       const float uniform = 1.0f / static_cast<float>(actions);
@@ -560,29 +557,26 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   // strategy is accumulated during the other seats' walks (above). A frozen
   // hero never traverses, so r0 is the regret-matched row here.
   //
-  // Pruning (SampledConfig::prune_pots): an action whose regret is below the
-  // cut is not walked on a pruning iteration, and is walked on a full one
-  // with every update below it - its own regret included - lifted by
-  // 1 / (1 - prune_probability). The cut is negative and only applies when
-  // the row's sigma is regret-matched (`positive`), so a cut action has sigma
-  // exactly zero and the node's value v is the full walk's whatever is
-  // skipped. The lift is what keeps the average strategy honest: the other
-  // seat's strategy sums below a cut action are logged only on the
-  // iterations that walk it, and an action is cut exactly when that seat's
-  // play below it is strong, so without the lift its average leans toward
-  // its weaker iterates (measured on Leduc as exploitability that GREW with
-  // iterations). With it, whether an update is logged is a coin independent
-  // of the solver's state and every update's expectation is the unpruned
-  // walk's; the price is variance. The lift does not compound - every walk
-  // below a cut action is a full iteration's, logged with probability
-  // 1 - prune_probability whatever the depth.
-  // The regret is in the master's units, weight x opp_w x chips with the
-  // linear discount's weight about t (run()), so the cut is that product
-  // for prune_pots pots at this node.
-  const bool cutting = config_.prune_pots > 0.0 && positive;
-  const double cut = cutting ? -config_.prune_pots * static_cast<double>(t + 1) * opp_w *
-                                   static_cast<double>(wn.aux)
-                             : 0.0;
+  // Pruning (SampledConfig::prune_ratio): an action whose regret is below
+  // the cut, -prune_ratio x the row's summed positive regret, is not walked
+  // on a pruning iteration, and is walked on a full one with every update
+  // below it - its own regret included - lifted by 1 / (1 - probability).
+  // The cut is negative and needs a positive sum, so sigma is regret-matched
+  // and a cut action has sigma exactly zero: the node's value v is the full
+  // walk's whatever is skipped. The lift is what keeps the average strategy
+  // honest: the other seat's strategy sums below a cut action are logged
+  // only on the iterations that walk it, and an action is cut exactly when
+  // that seat's play below it is strong, so without the lift its average
+  // leans toward its weaker iterates (measured on Leduc as exploitability
+  // that GREW with iterations). With it, whether an update is logged is a
+  // coin independent of the solver's state and every update's expectation is
+  // the unpruned walk's; the price is variance, which is why the cut is
+  // relative to the row's own regrets: an action is cut only when it is
+  // dominated by that row's measure, not merely unlucky. The lift does not
+  // compound - every walk below a cut action is a full iteration's, logged
+  // with probability 1 - prune_probability whatever the depth.
+  const bool cutting = config_.prune_ratio > 0.0 && pos_sum > 0.0f;
+  const double cut = cutting ? -config_.prune_ratio * static_cast<double>(pos_sum) : 0.0;
   std::array<double, kMaxActionsSampled> vals{};
   std::array<double, kMaxActionsSampled> lifts{};
   std::array<bool, kMaxActionsSampled> walked{};
