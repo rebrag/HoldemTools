@@ -227,6 +227,10 @@ class SampledCfrSolver final : public StrategySource {
     // groups are independent) and is kept only so the walk is reproducible.
     std::vector<std::vector<std::uint32_t>> shard_touched;
     Deal deal;
+    // Whether this iteration's walks prune (SampledConfig::prune_pots), drawn
+    // once per iteration from a counter keyed on t, so every hero's walk of
+    // the deal agrees and no thread or seat enters the draw.
+    bool prune = false;
     std::vector<std::uint32_t> strengths;
     std::vector<float> hero_root;                  // masked root reach
     std::vector<std::uint32_t> blocked;            // hero hands colliding with the deal

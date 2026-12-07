@@ -240,3 +240,80 @@ TEST_CASE("pinned hero: the memory estimator's log term bounds what a lane held"
     CHECK(est.regret_strategy_bytes >= 2 * solver.store_total() * sizeof(float) + bound * 24);
   }
 }
+
+// Negative-regret pruning (algorithm.sampled.prune): on a pruning iteration
+// the hero skips an action whose regret is below a negative cut. Such an
+// action has probability zero, so the node's value is the full walk's; what
+// is dropped is the subtree and the action's own update. The gates: a cut no
+// regret reaches is bitwise the unpruned solve (the field costs nothing when
+// it never fires), a cut that fires is still bitwise identical at any thread
+// count, and the pruned solve still converges on the toys whose best
+// response is exact.
+TEST_CASE("pinned hero pruning: off-equivalent when nothing is cut, thread-invariant when it is") {
+  for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
+    auto leduc = [update](double pots, double probability, int threads) {
+      toy::LeducGame game;
+      SampledConfig c = cfg(7, 32, 8, HeroMode::Pinned, update);
+      c.prune_pots = pots;
+      c.prune_probability = probability;
+      SampledCfrSolver solver(game, game, c, threads);
+      solver.run(40000);
+      return std::make_pair(solver.regrets(), solver.strategy_sums());
+    };
+    const auto off = leduc(0.0, 0.95, 4);
+    const auto unreachable = leduc(1e30, 1.0, 4);
+    CHECK(same_bits(off.first, unreachable.first));
+    CHECK(same_bits(off.second, unreachable.second));
+
+    const auto pruned_one = leduc(0.05, 0.95, 1);
+    const auto pruned_eight = leduc(0.05, 0.95, 8);
+    CHECK(same_bits(pruned_one.first, pruned_eight.first));
+    CHECK(same_bits(pruned_one.second, pruned_eight.second));
+    // And the cut did fire: a pruned solve is not the unpruned one.
+    CHECK_FALSE(same_bits(off.first, pruned_one.first));
+  }
+
+  auto flop = [](double pots, int threads) {
+    const SolveConfig config = flop_config();
+    NlhePostflopGame game(config);
+    SampledConfig c = cfg(7, 64, 8, HeroMode::Pinned, UpdateScheme::External);
+    c.range_deal = true;
+    c.prune_pots = pots;
+    SampledCfrSolver solver(game, game, c, threads);
+    solver.run(8192);
+    return std::make_pair(solver.regrets(), solver.strategy_sums());
+  };
+  const auto serial = flop(0.05, 1);
+  const auto parallel = flop(0.05, 8);
+  CHECK(same_bits(serial.first, parallel.first));
+  CHECK(same_bits(serial.second, parallel.second));
+}
+
+TEST_CASE("pinned hero pruning converges on Kuhn and Leduc") {
+  for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
+    toy::KuhnGame kuhn;
+    SampledConfig kc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
+    kc.prune_pots = 0.05;
+    SampledCfrSolver ks(kuhn, kuhn, kc);
+    ks.run(400000);
+    const BrResult kbr = compute_best_response(kuhn, ks);
+    CHECK(kbr.nashconv() >= 0.0);
+    CHECK(kbr.nashconv() < 0.03);
+
+    toy::LeducGame leduc;
+    SampledConfig lc = cfg(20260830, 32, 4, HeroMode::Pinned, update);
+    lc.prune_pots = 0.05;
+    SampledCfrSolver ls(leduc, leduc, lc);
+    ls.run(100000);
+    const BrResult early = compute_best_response(leduc, ls);
+    ls.run(700000);
+    const BrResult late = compute_best_response(leduc, ls);
+    MESSAGE("pruned pinned " << (update == UpdateScheme::External ? "external" : "chance")
+                             << ": kuhn nashconv " << kbr.nashconv() << ", leduc "
+                             << early.nashconv() << " -> " << late.nashconv());
+    CHECK(late.nashconv() >= 0.0);
+    CHECK(late.nashconv() < 0.08);
+    CHECK(late.nashconv() < early.nashconv());
+    CHECK(late.ev[0] + late.ev[1] == doctest::Approx(2.0).epsilon(1e-4));
+  }
+}

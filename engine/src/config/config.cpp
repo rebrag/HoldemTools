@@ -1,6 +1,7 @@
 #include "config/schema.hpp"
 
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -501,6 +502,25 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     }
     if (config.sampled.fold_shards > 65536) {
       fail("algorithm.sampled.fold_shards must be in [0, 65536] (0 = automatic)");
+    }
+    if (s.contains("prune")) {
+      const json& p = s.at("prune");
+      if (!p.is_object() || !p.contains("pots")) {
+        fail("algorithm.sampled.prune must be an object with \"pots\" (and optionally "
+             "\"probability\")");
+      }
+      config.sampled.prune_pots = p.at("pots").get<double>();
+      config.sampled.prune_probability = p.value("probability", config.sampled.prune_probability);
+      if (!(config.sampled.prune_pots > 0.0) || !std::isfinite(config.sampled.prune_pots)) {
+        fail("algorithm.sampled.prune.pots must be a positive number of pots");
+      }
+      if (!(config.sampled.prune_probability > 0.0 && config.sampled.prune_probability <= 1.0)) {
+        fail("algorithm.sampled.prune.probability must be in (0, 1]");
+      }
+      if (config.sampled.hero != HeroMode::Pinned) {
+        fail("algorithm.sampled.prune prunes the pinned hero's walk; set "
+             "algorithm.sampled.hero to \"pinned\"");
+      }
     }
     if (s.contains("symmetry")) {
       config.sampled.symmetry = s.at("symmetry").get<bool>();

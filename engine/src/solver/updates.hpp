@@ -265,6 +265,18 @@ struct SampledConfig {
   // of silently no-opping.
   bool symmetry = true;
   bool symmetry_explicit = false;
+  // Negative-regret pruning on the PINNED hero's walk (algorithm.sampled.prune,
+  // Pluribus's scheme with a scale-free cut). On a pruning iteration - drawn
+  // per iteration with `prune_probability` - the hero does not walk an action
+  // whose regret is below -prune_pots x (t + 1) x the walk's weight x the
+  // node's pot: "it would take more than prune_pots pot-sized swings at the
+  // current discount weight to give this action any probability again".
+  // Such an action already has probability zero, so the node's value is
+  // unchanged; what is skipped is its subtree and its own regret update.
+  // Actions into a terminal are always walked (they cost one read). 0 = off,
+  // and off is bitwise the solver without this field.
+  double prune_pots = 0.0;
+  double prune_probability = 0.95;
   // The hand-sharing pair from agents.partition, copied here at parse time
   // purely so the memory estimator can size the joint rows without a
   // SolveConfig dependency. Empty = no team.
