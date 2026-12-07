@@ -14,7 +14,7 @@ import {
   revealedBoardCount,
   type Engine,
 } from "./engine";
-import { straddlesOf, type AdvancedHandState } from "./types";
+import { rockSeatOf, straddlesOf, type AdvancedHandState } from "./types";
 
 // Compact numeric label for preview badges: "0.5", "1", "2.5" (no trailing zeros).
 const fmtNum = (n: number) => (Number.isFinite(n) ? String(n) : "");
@@ -57,12 +57,15 @@ export function buildTableSeats(args: {
     if (sbIdx >= 0 && sb > 0 && !(sbIdx in setupPosts))
       setupPosts[sbIdx] = { amount: sb, label: `SB ${fmtNum(sb)}` };
     const STR_BADGES = ["Str", "2Str", "3Str"];
+    const rockSeat = rockSeatOf(state);
     straddlesOf(state).forEach((s, k) => {
       const amt = parseFloat(s.amount);
       const seat = state.seats[s.seat];
       if (seat?.occupied && !seat.sittingOut && amt > 0) {
-        // A straddle badge wins over a blind badge on the same seat.
-        setupPosts[s.seat] = { amount: amt, label: `${STR_BADGES[k] ?? "Str"} ${fmtNum(amt)}` };
+        // A straddle badge wins over a blind badge on the same seat. The rock
+        // is named for what it is: it says who won the last pot.
+        const badge = k === 0 && s.seat === rockSeat ? "Rock" : STR_BADGES[k] ?? "Str";
+        setupPosts[s.seat] = { amount: amt, label: `${badge} ${fmtNum(amt)}` };
       }
     });
   }

@@ -10,7 +10,7 @@
 // so it may use anything). e2e/share-preview.spec.ts
 // checks the whole import graph.
 import type { AdvancedHandState, HoleCards } from "./types";
-import { straddlesOf } from "./types.js";
+import { rockSeatOf, straddlesOf } from "./types.js";
 import { positionLabelsForSeats } from "./positions.js";
 import { displayedPot as sharedDisplayedPot } from "../../../lib/pokerPot.js";
 
@@ -33,6 +33,18 @@ export interface StreetMeta {
   players: number; // not folded at street start
 }
 
+// How long a player took over an action, when the recorder says so: a "snap"
+// is instant, a "tank" is a long think. Absent = an ordinary pause. It changes
+// nothing about the chips; the replay paces the step by it and the captions
+// say "snap calls" / "tank raises".
+export type Tempo = "snap" | "tank";
+
+// The word a tempo puts in front of an action's verb ("snap calls"), with its
+// trailing space; "" for an action with no tempo.
+export function tempoWord(tempo: Tempo | undefined | null): string {
+  return tempo === "snap" ? "snap " : tempo === "tank" ? "tank " : "";
+}
+
 // A single betting action, recorded structurally so serializers can render it
 // in any unit (the text format uses big blinds).
 export interface EngineAction {
@@ -40,6 +52,8 @@ export interface EngineAction {
   kind: "fold" | "check" | "call" | "bet" | "raise";
   amount: number; // call: chips added this action; bet/raise: total street commitment
   allIn: boolean;
+  /** Optional, so actions recorded before the field exist unchanged. */
+  tempo?: Tempo;
 }
 
 // A posted straddle: players index + posted amount, in posting order
@@ -47,6 +61,9 @@ export interface EngineAction {
 export interface EngineStraddle {
   index: number;
   amount: number;
+  /** This straddle is the rock: the auto 3rd blind posted by whoever won the
+   *  previous pot. Only ever set on the first straddle. */
+  rock?: boolean;
 }
 
 export interface Engine {
@@ -61,9 +78,17 @@ export interface Engine {
   allInStreet: number | null; // street at which betting closed with <2 able to act
 
   currentBet: number;
+  /** Size of the last FULL bet or raise this street (the big blind, or the
+   *  last straddle, before anyone has raised). The minimum raise is to
+   *  currentBet + minRaise. A short all-in moves currentBet but not this. */
   minRaise: number;
   toAct: number | null; // index into players, null when resolving/done
   acted: boolean[];
+  /** The bet level each player last acted at on this street; null = has not
+   *  acted yet (which includes the blinds and straddlers, who keep their
+   *  option). A player who has acted may raise again only once the bet has
+   *  grown by a full raise since: a short all-in alone does not reopen it. */
+  levelAtAct: (number | null)[];
   pot: number;
   streetActions: EngineAction[][]; // structured actions, per street
   streetMeta: StreetMeta[]; // by street; [0].potStart = pot after forced bets
@@ -105,6 +130,7 @@ function clone(e: Engine): Engine {
     players: e.players.map((p) => ({ ...p, hole: [...p.hole] as HoleCards })),
     straddles: e.straddles.map((s) => ({ ...s })),
     acted: [...e.acted],
+    levelAtAct: [...e.levelAtAct],
     streetActions: e.streetActions.map((t) => t.map((a) => ({ ...a }))),
     streetMeta: e.streetMeta.map((m) => ({ ...m })),
     winners: e.winners ? [...e.winners] : null,
@@ -210,6 +236,7 @@ export function buildEngine(state: AdvancedHandState): Engine {
     minRaise: bb,
     toAct: null,
     acted: players.map(() => false),
+    levelAtAct: players.map(() => null),
     pot: 0,
     streetActions: [[], [], [], []],
     streetMeta: [
@@ -245,18 +272,26 @@ export function buildEngine(state: AdvancedHandState): Engine {
   // preflop commitment, so a blind tops up to the straddle level instead of
   // re-posting on top of its blind. Each one raises the amount to call; each
   // consecutive straddle defaults to double the previous one.
+  // A straddle is a blind, not a raise: it becomes the size a raise is
+  // measured in, so the minimum raise over it is to double the straddle (to 8
+  // over a 4 straddle at 1/2, to 10 in a 1/2/5 game), as the big blind's is to
+  // double the big blind.
   let startFrom = bbIdx >= 0 ? bbIdx : effSb;
   e.currentBet = bb;
   e.minRaise = bb;
   let prevLevel = bb; // bet level before the straddle being posted
+  const rockSeat = rockSeatOf(state);
   for (const s of straddlesOf(state)) {
     const idx = players.findIndex((p) => p.seat === s.seat);
     if (idx < 0) continue;
     const amt = num(s.amount, prevLevel * 2);
     e.pot += commit(players[idx], Math.max(0, amt - players[idx].committed));
-    e.straddles.push({ index: idx, amount: amt });
+    const isRock = e.straddles.length === 0 && s.seat === rockSeat;
+    e.straddles.push(
+      isRock ? { index: idx, amount: amt, rock: true } : { index: idx, amount: amt }
+    );
     e.currentBet = Math.max(e.currentBet, amt);
-    e.minRaise = Math.max(bb, e.currentBet - prevLevel);
+    e.minRaise = Math.max(bb, e.currentBet);
     startFrom = idx;
     prevLevel = e.currentBet;
   }
@@ -267,6 +302,9 @@ export function buildEngine(state: AdvancedHandState): Engine {
   e.toAct = nextToAct(e, startFrom);
   return e;
 }
+
+// Float slack for the raise-size comparisons (stakes can be fractional).
+const RULE_EPS = 1e-9;
 
 export interface LegalActions {
   canFold: boolean;
@@ -287,13 +325,18 @@ export function legalActions(e: Engine): LegalActions | null {
   const maxTo = p.committed + p.stack;
   const canBet = e.currentBet === 0 && p.stack > 0;
   const openSize = e.currentBet === 0 ? e.bb : e.minRaise;
+  // Having already acted, a player may raise again only if the bet has since
+  // grown by a full raise. Short all-ins count together: two that add up to a
+  // full raise reopen the betting, one alone leaves call or fold.
+  const level = e.levelAtAct[e.toAct];
+  const reopened = level == null || e.currentBet - level >= e.minRaise - RULE_EPS;
   return {
     canFold: true,
     canCheck: toCall <= 0,
     canCall: toCall > 0 && p.stack > 0,
     callAmount: Math.min(toCall, p.stack),
     canBet,
-    canRaise: e.currentBet > 0 && p.stack > toCall,
+    canRaise: e.currentBet > 0 && p.stack > toCall && reopened,
     minRaiseTo: Math.min(e.currentBet + openSize, maxTo),
     maxTo,
     playerCommitted: p.committed,
@@ -313,10 +356,15 @@ export type SettleClose = "none" | "advance" | "foldout";
 // street or ending the hand. Split out of applyAction so the replayer can show
 // the action on its own frame before the board and pot react to it; applyAction
 // composes settleAction with the resolution below and is unchanged externally.
+//
+// Nothing here refuses an amount: legalActions is what the recorder offers,
+// and a saved hand must replay exactly as it was recorded whatever the rules
+// said at the time.
 export function settleAction(
   prev: Engine,
   kind: ActionKind,
-  amountTo?: number
+  amountTo?: number,
+  tempo?: Tempo | null
 ): { e: Engine; close: SettleClose } {
   const e = clone(prev);
   if (e.toAct == null || e.done) return { e, close: "none" };
@@ -325,15 +373,24 @@ export function settleAction(
   const actions = e.streetActions[e.street];
 
   const record = (k: EngineAction["kind"], amount: number, allIn: boolean) =>
-    actions.push({ player: idx, kind: k, amount, allIn });
+    actions.push(
+      tempo
+        ? { player: idx, kind: k, amount, allIn, tempo }
+        : { player: idx, kind: k, amount, allIn }
+    );
 
   const pushAggressive = (to: number, k: "bet" | "raise") => {
     const before = p.committed;
-    const put = to - before;
-    commit(p, put);
+    const prevBet = e.currentBet;
+    commit(p, to - before);
     e.currentBet = p.committed;
-    e.minRaise = Math.max(e.bb, put); // raise increment ≈ amount added
-    // Everyone still in must act again.
+    // The raise is what it adds to the bet being faced, not the chips this
+    // player put in (a blind or an earlier raiser already had some in front).
+    // Only a full raise sets the next minimum; an all-in for less leaves it.
+    const raiseBy = p.committed - prevBet;
+    if (raiseBy >= e.minRaise - RULE_EPS) e.minRaise = raiseBy;
+    // Everyone still in must act again (to call or fold at least; whether
+    // they may raise is legalActions' question, from levelAtAct).
     e.acted = e.players.map((pl, i) =>
       i === idx ? true : pl.folded || pl.allIn ? true : false
     );
@@ -386,6 +443,8 @@ export function settleAction(
     }
   }
 
+  e.levelAtAct[idx] = e.currentBet;
+
   // Only one player left → fold-out win, resolved by the caller.
   const live = e.players.filter((pl) => !pl.folded);
   if (live.length === 1) return { e, close: "foldout" };
@@ -410,8 +469,13 @@ function finishFoldout(e: Engine): Engine {
   return e;
 }
 
-export function applyAction(prev: Engine, kind: ActionKind, amountTo?: number): Engine {
-  const { e, close } = settleAction(prev, kind, amountTo);
+export function applyAction(
+  prev: Engine,
+  kind: ActionKind,
+  amountTo?: number,
+  tempo?: Tempo | null
+): Engine {
+  const { e, close } = settleAction(prev, kind, amountTo, tempo);
   if (close === "foldout") return finishFoldout(e);
   if (close === "advance") {
     returnUncalled(e);
@@ -447,6 +511,7 @@ function stepStreet(prev: Engine): { e: Engine; status: StreetStatus } {
   e.currentBet = 0;
   e.minRaise = e.bb;
   e.acted = e.players.map(() => false);
+  e.levelAtAct = e.players.map(() => null);
 
   if (e.street >= 3) return { e: finishHand(e), status: "showdown" };
   e.street += 1;

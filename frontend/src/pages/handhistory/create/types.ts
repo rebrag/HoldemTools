@@ -59,7 +59,9 @@ export interface StraddlePost {
   amount: string;
 }
 
-export type AutoThirdBlind = "" | "utg" | "btn";
+// "rock" is the one that is not a position: the 3rd blind is posted by
+// whoever won the previous pot (see AdvancedHandState.rockSeat).
+export type AutoThirdBlind = "" | "utg" | "btn" | "rock";
 
 // Straddle, double straddle, triple straddle.
 export const MAX_STRADDLES = 3;
@@ -84,8 +86,14 @@ export interface AdvancedHandState {
   /** Post the 3rd blind automatically every hand from a fixed position: "utg"
    *  (the first seat after the big blind) or "btn" (the dealer button).
    *  Resolved at read time (see autoThirdBlindSeat), so it follows the button
-   *  as it moves; carried hand to hand like the ante. "" / unset = off. */
+   *  as it moves; carried hand to hand like the ante. "" / unset = off.
+   *  "rock" posts it from `rockSeat` instead: the winner of the last pot. */
   autoThirdBlind?: AutoThirdBlind;
+  /** Rock games only: the seat holding the rock this hand. The next hand's
+   *  setup gets it from this hand's result (defaultsFromResult); on a first
+   *  hand it is unset until a seat is handed the rock. Follows its player
+   *  when seats are moved or rotated. Optional so older states read as is. */
+  rockSeat?: number | null;
   /** This hand only: the auto 3rd blind is skipped (its seat was unticked in
    *  the seat editor). Never carried to the next hand. */
   autoThirdBlindSkipped?: boolean;
@@ -196,7 +204,20 @@ export function autoThirdBlindSeat(state: AdvancedHandState): number | null {
     if (state.seats.filter((s) => isActiveSeat(s)).length < 2) return null;
     return isActiveSeat(state.seats[state.buttonSeat]) ? state.buttonSeat : null;
   }
+  if (state.autoThirdBlind === "rock") {
+    const seat = state.rockSeat;
+    // Nobody holds it yet (a first hand), or its holder is not dealt in.
+    return seat != null && isActiveSeat(state.seats[seat]) ? seat : null;
+  }
   return null;
+}
+
+// The seat posting the rock THIS hand: the auto 3rd blind's seat in a rock
+// game, unless it was skipped for the hand. Null in every other game.
+export function rockSeatOf(state: AdvancedHandState): number | null {
+  if (state.autoThirdBlind !== "rock" || state.autoThirdBlindSkipped) return null;
+  if (utgStraddleAmountOf(state) != null) return null;
+  return autoThirdBlindSeat(state);
 }
 
 // The straddle derived from the setup form rather than pinned to a seat: a
@@ -261,6 +282,148 @@ export function defaultStraddleAmount(
     level = (Number.isFinite(a) && a > 0 ? a : level) * 2;
   }
   return String(round2(level));
+}
+
+/** The fields a straddle edit writes. */
+export type StraddleEdit = Pick<
+  AdvancedHandState,
+  "straddles" | "utgStraddle" | "thirdBlind" | "autoThirdBlindSkipped" | "rockSeat"
+>;
+
+// Make `index` straddle for `amount`, or stop it straddling. The one place
+// that knows how, shared by the seat editor's tick box and the quick chip on
+// the seat, so the two cannot disagree.
+//
+// Straddles keep their posting order: an existing straddle updates its amount
+// in place; a new one joins the end of the chain (as the double or triple
+// straddle); removing one lets the later ones move up. A derived straddle (a
+// legacy UTG straddle, or the auto 3rd blind) follows its position as the
+// button moves, so an edit to that seat goes to the setup fields instead of
+// pinning a straddle to the seat - pinning it would stop it moving with the
+// button. In a rock game nobody holds the rock on a first hand, and the first
+// seat told to straddle is handed it.
+export function setSeatStraddle(
+  state: AdvancedHandState,
+  index: number,
+  on: boolean,
+  amount: string
+): StraddleEdit {
+  const utgSeat = utgStraddleAmountOf(state) != null ? utgStraddleSeat(state) : null;
+  const autoSeat = utgSeat == null ? autoThirdBlindSeat(state) : null;
+  const derivedSeat = utgSeat ?? autoSeat;
+  const prior = explicitStraddlesOf(state).filter((s) => s.seat !== derivedSeat);
+  const out: StraddleEdit = {
+    straddles: prior,
+    utgStraddle: state.utgStraddle,
+    thirdBlind: state.thirdBlind,
+    autoThirdBlindSkipped: state.autoThirdBlindSkipped,
+    rockSeat: state.rockSeat,
+  };
+  if (utgSeat === index) {
+    out.utgStraddle = on ? amount : "";
+  } else if (autoSeat === index) {
+    // Off skips the auto 3rd blind for this hand only; a new amount becomes
+    // the game's 3rd-blind size (the setup box).
+    out.autoThirdBlindSkipped = !on;
+    if (on && amount !== thirdBlindSizeOf(state)) out.thirdBlind = amount;
+  } else if (on && utgSeat == null && autoSeat == null && state.autoThirdBlind === "rock") {
+    return { ...out, ...giveRock(state, index), thirdBlind: rockSizeEdit(state, amount) };
+  } else {
+    out.straddles = on
+      ? prior.some((s) => s.seat === index)
+        ? prior.map((s) => (s.seat === index ? { ...s, amount } : s))
+        : [...prior, { seat: index, amount }]
+      : prior.filter((s) => s.seat !== index);
+  }
+  return out;
+}
+
+const rockSizeEdit = (state: AdvancedHandState, amount: string) =>
+  amount !== thirdBlindSizeOf(state) ? amount : state.thirdBlind;
+
+// Hand the rock to a seat: it posts the auto 3rd blind this hand, whoever
+// held it before. A straddle pinned to that seat is dropped, not doubled up.
+export function giveRock(
+  state: AdvancedHandState,
+  index: number
+): Pick<AdvancedHandState, "rockSeat" | "autoThirdBlindSkipped" | "straddles"> {
+  return {
+    rockSeat: index,
+    autoThirdBlindSkipped: false,
+    straddles: explicitStraddlesOf(state).filter((s) => s.seat !== index),
+  };
+}
+
+/** What the quick chip on a seat shows and does (see seatStraddleChip). */
+export interface SeatStraddleChip {
+  /** "S" / "2S" / "3S" for a straddle in the chain, "R" for the rock. */
+  label: string;
+  /** The seat is posting right now. */
+  active: boolean;
+  /** Accessible name and tooltip: what a tap will do. */
+  title: string;
+  /** Three straddles are posted and this seat is not one of them. */
+  disabled: boolean;
+}
+
+const CHIP_LABELS = ["S", "2S", "3S"];
+
+// The straddle chip for one seat during setup, or null for a seat that is not
+// dealt in. In a rock game a seat that does not hold the rock offers to take
+// it; everywhere else the chip adds the seat to the straddle chain or takes
+// it out.
+export function seatStraddleChip(
+  state: AdvancedHandState,
+  index: number,
+  seatLabel: string
+): SeatStraddleChip | null {
+  if (!isActiveSeat(state.seats[index])) return null;
+  const straddles = straddlesOf(state);
+  const k = straddles.findIndex((s) => s.seat === index);
+  const rock = state.autoThirdBlind === "rock" && utgStraddleAmountOf(state) == null;
+  if (rock && autoThirdBlindSeat(state) !== index && k < 0) {
+    return { label: "R", active: false, title: `Give ${seatLabel} the rock`, disabled: false };
+  }
+  if (k >= 0) {
+    const isRock = k === 0 && rockSeatOf(state) === index;
+    return {
+      label: isRock ? "R" : CHIP_LABELS[k] ?? "S",
+      active: true,
+      title: isRock ? `${seatLabel} skips the rock this hand` : `Remove ${seatLabel}'s straddle`,
+      disabled: false,
+    };
+  }
+  const full = straddles.length >= MAX_STRADDLES;
+  const isRockHolder = rock && autoThirdBlindSeat(state) === index;
+  return {
+    label: isRockHolder ? "R" : CHIP_LABELS[straddles.length] ?? "S",
+    active: false,
+    title: full
+      ? "Three straddles are already posted"
+      : isRockHolder
+        ? `${seatLabel} posts the rock`
+        : `Straddle from ${seatLabel}`,
+    disabled: full,
+  };
+}
+
+// A tap on a seat's straddle chip: the state edit it makes, or null when it
+// can do nothing (the chain is full).
+export function toggleSeatStraddle(
+  state: AdvancedHandState,
+  index: number
+): Partial<AdvancedHandState> | null {
+  if (!isActiveSeat(state.seats[index])) return null;
+  const straddles = straddlesOf(state);
+  const k = straddles.findIndex((s) => s.seat === index);
+  const rock = state.autoThirdBlind === "rock" && utgStraddleAmountOf(state) == null;
+  if (rock && autoThirdBlindSeat(state) !== index && k < 0) return giveRock(state, index);
+  if (k < 0 && straddles.length >= MAX_STRADDLES) return null;
+  const amount =
+    k >= 0
+      ? straddles[k].amount
+      : defaultStraddleAmount(straddles, straddles.length, thirdBlindSizeOf(state));
+  return setSeatStraddle(state, index, k < 0, amount);
 }
 
 // Grow/shrink a seat's hole cards to a new hand size, keeping assigned cards.

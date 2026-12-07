@@ -1,11 +1,13 @@
 // src/pages/handhistory/create/ActionPanel.tsx
 import React, { useEffect, useState } from "react";
-import { fmtUnit, legalActions, type ActionKind, type Engine } from "./engine";
+import { fmtUnit, legalActions, type ActionKind, type Engine, type Tempo } from "./engine";
 
 interface Props {
   engine: Engine;
   unitMode: "bb" | "chips";
-  onAction: (kind: ActionKind, amountTo?: number) => void;
+  /** `tempo`: the action was a snap or a tank (the pills beside Undo). It
+   *  changes no chips - the replay paces the step by it and says so. */
+  onAction: (kind: ActionKind, amountTo?: number, tempo?: Tempo | null) => void;
   onUndo: () => void;
   canUndo: boolean;
   /** Step forward again after an Undo (redo). The stack holds the undone
@@ -18,11 +20,11 @@ interface Props {
 // Action button base (colors applied per-action). Uses the design-kit glass /
 // emerald-slate-blue scheme.
 const actionBtn =
-  "rounded-lg px-3 py-3 text-sm font-bold uppercase tracking-wide text-white transition active:translate-y-[1px] disabled:opacity-40 disabled:cursor-not-allowed";
+  "rounded-lg py-3 text-sm font-bold uppercase tracking-wide text-white transition active:translate-y-[1px] disabled:opacity-40 disabled:cursor-not-allowed";
 
 // Pot-fraction quick sizings shown as pill buttons. Deliberately just the two
 // sizings people actually reach for at the table - the rest of the range is a
-// nudge or a typed amount away, and All in sits beside them as its own pill.
+// typed amount away, and All in sits beside them as its own pill.
 const POT_FRACTIONS: { f: number; label: string }[] = [
   { f: 0.5, label: "1/2" },
   { f: 1, label: "Pot" },
@@ -30,6 +32,23 @@ const POT_FRACTIONS: { f: number; label: string }[] = [
 
 // Sentinel for the All-in pill, which isn't a pot fraction (it's the stack).
 const ALLIN = "allin" as const;
+
+// The two tempo pills. Each is a toggle for the NEXT action only: tap one,
+// then the action, and it clears. An ordinary action needs no extra tap.
+const TEMPOS: { id: Tempo; label: string; title: string; on: string }[] = [
+  {
+    id: "snap",
+    label: "Snap",
+    title: "The next action was instant",
+    on: "bg-sky-400 text-slate-950",
+  },
+  {
+    id: "tank",
+    label: "Tank",
+    title: "The next action took a long think",
+    on: "bg-amber-400 text-slate-950",
+  },
+];
 
 const ActionPanel: React.FC<Props> = ({
   engine,
@@ -50,6 +69,8 @@ const ActionPanel: React.FC<Props> = ({
   const [raiseText, setRaiseText] = useState<string | null>(null);
   // Set when the user submits a bet/raise that's outside the legal range.
   const [showInvalid, setShowInvalid] = useState(false);
+  // Snap / Tank, armed for the next action only.
+  const [tempo, setTempo] = useState<Tempo | null>(null);
 
   useEffect(() => {
     // Drop any typed override / invalid flag when the actor, street, or display
@@ -57,6 +78,12 @@ const ActionPanel: React.FC<Props> = ({
     setRaiseText(null);
     setShowInvalid(false);
   }, [engine.toAct, engine.street, unitMode]);
+
+  // A tempo belongs to one decision. Recording it clears it (see `send`); so
+  // does the decision changing under it - Undo, Forward, a new street.
+  useEffect(() => {
+    setTempo(null);
+  }, [engine.toAct, engine.street]);
 
   if (!la || !player) return null;
 
@@ -91,10 +118,6 @@ const ActionPanel: React.FC<Props> = ({
   // A pot-fraction raise/bet "to" amount: call the current bet, then add a
   // fraction of the resulting pot. f = 1 is a full pot-sized bet/raise.
   const fracRaiseTo = (f: number) => clamp(engine.currentBet + f * potAfterCall);
-  // Nudge step: half a big blind, in either display unit. Chip-accurate steps
-  // (1 chip) are far too fine to be useful at real stakes, where a single BB is
-  // already several chips.
-  const step = bb / 2;
 
   const setSize = (chips: number, frac: number | typeof ALLIN | null) => {
     setRaiseTo(chips);
@@ -103,13 +126,37 @@ const ActionPanel: React.FC<Props> = ({
     setShowInvalid(false);
   };
 
+  // Every action leaves through here, so the armed tempo rides along and is
+  // spent by the action it was armed for.
+  const send = (kind: ActionKind, amountTo?: number) => {
+    onAction(kind, amountTo, tempo);
+    setTempo(null);
+  };
+  // While a tempo is armed the buttons read "Snap call" / "Tank raise", so
+  // what is about to be recorded is on the button being pressed. The tempo is
+  // a small tag in front of the verb, on the verb's own line, and the button
+  // gives up side padding for it: arming one must not make the row taller (a
+  // wrapped "TANK RAISE" did, and the whole panel jumped under the thumb).
+  const verb = (plain: string) =>
+    tempo ? (
+      <span className="whitespace-nowrap">
+        <span className="text-[10px] font-semibold tracking-normal opacity-85">
+          {tempo === "snap" ? "Snap" : "Tank"}
+        </span>{" "}
+        {plain.toLowerCase()}
+      </span>
+    ) : (
+      plain
+    );
+  const btnPad = tempo ? "px-1" : "px-3";
+
   const submitAggressive = () => {
     if (!enteredValid) {
       setShowInvalid(true);
       return;
     }
-    if (enteredChips >= la.maxTo - EPS) onAction("allin");
-    else onAction(isBet ? "bet" : "raise", enteredChips);
+    if (enteredChips >= la.maxTo - EPS) send("allin");
+    else send(isBet ? "bet" : "raise", enteredChips);
     setRaiseTo(null);
     setRaiseText(null);
     setActiveFrac(null);
@@ -129,7 +176,7 @@ const ActionPanel: React.FC<Props> = ({
         </span>
       </div>
 
-      {/* Raise/bet sizing: pot-fraction pills, a value readout, and +/- nudgers */}
+      {/* Raise/bet sizing: pot-fraction pills and a typed amount */}
       {(la.canBet || la.canRaise) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <div className="flex gap-1">
@@ -174,6 +221,7 @@ const ActionPanel: React.FC<Props> = ({
                 setRaiseTo(unitMode === "chips" ? parsed : parsed * bb);
               }
             }}
+            aria-label={isBet ? "Bet amount" : "Raise to"}
             aria-invalid={showInvalid || undefined}
             className={`w-20 min-w-0 flex-1 rounded-md border bg-slate-800/70 px-2 py-1 text-center text-sm font-semibold text-white focus:outline-none focus:ring-2 ${
               showInvalid
@@ -181,52 +229,33 @@ const ActionPanel: React.FC<Props> = ({
                 : "border-hairline focus:ring-emerald-500"
             }`}
           />
-
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => setSize(clamp(value - step), null)}
-              aria-label="Decrease"
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-white/5 text-lg font-bold leading-none text-emerald-100 hover:bg-white/10 active:translate-y-[1px]"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={() => setSize(clamp(value + step), null)}
-              aria-label="Increase"
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-white/5 text-lg font-bold leading-none text-emerald-100 hover:bg-white/10 active:translate-y-[1px]"
-            >
-              +
-            </button>
-          </div>
         </div>
       )}
 
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
-          onClick={() => onAction("fold")}
-          className={`${actionBtn} bg-rose-600 hover:bg-rose-500`}
+          onClick={() => send("fold")}
+          className={`${actionBtn} ${btnPad} bg-rose-600 hover:bg-rose-500`}
         >
-          Fold
+          {verb("Fold")}
         </button>
         {la.canCheck ? (
           <button
             type="button"
-            onClick={() => onAction("check")}
-            className={`${actionBtn} bg-slate-600 hover:bg-slate-500`}
+            onClick={() => send("check")}
+            className={`${actionBtn} ${btnPad} bg-slate-600 hover:bg-slate-500`}
           >
-            Check
+            {verb("Check")}
           </button>
         ) : (
           <button
             type="button"
             disabled={!la.canCall}
-            onClick={() => onAction("call")}
-            className={`${actionBtn} bg-blue-600 hover:bg-blue-500`}
+            onClick={() => send("call")}
+            className={`${actionBtn} ${btnPad} bg-blue-600 hover:bg-blue-500`}
           >
-            Call
+            {verb("Call")}
             <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-90">
               {disp(callAmt)}
             </span>
@@ -236,9 +265,9 @@ const ActionPanel: React.FC<Props> = ({
           type="button"
           disabled={!la.canBet && !la.canRaise}
           onClick={submitAggressive}
-          className={`${actionBtn} bg-emerald-600 hover:bg-emerald-500 hover:shadow-glow`}
+          className={`${actionBtn} ${btnPad} bg-emerald-600 hover:bg-emerald-500 hover:shadow-glow`}
         >
-          {isBet ? "Bet" : "Raise"}
+          {verb(isBet ? "Bet" : "Raise")}
           {(la.canBet || la.canRaise) && (
             <span className="block text-[11px] font-semibold normal-case tracking-normal opacity-90">
               {Number.isFinite(enteredChips) ? disp(enteredChips) : "—"}
@@ -258,8 +287,9 @@ const ActionPanel: React.FC<Props> = ({
 
       {/* Undo walks back through the hand (left); Forward replays the undone
           actions (right), so stepping too far back is recoverable without
-          remembering what actually happened. */}
-      <div className="mt-3 flex items-center justify-between">
+          remembering what actually happened. Between them, in the row's spare
+          middle so the panel grows no taller: the Snap / Tank pills. */}
+      <div className="mt-3 flex items-center justify-between gap-2">
         <button
           type="button"
           disabled={!canUndo}
@@ -268,6 +298,25 @@ const ActionPanel: React.FC<Props> = ({
         >
           ↩ Undo
         </button>
+        <div role="group" aria-label="Tempo of the next action" className="flex gap-1">
+          {TEMPOS.map((t) => {
+            const on = tempo === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={on}
+                title={t.title}
+                onClick={() => setTempo(on ? null : t.id)}
+                className={`rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition active:scale-95 ${
+                  on ? `${t.on} shadow` : "bg-white/5 text-emerald-100/80 hover:bg-white/10"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
         {onRedo && (
           <button
             type="button"

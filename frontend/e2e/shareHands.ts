@@ -5,7 +5,12 @@ import {
   createInitialState,
   type AdvancedHandState,
 } from "../src/pages/handhistory/create/types";
-import { applyAction, buildEngine, type ActionKind } from "../src/pages/handhistory/create/engine";
+import {
+  applyAction,
+  buildEngine,
+  type ActionKind,
+  type Tempo,
+} from "../src/pages/handhistory/create/engine";
 import { buildReplayData, encodeReplay } from "../src/pages/handhistory/create/replay";
 
 export type SeatSpec = [name: string, stack: string, hole: (string | null)[]];
@@ -18,7 +23,8 @@ export interface HandSpec {
   hero: number;
   seats: SeatSpec[];
   board: (string | null)[];
-  actions: [ActionKind, number?][];
+  /** `tempo`: the action was recorded as a snap or a tank. */
+  actions: [kind: ActionKind, to?: number, tempo?: Tempo][];
   setup?: (s: AdvancedHandState) => void;
 }
 
@@ -39,7 +45,7 @@ export function handText(spec: HandSpec): string {
   });
   spec.setup?.(s);
   let e = buildEngine(s);
-  for (const [kind, to] of spec.actions) e = applyAction(e, kind, to);
+  for (const [kind, to, tempo] of spec.actions) e = applyAction(e, kind, to, tempo);
   return `Some hand text\n${encodeReplay(buildReplayData(s, e))}`;
 }
 

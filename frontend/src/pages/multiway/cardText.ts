@@ -16,7 +16,7 @@ export interface ParsedCards {
   /** Complete, valid, distinct cards in the app's code form ("As"). */
   cards: string[];
   /** Something typed can never be right: bad rank or suit, a repeat, a card
-   *  in `taken`, or more than two cards. */
+   *  in `taken`, or more cards than `max` (two unless said otherwise). */
   error: boolean;
   /** A trailing rank without its suit yet. */
   incomplete: boolean;
@@ -24,8 +24,15 @@ export interface ParsedCards {
   conflict: string | null;
 }
 
-/** `taken`: cards held elsewhere in the deal, which this text may not use. */
-export function parseCardsText(text: string, taken?: ReadonlySet<string>): ParsedCards {
+/** `taken`: cards held elsewhere in the deal, which this text may not use.
+ *  `max`: how many cards the text may name - two for a hold'em hand, which is
+ *  every caller on /multiway; the hand recorder reads Omaha hands and boards
+ *  with it (four, five). */
+export function parseCardsText(
+  text: string,
+  taken?: ReadonlySet<string>,
+  max = 2
+): ParsedCards {
   const compact = text.replace(/[\s,;/]+/g, "").replace(/10/g, "T");
   const cards: string[] = [];
   let error = false;
@@ -47,7 +54,7 @@ export function parseCardsText(text: string, taken?: ReadonlySet<string>): Parse
       break;
     }
     const code = rank + suit;
-    if (cards.includes(code) || cards.length >= 2) {
+    if (cards.includes(code) || cards.length >= max) {
       error = true;
       break;
     }

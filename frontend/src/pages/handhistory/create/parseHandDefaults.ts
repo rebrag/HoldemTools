@@ -24,6 +24,9 @@ export interface HandDefaults extends InitialStateOverrides {
    *  (defaultsFromResult) supplies it — one seat clockwise from the previous
    *  hand's button. Saved layouts and plain setup defaults leave it alone. */
   buttonSeat?: number;
+  /** Rock games: who posts the rock next hand - the winner of this one. Like
+   *  the button, only the results path supplies it. */
+  rockSeat?: number;
   /** @deprecated Defaults saved before the 3rd-blind box (remembered hands,
    *  saved table layouts) carry the old setup-form straddle here. applyDefaults
    *  reads it as the 3rd-blind size; it no longer posts a straddle. */
@@ -106,7 +109,40 @@ export function defaultsFromResult(
     holeCards: [],
   }));
   out.buttonSeat = nextActiveSeat(seatLike, state.buttonSeat);
+  // A rock game: the winner of this pot posts the rock next hand.
+  if (state.autoThirdBlind === "rock") {
+    const rock = rockWinnerSeat(state, finalEngine, winnings);
+    if (rock != null) out.rockSeat = rock;
+  }
   return out;
+}
+
+// The seat that takes the rock after a resolved hand: whoever collected the
+// most. When the top of that is an exact tie (a chopped pot) the rock stays
+// where it is if its holder is one of them, and otherwise goes to the first of
+// them clockwise from the button. Null only when nobody collected anything, in
+// which case the rock does not move.
+export function rockWinnerSeat(
+  state: AdvancedHandState,
+  finalEngine: Engine,
+  winnings: Map<number, number>
+): number | null {
+  let best = 0;
+  for (const won of winnings.values()) best = Math.max(best, won);
+  if (best < 0.005) return state.rockSeat ?? null;
+  const tied = new Set<number>();
+  winnings.forEach((won, pi) => {
+    const p = finalEngine.players[pi];
+    if (p && Math.abs(won - best) < 0.005) tied.add(p.seat);
+  });
+  if (tied.size === 0) return state.rockSeat ?? null;
+  if (state.rockSeat != null && tied.has(state.rockSeat)) return state.rockSeat;
+  const n = state.seats.length;
+  for (let step = 1; step <= n; step++) {
+    const seat = (state.buttonSeat + step) % n;
+    if (tied.has(seat)) return seat;
+  }
+  return null;
 }
 
 // Fold a replay payload to its resolved final engine (recorded winners applied).
@@ -118,6 +154,7 @@ function finalEngineOf(data: {
 }): Engine {
   let e = buildEngine(data.state);
   for (const a of data.actions) e = applyAction(e, a.kind, a.to);
+  // (A snap or tank changes no chips, so the tempo is not carried here.)
   if (data.winners) e = setWinners(e, data.winners, 1);
   if (data.state.numBoards === 2 && data.winners2) e = setWinners(e, data.winners2, 2);
   return e;

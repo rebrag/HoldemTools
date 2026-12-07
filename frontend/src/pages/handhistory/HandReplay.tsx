@@ -4,7 +4,8 @@
 // the embedded replay payload, and reconstructs every engine snapshot via the
 // exact same engine as the creator (buildEngine → applyAction → setWinners), so
 // the replayed table is identical to what was recorded. Transport controls step
-// through frames or auto-advance one action every 2 seconds.
+// through frames or auto-advance: one step a second at 1x, sooner into an action
+// recorded as a snap and later into one recorded as a tank (stepDelayMs).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
@@ -33,16 +34,15 @@ import PlayerPhotoLightbox from "./players/PlayerPhotoLightbox";
 import useNoOverscroll from "@/hooks/useNoOverscroll";
 import { positionLabelsForSeats } from "./create/positions";
 import { buildTableSeats, potView, TableCenter } from "./create/tableView";
-import { parseReplay, reconstructFrames } from "./create/replay";
+import { parseReplay, reconstructFrames, stepDelayMs } from "./create/replay";
 import { legalActions } from "./create/engine";
 import { useReplayEquities } from "./create/useReplayEquities";
 import { TEST_HAND_ID, buildTestHandText, SHOW_TEST_HAND } from "./create/testHand";
 import { fetchSharedHand } from "@/lib/shareApi";
 import type { HandHistory } from "./types";
 
-// Auto-advance cadence at 1× (default). The speed selector divides this, so 2×
-// steps every 500ms, 0.5× every 2s, etc.
-const BASE_STEP_MS = 1000;
+// The speed selector divides each step's wait (stepDelayMs: a second at 1×,
+// less into a snap, more into a tank), so 2× halves it and 0.5× doubles it.
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
 type LoadState =
@@ -220,20 +220,25 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
     setPlaying(false);
   }, [rawText]);
 
-  // Auto-advance one action every STEP_MS while playing. Re-armed on each step;
-  // cleared on pause, unmount, and at the final frame. Reduced motion suppresses
-  // the visual transitions elsewhere but playback still advances.
+  // How long autoplay holds this step before showing the next: the next step's
+  // own tempo, so a tank is waited FOR and a snap lands at once. One timeout
+  // per step, re-armed on each (the effect re-runs on `cursor`); cleared on
+  // pause, unmount, and at the final frame, so an idle or paused page runs no
+  // timer. Reduced motion suppresses the visual transitions elsewhere but
+  // playback still advances.
+  const nextTempo = replay && cursor < last ? replay.tempos[cursor + 1] : null;
+  const waitMs = stepDelayMs(nextTempo) / speed;
   useEffect(() => {
     if (!playing || !replay) return;
     if (cursor >= last) {
       setPlaying(false);
       return;
     }
-    const id = window.setInterval(() => {
+    const id = window.setTimeout(() => {
       setCursor((c) => (c >= last ? c : c + 1));
-    }, BASE_STEP_MS / speed);
-    return () => window.clearInterval(id);
-  }, [playing, cursor, last, replay, speed]);
+    }, waitMs);
+    return () => window.clearTimeout(id);
+  }, [playing, cursor, last, replay, waitMs]);
 
   if (load.status === "loading") {
     return (
@@ -270,6 +275,9 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
 
   const frame = replay.frames[cursor];
   const caption = replay.captions[cursor] ?? "";
+  // Whose think the time bank under the caption belongs to: the seat to act
+  // on this frame is the one whose (tanked) action the next step shows.
+  const tankActor = frame.toAct != null ? frame.players[frame.toAct]?.name ?? null : null;
   const atStart = cursor <= 0;
   const atEnd = cursor >= last;
 
@@ -493,7 +501,33 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
       />
 
       {/* Caption / winner */}
-      <div className="min-h-[2.5rem] px-1 text-center">
+      <div className="relative min-h-[2.5rem] px-1 text-center">
+        {/* A tank is a wait, and a wait with nothing moving reads as a stall:
+            while autoplay sits out the think, a time bank drains under the
+            caption. One finite animation per tank, mounted only while playing
+            (keyed by step, so it restarts for the next one); absolutely placed,
+            so it never moves the caption. */}
+        {playing && nextTempo === "tank" && tankActor && (
+          <div
+            data-testid="replay-tank"
+            className="pointer-events-none absolute inset-x-0 -bottom-1 flex flex-col items-center gap-0.5"
+          >
+            <span className="text-[10px] font-medium text-amber-200/90">
+              {tankActor} is thinking…
+            </span>
+            {!reduce && (
+              <span className="block h-0.5 w-24 overflow-hidden rounded-full bg-white/10">
+                <motion.span
+                  key={`tank-${cursor}`}
+                  className="block h-full origin-left rounded-full bg-amber-300"
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={{ duration: waitMs / 1000, ease: "linear" }}
+                />
+              </span>
+            )}
+          </div>
+        )}
         <AnimatePresence mode="wait">
           {winnerText ? (
             <motion.div

@@ -17,8 +17,8 @@
 // and the same shell is already used elsewhere on this page (QuickSetupDrawer).
 import React, { useEffect, useId, useState } from "react";
 import PlayingCard from "@/components/PlayingCard";
-import RankSuitKeypad from "@/components/RankSuitKeypad";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
+import CardEntry, { CardEntryModeSwitch, type CardEntryMode } from "./cardEntry";
 
 interface Props {
   /** Mount permanently and toggle this, so the sheet's exit animation plays. */
@@ -32,6 +32,10 @@ interface Props {
    *  after a beat, so the user sees the card land before the sheet leaves.
    *  Null/undefined (manual opens) keeps Done as the only way to finish. */
   autoCloseAt?: number | null;
+  /** How cards are entered (keypad / grid / typed) and the switch that changes
+   *  it. The page owns the preference; the seat sheet shares it. */
+  cardEntryMode?: CardEntryMode;
+  onCardEntryModeChange?: (mode: CardEntryMode) => void;
   onSave: (board: (string | null)[]) => void;
   onClose: () => void;
 }
@@ -39,8 +43,9 @@ interface Props {
 const SLOT_LABELS = ["Flop", "Flop", "Flop", "Turn", "River"];
 
 // Positional board: slot i is always the same street card. Removing a card
-// leaves a gap in place (the other cards do NOT shift left); the keypad fills
-// the earliest gap first.
+// leaves a gap in place (the other cards do NOT shift left); the keypad and
+// the grid fill the earliest gap first. (Typed text restates the whole board
+// in order instead - see onSetCards below.)
 const padSlots = (b: (string | null)[]): (string | null)[] =>
   Array.from({ length: 5 }, (_, i) => b[i] ?? null);
 
@@ -50,6 +55,8 @@ const BoardEditorModal: React.FC<Props> = ({
   otherUsed,
   title = "Board",
   autoCloseAt,
+  cardEntryMode = "keypad",
+  onCardEntryModeChange,
   onSave,
   onClose,
 }) => {
@@ -120,18 +127,25 @@ const BoardEditorModal: React.FC<Props> = ({
             <h2 id={titleId} className="text-lg font-bold tracking-tight text-white">
               {title}
             </h2>
-            {filled.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSlots(padSlots([]))}
-                className="text-[11px] text-slate-400 underline underline-offset-2 transition-colors hover:text-slate-200"
-              >
-                Clear
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {filled.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSlots(padSlots([]))}
+                  className="text-[11px] text-slate-400 underline underline-offset-2 transition-colors hover:text-slate-200"
+                >
+                  Clear
+                </button>
+              )}
+              {onCardEntryModeChange && (
+                <CardEntryModeSwitch mode={cardEntryMode} onChange={onCardEntryModeChange} />
+              )}
+            </div>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            {target ? `Tap the ${target.toLowerCase()} card.` : "Board complete."}{" "}
+            {target
+              ? `${cardEntryMode === "typed" ? "Type" : "Tap"} the ${target.toLowerCase()} card.`
+              : "Board complete."}{" "}
             Tap a dealt card to take it back.
           </p>
         </div>
@@ -166,11 +180,21 @@ const BoardEditorModal: React.FC<Props> = ({
             )}
           </div>
 
-          <RankSuitKeypad
+          <CardEntry
+            mode={cardEntryMode}
             used={gridUsed}
+            otherUsed={otherUsed}
+            cards={filled}
+            capacity={5}
             onPick={handlePick}
+            /* Typed text states the board in order, so it fills from the flop
+               with no gaps: a card typed after a gap closes the gap. */
+            onSetCards={(cards) => setSlots(padSlots(cards))}
             targetLabel={target}
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2.5"
+            typedLabel={`${title} cards`}
+            open={open}
+            onSubmit={save}
+            keypadClassName="rounded-xl border border-slate-700 bg-slate-900 p-2.5"
           />
         </div>
 

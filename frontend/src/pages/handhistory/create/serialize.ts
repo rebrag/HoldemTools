@@ -4,7 +4,7 @@
 // street, showdown hand descriptions, and optional per-street equity.
 import { Hand } from "pokersolver";
 import type { AdvancedHandState } from "./types";
-import { fmtChips, type Engine, type EngineAction } from "./engine";
+import { fmtChips, tempoWord, type Engine, type EngineAction } from "./engine";
 import { computeWinnings } from "./winnings";
 import { bestOmahaCards, type EvalGame } from "@/lib/handEval";
 
@@ -98,20 +98,22 @@ export function serializeHand(
   const actLabel = (i: number) =>
     isHero(i) ? (custom(i) ? e.players[i].name : "Hero") : nameOf(i);
 
+  // A snap or a tank goes in front of the verb, as the replay caption has it:
+  // "BTN snap calls $5", "Hero tank raises to $30".
   const actionText = (a: EngineAction): string => {
-    const lab = actLabel(a.player);
+    const lab = `${actLabel(a.player)} ${tempoWord(a.tempo)}`;
     const tail = a.allIn ? " (all-in)" : "";
     switch (a.kind) {
       case "fold":
-        return `${lab} folds`;
+        return `${lab}folds`;
       case "check":
-        return `${lab} checks`;
+        return `${lab}checks`;
       case "call":
-        return `${lab} calls ${money(a.amount)}${tail}`;
+        return `${lab}calls ${money(a.amount)}${tail}`;
       case "bet":
-        return `${lab} bets ${money(a.amount)}${tail}`;
+        return `${lab}bets ${money(a.amount)}${tail}`;
       case "raise":
-        return `${lab} raises to ${money(a.amount)}${tail}`;
+        return `${lab}raises to ${money(a.amount)}${tail}`;
     }
   };
 
@@ -141,7 +143,7 @@ export function serializeHand(
   const STRADDLE_NAMES = ["straddle", "double straddle", "triple straddle"];
   e.straddles.forEach((s, k) => {
     posts.push(
-      `${actLabel(s.index)} posts ${STRADDLE_NAMES[k] ?? "straddle"} ${money(s.amount)}`
+      `${actLabel(s.index)} posts ${s.rock ? "the rock" : STRADDLE_NAMES[k] ?? "straddle"} ${money(s.amount)}`
     );
   });
   let blindLine = posts.join(", ");

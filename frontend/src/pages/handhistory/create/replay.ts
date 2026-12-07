@@ -22,7 +22,9 @@ import {
   fmtChips,
   setWinners,
   settleAction,
+  tempoWord,
   type Engine,
+  type Tempo,
 } from "./engine.js";
 
 // A single betting action, ready to feed back to applyAction. `to` (the total
@@ -31,6 +33,9 @@ import {
 export interface ReplayAction {
   kind: "fold" | "check" | "call" | "bet" | "raise";
   to?: number;
+  /** A snap or a tank, when the recorder marked one. Optional: payloads saved
+   *  before it, and every ordinary action since, carry no such key. */
+  tempo?: Tempo;
 }
 
 export interface ReplayData {
@@ -46,13 +51,15 @@ export interface ReplayData {
 // The engine's recorded actions as a replayable list. streetActions fills
 // streets 0→3 in play order, so flattening preserves global chronological order.
 // bet/raise carry their total street commitment; call/check/fold recompute from
-// engine state on replay.
+// engine state on replay. The tempo rides along, or a mid-hand seat edit (which
+// rebuilds the hand from this list) and the save would both forget it.
 export function actionsFromEngine(engine: Engine): ReplayAction[] {
-  return engine.streetActions.flat().map((a) =>
-    a.kind === "bet" || a.kind === "raise"
-      ? { kind: a.kind, to: a.amount }
-      : { kind: a.kind }
-  );
+  return engine.streetActions.flat().map((a) => {
+    const out: ReplayAction =
+      a.kind === "bet" || a.kind === "raise" ? { kind: a.kind, to: a.amount } : { kind: a.kind };
+    if (a.tempo) out.tempo = a.tempo;
+    return out;
+  });
 }
 
 // Build the replay payload from a fully-resolved engine. Callers must only
@@ -76,7 +83,7 @@ export function buildReplayData(state: AdvancedHandState, engine: Engine): Repla
 export function rebuildFrames(state: AdvancedHandState, actions: ReplayAction[]): Engine[] {
   const frames: Engine[] = [buildEngine(state)];
   for (const a of actions) {
-    frames.push(applyAction(frames[frames.length - 1], a.kind, a.to));
+    frames.push(applyAction(frames[frames.length - 1], a.kind, a.to, a.tempo));
   }
   return frames;
 }
@@ -135,33 +142,45 @@ export function stripReplay(rawText: string): string {
 
 // ───────────────────────── reconstruction ─────────────────────────
 
-// Human caption for a single action ("BTN raises to $30"). Computed against the
-// engine state BEFORE the action, because the actor is prev.toAct.
+// Human caption for a single action ("BTN raises to $30", or with a tempo
+// "BTN snap calls $5" / "BTN tank raises to $30"). Computed against the engine
+// state BEFORE the action, because the actor is prev.toAct.
 function describeAction(prev: Engine, a: ReplayAction): string {
   if (prev.toAct == null) return "";
   const p = prev.players[prev.toAct];
-  const label = p.name; // already the custom name or position from buildEngine
+  // Already the custom name or position from buildEngine.
+  const label = `${p.name} ${tempoWord(a.tempo)}`;
   switch (a.kind) {
     case "fold":
-      return `${label} folds`;
+      return `${label}folds`;
     case "check":
-      return `${label} checks`;
+      return `${label}checks`;
     case "call": {
       const amt = Math.min(prev.currentBet - p.committed, p.stack);
       const allIn = amt >= p.stack ? " (all-in)" : "";
-      return `${label} calls $${fmtChips(amt)}${allIn}`;
+      return `${label}calls $${fmtChips(amt)}${allIn}`;
     }
     case "bet": {
       const to = a.to ?? 0;
       const allIn = to - p.committed >= p.stack ? " (all-in)" : "";
-      return `${label} bets $${fmtChips(to)}${allIn}`;
+      return `${label}bets $${fmtChips(to)}${allIn}`;
     }
     case "raise": {
       const to = a.to ?? 0;
       const allIn = to - p.committed >= p.stack ? " (all-in)" : "";
-      return `${label} raises to $${fmtChips(to)}${allIn}`;
+      return `${label}raises to $${fmtChips(to)}${allIn}`;
     }
   }
+}
+
+// How long autoplay waits, at 1x, before showing a step: an ordinary second,
+// a third of that for a snap, three for a tank. The wait belongs to the step
+// about to be shown, because that is the action being thought about.
+const STEP_MS = 1000;
+const SNAP_STEP_MS = 350;
+const TANK_STEP_MS = 3000;
+export function stepDelayMs(tempo: Tempo | null | undefined): number {
+  return tempo === "snap" ? SNAP_STEP_MS : tempo === "tank" ? TANK_STEP_MS : STEP_MS;
 }
 
 const STREET_NAMES = ["Pre Flop", "Flop", "Turn", "River"];
@@ -176,18 +195,24 @@ const STREET_NAMES = ["Pre Flop", "Flop", "Turn", "River"];
 //
 // frames[0] is the posted-blinds state. `revealHidden[i]` marks the single trailing
 // step on which concealed hole cards are shown (see HandReplay's concealSeats).
+// `tempos[i]` is the snap or tank of the action shown ON step i (null for an
+// ordinary action and for every step that is not an action): autoplay waits
+// that long before showing the step.
 export function reconstructFrames(data: ReplayData): {
   frames: Engine[];
   captions: string[];
   revealHidden: boolean[];
+  tempos: (Tempo | null)[];
 } {
   const frames: Engine[] = [];
   const captions: string[] = [];
   const revealHidden: boolean[] = [];
-  const push = (e: Engine, caption: string, reveal = false) => {
+  const tempos: (Tempo | null)[] = [];
+  const push = (e: Engine, caption: string, reveal = false, tempo: Tempo | null = null) => {
     frames.push(e);
     captions.push(caption);
     revealHidden.push(reveal);
+    tempos.push(tempo);
   };
 
   push(buildEngine(data.state), "Blinds posted");
@@ -195,13 +220,13 @@ export function reconstructFrames(data: ReplayData): {
 
   for (const a of data.actions) {
     const caption = describeAction(prev, a);
-    const { e: settled, close } = settleAction(prev, a.kind, a.to);
+    const { e: settled, close } = settleAction(prev, a.kind, a.to, a.tempo);
     // The action itself is always its own step, shown before anything reacts.
-    push(settled, caption);
+    push(settled, caption, false, a.tempo ?? null);
 
     if (close === "foldout") {
       // Everyone folded to one player: push the pot on a separate step.
-      const resolved = applyAction(prev, a.kind, a.to); // = settle + finishFoldout
+      const resolved = applyAction(prev, a.kind, a.to, a.tempo); // = settle + finishFoldout
       push(resolved, "Pot awarded");
       prev = resolved;
     } else if (close === "advance") {
@@ -237,7 +262,7 @@ export function reconstructFrames(data: ReplayData): {
   });
   if (hasConcealedToReveal) push(last, "Show cards", true);
 
-  return { frames, captions, revealHidden };
+  return { frames, captions, revealHidden, tempos };
 }
 
 // ───────────────────────── list preview ─────────────────────────
