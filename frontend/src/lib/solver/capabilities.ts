@@ -73,7 +73,19 @@ export interface GameSolveTarget {
   game: string;
   targetExploitablePct: number | null;
   /** By the street a tree starts on, where that differs from the game's. */
-  perStreet: { street: string; targetExploitablePct: number }[];
+  perStreet: StreetSolveSettings[];
+}
+
+/** How a tree that starts on one street is solved. Either an accuracy target,
+ *  or - on the sampled core, which cannot measure its accuracy as it goes - a
+ *  number of sampled deals and a time budget, with no target at all. */
+export interface StreetSolveSettings {
+  street: string;
+  targetExploitablePct: number | null;
+  deals: number | null;
+  maxSeconds: number | null;
+  core: string | null;
+  abstraction: string | null;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
@@ -131,9 +143,20 @@ function readPerGame(raw: unknown): GameSolveTarget[] {
   const out: GameSolveTarget[] = [];
   for (const [game, value] of Object.entries(obj(raw) ?? {})) {
     const perStreet: GameSolveTarget["perStreet"] = [];
-    for (const [street, s] of Object.entries(obj(obj(value)?.perStreet) ?? {})) {
-      const target = num(obj(s)?.targetExploitablePct);
-      if (target != null) perStreet.push({ street, targetExploitablePct: target });
+    for (const [street, raw] of Object.entries(obj(obj(value)?.perStreet) ?? {})) {
+      const s = obj(raw);
+      const target = num(s?.targetExploitablePct);
+      const deals = num(s?.deals);
+      // An entry that says neither how far nor how long says nothing.
+      if (target == null && deals == null) continue;
+      perStreet.push({
+        street,
+        targetExploitablePct: target,
+        deals,
+        maxSeconds: num(s?.maxSeconds),
+        core: str(s?.core),
+        abstraction: str(s?.abstraction),
+      });
     }
     out.push({ game, targetExploitablePct: num(obj(value)?.targetExploitablePct), perStreet });
   }
@@ -204,16 +227,16 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
  * What THIS BUILD of the page can put into a tree, per game. The API's answer
  * is what the system can solve; the builder below it is one more layer, with a
  * limit of its own: for hold'em it draws two range cards and a three-card
- * board, for Pot-Limit Omaha two range boxes and a four- or five-card one. If
- * the API one day enables a third seat or a PLO flop before this page learns
- * to build one, the option has to stay off here rather than queue a tree the
- * page cannot describe.
+ * board, for Pot-Limit Omaha two range boxes and a three-, four- or five-card
+ * one. If the API one day enables a third seat or a hold'em turn before this
+ * page learns to build one, the option has to stay off here rather than queue
+ * a tree the page cannot describe.
  */
 export const PAGE_BUILDS: Readonly<
   Record<string, { players: readonly string[]; startingStreets: readonly string[] }>
 > = {
   nlhe: { players: ["2"], startingStreets: ["flop"] },
-  plo: { players: ["2"], startingStreets: ["turn", "river"] },
+  plo: { players: ["2"], startingStreets: ["flop", "turn", "river"] },
 };
 
 /** The games this build has a form for. */
@@ -246,17 +269,41 @@ export function whyDisabled(option: CapabilityOption): string {
   return `${option.reason ?? "Not available yet."}${who}`;
 }
 
+/** How the worker solves a tree of this game that starts on this street,
+ *  where it said so for that street alone. */
+export function streetSolveSettings(
+  caps: SolverCapabilities,
+  gameId?: string | null,
+  streetId?: string | null
+): StreetSolveSettings | null {
+  const own = caps.solve?.perGame.find((g) => g.game === gameId);
+  return own?.perStreet.find((s) => s.street === streetId) ?? null;
+}
+
 /** The accuracy a solve of this game, started on this street, stops at: the
- *  most specific figure the worker reported. */
+ *  most specific figure the worker reported. None for a street solved to a
+ *  number of deals: the game's target is not that street's. */
 export function solveTargetPct(
   caps: SolverCapabilities,
   gameId?: string | null,
   streetId?: string | null
 ): number | null {
   const own = caps.solve?.perGame.find((g) => g.game === gameId);
-  const street = own?.perStreet.find((s) => s.street === streetId);
-  return street?.targetExploitablePct ?? own?.targetExploitablePct ?? caps.solve?.targetExploitablePct ?? null;
+  const street = streetSolveSettings(caps, gameId, streetId);
+  if (street) return street.targetExploitablePct;
+  return own?.targetExploitablePct ?? caps.solve?.targetExploitablePct ?? null;
 }
+
+/** "1 billion", "250 million", "800,000". */
+const countText = (n: number): string => {
+  for (const [size, word] of [
+    [1e9, "billion"],
+    [1e6, "million"],
+  ] as const) {
+    if (n >= size) return `${Number((n / size).toFixed(1))} ${word}`;
+  }
+  return Math.round(n).toLocaleString("en-US");
+};
 
 /** "A solve stops at 0.2% of the pot or after 30 min." - the worker's own
  *  settings for the game and street in play, or null when it reported none.
@@ -266,6 +313,15 @@ export function solveSettingsText(
   gameId?: string | null,
   streetId?: string | null
 ): string | null {
+  const sampled = streetSolveSettings(caps, gameId, streetId);
+  if (sampled && sampled.targetExploitablePct == null && sampled.deals != null) {
+    const parts = [`${countText(sampled.deals)} sampled deals`];
+    if (sampled.maxSeconds != null) parts.push(`${Math.max(1, Math.round(sampled.maxSeconds / 60))} min`);
+    return (
+      `A solve runs ${parts.join(" or ")}, whichever comes first, ` +
+      "with similar hands grouped. Its accuracy is not measured on each solve."
+    );
+  }
   const target = solveTargetPct(caps, gameId, streetId);
   const timeout = caps.solve?.timeoutSeconds;
   if (target == null && timeout == null) return null;

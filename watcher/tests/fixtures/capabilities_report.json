@@ -223,11 +223,16 @@
     },
     "starting_streets": {
      "allowed": [
+      "flop",
       "turn",
       "river"
      ],
-     "reason": "The worker publishes every decision of a Pot-Limit Omaha tree when it is solved: a river's, or a turn's with its river after each of the 48 cards. A flop's turns and rivers are too many to publish that way."
-    }
+     "reason": "The worker publishes a Pot-Limit Omaha river or turn whole when it is solved, and a flop's flop when it is solved and each later street when its card is first dealt."
+    },
+    "cores": [
+     "vectorized",
+     "sampled"
+    ]
    }
   },
   "solve": {
@@ -240,6 +245,13 @@
      "per_street": {
       "turn": {
        "target_exploitable_pct": 0.1
+      },
+      "flop": {
+       "target_exploitable_pct": null,
+       "deals": 1000000000,
+       "max_seconds": 2700.0,
+       "core": "sampled",
+       "abstraction": "monker_plo"
       }
      }
     }

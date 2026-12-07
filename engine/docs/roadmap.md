@@ -1605,6 +1605,12 @@ Leduc did not predict it (every cut there cost little per iteration), and the re
 Also ruled out: prefetching the rows the walk reads next (1% and 3% on the A/B, inside its spread).
 Not done: another pruning schedule (late, by street, or falling), overlapping several walks' store reads on one thread, and a solve on both sockets rated to the floor - forty threads deal 1.35 times what twenty do and remain the largest lever on the time.
 
+**PLO flop, the way to a browser (2026-12-07, worker, API and frontend; the engine unchanged).**
+`/solver` queues a PLO flop and `/plo` walks it (`docs/plo-plan.md`, "A flop's way to a browser"; the monorepo `CLAUDE.md`, "A Pot-Limit Omaha flop").
+Half an hour for two sizes a street with leads and a pot raise at an SPR of about 13 was judged acceptable, so the worker solves a flop on the configuration "Time to the floor" timed - pinned hero, external sampling, `monker_plo`, the bucketed export - to one billion deals or 45 minutes, whichever comes first, and labels it with the deals it ran, never with an accuracy: the exact best response that would measure one costs more than the solve.
+A flop tree has about a million decisions (the proxy spot 1,072,228, against the default turn's 1,590), so only the flop is published at solve time, with the artifact beside it; a later street is a 202 from `api/plo` and a message on the node-request queue, and the worker reads it from the artifact through `engine spot --batch` the first time somebody deals its card - 5.4 to 5.8 s for a street of ten decisions from the proxy spot's 641 MB artifact with eight readers.
+Not done: a running accuracy for a flop, a flop's turns published ahead of the first deal, and a MonkerSolver comparison on a flop.
+
 - **M10 - Bayesian unknown-collusion**: chance root over team type with probability p - now precisely the p-interpolation between M9's two awareness modes (p=0 is unaware, p=1 is aware); opponents' infosets span branches; honest branch keeps seats independent (the coordination-failure trap). Own pass with LP-verifiable toy games.
 
 Out of scope, permanently (do not build speculatively): TMECor / coordination-without-card-visibility, cloud SDKs inside the engine.

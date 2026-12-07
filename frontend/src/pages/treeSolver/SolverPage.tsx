@@ -2,7 +2,8 @@
 //
 // /solver: build a postflop tree by hand and queue it on the solver. A
 // hold'em result opens in the /solutions viewer, like every other solved
-// board; a Pot-Limit Omaha river or turn opens on /plo, one decision at a time.
+// board; a Pot-Limit Omaha river, turn or flop opens on /plo, one decision at
+// a time.
 //
 // Three things on this page come from the running system rather than from this
 // file, and that is the point of it:
@@ -20,7 +21,7 @@
 // A hold'em tree is edited in the shared TreeBuilding panel, on the same
 // one-view-plus-carry draft the solve modals use (treeParamsView.ts). A PLO
 // spot has its own form (PloTreeForm) and its own draft, because a four-card
-// range is text and the tree is a river or a turn with its river; switching
+// range is text and the tree is a river, a turn or a flop; switching
 // the game switches the form and keeps both drafts. Either way the upload goes
 // through the same SolveJobs path as every other solve.
 //
@@ -101,6 +102,8 @@ const JOBS_POLL_MS = 4_000;
 const DRAFT_KEY = "ht.solver.draft.v1";
 const PLO_DRAFT_KEY = "ht.solver.plo.draft.v1";
 const GAME_KEY = "ht.solver.game.v1";
+/** The PLO streets a draft falls back to, quickest first. */
+const PLO_STREET_FALLBACK: readonly string[] = ["river", "turn", "flop"];
 
 interface Draft {
   label: string;
@@ -491,14 +494,23 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     [rawGame, formGame]
   );
   /* The same rule one level down: a hold'em tree starts on the flop and a PLO
-     one on the turn or the river, so a street chosen for one game is not a
+     one on the flop, turn or river, so a street chosen for one game is not a
      choice the other has. A PLO draft carries its own (the form is a
      different one for each, and a draft should come back as it was left). */
   const seatCount =
     players.find((p) => p.id === playersId && p.enabled) ?? players.find((p) => p.enabled) ?? null;
   const wantedStreet = isPlo ? ploDraft.street : streetId;
+  /* When the street wanted is off, a PLO draft falls back to the quickest
+     street that is on, never to whatever the API lists first: that is the
+     flop, a solve of most of an hour. */
+  const fallbackStreet = isPlo
+    ? PLO_STREET_FALLBACK.map((id) => streets.find((s) => s.id === id && s.enabled)).find((s) => s !== undefined)
+    : undefined;
   const street =
-    streets.find((s) => s.id === wantedStreet && s.enabled) ?? streets.find((s) => s.enabled) ?? null;
+    streets.find((s) => s.id === wantedStreet && s.enabled) ??
+    fallbackStreet ??
+    streets.find((s) => s.enabled) ??
+    null;
   const selectStreet = (id: string) => {
     const plo = asPloStreet(id);
     if (isPlo && plo) setPloDraft((d) => withPloStreet(d, plo));
@@ -571,8 +583,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         body = buildStandaloneUpload({ params, flopCards: boardCards, seats, label }).body;
       }
       const result = await uploadGameTree(body);
-      // Measured, or for hold'em the measured fallback; for a PLO river or
-      // turn with no history yet there is no figure, and none is made up.
+      // Measured, or for hold'em the measured fallback; for a PLO street
+      // with no history yet there is no figure, and none is made up.
       const hint = gameSolveTimeHint(isPlo ? "plo" : "nlhe", result.solver, result.typicalSeconds);
       const took = hint ? ` (${hint})` : "";
       setNotice(
@@ -703,6 +715,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 maxLength={MAX_LABEL_CHARS}
                 placeholder={
                   !isPlo
+                    ? "e.g. BTN vs BB, single-raised pot"
+                    : ploStreet === "flop"
                     ? "e.g. BTN vs BB, single-raised pot"
                     : ploStreet === "turn"
                     ? "e.g. BTN vs BB, turn after a flop bet"

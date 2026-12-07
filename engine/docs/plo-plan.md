@@ -6,6 +6,7 @@ Written 2026-12-03 from a read-only review of the engine.
 An exact turn followed the same day, in the engine only, and reached the browser the next ("The turn's way to a browser").
 On 2026-12-05 a flop solved on the sampled core, the exact turn got faster, and the worker's read of a turn went to one process a batch ("A flop on the sampled core", "A faster exact turn", "Reading a turn back in one process").
 On 2026-12-06 and 2026-12-07 a flop was solved to its floor and timed, and the time to it measured against two ways of shortening it ("A flop solved to its floor, timed", "Time to the floor").
+On 2026-12-07 the flop reached the browser, solved to a number of deals and labelled with it rather than with an accuracy ("A flop's way to a browser").
 "What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
@@ -670,6 +671,43 @@ What that says:
 - **Overlapping the store reads of several walks** (two or more deals in flight on one thread, the one way left to hide the walk's read latency): a restructuring of the walk, not tried.
 - **The whole machine**, still the largest lever for the time to the floor: forty threads on forty lanes deal 1.35 times what one socket does ("Rate, and what bought it"), at the cost of both worker slots.
 
+## A flop's way to a browser (2026-12-07)
+
+`/solver` queues a PLO flop, the htsolver worker solves it on the sampled core and publishes its flop, `api/plo` serves it and `/plo` walks it; a turn or a river is published the first time somebody deals its card.
+The engine did not change in this pass.
+"Time to the floor" put the proxy spot (two sizes a street with leads, a pot raise, an SPR of about 13) at 6.4% of the pot after one billion deals and 33.8 minutes of one socket, about 6% being the layout's floor; half an hour was judged an acceptable wait for a flop, so the worker solves to that point.
+
+### The choice: publish the flop, and a street when it is dealt
+
+A turn is published whole when it is solved ("The turn's way to a browser"). A flop cannot be: the proxy tree has 1,072,228 decisions where the default turn has 1,590. At the turn's rate of reading (1,590 decisions in 130 s) and its size per decision (27.4 MB for the 1,590), all of them would be about a day of reading and about 18 GB of documents - estimates from the turn's numbers, not measured - for a tree whose reader opens a handful of streets.
+
+So the flop is published at solve time, and the rest on request:
+
+- **At Done** the worker publishes the flop's own decisions, uploads the artifact beside them (`plosolutions/{job_id}/artifact.hta`) and keeps its copy under the disk budget the hold'em artifacts use.
+- **A decision on a street nobody has dealt** is a `202 {pending, street, retry_after_ms}` from `api/plo`, which puts `{kind: "plo", job_id, flop_actions, turn_card, turn_actions, river_card}` on `noderequests-htsolver`, at most once per street per five minutes.
+- **The worker reads that one street** through `engine spot --batch`, uploads its documents and, last of all, `block.json` beside the street's first decision: `{decisions}`, or `{error}` for a street it could not publish, which the API then answers as a 400 with that reason. A worker that does not hold the artifact fetches it from storage; a sampled flop is half an hour to solve again and a few hundred megabytes to download, which is the reverse of a hold'em river's trade.
+- **Nothing made up becomes worker work**: before queueing, the API checks the line against the documents already published - the action that closes a street must be one the previous decision offers and must end the street there (`next_street`), the card must not be on the board, and a river behind a turn that is not up asks for the turn first.
+- **The page asks again** every `retry_after_ms` (two seconds), never while its tab is hidden, and after three minutes stops with an "Ask again" button.
+
+### Decisions taken on the way
+
+- **A flop is solved to a number of deals, not to an accuracy**: `HT_PLO_FLOP_DEALS` (one billion) or `HT_PLO_FLOP_MAX_SECONDS` (2,700), whichever comes first, on the configuration "Time to the floor" timed (pinned hero, external sampling, `monker_plo`, the bucketed export). The exact best response that grades a flop costs about 26 minutes on twenty threads, more than the solve, so none runs and no accuracy is promised: the pending card shows elapsed time only, the capabilities response gives the flop `deals`, `maxSeconds`, `core` and `abstraction` where a turn gives a target, and the list row's `sampled` object says how many deals ran and why it stopped.
+- **No EVs.** A bucketed export keeps a strategy per bucket and no value per hand, so `engine spot` writes `ev: null` and lists a strategy's hands by how often they take the action; `/plo` drops the EV columns rather than printing zeros.
+- **OOP's lead on the turn and the river is a box of its own** on the form (the engine's `donks`); an empty box sends none, and OOP then checks to the bettor. `preflop_aggressor: "none"` makes OOP's flop bet an ordinary bet.
+- **The form's defaults are the sizes the time was measured on** - a third and three quarters of the pot on the flop, half and pot with the same leads on the turn and the river, a pot raise - over the pot and stack the turn and river forms already used (2000 and 8000 chips, an SPR of 4) and every hand for both seats.
+- **A draft whose street the capabilities switch off falls back to the quickest street that is on** (river, then turn, then flop), never to the first the API lists, which since this pass is the flop.
+
+### What it measured
+
+- **Reading one street** of ten decisions from the proxy spot's 641 MB artifact with eight `engine spot` readers: 5.4 to 5.8 s (2026-12-07), so the page says about ten seconds with the upload and the poll.
+
+### What this did not do
+
+- **A running accuracy for a flop.** It needs the exact best response, which costs more than the solve.
+- **A flop's turns published ahead of the first deal**, which would trade storage and worker time for the ten-second wait on the streets most often dealt.
+- **A MonkerSolver comparison on a flop.**
+- **Deleting a solve**: its documents and its artifact stay under `plosolutions/` with the job row, as every PLO solve's do.
+
 ## A faster exact turn (2026-12-05)
 
 The same exact turn, cheaper: the same iterations to the same numbers, bit for bit, in less time.
@@ -930,7 +968,7 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
 4. **Done 2026-12-04, in the engine.** An exact PLO turn on the vectorized core ("An exact turn"). It was not in this list when it was written, which sent every tree with a deal in it to the sampled core; a turn turned out to fit exactly.
 5. **Done 2026-12-05.** The turn's way to a browser: the worker's limits and its walk of the tree across the river card, the API's validator, a turn form on `/solver`, and `/plo` dealing a card ("The turn's way to a browser"). The worker publishes every decision of every river at solve time, as it does for a river.
 6. **Done 2026-12-05, in the engine.** Bucketed PLO flop on the sampled core ("A flop on the sampled core"): the features and the equal-width strength rule landed, the tiers are an approximation of Monker's unknown cut points, and the features are not yet checked against Monker's feature tables.
-   What is left of it: the check against the feature tables, the tier cut points, suit symmetry on the runouts, and the way past the engine (a flop is far from the accuracy a turn is published at; see that section).
+   What is left of it: the check against the feature tables, the tier cut points and suit symmetry on the runouts. The way past the engine landed on 2026-12-07 ("A flop's way to a browser"): a flop is published at a number of deals, labelled with it, because it cannot be published at a turn's accuracy.
    And a finer layout: `monker_plo`'s turn and river buckets alone cost 1.4% to 3.6% of the pot on exact turns solved to convergence, so its flop cannot be published at a turn's accuracy at any compute ("The abstraction's floor").
    Re-solving the later streets exactly does not rescue the layout either: one street down it gives back only a fifth to two fifths of the floor, because the bucketed street above keeps proportions chosen against bucketed values ("Re-solving below a bucketed street").
 7. Node locking, built once for both games.

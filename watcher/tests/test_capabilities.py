@@ -23,7 +23,7 @@ from ht_fakes import (
 )
 from ht_solve_watcher import (
     PIPELINE_LIMITS, EngineCli, Settings, Worker, capabilities_report, compose_solve_config,
-    limits_for, pipeline_refusal,
+    cores_for, limits_for, pipeline_refusal,
 )
 from test_api_client import Resp
 
@@ -93,12 +93,16 @@ def test_the_limits_never_claim_more_than_the_engine_does():
     for game in PIPELINE_LIMITS["games"]["allowed"]:
         assert game in doc["games"]
         engine_game = doc["games"][game]
-        seats = set()
-        for core in PIPELINE_LIMITS["cores"]:
-            seats |= set(engine_game["cores"][core]["seats"])
+        seats, streets = set(), set()
+        for core in cores_for(game):
+            own = engine_game["cores"][core]
+            seats |= set(own["seats"])
+            # A core with streets of its own (PLO's sampled one: the flop)
+            # starts a tree there; the others on the game's streets.
+            streets |= set(own.get("starting_streets") or engine_game["starting_streets"])
         limits = limits_for(game)
         assert set(limits["players"]["allowed"]) <= seats
-        assert set(limits["starting_streets"]["allowed"]) <= set(engine_game["starting_streets"])
+        assert set(limits["starting_streets"]["allowed"]) <= streets
     # A game with limits of its own is a game the pipeline carries.
     assert set(PIPELINE_LIMITS["per_game"]) <= set(PIPELINE_LIMITS["games"]["allowed"])
 
@@ -124,7 +128,10 @@ def test_the_report_carries_the_engine_document_verbatim_beside_the_limits(tmp_p
     assert report["pipeline"]["solve"] == {
         "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1,
         "per_game": {"plo": {"target_exploitable_pct": 0.02,
-                             "per_street": {"turn": {"target_exploitable_pct": 0.1}}}}}
+                             "per_street": {"turn": {"target_exploitable_pct": 0.1},
+                                            "flop": {"target_exploitable_pct": None, "deals": 1_000_000_000,
+                                                      "max_seconds": 2700.0, "core": "sampled",
+                                                      "abstraction": "monker_plo"}}}}}
     # A copy, so a caller cannot edit the worker's own table through it.
     report["pipeline"]["players"]["allowed"].append(9)
     assert PIPELINE_LIMITS["players"]["allowed"] == [2]

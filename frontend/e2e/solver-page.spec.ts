@@ -92,6 +92,13 @@ const PLO_TURN_UPLOAD_OK = {
   body: { ...PLO_UPLOAD_OK.body, jobId: PLO_TURN_JOB_ID, label: "BTN vs BB, turn", board: "AhKd7c4s" },
 };
 
+const PLO_FLOP_JOB_ID = "5b0c2e1a-7d3f-4a9b-8c6e-0f1d2a3b4c5d";
+const ploFlopJob = (status: string, extra: Record<string, unknown> = {}) =>
+  ploJob(status, { id: PLO_FLOP_JOB_ID, label: "BTN vs BB, flop", board: "Kh9h4c", ...extra });
+const PLO_FLOP_UPLOAD_OK = {
+  body: { ...PLO_UPLOAD_OK.body, jobId: PLO_FLOP_JOB_ID, label: "BTN vs BB, flop", board: "Kh9h4c" },
+};
+
 /** The response while one layer has not caught up with the PLO turn: a worker
  *  that has not been updated still says river only (SolverCapabilitiesTests
  *  builds exactly this from such a worker's report). */
@@ -453,17 +460,19 @@ test.describe("queueing a solve", () => {
 });
 
 test.describe("a Pot-Limit Omaha river", () => {
-  test("picking the game swaps in the river form, with the turn as the other street it can start on", async ({ page }) => {
+  test("picking the game swaps in the river form, with the flop and the turn as the other streets", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
 
     await expect(option(page, "games", "plo")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("plo-form")).toBeVisible();
     // The controls under the game are that game's: one seat count, and the
-    // two streets a PLO tree starts on. The form opens on the river, the
+    // three streets a PLO tree starts on. The form opens on the river, the
     // quick one, whatever order the API lists them in.
-    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(2);
+    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(3);
     await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "streets", "flop")).toHaveAttribute("data-enabled", "true");
+    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "false");
     await expect(option(page, "streets", "turn")).toHaveAttribute("data-enabled", "true");
     await expect(option(page, "streets", "turn")).toHaveAttribute("aria-pressed", "false");
     await expect(emptySlots(page)).toHaveCount(5);
@@ -637,6 +646,92 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
     await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+  });
+});
+
+test.describe("a Pot-Limit Omaha flop", () => {
+  test("choosing the flop asks for three cards, sizes every street, and lets OOP lead after it", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await option(page, "games", "plo").click();
+    await option(page, "streets", "flop").click();
+
+    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(emptySlots(page)).toHaveCount(3);
+    await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
+    // The measured spot's sizes: two a street, a pot raise, and leads after the flop.
+    await expect(page.getByTestId("plo-flop-oop-bet")).toHaveValue("33 75");
+    await expect(page.getByTestId("plo-flop-ip-bet")).toHaveValue("33 75");
+    await expect(page.getByTestId("plo-flop-oop-donk")).toHaveCount(0);
+    await expect(page.getByTestId("plo-turn-oop-bet")).toHaveValue("50 100");
+    await expect(page.getByTestId("plo-turn-oop-donk")).toHaveValue("50 100");
+    await expect(page.getByTestId("plo-oop-donk")).toHaveValue("50 100");
+    await expect(page.getByTestId("plo-turn-ip-donk")).toHaveCount(0);
+    await expect(page.getByTestId("plo-flop-note")).toContainText("half an hour");
+
+    await page.getByLabel("Board").fill("Kh 9h 4c");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    // A flop is not solved to an accuracy, and the page does not say it is.
+    await expect(
+      page.getByText("A solve runs 1 billion sampled deals or 45 min, whichever comes first", { exact: false })
+    ).toBeVisible();
+    await expect(page.getByText("A solve stops at", { exact: false })).toHaveCount(0);
+
+    // A lead box is held to the same sizes as any other.
+    await page.getByTestId("plo-turn-oop-donk").fill("150");
+    await expect(page.getByTestId("plo-turn-oop-donk")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("solver-blocker")).toContainText("pot-limit allows no bigger bet");
+    await page.getByTestId("plo-turn-oop-donk").fill("");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    // Over to the turn tree: its own sizes, no leads, and the flop's kept for later.
+    await option(page, "streets", "turn").click();
+    await expect(page.getByTestId("plo-turn-oop-bet")).toHaveValue("75");
+    await expect(page.getByTestId("plo-turn-oop-donk")).toHaveCount(0);
+    await option(page, "streets", "flop").click();
+    await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c");
+    await expect(page.getByTestId("plo-turn-oop-donk")).toHaveValue("");
+  });
+
+  test("the upload is a PLO flop: three cards, every street sized, leads where typed", async ({ page }) => {
+    let jobs: unknown[] = [];
+    const api = await open(page, {
+      capabilities,
+      standalone: () => ({ jobs, limits: LIMITS }),
+      upload: PLO_FLOP_UPLOAD_OK,
+    });
+    await option(page, "games", "plo").click();
+    await option(page, "streets", "flop").click();
+    await page.getByTestId("solver-name").fill("BTN vs BB, flop");
+    await page.getByLabel("Board").fill("Kh 9h 4c");
+    await page.getByTestId("plo-oop-donk").fill("");
+
+    jobs = [ploFlopJob("Solving")];
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("solver-notice")).toHaveText(
+      "Queued. It will be listed below, and opens on the PLO page when it is done."
+    );
+
+    expect(api.gameTrees).toHaveLength(1);
+    const sent = api.gameTrees[0] as {
+      engineTree: { board: string; bet_sizing: Record<string, { oop: Record<string, unknown> }> };
+    } & Record<string, unknown>;
+    expect(sent.kind).toBe("standalone");
+    expect(sent.text).toBe("");
+    expect(sent.engineTree.board).toBe("Kh 9h 4c");
+    expect(Object.keys(sent.engineTree.bet_sizing)).toEqual(["flop", "turn", "river"]);
+    expect(sent.engineTree.bet_sizing.flop.oop).toEqual({ bets: [33, 75], raises: [100] });
+    expect(sent.engineTree.bet_sizing.turn.oop).toEqual({ bets: [50, 100], donks: [50, 100], raises: [100] });
+    // The river's lead box was emptied: OOP checks to the turn's bettor there.
+    expect(sent.engineTree.bet_sizing.river.oop).toEqual({ bets: [50, 100], raises: [100] });
+
+    const row = page.getByTestId("solver-job");
+    await expect(row).toContainText("BTN vs BB, flop");
+    await expect(row).toContainText("PLO");
+    jobs = [ploFlopJob("Done")];
+    await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/plo?solve=${PLO_FLOP_JOB_ID}`);
   });
 });
 

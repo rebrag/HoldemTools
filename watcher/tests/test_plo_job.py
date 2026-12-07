@@ -24,7 +24,7 @@ import pytest
 import plo_spots
 from artifact_registry import ArtifactRegistry
 from ht_fakes import (
-    PLO_BLOB_PATH, PLO_BOARD_KEY, PLO_LINES, PLO_TREE, PLO_TURN_BOARD, PLO_TURN_DEALS, PLO_TURN_LINES,
+    PLO_BLOB_PATH, PLO_BOARD_KEY, PLO_FLOP_TREE, PLO_LINES, PLO_TREE, PLO_TURN_BOARD, PLO_TURN_DEALS, PLO_TURN_LINES,
     PLO_TURN_NODES, PLO_TURN_TREE, FakeApi, FakeEngine, FakeFs, plo_gametree_blob, turn_engine,
 )
 from ht_solve_watcher import (
@@ -198,14 +198,15 @@ def _tree(**overrides):
     return {**PLO_TREE, **overrides}
 
 
-def test_a_plo_river_and_a_plo_turn_are_inside_the_limits():
+def test_a_plo_river_a_turn_and_a_flop_are_inside_the_limits():
     assert pipeline_refusal(PLO_TREE) is None
     assert pipeline_refusal(PLO_TURN_TREE) is None
-    assert limits_for("plo")["starting_streets"]["allowed"] == ["turn", "river"]
+    assert pipeline_refusal(PLO_FLOP_TREE) is None
+    assert limits_for("plo")["starting_streets"]["allowed"] == ["flop", "turn", "river"]
 
 
 @pytest.mark.parametrize("tree, limit", [
-    (_tree(board="Ah Kd 7c"), "starting_streets"),
+    (_tree(board="Ah Kd"), "starting_streets"),
     (_tree(board="Ah Kd 7c 4s 2d 9h"), "starting_streets"),
     (_tree(players=PLO_TREE["players"] + [{"seat": "SB", "stack": 8000, "range": "*"}]), "players"),
 ])
@@ -656,7 +657,9 @@ def test_the_report_says_what_a_turn_is_solved_to(tmp_path):
     solve = capabilities_report(_settings(tmp_path), None)["pipeline"]["solve"]
     assert solve["per_game"]["plo"] == {
         "target_exploitable_pct": 0.02,
-        "per_street": {"turn": {"target_exploitable_pct": 0.1}},
+        "per_street": {"turn": {"target_exploitable_pct": 0.1},
+                       "flop": {"target_exploitable_pct": None, "deals": 1_000_000_000,
+                                "max_seconds": 2700.0, "core": "sampled", "abstraction": "monker_plo"}},
     }
 
 

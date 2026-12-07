@@ -137,7 +137,7 @@ A rebuild from a pinned re-solve is measured against the ORIGINAL target out of 
 Coordinates come from the blob path exactly as on the Pio path, and the manifest is built by the same `extraction.py` builders from the same blob, plus an `engine` block and a `cfr` block saying there is no `.cfr`.
 The worker never writes `piosolutions-index.json`; the API upserts the entries it reports into `enginesolutions-index.json`.
 
-A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river or turn) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
+A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river, turn or flop) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
 After the solve the worker asks `engine spot` for every decision of the tree, starting at the root and following each action that stays on the street - and, in a tree that starts on the turn, each action that ends the turn once for every river card (`plo_spots.walk`) - and uploads the engine's own bytes, gzipped, under the job's id:
 
 ```
@@ -156,6 +156,13 @@ Nothing else is written: no manifest, no index entry, no kept artifact (there is
 A tree with more than `plo_spots.MAX_DECISIONS` decisions (`MAX_TURN_DECISIONS` when it starts on the turn) is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
 The layout is a contract with `backend/Services/PloSolveStore.cs`, pinned by `tests/fixtures/plo_published.json` (real engine output through this code; the backend suite serves from it). Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py`.
 A turn has its own, `tests/fixtures/plo_turn_published.json`, which keeps the rivers of two cards; the same command writes both, and `-k turn` only that one.
+
+A PLO **flop** is solved on the sampled core (`PLO_FLOP_SAMPLED`: the pinned hero, external sampling, `monker_plo` buckets, the bucketed export) to `HT_PLO_FLOP_DEALS` deals or `HT_PLO_FLOP_MAX_SECONDS`, whichever comes first; it has no accuracy target and reports no running accuracy.
+Only the flop is published with the job - its decisions (`_root`, `_flop/{flop line}`), then the artifact itself at `plosolutions/{job_id}/artifact.hta`, then `solve.json` - and the artifact is also kept in the local store.
+Every later street is published when somebody first deals its card: the API puts `{"kind": "plo", "job_id", "flop_actions", "turn_card", "turn_actions", "river_card"}` on the same node-request queue, and this worker reads that one street (`plo_spots.walk_street`, `engine spot --batch` from the street's first decision, not past the next deal), uploads its documents under `_flop/{flop line}/{turn card}/...` and last of all `block.json` beside the street's first decision, `{"decisions": [...]}` or, for a request it cannot answer, `{"error": "..."}`.
+A street already up is not read again; a worker without the artifact fetches the one beside the documents rather than solving again; a storage failure leaves the message to be delivered again.
+On the measured spot's 641 MB artifact a street of ten decisions reads in 5.4 to 5.8 s with eight readers.
+`tests/fixtures/plo_flop_published.json` pins the layout (a small real flop with one turn and one river asked for off the queue; `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_flop.py -k publishes_a_flop` writes it).
 
 Rivers are on demand, from a Storage Queue of their own (`HT_NODEREQ_QUEUE_NAME`), on a thread separate from the solve slots.
 A held artifact is dumped for the one street.

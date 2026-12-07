@@ -53,20 +53,27 @@ class _FakeFile:
         self.fs = fs
         self.path = path
 
-    def upload_data(self, data: Any, overwrite: bool = True) -> None:
+    def upload_data(self, data: Any, overwrite: bool = True, **_: Any) -> None:
+        if hasattr(data, "read"):
+            data = data.read()
         raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
         with self.fs._lock:
             self.fs.files[self.path] = raw
             self.fs.uploads.append(self.path)
             self.fs.history.setdefault(self.path, []).append(raw)
 
-    def download_file(self) -> "_FakeFile":
+    def download_file(self, **_: Any) -> "_FakeFile":
         if self.path not in self.fs.files:
             raise FileNotFoundError(self.path)
         return self
 
     def readall(self) -> bytes:
         return self.fs.files[self.path]
+
+    def readinto(self, stream: Any) -> int:
+        data = self.fs.files[self.path]
+        stream.write(data)
+        return len(data)
 
     def exists(self) -> bool:
         return self.path in self.fs.files
@@ -329,6 +336,10 @@ class FakeEngine:
         # turn: these are its turn decisions, and `plo_tree` is the river it
         # reaches after every card.
         self.plo_turn_tree: Optional[Dict[str, List[Dict[str, Any]]]] = None
+        # Set (PLO_FLOP_SPOT_TREE) to play an artifact that starts on the
+        # flop: these are its flop decisions, `plo_turn_tree` the turn after
+        # each card and `plo_tree` the river.
+        self.plo_flop_tree: Optional[Dict[str, List[Dict[str, Any]]]] = None
         self.spot_error: Optional[Exception] = None
         self.spots: List[Dict[str, Any]] = []
         # The size of every `spot_batch` call, in the order they were made.
@@ -354,7 +365,7 @@ class FakeEngine:
 
     def spot(self, artifact: str, response: str, *, turn_actions: str = "", board: str = "",
              river_actions: str = "", limit: Optional[int] = None,
-             weight_from: Optional[float] = None) -> bytes:
+             weight_from: Optional[float] = None, flop_actions: str = "") -> bytes:
         """One decision of the toy tree. `next-actions` is shaped as the
         engine's; the other two echo what they were asked, which is what a
         test of the publishing wants to see. A turn artifact answers a turn
@@ -362,6 +373,8 @@ class FakeEngine:
         assert os.path.exists(artifact), "spot on a missing artifact"
         asked: Dict[str, Any] = {"response": response, "line": river_actions,
                                  "limit": limit, "weight_from": weight_from}
+        if flop_actions:
+            asked["flop"] = flop_actions
         if turn_actions:
             asked["turn"] = turn_actions
         if board:
@@ -370,7 +383,9 @@ class FakeEngine:
             self.spots.append(dict(asked))
         if self.spot_error is not None:
             raise self.spot_error
-        if self.plo_turn_tree is None:
+        if self.plo_flop_tree is not None:
+            actions, game = self._flop_spot(flop_actions, turn_actions, river_actions, board)
+        elif self.plo_turn_tree is None:
             assert not turn_actions and not board, "a river artifact has no turn line and deals no card"
             actions, game = self.plo_tree[river_actions], {"board": PLO_BOARD_KEY}
         elif board:
@@ -390,6 +405,36 @@ class FakeEngine:
         else:
             doc = {"asked": asked}
         return (json.dumps(doc, separators=(",", ":")) + "\n").encode("utf-8")
+
+    def _flop_spot(self, flop: str, turn: str, river: str, board: str):
+        """A flop artifact's decision, as the engine resolves it: the flop
+        line, then the turn card and line, then the river card and line. A
+        line that is not one is refused as the engine refuses it."""
+        from ht_solve_watcher import JobFailed
+
+        cards = board.split()
+        assert not cards or cards[:3] == PLO_FLOP_BOARD.split(), board
+
+        def closes(tree: Dict[str, List[Dict[str, Any]]], line: str) -> bool:
+            head, _, last = line.rpartition("-")
+            return any(a["code"] == last and a["next_street"] for a in tree.get(head, []))
+
+        def street(name: str) -> Dict[str, Any]:
+            return {"board": "".join(cards or PLO_FLOP_BOARD.split()), "current_street": {"type": name}}
+
+        if len(cards) <= 3:
+            if turn or river or flop not in self.plo_flop_tree:
+                raise JobFailed(f"engine spot failed on flop {flop} (exit 1): no such line")
+            return self.plo_flop_tree[flop], street("FLOP")
+        if not closes(self.plo_flop_tree, flop):
+            raise JobFailed(f"engine spot failed on flop {flop} (exit 1): the flop is not closed")
+        if len(cards) == 4:
+            if river or turn not in (self.plo_turn_tree or {}):
+                raise JobFailed(f"engine spot failed on turn {turn} (exit 1): no such line")
+            return self.plo_turn_tree[turn], street("TURN")
+        if not closes(self.plo_turn_tree or {}, turn) or river not in self.plo_tree:
+            raise JobFailed(f"engine spot failed on river {river} (exit 1): no such line")
+        return self.plo_tree[river], street("RIVER")
 
     def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
         """`engine spot --batch`: the same answers `spot` gives, asked all at
@@ -511,6 +556,45 @@ def turn_engine(**kw: Any) -> "FakeEngine":
     engine.plo_turn_tree = copy.deepcopy(PLO_TURN_SPOT_TREE)
     engine.plo_metadata = copy.deepcopy(PLO_TURN_METADATA)
     engine.dry_text = f"tree: 2180 nodes ({PLO_TURN_NODES} decision, 1307 terminal)\n"
+    return engine
+
+
+# The same spot two streets earlier: a tree that starts on the FLOP, solved on
+# the sampled core. Its flop is the turn tree's shape one street up, its turn
+# after each card is the turn tree's turn, and its river the river above. Only
+# the flop is published with the job; a turn or a river when it is asked for.
+PLO_FLOP_BOARD = "Ah Kd 7c"
+PLO_FLOP_TREE = {
+    **PLO_TREE, "board": PLO_FLOP_BOARD,
+    "bet_sizing": {"flop": PLO_TURN_TREE["bet_sizing"]["turn"],
+                   "turn": PLO_TURN_TREE["bet_sizing"]["turn"],
+                   "river": PLO_TREE["bet_sizing"]["river"]},
+}
+PLO_FLOP_SPOT_TREE = copy.deepcopy(PLO_TURN_SPOT_TREE)
+PLO_FLOP_LINES = list(PLO_TURN_LINES)
+PLO_FLOP_DEALS = list(PLO_TURN_DEALS)
+PLO_FLOP_METADATA = {
+    "game": "plo", "board": PLO_FLOP_BOARD, "pot": 2000, "chip_scale": 100,
+    "seats": ["BB", "BTN"], "stacks": [8000, 8000],
+    "decision_node_count": 41_502, "iterations": 1_000_000, "requested_iterations": 1_000_000,
+    "solver_version": "0.1.0", "engine_build": "build-1", "export": "bucketed",
+    "hand_abstraction": True, "per_hand_ev": False, "final_exploitable_pct_pot": None,
+    "sampled": {"hero": "pinned", "update": "external", "batch": 4096, "lanes": 20, "seed": 1},
+    "abstraction": {"preset": "monker_plo", "method": "levels"},
+    "solved": {"target_exploitable_pct": None, "reached": None, "stopped_reason": "budget",
+               "last_exploitable_pct_pot": None},
+}
+PLO_FLOP_BLOB_PATH = ("gametrees/2026/12/07/uid1/folder=80BB_80BTN/"
+                      "002000_sa=fedcba9876543210_line=Root_pos=BTN_icm=0.json")
+
+
+def flop_engine(**kw: Any) -> "FakeEngine":
+    """A FakeEngine whose artifact starts on the flop."""
+    engine = FakeEngine(**kw)
+    engine.plo_flop_tree = copy.deepcopy(PLO_FLOP_SPOT_TREE)
+    engine.plo_turn_tree = copy.deepcopy(PLO_TURN_SPOT_TREE)
+    engine.plo_metadata = copy.deepcopy(PLO_FLOP_METADATA)
+    engine.dry_text = "tree: 90000 nodes (41502 decision, 48498 terminal)\n"
     return engine
 
 

@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -112,16 +114,32 @@ namespace PokerRangeAPI2.Services
     /// `{key}` names the decision, and which keys a solve has depends on the
     /// street it starts on:
     ///
-    ///   _root                               the root, of either
+    ///   _root                               the root, of any
     ///   {river line}                        a river solve's decision
     ///   _turn/{turn line}                   a turn solve's turn decision
     ///   _turn/{turn line}/{card}/_root      its river after that line and card
     ///   _turn/{turn line}/{card}/{river line}
+    ///   _flop/{flop line}                   a flop solve's flop decision
+    ///   _flop/{flop line}/{card}/{turn key} its turn after that line and card,
+    ///                                       keyed as a turn solve's are below
+    ///                                       its root
     ///
     /// A request names a decision as GTO Wizard's does: the action line of
-    /// each street and the board, which grows by the river card once the
-    /// turn's betting is over. The worker published every river of a turn
-    /// solve for all 48 cards, so whichever card the board adds is there.
+    /// each street and the board, which grows by a card each time a street's
+    /// betting is over. The worker published every river of a turn solve for
+    /// all 48 cards, so whichever card the board adds is there.
+    ///
+    /// A flop solve is published differently, because it is too many
+    /// decisions to publish whole (a million and more, against a turn's few
+    /// thousand): its flop when it was solved, and each later street - every
+    /// decision of the turn after one flop line and card, or of the river
+    /// after one turn line and card - the first time somebody deals it. The
+    /// worker keeps the artifact for that (`artifact` in solve.json) and
+    /// writes `block.json` beside the street's first decision when the
+    /// street is up: the decisions it published, or why it could not. A
+    /// street with no block.json has not been asked for yet; the controller
+    /// asks the worker for it on the htsolver queue (<see cref="PloStreet"/>)
+    /// and answers 202 until it is there.
     ///
     /// The path is built from the JOB'S ID, which the caller has just been
     /// shown to own, from lines that have passed the same pattern a local read
@@ -140,6 +158,8 @@ namespace PokerRangeAPI2.Services
         public const string Prefix = "plosolutions";
         public const string RootLine = "_root";
         public const string TurnDir = "_turn";
+        public const string FlopDir = "_flop";
+        public const string BlockMarker = "block.json";
         public const double WeightFrom = 0.01;
         public static readonly int[] HandLimits = { 200, 1000 };
 
@@ -150,8 +170,6 @@ namespace PokerRangeAPI2.Services
         /// their patterns.</summary>
         public static string? Refusal(EngineSpotQuery q)
         {
-            if (!string.IsNullOrEmpty(q.FlopActions))
-                return "a published solve starts on the turn or the river: it has no flop actions";
             if (q.Response == "plo")
             {
                 if (!HandLimits.Contains(q.Limit ?? EngineSpotLibrary.DefaultLimit))
@@ -193,19 +211,39 @@ namespace PokerRangeAPI2.Services
         /// </summary>
         public static (string? Key, string? Error) DecisionKey(EngineSpotQuery q, string? solveBoard)
         {
+            var decision = Decision(q, solveBoard);
+            return (decision.Key, decision.Error);
+        }
+
+        /// <summary>
+        /// <see cref="DecisionKey"/>, and for a decision past a flop solve's
+        /// flop the street it is on, which is published on demand.
+        /// </summary>
+        public static PloDecision Decision(EngineSpotQuery q, string? solveBoard)
+        {
             var own = Cards(solveBoard);
-            if (own == null || own.Length is not (4 or 5)) return (null, "this solve's documents are missing");
-            var turnSolve = own.Length == 4;
+            if (own == null || own.Length is not (3 or 4 or 5)) return PloDecision.Fail("this solve's documents are missing");
 
             var asked = Cards(q.Board);
-            if (asked == null) return (null, "board is not a list of distinct cards");
+            if (asked == null) return PloDecision.Fail("board is not a list of distinct cards");
             // No board at all is the solve's own: a river solve has only one.
             if (asked.Length == 0) asked = own;
             if (asked.Length < own.Length || !asked.Take(own.Length).ToHashSet().SetEquals(own))
-                return (null, $"board must begin with this solve's own board ({string.Concat(own)})");
-            if (asked.Length > 5) return (null, "board has more than five cards");
+                return PloDecision.Fail($"board must begin with this solve's own board ({string.Concat(own)})");
+            if (asked.Length > 5) return PloDecision.Fail("board has more than five cards");
 
-            if (!turnSolve)
+            if (own.Length == 3) return FlopDecision(q, asked);
+            if (!string.IsNullOrEmpty(q.FlopActions))
+                return PloDecision.Fail("this solve starts on the turn or the river: it has no flop actions");
+            var (key, error) = TurnOrRiverKey(q, own, asked);
+            return new PloDecision(key, error);
+        }
+
+        // A solve that starts on the turn or the river: every decision was
+        // published when it was solved.
+        private static (string? Key, string? Error) TurnOrRiverKey(EngineSpotQuery q, string[] own, string[] asked)
+        {
+            if (own.Length == 5)
             {
                 if (!string.IsNullOrEmpty(q.TurnActions))
                     return (null, "this solve starts on the river: it has no turn actions");
@@ -226,6 +264,80 @@ namespace PokerRangeAPI2.Services
             return ($"{TurnDir}/{q.TurnActions}/{asked[^1]}/{river}", null);
         }
 
+        // A solve that starts on the flop. Its flop is keyed `_flop/{line}`
+        // and was published when it was solved; a turn or a river below it is
+        // keyed as a turn solve's are, under `_flop/{flop line}/{turn card}/`,
+        // and is published when it is first dealt.
+        private static PloDecision FlopDecision(EngineSpotQuery q, string[] asked)
+        {
+            var flop = q.FlopActions ?? "";
+            var turn = q.TurnActions ?? "";
+            var river = q.RiverActions ?? "";
+            switch (asked.Length)
+            {
+                case 3:
+                    if (turn.Length > 0) return PloDecision.Fail("turn_actions needs the turn card: add it to board");
+                    if (river.Length > 0) return PloDecision.Fail("river_actions needs the river card: add it to board");
+                    return new PloDecision(flop.Length == 0 ? RootLine : $"{FlopDir}/{flop}", null);
+                case 4:
+                {
+                    if (flop.Length == 0)
+                        return PloDecision.Fail("a turn card needs the flop's action line: flop_actions is empty");
+                    if (river.Length > 0) return PloDecision.Fail("river_actions needs the river card: add it to board");
+                    var street = PloStreet.Turn(flop, asked[3]);
+                    return new PloDecision(
+                        street.Base + (turn.Length == 0 ? RootLine : $"{TurnDir}/{turn}"), null, street);
+                }
+                default:
+                {
+                    if (flop.Length == 0)
+                        return PloDecision.Fail("a turn card needs the flop's action line: flop_actions is empty");
+                    if (turn.Length == 0)
+                        return PloDecision.Fail("a river card needs the turn's action line: turn_actions is empty");
+                    var street = PloStreet.River(flop, asked[3], turn, asked[4]);
+                    return new PloDecision(street.Base + (river.Length == 0 ? RootLine : river), null, street);
+                }
+            }
+        }
+
+        /// <summary>The marker of a street published on demand.</summary>
+        public static string BlockPath(Guid jobId, PloStreet street) =>
+            $"{Prefix}/{jobId:D}/spots/{street.Start}/{BlockMarker}";
+
+        /// <summary>The next-actions document of a decision, by key.</summary>
+        public static string NextActionsPath(Guid jobId, string key) =>
+            $"{Prefix}/{jobId:D}/spots/{key}/next-actions.json.gz";
+
+        /// <summary>
+        /// Whether the action <paramref name="code"/> ends the street at the
+        /// decision whose next-actions document (gzipped, as stored) is
+        /// <paramref name="nextActions"/>: null when it does, so the street
+        /// after it may be asked for, otherwise why not. This is what keeps a
+        /// made-up line or card from becoming work for the worker.
+        /// </summary>
+        public static string? EndsStreet(byte[] nextActions, string code, string street)
+        {
+            JsonNode? root;
+            try
+            {
+                using var gz = new GZipStream(new MemoryStream(nextActions), CompressionMode.Decompress);
+                root = JsonNode.Parse(gz);
+            }
+            catch (Exception e) when (e is JsonException or InvalidDataException)
+            {
+                return "this solve's documents are missing";
+            }
+            var actions = root?["next_actions"]?["available_actions"] as JsonArray;
+            var action = actions?
+                .Select(a => a?["action"] as JsonObject)
+                .FirstOrDefault(a => a?["code"] is JsonValue c && c.TryGetValue<string>(out var s) && s == code);
+            if (action == null) return $"\"{code}\" is not an action in this solve where the {street} line has it";
+            if (action["next_street"] is JsonValue n && n.TryGetValue<bool>(out var next) && next) return null;
+            if (action["is_hand_end"] is JsonValue e2 && e2.TryGetValue<bool>(out var end) && end)
+                return $"the hand is over after the {street}'s \"{code}\": there is no card to deal";
+            return $"the {street} line does not end the {street}: deal no card until it does";
+        }
+
         /// <summary>The blob holding one document of the decision
         /// <see cref="DecisionKey"/> named.</summary>
         public static string DocumentPath(Guid jobId, string key, EngineSpotQuery q)
@@ -243,13 +355,132 @@ namespace PokerRangeAPI2.Services
         /// every decision of the tree was published, so the line names none.</summary>
         public static string NotADecision(EngineSpotQuery q)
         {
-            var parts = new[] { ("turn", q.TurnActions), ("river", q.RiverActions) }
+            var parts = new[] { ("flop", q.FlopActions), ("turn", q.TurnActions), ("river", q.RiverActions) }
                 .Where(p => !string.IsNullOrEmpty(p.Item2))
                 .Select(p => $"{p.Item1} \"{p.Item2}\"")
                 .ToArray();
             return parts.Length == 0
                 ? "this solve's documents are missing"
                 : $"{string.Join(", ", parts)} is not a decision in this solve";
+        }
+    }
+
+    /// <summary>The decision a query names, or why it names none; and the
+    /// street it is on when that street is published on demand.</summary>
+    public sealed record PloDecision(string? Key, string? Error, PloStreet? OnDemand = null)
+    {
+        public static PloDecision Fail(string error) => new(null, error);
+    }
+
+    /// <summary>
+    /// One street of a flop solve that is published on demand: every decision
+    /// of the turn after a flop line and a turn card, or of the river after
+    /// those, a turn line and a river card. It is named by where it starts,
+    /// and it starts where the action before it ended a street: that action
+    /// is the last code of the line before (<see cref="Closing"/>), taken at
+    /// the decision <see cref="Previous"/> names, and its next-actions entry
+    /// says `next_street: true` when the line really does end the street.
+    /// </summary>
+    public sealed record PloStreet(
+        string FlopActions, string TurnCard, string TurnActions, string RiverCard,
+        string Previous, string Closing, PloStreet? Before)
+    {
+        /// <summary>The turn after a flop line and its card.</summary>
+        public static PloStreet Turn(string flop, string card)
+        {
+            var (head, last) = Split(flop);
+            return new PloStreet(flop, card, "", "",
+                head.Length == 0 ? PloPublished.RootLine : $"{PloPublished.FlopDir}/{head}", last, null);
+        }
+
+        /// <summary>The river after a turn line and its card, below that turn.</summary>
+        public static PloStreet River(string flop, string turnCard, string turn, string card)
+        {
+            var before = Turn(flop, turnCard);
+            var (head, last) = Split(turn);
+            return new PloStreet(flop, turnCard, turn, card,
+                before.Base + (head.Length == 0 ? PloPublished.RootLine : $"{PloPublished.TurnDir}/{head}"),
+                last, before);
+        }
+
+        /// <summary>What every key of this street begins with.</summary>
+        public string Base => RiverCard.Length == 0
+            ? $"{PloPublished.FlopDir}/{FlopActions}/{TurnCard}/"
+            : $"{PloPublished.FlopDir}/{FlopActions}/{TurnCard}/{PloPublished.TurnDir}/{TurnActions}/{RiverCard}/";
+
+        /// <summary>The key of the street's first decision, beside which its
+        /// marker sits.</summary>
+        public string Start => Base + PloPublished.RootLine;
+
+        /// <summary>The queue message that asks the worker for this street
+        /// (watcher/plo_spots.py `street_request` reads it).</summary>
+        public JsonObject Message(Guid jobId) => new()
+        {
+            ["kind"] = "plo",
+            ["job_id"] = jobId.ToString("D"),
+            ["flop_actions"] = FlopActions,
+            ["turn_card"] = TurnCard,
+            ["turn_actions"] = TurnActions,
+            ["river_card"] = RiverCard,
+        };
+
+        private static (string Head, string Last) Split(string line)
+        {
+            var dash = line.LastIndexOf('-');
+            return dash < 0 ? ("", line) : (line[..dash], line[(dash + 1)..]);
+        }
+    }
+
+    /// <summary>
+    /// Asks the htsolver worker to publish a street of a flop solve, on the
+    /// queue its hold'em river requests travel (`kind: "plo"` tells them
+    /// apart). A page waiting on a street asks again every couple of seconds,
+    /// so one street is sent at most once every <see cref="Resend"/>: the
+    /// queue keeps a message until a worker has handled it, and a worker
+    /// skips a street that is already up, so a second message only matters
+    /// when the first was lost (an older worker parks a message it cannot
+    /// read). The queue is resolved when a street is first asked for, since
+    /// an instance with no storage has no flop solve to ask about and cannot
+    /// build one.
+    /// </summary>
+    public sealed class PloStreetRequests
+    {
+        public static readonly TimeSpan Resend = TimeSpan.FromMinutes(5);
+        private const int MaxRemembered = 10_000;
+
+        private readonly Func<HtNodeRequestQueue> _queue;
+        private readonly Func<DateTimeOffset> _now;
+        private readonly ConcurrentDictionary<string, DateTimeOffset> _sent = new(StringComparer.Ordinal);
+
+        public PloStreetRequests(Func<HtNodeRequestQueue> queue, Func<DateTimeOffset>? now = null)
+        {
+            _queue = queue;
+            _now = now ?? (() => DateTimeOffset.UtcNow);
+        }
+
+        /// <summary>Send the street's request unless one went recently. True
+        /// when a message was sent. Throws when the queue cannot take it.</summary>
+        public async Task<bool> RequestAsync(Guid jobId, PloStreet street, CancellationToken ct)
+        {
+            var key = $"{jobId:D}/{street.Start}";
+            var now = _now();
+            if (_sent.TryGetValue(key, out var at) && now - at < Resend) return false;
+            _sent[key] = now;
+            try
+            {
+                await _queue().SendAsync(street.Message(jobId).ToJsonString(), ct);
+            }
+            catch
+            {
+                _sent.TryRemove(key, out _);
+                throw;
+            }
+            if (_sent.Count > MaxRemembered)
+            {
+                foreach (var (k, sentAt) in _sent)
+                    if (now - sentAt >= Resend) _sent.TryRemove(k, out _);
+            }
+            return true;
         }
     }
 

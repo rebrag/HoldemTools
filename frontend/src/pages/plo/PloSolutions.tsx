@@ -21,6 +21,15 @@
 // Nothing is requested for a line that is waiting for its card - there is no
 // decision there - so that state is drawn from the decision before it.
 //
+// A solve that starts on the flop crosses two deals the same way, with one
+// difference the page can see: its flop was published when it was solved, and
+// each later street is worked out the first time somebody deals its card. The
+// API answers such a decision with a 202 and asks the solver for it, and the
+// page waits and asks again (every `retry_after_ms`, never while the tab is
+// hidden, and not past PENDING_GIVE_UP_MS). A flop is also solved on sampled
+// deals over groups of similar hands, so it has no per-hand EVs: the tables
+// and the range report leave them out rather than print a zero.
+//
 // URL-only, like /compare and /multiway: there is no navbar slot. What it
 // lists is the signed-in user's own PLO solves from /solver, whose documents
 // the worker wrote at solve time and the API serves from storage - and, on a
@@ -29,6 +38,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { Link, useSearchParams } from "react-router-dom";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { ArrowLeft, ChevronRight, Play } from "lucide-react";
 import CardPicker from "@/components/CardPicker";
 import LoadingIndicator from "@/components/LoadingIndicator";
@@ -40,6 +50,7 @@ import {
   fetchPlayers,
   fetchPloSolves,
   fetchSolution,
+  PloPendingError,
   type SolvesResult,
 } from "@/lib/plo/ploApi";
 import {
@@ -60,6 +71,7 @@ import {
   percent,
   readAddress,
   rootAddress,
+  sampledText,
   solveName,
   stoppedEarlyText,
   streetOfBoard,
@@ -147,7 +159,7 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4">
     <h1 className="text-xl font-extrabold tracking-tight text-white">PLO Solutions</h1>
     <p className="mb-4 text-sm text-emerald-50/80">
-      Pot-Limit Omaha spots, solved exactly. Follow a line and read the strategy at each decision.
+      Your Pot-Limit Omaha solves. Follow a line and read the strategy at each decision.
     </p>
     {children}
   </div>
@@ -163,6 +175,7 @@ const SolveHeader: React.FC<{
   onPick: (id: string) => void;
 }> = ({ solves, solve, dealt, onPick }) => {
   const stoppedEarly = stoppedEarlyText(solve);
+  const sampled = sampledText(solve);
   const own = boardCards(solve.board);
   return (
     <div className={`${panel} p-3 sm:p-4`} data-testid="plo-solve">
@@ -219,6 +232,11 @@ const SolveHeader: React.FC<{
       {stoppedEarly && (
         <p className="mt-2 text-xs text-amber-200/90" data-testid="plo-stopped-early">
           {stoppedEarly} This is the strategy it had reached.
+        </p>
+      )}
+      {sampled && (
+        <p className="mt-2 text-xs text-sky-200/80" data-testid="plo-sampled">
+          {sampled}
         </p>
       )}
       <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs text-slate-400 sm:grid-cols-2">
@@ -484,10 +502,15 @@ const HandsTable: React.FC<{
   onMore: () => void;
 }> = ({ solution, limit, onMore }) => {
   const { hands, total_hands_rows_count: total } = solution;
+  // A sampled solve has no EV per hand, and lists the hands that take the
+  // action most often instead (engine/src/io/spot.cpp).
+  const hasEv = hands.some((h) => h.ev != null);
   return (
     <div data-testid="plo-hands" data-code={solution.action.code}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className={heading}>{actionLabel(solution.action)}: hands by EV</h2>
+        <h2 className={heading}>
+          {actionLabel(solution.action)}: {hasEv ? "hands by EV" : "hands that take it most"}
+        </h2>
         <span className="text-xs text-slate-400" data-testid="plo-hands-count">
           {hands.length.toLocaleString()} of {total.toLocaleString()}
         </span>
@@ -508,15 +531,19 @@ const HandsTable: React.FC<{
                 <th className="px-2 py-1.5 font-semibold" title="How often the hand takes this action">
                   Freq
                 </th>
-                <th className="px-2 py-1.5 font-semibold" title="The hand's EV taking this action, in big blinds">
-                  EV
-                </th>
-                <th
-                  className="hidden px-2 py-1.5 font-semibold sm:table-cell"
-                  title="This action's EV minus the best other action's"
-                >
-                  vs next best
-                </th>
+                {hasEv && (
+                  <>
+                    <th className="px-2 py-1.5 font-semibold" title="The hand's EV taking this action, in big blinds">
+                      EV
+                    </th>
+                    <th
+                      className="hidden px-2 py-1.5 font-semibold sm:table-cell"
+                      title="This action's EV minus the best other action's"
+                    >
+                      vs next best
+                    </th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -527,11 +554,18 @@ const HandsTable: React.FC<{
                   </td>
                   <td className="px-2 py-1 text-slate-300">{h.weight.toFixed(2)}</td>
                   <td className="px-2 py-1 text-slate-100">{percent(h.frequency, 0)}</td>
-                  <td className="px-2 py-1 font-semibold text-white">{h.ev.toFixed(2)}</td>
-                  <td className={`hidden px-2 py-1 sm:table-cell ${h.ev_diff >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
-                    {h.ev_diff >= 0 ? "+" : ""}
-                    {h.ev_diff.toFixed(2)}
-                  </td>
+                  {hasEv && (
+                    <>
+                      <td className="px-2 py-1 font-semibold text-white">{h.ev != null ? h.ev.toFixed(2) : "-"}</td>
+                      <td
+                        className={`hidden px-2 py-1 sm:table-cell ${
+                          (h.ev_diff ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"
+                        }`}
+                      >
+                        {h.ev_diff == null ? "-" : `${h.ev_diff >= 0 ? "+" : ""}${h.ev_diff.toFixed(2)}`}
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -679,9 +713,11 @@ const RangeReport: React.FC<{
                 {p.num_combos.toLocaleString(undefined, { maximumFractionDigits: 1 })} combos
               </span>
             </div>
-            <div className="text-lg font-extrabold tabular-nums text-white" data-testid="plo-report-ev">
-              {p.ev.toFixed(2)} <span className="text-xs font-medium text-slate-400">bb EV</span>
-            </div>
+            {p.ev != null && (
+              <div className="text-lg font-extrabold tabular-nums text-white" data-testid="plo-report-ev">
+                {p.ev.toFixed(2)} <span className="text-xs font-medium text-slate-400">bb EV</span>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -698,9 +734,46 @@ const RangeReport: React.FC<{
   );
 };
 
+/** A decision the solver is still working out, while the page waits for it. */
+const Pending: React.FC<{ message: string; gaveUp: boolean; onRetry: () => void }> = ({
+  message,
+  gaveUp,
+  onRetry,
+}) => (
+  <div className="flex items-start gap-3 animate-in fade-in duration-200" data-testid="plo-pending" role="status">
+    {!gaveUp && <LoadingIndicator variant="ring" size={18} className="mt-0.5 shrink-0 text-emerald-300" />}
+    <div className="min-w-0 text-sm text-slate-300">
+      {gaveUp ? (
+        <>
+          <p>This street is taking longer than it should: the solver may be busy with another solve.</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            data-testid="plo-pending-retry"
+            className="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-400/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            Ask again
+          </button>
+        </>
+      ) : (
+        <p>{message}</p>
+      )}
+    </div>
+  </div>
+);
+
 /* ───────────────────────────── the page ────────────────────────────────── */
 
 type Loaded<T> = { key: string; data?: T; error?: string };
+
+/** A decision the API answered with a 202: the solver is publishing its
+ *  street. `since` is when the page first heard so, for this decision. */
+type PendingState = { key: string; message: string; retryAfterMs: number; since: number; asked: number };
+
+/** How long the page keeps asking before it says so and waits to be told to
+ *  ask again. A street takes about ten seconds; a worker that has to fetch the
+ *  solve first, or is busy, takes longer, but not this long. */
+const PENDING_GIVE_UP_MS = 3 * 60_000;
 
 const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const signedIn = !!user;
@@ -733,6 +806,32 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   useEffect(() => {
     if (list && list.length > 0 && !solve) go(rootAddress(list[0].id), true);
   }, [list, solve, go]);
+
+  /* A street still being worked out: every request for this decision says so
+     (202), and the page asks again until it is there. `retry` is what the
+     three requests below re-run on. Never while the tab is hidden, and not
+     past PENDING_GIVE_UP_MS, so a page left open does no work. */
+  const visible = usePageVisible();
+  const [pending, setPending] = useState<PendingState | null>(null);
+  const [retry, setRetry] = useState(0);
+  const markPending = useCallback((forKey: string, e: PloPendingError) => {
+    setPending((p) =>
+      p?.key === forKey
+        ? { ...p, message: e.message, retryAfterMs: e.retryAfterMs, asked: p.asked + 1 }
+        : { key: forKey, message: e.message, retryAfterMs: e.retryAfterMs, since: Date.now(), asked: 1 }
+    );
+  }, []);
+  const [gaveUp, setGaveUp] = useState<string | null>(null);
+  // A wait belongs to the decision it was for: leaving it starts over.
+  useEffect(() => {
+    setPending(null);
+    setGaveUp(null);
+  }, [key]);
+  const askAgain = () => {
+    setGaveUp(null);
+    setPending(null);
+    setRetry((r) => r + 1);
+  };
 
   /* The tree: one small document per decision from the root to here, kept, so
      the line strip can name every action taken and going back costs nothing. */
@@ -786,6 +885,8 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         })
         .catch((e: unknown) => {
           if (controller.signal.aborted) return;
+          // Not a failure: asked again on the next retry, which re-runs this.
+          if (e instanceof PloPendingError) return markPending(key, e);
           trailFailed.current.add(stepKey);
           setTrailVersion((v) => v + 1);
           // Only the decision being looked at fails the page; an earlier one
@@ -794,7 +895,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         });
     });
     return () => controller.abort();
-  }, [signedIn, solve, trailAddresses, steps, key, waiting]);
+  }, [signedIn, solve, trailAddresses, steps, key, waiting, retry, markPending]);
   const tree = waiting === "no" ? trail[trail.length - 1] : undefined;
 
   /* The strategy and the range report for the decision being looked at. */
@@ -809,28 +910,44 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
     fetchSolution(address, { limit, weight_from: WEIGHT_FROM, show_zero_action_combos: false }, controller.signal)
       .then((data) => setSolution({ key: solutionKey, data }))
       .catch((e: unknown) => {
-        if (!controller.signal.aborted)
-          setSolution({ key: solutionKey, error: e instanceof Error ? e.message : "The strategy could not be loaded." });
+        if (controller.signal.aborted) return;
+        if (e instanceof PloPendingError) return markPending(key, e);
+        setSolution({ key: solutionKey, error: e instanceof Error ? e.message : "The strategy could not be loaded." });
       });
     return () => controller.abort();
-  }, [signedIn, solve, key, limit, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signedIn, solve, key, limit, waiting, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!signedIn || !solve || waiting !== "no") return;
     const controller = new AbortController();
     fetchPlayers(address, controller.signal)
       .then((data) => setPlayers({ key, data }))
       .catch((e: unknown) => {
-        if (!controller.signal.aborted)
-          setPlayers({ key, error: e instanceof Error ? e.message : "The range report could not be loaded." });
+        if (controller.signal.aborted) return;
+        if (e instanceof PloPendingError) return markPending(key, e);
+        setPlayers({ key, error: e instanceof Error ? e.message : "The range report could not be loaded." });
       });
     return () => controller.abort();
-  }, [signedIn, solve, key, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signedIn, solve, key, waiting, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A response belongs to the decision it was asked for. The strategy of the
   // decision just left stays on screen under a new limit, never under a new line.
   const strategy = solution?.key.startsWith(`${key}#`) ? solution : null;
   const report = players?.key === key ? players : null;
   const actions = strategy?.data?.action_solutions ?? null;
+
+  /* Still waiting while any of the three documents is: the three requests ask
+     one street, and a 202 to one can come just before the street lands. */
+  const pendingHere =
+    pending?.key === key && !(tree && strategy?.data && report?.data) ? pending : null;
+  useEffect(() => {
+    if (!pendingHere || !visible || gaveUp === key) return;
+    if (Date.now() - pendingHere.since > PENDING_GIVE_UP_MS) {
+      setGaveUp(key);
+      return;
+    }
+    const id = window.setTimeout(() => setRetry((r) => r + 1), pendingHere.retryAfterMs);
+    return () => window.clearTimeout(id);
+  }, [pendingHere, visible, gaveUp, key]);
 
   const [picked, setPicked] = useState<{ key: string; code: string } | null>(null);
   const selected = (picked?.key === key ? picked.code : null) ?? (actions ? mostPlayed(actions) : null);
@@ -897,7 +1014,8 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         <div className={`${panel} max-w-md p-5`} data-testid="plo-empty">
           <p className="text-base font-semibold text-white">No solved spots yet</p>
           <p className="mt-2 text-sm text-slate-300">
-            You have no solved PLO spots. Build a river or a turn in the Solver and it shows up here when it is done.
+            You have no solved PLO spots. Build a flop, a turn or a river in the Solver and it shows up here when it
+            is done.
           </p>
           <Link
             to="/solver"
@@ -933,6 +1051,8 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           <LineStrip address={address} ownCards={ownCards} trail={trail} onGo={go} />
           {waiting === "yes" ? (
             <DealCard board={cardsOut} after={closing} onDeal={(card) => go(appendDeal(address, solve.board, card))} />
+          ) : pendingHere && !tree && !failed ? (
+            <Pending message={pendingHere.message} gaveUp={gaveUp === key} onRetry={askAgain} />
           ) : failed ? (
             <div className="text-sm text-rose-200" data-testid="plo-spot-error" role="alert">
               <p>{failed}</p>
@@ -951,7 +1071,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           )}
         </div>
 
-        {!failed && waiting !== "yes" && (
+        {!failed && waiting !== "yes" && !(pendingHere && !tree) && (
           <>
             <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
               <h2 className={heading}>Strategy</h2>

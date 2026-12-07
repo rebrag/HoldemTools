@@ -80,7 +80,8 @@ public class PloSpotTests : IDisposable
         new(library,
             new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options),
-            new PloSolveLibrary(new FakePloSolveStore()));
+            new PloSolveLibrary(new FakePloSolveStore()),
+            new PloStreetRequests(() => throw new InvalidOperationException("no queue on a local instance")));
 
     // ------------------------------------------------------------ the gate
 

@@ -9,9 +9,13 @@
 //
 //   - There is no PioSOLVER text. Pio has no Omaha, so the engine tree is the
 //     whole description and `text` is empty.
-//   - The tree starts on the river or on the turn. A river is five board cards
-//     and sizing for that street alone; a turn is four, with sizing for the
-//     turn and for the river that follows every card it can be.
+//   - The tree starts on the river, the turn or the flop. A river is five
+//     board cards and sizing for that street alone; a turn is four, with sizing
+//     for the turn and for the river that follows every card it can be; a flop
+//     is three, with sizing for all three streets. A flop is solved on another
+//     core (sampled deals and hand buckets, to a time budget), so its sizing is
+//     its own and carries the one thing the other two trees do not offer: a
+//     lead, OOP's bet into the player who bet the street before.
 //   - A range is text in the engine's PLO syntax (a subset of GTO Wizard's
 //     filter syntax), not a 13x13 grid: there are 270,725 four-card hands.
 //
@@ -27,21 +31,25 @@ import {
 import type { UploadGameTreeBody } from "./uploadGameTree";
 
 /** The streets this form can start a tree on, in the order they are played. */
-export type PloStreet = "turn" | "river";
-export const PLO_STREETS: readonly PloStreet[] = ["turn", "river"];
+export type PloStreet = "flop" | "turn" | "river";
+export const PLO_STREETS: readonly PloStreet[] = ["flop", "turn", "river"];
 
 /** The street a capabilities id names, for the ones this form builds. */
 export const asPloStreet = (id: string | null | undefined): PloStreet | null =>
-  id === "turn" || id === "river" ? id : null;
+  id === "flop" || id === "turn" || id === "river" ? id : null;
 
 /** How many board cards are out when a tree starts on a street. */
-export const ploBoardCount = (street: PloStreet): number => (street === "turn" ? 4 : 5);
+export const ploBoardCount = (street: PloStreet): number =>
+  street === "flop" ? 3 : street === "turn" ? 4 : 5;
 
 export interface PloSeatSizes {
   /** Bet sizes, percent of the pot, space or comma separated. */
   bet: string;
   /** Raise sizes, the same way. Empty: this seat never raises. */
   raise: string;
+  /** Lead sizes, OOP's alone and only on a flop tree's turn and river: a bet
+   *  into the player who bet the street before. Empty: OOP checks to them. */
+  donk?: string;
 }
 
 /** One street's sizing, as typed. */
@@ -51,6 +59,13 @@ export interface PloStreetSizes {
   /** How many times a bet may be raised on the street. 0: a bet can only be
    *  called or folded. Not the engine's `max_raises` - see engineMaxRaises. */
   maxRaises: number;
+}
+
+/** A flop tree's sizing, one block per street. */
+export interface PloFlopSizes {
+  flop: PloStreetSizes;
+  turn: PloStreetSizes;
+  river: PloStreetSizes;
 }
 
 /** The form's state, as typed. Money is in big blinds. */
@@ -73,6 +88,10 @@ export interface PloDraft {
   /** The turn's sizing. Read only when the tree starts there, and kept when
    *  it does not, so switching street and back loses nothing. */
   turn: PloStreetSizes;
+  /** A flop tree's sizing, every street of it, kept apart from the two above
+   *  the same way. A flop is solved on another core, so what it can afford
+   *  is another question (see defaultPloDraft). */
+  flopTree: PloFlopSizes;
 }
 
 /** The most raises the form offers: bet, raise, re-raise, and one more. */
@@ -106,6 +125,14 @@ export const PLO_ALLIN_THRESHOLD = 0.6;
  * and a second turn bet size or a third river one puts it past what the
  * solver's machine holds. The worker refuses a tree that does not fit, by
  * name; narrower ranges are what buy more sizes.
+ *
+ * The flop's defaults are the spot its solve time was measured on
+ * (engine/docs/plo-plan.md, "A flop on the sampled core"): a third and three
+ * quarters of the pot on the flop, half and pot on the turn and the river with
+ * OOP able to lead the same sizes, a pot raise everywhere. A flop is solved to
+ * a fixed number of sampled deals, not to an accuracy, so its size buys time
+ * rather than memory: about half an hour for that tree, with real ranges and
+ * 96.5bb behind a 7.5bb pot.
  */
 export const defaultPloDraft = (): PloDraft => ({
   label: "",
@@ -124,31 +151,64 @@ export const defaultPloDraft = (): PloDraft => ({
     ip: { bet: "75", raise: "100" },
     maxRaises: 1,
   },
+  flopTree: {
+    flop: {
+      oop: { bet: "33 75", raise: "100" },
+      ip: { bet: "33 75", raise: "100" },
+      maxRaises: 1,
+    },
+    turn: {
+      oop: { bet: "50 100", raise: "100", donk: "50 100" },
+      ip: { bet: "50 100", raise: "100" },
+      maxRaises: 1,
+    },
+    river: {
+      oop: { bet: "50 100", raise: "100", donk: "50 100" },
+      ip: { bet: "50 100", raise: "100" },
+      maxRaises: 1,
+    },
+  },
 });
 
 /** The cards a board string names, in order, repeats and all. */
 export const ploBoardCards = (board: string): string[] =>
   (board.match(/[2-9TJQKA][hdcs]/gi) ?? []).map((c) => c[0].toUpperCase() + c[1].toLowerCase());
 
-/** A street's sizing in a draft, whichever keys hold it. */
-export const ploStreetSizes = (draft: PloDraft, street: PloStreet): PloStreetSizes =>
-  street === "turn" ? draft.turn : { oop: draft.oop, ip: draft.ip, maxRaises: draft.maxRaises };
+/** Whether a street's sizing is read from the flop tree's: always on a tree
+ *  that starts on the flop, and for the flop itself whatever the tree. */
+const inFlopTree = (draft: PloDraft, street: PloStreet): boolean =>
+  draft.street === "flop" || street === "flop";
 
-/** A draft with one street's sizing replaced. */
+/** A street's sizing in the draft's tree, whichever keys hold it. */
+export const ploStreetSizes = (draft: PloDraft, street: PloStreet): PloStreetSizes =>
+  inFlopTree(draft, street)
+    ? draft.flopTree[street]
+    : street === "turn"
+      ? draft.turn
+      : { oop: draft.oop, ip: draft.ip, maxRaises: draft.maxRaises };
+
+/** A draft with one street's sizing replaced, in the draft's tree. */
 export const withPloStreetSizes = (draft: PloDraft, street: PloStreet, sizes: PloStreetSizes): PloDraft =>
-  street === "turn"
-    ? { ...draft, turn: sizes }
-    : { ...draft, oop: sizes.oop, ip: sizes.ip, maxRaises: sizes.maxRaises };
+  inFlopTree(draft, street)
+    ? { ...draft, flopTree: { ...draft.flopTree, [street]: sizes } }
+    : street === "turn"
+      ? { ...draft, turn: sizes }
+      : { ...draft, oop: sizes.oop, ip: sizes.ip, maxRaises: sizes.maxRaises };
+
+/** Whether OOP may lead on a street of a tree that starts on `start`: only a
+ *  flop tree offers it, and not on the flop, where no one has bet before. */
+export const ploOffersLead = (start: PloStreet, street: PloStreet): boolean =>
+  start === "flop" && street !== "flop";
 
 /** The streets a tree that starts on `street` plays, in order. */
 export const ploStreetsFrom = (street: PloStreet): PloStreet[] =>
   PLO_STREETS.slice(PLO_STREETS.indexOf(street));
 
 /**
- * A draft moved to another starting street. Going back to the turn takes the
- * river card off the board, since the first four cards of a river board are a
- * turn board; going on to the river leaves the board one card short, which the
- * form says. Nothing else moves.
+ * A draft moved to another starting street. Going back a street takes the
+ * later cards off the board, since the first cards of a river board are a
+ * turn board and a flop; going on leaves the board short, which the form
+ * says. Nothing else moves.
  */
 export function withPloStreet(draft: PloDraft, street: PloStreet): PloDraft {
   if (draft.street === street) return draft;
@@ -199,9 +259,11 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
   const board = ploBoardCards(draft.board);
   const count = ploBoardCount(draft.street);
   if (board.length !== count || new Set(board).size !== count) {
-    return draft.street === "turn"
-      ? "Pick the four board cards: the flop and the turn."
-      : "Pick the five board cards.";
+    return draft.street === "flop"
+      ? "Pick the three flop cards."
+      : draft.street === "turn"
+        ? "Pick the four board cards: the flop and the turn."
+        : "Pick the five board cards.";
   }
   for (const [seat, range] of [
     [draft.seats.oop, draft.oopRange],
@@ -215,6 +277,12 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
   const stack = chips(draft.stack);
   if (!(Number.isFinite(stack) && stack > 0)) return "The stacks have to be more than zero.";
   const streets = ploStreetsFrom(draft.street).map((s) => ploStreetSizes(draft, s));
+  const leads = ploStreetsFrom(draft.street)
+    .filter((s) => ploOffersLead(draft.street, s))
+    .map((s) => ploStreetSizes(draft, s).oop.donk ?? "");
+  if (leads.some((lead) => ploSizes(lead) === null)) {
+    return "A size is a percent of the pot, from 1 to 100: pot-limit allows no bigger bet.";
+  }
   for (const sizes of streets.flatMap((s) => [s.oop, s.ip])) {
     if (ploSizes(sizes.bet) === null || ploSizes(sizes.raise) === null) {
       return "A size is a percent of the pot, from 1 to 100: pot-limit allows no bigger bet.";
@@ -230,9 +298,11 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
   return null;
 }
 
-/** One seat's block on a street, in the engine's keys. */
+/** One seat's block on a street, in the engine's keys. `donks` is OOP's
+ *  leads, and only where the form offers one; without it OOP never leads. */
 interface PloSeatSizing {
   bets: number[];
+  donks?: number[];
   raises: number[];
 }
 
@@ -244,7 +314,7 @@ export interface PloStreetSizing {
   max_raises: number;
 }
 
-/** htsolver's tree block for a PLO river or turn: the contract the API
+/** htsolver's tree block for a PLO flop, turn or river: the contract the API
  *  whitelists. `bet_sizing` holds the starting street and those after it. */
 export interface PloEngineTree {
   schema: 1;
@@ -253,7 +323,7 @@ export interface PloEngineTree {
   pot: number;
   chip_scale: number;
   players: { seat: string; stack: number; range: string }[];
-  bet_sizing: { turn?: PloStreetSizing; river: PloStreetSizing };
+  bet_sizing: { flop?: PloStreetSizing; turn?: PloStreetSizing; river: PloStreetSizing };
   preflop_aggressor: "none";
 }
 
@@ -276,15 +346,21 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
   if (blocker) throw new Error(blocker);
 
   const stack = chips(draft.stack);
-  const seat = (s: PloSeatSizes): PloSeatSizing => ({
-    bets: ploSizes(s.bet)!,
-    raises: ploSizes(s.raise)!,
-  });
+  // In the engine's key order. A lead is sent only where the form offers one
+  // and something is typed: no `donks` is the engine's "OOP never leads".
+  const seat = (s: PloSeatSizes, lead: boolean): PloSeatSizing => {
+    const donks = lead ? ploSizes(s.donk ?? "")! : [];
+    return {
+      bets: ploSizes(s.bet)!,
+      ...(donks.length > 0 ? { donks } : {}),
+      raises: ploSizes(s.raise)!,
+    };
+  };
   const sizing = (street: PloStreet): PloStreetSizing => {
     const sizes = ploStreetSizes(draft, street);
     return {
-      oop: seat(sizes.oop),
-      ip: seat(sizes.ip),
+      oop: seat(sizes.oop, ploOffersLead(draft.street, street)),
+      ip: seat(sizes.ip, false),
       allin_threshold: PLO_ALLIN_THRESHOLD,
       max_raises: engineMaxRaises(sizes.maxRaises),
     };
@@ -302,9 +378,11 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
     // In the order the streets are played. A river tree has no turn key at
     // all: the API holds an upload to exactly the streets its board plays.
     bet_sizing:
-      draft.street === "turn"
-        ? { turn: sizing("turn"), river: sizing("river") }
-        : { river: sizing("river") },
+      draft.street === "flop"
+        ? { flop: sizing("flop"), turn: sizing("turn"), river: sizing("river") }
+        : draft.street === "turn"
+          ? { turn: sizing("turn"), river: sizing("river") }
+          : { river: sizing("river") },
     preflop_aggressor: "none",
   };
   return {
@@ -333,12 +411,28 @@ export function readPloDraft(raw: unknown): PloDraft {
   const text = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
   const sizes = (v: unknown, fallback: PloSeatSizes): PloSeatSizes => {
     const s = (v ?? {}) as Record<string, unknown>;
-    return { bet: text(s.bet, fallback.bet), raise: text(s.raise, fallback.raise) };
+    return {
+      bet: text(s.bet, fallback.bet),
+      raise: text(s.raise, fallback.raise),
+      ...(fallback.donk !== undefined ? { donk: text(s.donk, fallback.donk) } : {}),
+    };
   };
   const raises = (v: unknown, fallback: number): number =>
     typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= PLO_MAX_RAISES ? v : fallback;
+  const record = (v: unknown): Record<string, unknown> =>
+    (v !== null && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const street = (v: unknown, fallback: PloStreetSizes): PloStreetSizes => {
+    const s = record(v);
+    return {
+      oop: sizes(s.oop, fallback.oop),
+      ip: sizes(s.ip, fallback.ip),
+      maxRaises: raises(s.maxRaises, fallback.maxRaises),
+    };
+  };
   const seats = o.seats as StandaloneSeats | undefined;
-  const turn = (o.turn !== null && typeof o.turn === "object" ? o.turn : {}) as Record<string, unknown>;
+  const turn = record(o.turn);
+  // A draft from before the flop has none, and takes the defaults.
+  const flopTree = record(o.flopTree);
   return {
     label: text(o.label, base.label),
     seats: seats && typeof seats === "object" && seatsValid(seats) ? { oop: seats.oop, ip: seats.ip } : base.seats,
@@ -356,6 +450,11 @@ export function readPloDraft(raw: unknown): PloDraft {
       oop: sizes(turn.oop, base.turn.oop),
       ip: sizes(turn.ip, base.turn.ip),
       maxRaises: raises(turn.maxRaises, base.turn.maxRaises),
+    },
+    flopTree: {
+      flop: street(flopTree.flop, base.flopTree.flop),
+      turn: street(flopTree.turn, base.flopTree.turn),
+      river: street(flopTree.river, base.flopTree.river),
     },
   };
 }

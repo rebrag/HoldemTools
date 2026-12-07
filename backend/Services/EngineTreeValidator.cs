@@ -47,16 +47,18 @@ namespace PokerRangeAPI2.Services
                 PlayersReason: "The site's upload accepts exactly two players.",
                 BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.");
 
-            // A river or a turn: the tree is published one decision at a time,
-            // a turn's rivers once for each card that can come. A flop's turns
-            // and rivers are too many to publish that way.
+            // A river or a turn is published one decision at a time when it is
+            // solved, a turn's rivers once for each card that can come. A flop
+            // is too many decisions for that: its flop is published when it is
+            // solved and each later street when its card is first dealt
+            // (PloPublished, "on demand").
             public static readonly Limits Plo = new(
                 Game: "plo",
                 Players: 2,
-                Starts: new[] { new Start("turn", 4), new Start("river", 5) },
+                Starts: new[] { new Start("flop", 3), new Start("turn", 4), new Start("river", 5) },
                 PlayersReason: "The site's upload accepts exactly two players.",
-                BoardReason: "The site's upload accepts a four-card (turn) or five-card (river) board only " +
-                             "for Pot-Limit Omaha.");
+                BoardReason: "The site's upload accepts a three-card (flop), four-card (turn) or five-card " +
+                             "(river) board only for Pot-Limit Omaha.");
 
             /// <summary>The start a board of this many cards is, or null.</summary>
             public Start? StartFor(int boardCards) => Starts.FirstOrDefault(s => s.BoardCards == boardCards);
@@ -185,7 +187,8 @@ namespace PokerRangeAPI2.Services
                     throw new Invalid("engineTree.players must have equal stacks for Pot-Limit Omaha.");
             }
             // A tree sizes the street it starts on and every one after it: a
-            // river tree has no earlier street to size, and a turn tree has one.
+            // river tree has no earlier street to size, a turn tree has one and
+            // a flop tree all three.
             var start = limits.StartFor(outTree["board"]!.GetValue<string>().Split(' ').Length)!;
             outTree["bet_sizing"] = BetSizing(
                 Required(props, "bet_sizing", ""),
@@ -214,7 +217,9 @@ namespace PokerRangeAPI2.Services
                 var sizes = limits.Starts.Select(s => s.BoardCards).ToArray();
                 throw new Invalid(
                     "engineTree.board must be " +
-                    (sizes.Length == 1 ? $"exactly {sizes[0]}" : string.Join(" or ", sizes)) +
+                    (sizes.Length == 1
+                        ? $"exactly {sizes[0]}"
+                        : string.Join(", ", sizes[..^1]) + " or " + sizes[^1]) +
                     " valid cards, e.g. " +
                     string.Join(" or ", sizes.Select(n => $"\"{example[..(3 * n - 1)]}\"")) + ".");
             }

@@ -133,7 +133,24 @@ namespace PokerRangeAPI2.Services
 
         public sealed class StreetSolveSettings
         {
+            /// <summary>Null where the solve has no accuracy target: a
+            /// Pot-Limit Omaha flop runs a fixed number of deals instead,
+            /// because measuring its accuracy costs more than solving it.</summary>
             public double? TargetExploitablePct { get; set; }
+
+            /// <summary>The deals a sampled solve runs (a PLO flop), or null.</summary>
+            public long? Deals { get; set; }
+
+            /// <summary>The solve's time budget in seconds, or null. A solve
+            /// that reaches it stops and is published with what it has.</summary>
+            public double? MaxSeconds { get; set; }
+
+            /// <summary>The engine core the street is solved on ("sampled"), or null.</summary>
+            public string? Core { get; set; }
+
+            /// <summary>The hand abstraction a sampled solve buckets with
+            /// ("monker_plo"), or null for an exact one.</summary>
+            public string? Abstraction { get; set; }
         }
 
         public class Option
@@ -176,12 +193,15 @@ namespace PokerRangeAPI2.Services
             public double? TimeoutSeconds;
             public Dictionary<string, GameSolveSettings> GameSolve = new(StringComparer.Ordinal);
 
-            // engine.games[g]: seats on the cores this pipeline runs, seats on
-            // any core (so a count another core takes still appears, restricted),
-            // and the streets a tree may start on.
+            // engine.games[g]: seats and starting streets on the cores this
+            // pipeline runs for the game, and on any core (so a value another
+            // core takes still appears, restricted). A core may name its own
+            // starting streets, which replace the game's for that core: a
+            // Pot-Limit Omaha flop is the sampled core's alone.
             public Dictionary<string, HashSet<int>> EngineSeats = new(StringComparer.Ordinal);
             public Dictionary<string, HashSet<int>> EngineSeatsAnyCore = new(StringComparer.Ordinal);
             public Dictionary<string, HashSet<string>> EngineStreets = new(StringComparer.Ordinal);
+            public Dictionary<string, HashSet<string>> EngineStreetsAnyCore = new(StringComparer.Ordinal);
 
             public HashSet<string> Games = new(StringComparer.Ordinal);
             public HashSet<int> Players = new();
@@ -293,7 +313,7 @@ namespace PokerRangeAPI2.Services
             foreach (var w in workers)
             {
                 foreach (var g in w.Games.OrderBy(g => g, StringComparer.Ordinal)) AddGame(g);
-                foreach (var (g, streets) in w.EngineStreets.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                foreach (var (g, streets) in w.EngineStreetsAnyCore.OrderBy(kv => kv.Key, StringComparer.Ordinal))
                     if (streets.Overlaps(PostflopStreets)) AddGame(g);
             }
 
@@ -350,7 +370,7 @@ namespace PokerRangeAPI2.Services
                 if (accepted != null) mentioned.UnionWith(api.Starts.Select(start => start.Street));
                 foreach (var w in workers)
                 {
-                    if (w.EngineStreets.TryGetValue(id, out var es)) mentioned.UnionWith(es);
+                    if (w.EngineStreetsAnyCore.TryGetValue(id, out var es)) mentioned.UnionWith(es);
                     if (w.Games.Contains(id)) mentioned.UnionWith(w.StreetsOf(id).Allowed);
                 }
                 foreach (var s in PostflopStreets.Where(mentioned.Contains)) AddStreet(s);
@@ -360,7 +380,9 @@ namespace PokerRangeAPI2.Services
                     var street = new Option { Id = s, Label = char.ToUpperInvariant(s[0]) + s[1..] };
                     Restrict(street, applyWorkerLayers, workers, unavailableReason,
                         engine: w => w.EngineStreets.TryGetValue(id, out var es) && es.Contains(s),
-                        engineReason: w => $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
+                        engineReason: w => w.EngineStreetsAnyCore.TryGetValue(id, out var any) && any.Contains(s)
+                            ? $"The solver engine{Version(w)} starts a {label} tree on the {s} only on a core this queue does not run."
+                            : $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
                         worker: w => w.StreetsOf(id).Allowed.Contains(s),
                         workerReason: w => w.StreetsOf(id).Reason ?? "The solver worker's pipeline cannot start a tree on this street.",
                         apiOk: api.StartsOn(s),
@@ -476,26 +498,59 @@ namespace PokerRangeAPI2.Services
                 worker.EngineBuild = Text(identity["build"], 64);
             }
 
+            // The cores the pipeline runs: its own list, or a game's where the
+            // game names one (pipeline.per_game[g].cores - the sampled core
+            // runs a Pot-Limit Omaha flop, nothing else). A worker from before
+            // the per-game key runs the top-level list for every game.
             var cores = Strings(pipeline["cores"]);
+            var coresOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            if (pipeline["per_game"] is JsonObject coresPerGame)
+            {
+                foreach (var (name, node) in coresPerGame.Take(16))
+                {
+                    if (IdRe.IsMatch(name) && node is JsonObject own && own["cores"] is JsonArray)
+                        coresOf[name] = Strings(own["cores"]);
+                }
+            }
             if (engine["games"] is JsonObject games)
             {
                 foreach (var (name, node) in games)
                 {
                     if (!IdRe.IsMatch(name) || node is not JsonObject game) continue;
-                    var onPipelineCores = new HashSet<int>();
-                    var onAnyCore = new HashSet<int>();
+                    var runs = coresOf.TryGetValue(name, out var ownCores) ? ownCores : cores;
+                    var gameStreets = Strings(game["starting_streets"]);
+                    var seatsOnPipeline = new HashSet<int>();
+                    var seatsOnAnyCore = new HashSet<int>();
+                    var streetsOnPipeline = new HashSet<string>(StringComparer.Ordinal);
+                    var streetsOnAnyCore = new HashSet<string>(gameStreets, StringComparer.Ordinal);
                     if (game["cores"] is JsonObject gameCores)
                     {
                         foreach (var (core, coreNode) in gameCores)
                         {
-                            var seats = Ints((coreNode as JsonObject)?["seats"]);
-                            onAnyCore.UnionWith(seats);
-                            if (cores.Contains(core)) onPipelineCores.UnionWith(seats);
+                            var coreDoc = coreNode as JsonObject;
+                            var seats = Ints(coreDoc?["seats"]);
+                            // A core's own list replaces the game's for that
+                            // core (engine/CLAUDE.md, `core_starting_streets`).
+                            var streets = coreDoc?["starting_streets"] is JsonArray
+                                ? Strings(coreDoc["starting_streets"])
+                                : gameStreets;
+                            seatsOnAnyCore.UnionWith(seats);
+                            streetsOnAnyCore.UnionWith(streets);
+                            if (runs.Contains(core))
+                            {
+                                seatsOnPipeline.UnionWith(seats);
+                                streetsOnPipeline.UnionWith(streets);
+                            }
                         }
                     }
-                    worker.EngineSeats[name] = onPipelineCores;
-                    worker.EngineSeatsAnyCore[name] = onAnyCore;
-                    worker.EngineStreets[name] = Strings(game["starting_streets"]);
+                    else
+                    {
+                        streetsOnPipeline.UnionWith(gameStreets);
+                    }
+                    worker.EngineSeats[name] = seatsOnPipeline;
+                    worker.EngineSeatsAnyCore[name] = seatsOnAnyCore;
+                    worker.EngineStreets[name] = streetsOnPipeline;
+                    worker.EngineStreetsAnyCore[name] = streetsOnAnyCore;
                 }
             }
 
@@ -530,9 +585,18 @@ namespace PokerRangeAPI2.Services
                         {
                             foreach (var (street, streetNode) in perStreet.Take(8))
                             {
-                                var target = Positive((streetNode as JsonObject)?["target_exploitable_pct"]);
-                                if (IdRe.IsMatch(street) && target != null)
-                                    game.PerStreet[street] = new StreetSolveSettings { TargetExploitablePct = target };
+                                if (!IdRe.IsMatch(street) || streetNode is not JsonObject streetSolve) continue;
+                                var settings = new StreetSolveSettings
+                                {
+                                    TargetExploitablePct = Positive(streetSolve["target_exploitable_pct"]),
+                                    Deals = Positive(streetSolve["deals"]) is double deals && deals < 1e15
+                                        ? (long)deals : null,
+                                    MaxSeconds = Positive(streetSolve["max_seconds"]),
+                                    Core = Id(streetSolve["core"]),
+                                    Abstraction = Id(streetSolve["abstraction"]),
+                                };
+                                if (settings.TargetExploitablePct != null || settings.Deals != null)
+                                    game.PerStreet[street] = settings;
                             }
                         }
                         if (game.TargetExploitablePct != null || game.PerStreet.Count > 0)
@@ -556,6 +620,9 @@ namespace PokerRangeAPI2.Services
 
         private static double? Positive(JsonNode? n) =>
             n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) && d > 0 ? d : null;
+
+        private static string? Id(JsonNode? n) =>
+            n is JsonValue v && v.TryGetValue<string>(out var s) && IdRe.IsMatch(s) ? s : null;
 
         private static string? Text(JsonNode? n, int max)
         {

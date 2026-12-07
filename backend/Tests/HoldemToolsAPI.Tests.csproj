@@ -38,6 +38,11 @@
          and the rivers of two of the 48 cards the worker publishes. -->
     <None Include="..\..\watcher\tests\fixtures\plo_turn_published.json"
           Link="Fixtures\watcher\plo_turn_published.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for a solve that starts on the flop: its flop, published when it
+         was solved, and one turn and one river, published when first dealt
+         (PloFlopSolveTests). -->
+    <None Include="..\..\watcher\tests\fixtures\plo_flop_published.json"
+          Link="Fixtures\watcher\plo_flop_published.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- And the response built from it, which the frontend's /solver specs
          are driven by (frontend/e2e/solver-page.spec.ts). -->
     <None Include="..\..\frontend\e2e\fixtures\solver-capabilities.json"
@@ -55,6 +60,9 @@
     <!-- And for its default Pot-Limit Omaha turn. -->
     <None Include="..\..\frontend\e2e\fixtures\solver-plo-turn-upload.json"
           Link="Fixtures\frontend\solver-plo-turn-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for its default Pot-Limit Omaha flop (PloFlopSolveTests). -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-plo-flop-upload.json"
+          Link="Fixtures\frontend\solver-plo-flop-upload.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

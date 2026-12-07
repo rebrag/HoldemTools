@@ -18,7 +18,18 @@
         "targetExploitablePct": 0.02,
         "perStreet": {
           "turn": {
-            "targetExploitablePct": 0.1
+            "targetExploitablePct": 0.1,
+            "deals": null,
+            "maxSeconds": null,
+            "core": null,
+            "abstraction": null
+          },
+          "flop": {
+            "targetExploitablePct": null,
+            "deals": 1000000000,
+            "maxSeconds": 2700,
+            "core": "sampled",
+            "abstraction": "monker_plo"
           }
         }
       }
@@ -275,6 +286,14 @@
         }
       ],
       "startingStreets": [
+        {
+          "id": "flop",
+          "label": "Flop",
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
+        },
         {
           "id": "turn",
           "label": "Turn",

@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
 import fixture from "./fixtures/plo-spots.json" with { type: "json" };
 import turnFixture from "./fixtures/plo-turn-spots.json" with { type: "json" };
+import flopFixture from "./fixtures/plo-flop-spots.json" with { type: "json" };
 
 /**
  * /plo, against a stubbed API.
@@ -23,6 +24,13 @@ import turnFixture from "./fixtures/plo-turn-spots.json" with { type: "json" };
  * from the worker's own upload of a real solve). Its spots are keyed
  * "turn line|river card|river line", and it holds two river cards after one
  * turn line, which is what dealing a card and then another needs.
+ *
+ * A solve that starts on the flop has fixtures/plo-flop-spots.json, written
+ * the same way from the worker's flop fixture (PloFlopSolveTests): its flop,
+ * one turn and one river, keyed "flop line|turn card|turn line|river card|
+ * river line", and the API's 202 for a street nobody has dealt yet. The stub
+ * answers each street with that 202 the first time it is asked for, as the
+ * API does while the worker publishes it, and with its documents after.
  */
 
 type Spot = { next_actions: unknown; solution: unknown; players: unknown };
@@ -31,6 +39,9 @@ const SOLVE = fixture.solves.solves[0].id;
 const TURN_SPOTS = turnFixture.spots as Record<string, Spot>;
 const TURN_SOLVE = turnFixture.solves.solves[0].id;
 const TURN_BOARD = "AhKd7c4s";
+const FLOP_SPOTS = flopFixture.spots as Record<string, Spot>;
+const FLOP_SOLVE = flopFixture.solves.solves[0].id;
+const FLOP_BOARD = "Kh9h4c";
 
 /** What `engine spot` says to a line that is not in the tree, as the API relays it. */
 const REFUSAL = "--river-actions: no action 'Q' after the root (available: X, R0.5)";
@@ -54,9 +65,15 @@ async function open(
     solves?: "ok" | "empty" | number | Record<string, unknown>[];
     /** Serve the solve that starts on the turn instead of the river one. */
     turn?: boolean;
+    /** Serve the solve that starts on the flop; each later street answers
+     *  202 the first `pendingAsks` times it is asked for (default one round
+     *  of the page's three requests). */
+    flop?: boolean;
+    pendingAsks?: number;
   } = {}
 ): Promise<PloStub> {
-  const { url = "/plo", signedIn = true, solves = "ok", turn = false } = opts;
+  const { url = "/plo", signedIn = true, solves = "ok", turn = false, flop = false, pendingAsks = 3 } = opts;
+  const streetAsks = new Map<string, number>();
   await page.addInitScript((isSignedIn) => {
     try {
       window.localStorage.setItem("tourSeen", "1");
@@ -82,13 +99,41 @@ async function open(
       if (typeof solves === "number") return route.fulfill({ status: solves, body: "" });
       if (Array.isArray(solves)) return route.fulfill({ json: { solves } });
       if (turn) return route.fulfill({ json: turnFixture.solves });
+      if (flop) return route.fulfill({ json: flopFixture.solves });
       return route.fulfill({ json: solves === "empty" ? { solves: [] } : fixture.solves });
     }
 
     const field = (name: string) => String(body ? (body[name] ?? "") : (searchParams.get(name) ?? ""));
     const line = field("river_actions");
     let spot: Spot | undefined;
-    if (turn) {
+    if (flop) {
+      // The cards dealt after the solve's own three: a turn card, then a river card.
+      const board = field("board");
+      const dealt = board.startsWith(FLOP_BOARD) ? board.slice(FLOP_BOARD.length) : board ? "??" : "";
+      const [turnCard = "", riverCard = ""] = [dealt.slice(0, 2), dealt.slice(2, 4)];
+      // A street dealt after the solve is published when first asked for.
+      if (turnCard) {
+        const street = riverCard
+          ? `${field("flop_actions")}|${turnCard}|${field("turn_actions")}|${riverCard}`
+          : `${field("flop_actions")}|${turnCard}`;
+        const asked = (streetAsks.get(street) ?? 0) + 1;
+        streetAsks.set(street, asked);
+        if (asked <= pendingAsks) {
+          const name = riverCard ? "river" : "turn";
+          return route.fulfill({
+            status: 202,
+            json: {
+              ...flopFixture.pending,
+              pending: flopFixture.pending.pending.replace("the turn", `the ${name}`),
+              street: name,
+              retry_after_ms: 100,
+            },
+          });
+        }
+      }
+      spot = FLOP_SPOTS[`${field("flop_actions")}|${turnCard}|${field("turn_actions")}|${riverCard}|${line}`];
+      if (!spot) return route.fulfill({ status: 400, json: { error: TURN_REFUSAL } });
+    } else if (turn) {
       // The river card is whatever the board holds after the solve's own four.
       const board = field("board");
       const card = board.startsWith(TURN_BOARD) ? board.slice(TURN_BOARD.length) : board ? "?" : "";
@@ -435,6 +480,109 @@ test.describe("a solved turn", () => {
     expect(overflow).toBeLessThanOrEqual(0);
     await dealCard(page, "2h").click();
     await expect(page.getByTestId("plo-active")).toHaveText("BB");
+  });
+});
+
+test.describe("a solved flop", () => {
+  test("opens on the flop, says it was sampled, and prints no EV it does not have", async ({ page }) => {
+    const { api } = await open(page, { flop: true });
+
+    await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${FLOP_SOLVE}$`));
+    await expect(page.getByTestId("plo-solve-name")).toHaveText("K94 flop");
+    await expect(page.getByTestId("plo-board")).toHaveAttribute("aria-label", `Board ${FLOP_BOARD}`);
+    await expect(page.getByTestId("plo-board").locator("> *")).toHaveCount(3);
+    await expect(step(page, 0)).toHaveText("Flop");
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(frequency(page, "X")).toHaveText("58.8%");
+    await expect(frequency(page, "R5.63")).toHaveText("41.2%");
+
+    // Sampled deals over groups of hands: said once, and no accuracy claimed.
+    await expect(page.getByTestId("plo-sampled")).toContainText("2 million sampled deals");
+    await expect(page.getByTestId("plo-sampled")).toContainText("no hand EVs");
+    await expect(page.getByTestId("plo-accuracy")).toHaveCount(0);
+    await expect(page.getByTestId("plo-stopped-early")).toHaveCount(0);
+    // The hands are listed by how often they take the action, with no EV column.
+    const hands = page.getByTestId("plo-hands");
+    await expect(hands).toContainText("hands that take it most");
+    await expect(hands.locator("th")).toHaveText(["Hand", "Weight", "Freq"]);
+    await expect(page.getByTestId("plo-report-seat")).toHaveCount(2);
+    await expect(page.getByTestId("plo-report-ev")).toHaveCount(0);
+    expect(api.unhandled).toEqual([]);
+  });
+
+  test("the first deal of a turn waits while the solver works it out, then shows it", async ({ page }) => {
+    const { calls, api } = await open(page, { flop: true });
+    await play(page, "X").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    await expect(play(page, "X")).toHaveText("Deal the turn");
+    await play(page, "X").click();
+    const deal = page.getByTestId("plo-deal");
+    await expect(deal).toContainText("Deal the turn");
+    await expect(deal.locator('button[aria-pressed="true"]')).toHaveCount(3);
+    await dealCard(page, "2s").click();
+
+    // The API says the street is being worked out; the page says so and waits.
+    const pending = page.getByTestId("plo-pending");
+    await expect(pending).toContainText("The solver is working out the turn after this card.");
+    await expect(page.getByTestId("plo-strategy")).toHaveCount(0);
+    await expect(page.getByTestId("plo-spot-error")).toHaveCount(0);
+    expect(param(page, "board")).toBe(`${FLOP_BOARD}2s`);
+
+    // And asks again until it is up, then reads like any decision.
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    await expect(pending).toHaveCount(0);
+    await expect(frequency(page, "X")).toHaveText("61.5%");
+    await expect(step(page, 3)).toHaveAttribute("data-card", "2s");
+    await expect(step(page, 3)).toContainText("Turn");
+    const asked = calls.filter(
+      (c) => c.path.endsWith("/api/plo/next-actions") && c.query.board === `${FLOP_BOARD}2s` && c.query.turn_actions === ""
+    );
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    expect(asked[0].query).toEqual({
+      solve: FLOP_SOLVE,
+      flop_actions: "X-X",
+      turn_actions: "",
+      river_actions: "",
+      board: `${FLOP_BOARD}2s`,
+    });
+    expect(api.unhandled).toEqual([]);
+  });
+
+  test("a river after a dealt turn is worked out the same way", async ({ page }) => {
+    await open(page, {
+      flop: true,
+      url: `/plo?solve=${FLOP_SOLVE}&flop_actions=X-X&turn_actions=X&board=${FLOP_BOARD}2s`,
+    });
+    // The turn was asked for once already by the link: still pending, then up.
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    await play(page, "X").click();
+    await dealCard(page, "7d").click();
+    await expect(page.getByTestId("plo-pending")).toContainText("working out the river");
+    await expect(page.getByTestId("plo-active")).toHaveText("BB");
+    expect(param(page, "board")).toBe(`${FLOP_BOARD}2s7d`);
+    await expect(frequency(page, "X")).toHaveText("70.7%");
+    await play(page, "X").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("BTN");
+    await expect(frequency(page, "R5.63")).toHaveText("91.4%");
+  });
+
+  test("a street that never comes up stops being asked for, and can be asked again", async ({ page }) => {
+    await page.clock.install();
+    const { calls } = await open(page, {
+      flop: true,
+      pendingAsks: 1_000_000,
+      url: `/plo?solve=${FLOP_SOLVE}&flop_actions=X-X&board=${FLOP_BOARD}2s`,
+    });
+    await expect(page.getByTestId("plo-pending")).toContainText("working out the turn");
+    // Past the give-up time the page stops asking, says so, and offers to ask again.
+    await page.clock.runFor(4 * 60_000);
+    await expect(page.getByTestId("plo-pending")).toContainText("taking longer than it should");
+    const before = calls.length;
+    await page.clock.runFor(60_000);
+    expect(calls.length).toBe(before);
+    await page.getByTestId("plo-pending-retry").click();
+    await expect(page.getByTestId("plo-pending")).toContainText("working out the turn");
+    await expect.poll(() => calls.length).toBeGreaterThan(before);
   });
 });
 
