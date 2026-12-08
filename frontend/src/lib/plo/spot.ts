@@ -343,6 +343,19 @@ export function trimAmount(value: string | number): string {
 
 export const percent = (fraction: number, digits = 1): string => `${(fraction * 100).toFixed(digits)}%`;
 
+/** A number at fixed decimals that never prints a negative zero: an EV of
+ *  -0.001 is "0.00", not "-0.00". */
+export function fixed(value: number, digits = 2): string {
+  const text = value.toFixed(digits);
+  return Number(text) === 0 ? (0).toFixed(digits) : text;
+}
+
+/** The same, signed: "+0.66", "-0.66", "+0.00". */
+export const signed = (value: number, digits = 2): string => {
+  const text = fixed(value, digits);
+  return text.startsWith("-") ? text : `+${text}`;
+};
+
 /** "Fold", "Check", "Call", "Bet 0.5", "Raise 2.5", "All-in 3". A bet or raise
  *  carries its street total, which is its code; a call carries no number,
  *  because its `betsize` is the total it matches, not what the caller adds
@@ -421,4 +434,57 @@ export function toCall(game: SpotGame): number {
   if (!active) return 0;
   const most = Math.max(...game.players.map((p) => Number(p.chips_on_table) || 0));
   return Math.max(0, most - (Number(active.chips_on_table) || 0));
+}
+
+/** "206.7K", "1.2M", "75": a combo count short enough for a column header. */
+export function shortCount(n: number): string {
+  if (!Number.isFinite(n)) return "-";
+  if (n >= 1e6) return `${Number((n / 1e6).toFixed(1))}M`;
+  if (n >= 1e4) return `${Number((n / 1e3).toFixed(1))}K`;
+  return n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
+/**
+ * The table after `action` is taken at `game`: who has put what in, what is
+ * left behind, and the pot. It is what the page draws while a line is waiting
+ * for a card or for the solver - there is no document for that moment, and the
+ * decision before it shows the chips as they stood BEFORE the call that ended
+ * the street.
+ *
+ * A bet or raise carries its street total (`betsize`); a call matches the most
+ * anyone has in. An action that ends the street or the hand sweeps the chips
+ * into the middle, and nobody is to act.
+ */
+export function gameAfter(game: SpotGame, action: SpotAction): SpotGame {
+  const most = Math.max(0, ...game.players.map((p) => Number(p.chips_on_table) || 0));
+  const closes = action.next_street || action.is_hand_end;
+  let added = 0;
+  const players = game.players.map((p) => {
+    let chips = Number(p.chips_on_table) || 0;
+    let stack = Number(p.current_stack) || 0;
+    let folded = p.is_folded;
+    if (p.position === action.position) {
+      const target =
+        action.type === "CALL" ? most : action.type === "RAISE" ? Number(action.betsize) || chips : chips;
+      const put = Math.max(0, Math.min(stack, target - chips));
+      chips += put;
+      stack -= put;
+      added = put;
+      if (action.type === "FOLD") folded = true;
+    }
+    return {
+      ...p,
+      chips_on_table: trimAmount(closes ? 0 : chips),
+      current_stack: trimAmount(stack),
+      is_folded: folded,
+      is_active: !closes && p.position === action.next_position,
+    };
+  });
+  return {
+    ...game,
+    players,
+    pot: trimAmount((Number(game.pot) || 0) + added),
+    pot_odds: "0",
+    active_position: closes ? "" : (action.next_position ?? ""),
+  };
 }

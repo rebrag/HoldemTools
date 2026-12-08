@@ -1,5 +1,5 @@
 import { lazy, useEffect, useState } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { getRedirectResult, onAuthStateChanged, signOut, User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import LoadingIndicator from "@/components/LoadingIndicator";
@@ -30,10 +30,18 @@ const PrivatePage = lazy(routeImports["/private"]);
 // Hidden solver-verification page: no NavBar entry, reachable only by URL.
 const SolverCompare = lazy(routeImports["/compare"]);
 const MultiwaySolver = lazy(routeImports["/multiway"]);
-// PLO spot viewer: URL-only too, and served only where the API has local artifacts.
-const PloSolutions = lazy(routeImports["/plo"]);
+// The Pot-Limit Omaha half of Solutions: a solved spot from /solver, one
+// decision at a time.
+const PloSolutions = lazy(routeImports["/solutions/plo"]);
 import { DEV_AUTH_BYPASS, useDevAuthUser } from "@/lib/devAuth";
 import "./index.css";
+
+/** /plo was the PLO viewer's first address. A spot is a link (its line is the
+ *  query string), so the redirect carries the query and the hash with it. */
+function PloRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/solutions/plo", search, hash }} replace />;
+}
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -135,6 +143,7 @@ function App() {
           >
             <Route path="/" element={<Homepage />} />
             <Route path="/solutions" element={<Solver user={effectiveUser} />} />
+            <Route path="/solutions/plo" element={<PloSolutions user={effectiveUser} />} />
             <Route path="/solver" element={<SolverPage user={effectiveUser} />} />
             <Route path="/equity" element={<EquityCalc />} />
             <Route path="/bankroll" element={<BankrollTracker user={effectiveUser} />} />
@@ -174,7 +183,7 @@ function App() {
             <Route path="/private" element={<PrivatePage user={effectiveUser} />} />
             <Route path="/compare" element={<SolverCompare />} />
             <Route path="/multiway" element={<MultiwaySolver />} />
-            <Route path="/plo" element={<PloSolutions user={effectiveUser} />} />
+            <Route path="/plo" element={<PloRedirect />} />
           </Route>
         </Routes>
       </div>

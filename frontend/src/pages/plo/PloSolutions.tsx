@@ -1,6 +1,12 @@
 // src/pages/plo/PloSolutions.tsx
 //
-// /plo: walk a solved Pot-Limit Omaha spot one decision at a time.
+// /solutions/plo: the Pot-Limit Omaha half of Solutions. It walks a solved
+// spot one decision at a time, and on a desktop it is a dashboard that fits
+// the window - the line across the top as /solutions draws a hold'em one, the
+// strategy as a column per action with its hands (the layout PLO players know
+// from GTO Wizard), and the table and the range report beside it. Each list
+// scrolls on its own; the page does not. A phone stacks the same pieces and
+// scrolls.
 //
 // A PLO node cannot be drawn the way /solutions draws a hold'em one. There is
 // no 13x13 grid of 169 hand classes: a full-range river holds 178,365 four-card
@@ -28,26 +34,24 @@
 // page waits and asks again (every `retry_after_ms`, never while the tab is
 // hidden, and not past PENDING_GIVE_UP_MS). A flop is also solved on sampled
 // deals over groups of similar hands, so its EVs are each group's average
-// over the deals that reached it, and the hands table says so. Where there
-// is none - a flop solved before it kept them, or a group too few deals
-// reached - the tables and the range report leave the EV out rather than
-// print a zero.
+// over the deals that reached it, and the strategy says so. Where there is
+// none - a flop solved before it kept them, or a group too few deals reached
+// - the lists and the range report leave the EV out rather than print a zero.
 //
-// URL-only, like /compare and /multiway: there is no navbar slot. What it
-// lists is the signed-in user's own PLO solves from /solver, whose documents
-// the worker wrote at solve time and the API serves from storage - and, on a
-// developer's machine, the artifacts in Engine:LocalArtifactsDir, read by the
-// engine on request. The page cannot tell the two apart and does not need to.
+// What it lists is the signed-in user's own PLO solves from /solver, whose
+// documents the worker wrote at solve time and the API serves from storage -
+// and, on a developer's machine, the artifacts in Engine:LocalArtifactsDir,
+// read by the engine on request. The page cannot tell the two apart and does
+// not need to. /plo, its first address, redirects here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { Link, useSearchParams } from "react-router-dom";
 import { usePageVisible } from "@/hooks/usePageVisible";
-import { ArrowLeft, ChevronRight, Play } from "lucide-react";
+import useElementSize from "@/hooks/useElementSize";
+import useWindowDimensions from "@/hooks/useWindowDimensions";
 import CardPicker from "@/components/CardPicker";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
-import PlayingCard from "@/components/PlayingCard";
-import { getColorForAction } from "@/lib/solver/utils";
 import {
   fetchNextActions,
   fetchPlayers,
@@ -59,105 +63,48 @@ import {
 import {
   RIVER_BOARD_CARDS,
   actionLabel,
-  actionPotShare,
   addressKey,
   addressTrail,
   appendAction,
   appendDeal,
   boardCards,
-  canFollow,
   dealtCards,
-  handCards,
+  gameAfter,
   lineSteps,
   mostPlayed,
-  paletteLabel,
-  percent,
   readAddress,
   rootAddress,
-  sampledText,
-  solveName,
-  stoppedEarlyText,
   streetOfBoard,
-  toCall,
-  trimAmount,
-  truncateAddress,
-  whyNotFollow,
   writeAddress,
-  type ActionSolution,
   type NextActionsResponse,
-  type PlayerReport,
   type PlayersResponse,
   type PloSolve,
-  type ReportRow,
   type SolutionResponse,
   type SpotAction,
   type SpotAddress,
   type SpotGame,
 } from "@/lib/plo/spot";
+import PloLine from "./PloLine";
+import PloSolveBox from "./PloSolveBox";
+import { RangeReport, ReportPanel, SpotTable, ToAct } from "./PloSidebar";
+import { HAND_LIMIT, HAND_LIMIT_MORE, StrategyColumns, StrategyTiles } from "./PloStrategy";
+import { HEADING, PANEL } from "./ploParts";
+import { colorOf, tableWidthFor } from "./ploLayout";
 
-const panel =
-  "rounded-2xl border border-white/10 bg-slate-900/90 shadow-lg shadow-black/20 backdrop-blur-sm";
-const heading = "text-xs font-semibold uppercase tracking-wide text-slate-400";
-
-/** Rows asked for per action: GTO Wizard's own default, and the API's ceiling. */
-const HAND_LIMIT = 200;
-const HAND_LIMIT_MORE = 1000;
 /** Hands with less of themselves left in the range than this are not listed:
  *  GTO Wizard's own default. At 0 a fold's list, where every EV ties at zero,
  *  opens on hands that are barely there. */
 const WEIGHT_FROM = 0.01;
 
-const colorOf = (action: SpotAction): string => getColorForAction(paletteLabel(action));
+/** From this width the page is the dashboard; under it, the stacked phone
+ *  layout. The same line /solutions draws between its study view and its
+ *  mobile one (useSolverLayout). */
+const DASHBOARD_MIN_W = 1024;
 
 /* ───────────────────────────── small pieces ────────────────────────────── */
 
-const SUIT: Record<string, { glyph: string; className: string }> = {
-  s: { glyph: "♠", className: "text-slate-200" },
-  h: { glyph: "♥", className: "text-rose-400" },
-  d: { glyph: "♦", className: "text-sky-400" },
-  c: { glyph: "♣", className: "text-emerald-400" },
-};
-
-/** A hand as text, four-colour: dense enough for a long list on a phone. */
-const HandText: React.FC<{ hand: string }> = React.memo(({ hand }) => (
-  <span className="whitespace-nowrap font-mono text-[13px] font-semibold tracking-tight" aria-label={hand}>
-    {handCards(hand).map((card, i) => {
-      const suit = SUIT[card[1]] ?? SUIT.s;
-      return (
-        <span key={i} className={suit.className}>
-          {card[0]}
-          {suit.glyph}
-        </span>
-      );
-    })}
-  </span>
-));
-HandText.displayName = "HandText";
-
-/** One bar split by action: widths are shares of the whole, in the order given. */
-const SplitBar: React.FC<{
-  parts: { key: string; share: number; color: string; title: string }[];
-  className?: string;
-}> = ({ parts, className = "h-2.5" }) => (
-  <div className={`flex w-full overflow-hidden rounded-full bg-slate-800 ${className}`}>
-    {parts.map((part) => (
-      <div
-        key={part.key}
-        title={part.title}
-        className="h-full transition-[width] duration-300 ease-out"
-        style={{ width: `${Math.max(0, Math.min(1, part.share)) * 100}%`, backgroundColor: part.color }}
-      />
-    ))}
-  </div>
-);
-
-const Stat: React.FC<{ label: string; children: React.ReactNode; testId?: string }> = ({ label, children, testId }) => (
-  <div className="min-w-0" data-testid={testId}>
-    <div className="text-[11px] uppercase tracking-wide text-slate-400">{label}</div>
-    <div className="truncate text-sm font-semibold text-slate-100">{children}</div>
-  </div>
-);
-
+/** The page before there is a spot to show: a sign-in prompt, an empty list,
+ *  an API that does not have the feature. */
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4">
     <h1 className="text-xl font-extrabold tracking-tight text-white">PLO Solutions</h1>
@@ -167,188 +114,6 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     {children}
   </div>
 );
-
-/* ───────────────────────────── the sections ────────────────────────────── */
-
-const SolveHeader: React.FC<{
-  solves: PloSolve[];
-  solve: PloSolve;
-  /** The cards the line has been dealt, after the solve's own board. */
-  dealt: string[];
-  onPick: (id: string) => void;
-}> = ({ solves, solve, dealt, onPick }) => {
-  const stoppedEarly = stoppedEarlyText(solve);
-  const sampled = sampledText(solve);
-  const own = boardCards(solve.board);
-  return (
-    <div className={`${panel} p-3 sm:p-4`} data-testid="plo-solve">
-      {solve.label && (
-        <h2 className="mb-2 truncate text-sm font-bold text-white" data-testid="plo-solve-name" title={solve.label}>
-          {solve.label}
-        </h2>
-      )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex gap-1" aria-label={`Board ${[...own, ...dealt].join("")}`} data-testid="plo-board">
-          {own.map((card) => (
-            <PlayingCard key={card} code={card} size="sm" />
-          ))}
-          {/* A card the line was dealt, set apart from the cards the solve started on. */}
-          {dealt.map((card) => (
-            <span
-              key={card}
-              data-testid="plo-board-dealt"
-              className="ml-1.5 rounded-md ring-2 ring-emerald-400/70 animate-in fade-in zoom-in-95 duration-200"
-            >
-              <PlayingCard code={card} size="sm" />
-            </span>
-          ))}
-        </div>
-        <Stat label="Pot">{trimAmount(solve.pot)} bb</Stat>
-        {solve.players.map((p) => (
-          <Stat key={p.position} label={`${p.position} stack`}>
-            {p.stack != null ? `${trimAmount(p.stack)} bb` : "-"}
-          </Stat>
-        ))}
-        {solve.exploitable_pct_pot != null && (
-          <Stat label="Accuracy" testId="plo-accuracy">
-            {solve.exploitable_pct_pot.toFixed(solve.exploitable_pct_pot < 0.1 ? 3 : 2)}% of pot
-          </Stat>
-        )}
-        {solves.length > 1 && (
-          <label className="ml-auto flex min-w-0 flex-col text-[11px] uppercase tracking-wide text-slate-400">
-            Solved spot
-            <select
-              value={solve.id}
-              onChange={(e) => onPick(e.target.value)}
-              data-testid="plo-solve-picker"
-              className="mt-0.5 max-w-[16rem] rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1.5 text-sm normal-case tracking-normal text-slate-100 focus:border-emerald-400/60 focus:outline-none"
-            >
-              {solves.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.board} - {solveName(s)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      {stoppedEarly && (
-        <p className="mt-2 text-xs text-amber-200/90" data-testid="plo-stopped-early">
-          {stoppedEarly} This is the strategy it had reached.
-        </p>
-      )}
-      {sampled && (
-        <p className="mt-2 text-xs text-sky-200/80" data-testid="plo-sampled">
-          {sampled}
-        </p>
-      )}
-      <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs text-slate-400 sm:grid-cols-2">
-        {solve.players.map((p) => (
-          <div key={p.position} className="flex min-w-0 gap-2" data-testid="plo-range" data-position={p.position}>
-            <dt className="shrink-0 font-semibold text-slate-300">{p.position} range</dt>
-            <dd className="min-w-0 truncate" title={p.range ?? ""}>
-              {p.range === "*" ? "every hand" : (p.range ?? "-")}
-              {p.num_hands != null && <span className="text-slate-500"> ({p.num_hands.toLocaleString()} hands)</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-};
-
-/** The line so far. Each step goes back to the decision that followed it; the
- *  action that ended a street goes back to the choice of its card. */
-const LineStrip: React.FC<{
-  address: SpotAddress;
-  /** How many cards the solve's own board has: where its line starts. */
-  ownCards: number;
-  trail: (NextActionsResponse | undefined)[];
-  onGo: (address: SpotAddress) => void;
-}> = ({ address, ownCards, trail, onGo }) => {
-  const steps = lineSteps(address, ownCards);
-  const chip =
-    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-sm font-semibold transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
-  const idle = "border-white/10 bg-slate-800/70 text-slate-200 hover:border-emerald-400/50";
-  const current = "border-emerald-400/60 bg-emerald-400/10 text-emerald-100";
-  return (
-    <nav className="flex flex-wrap items-center gap-1.5" aria-label="Line" data-testid="plo-line">
-      {steps.length > 0 && (
-        <button
-          type="button"
-          onClick={() => onGo(truncateAddress(address, steps.length - 1, ownCards))}
-          className={`${chip} ${idle}`}
-          aria-label="Back one step"
-          data-testid="plo-back"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => onGo(truncateAddress(address, 0, ownCards))}
-        className={`${chip} ${steps.length === 0 ? current : idle}`}
-        aria-current={steps.length === 0 ? "step" : undefined}
-        data-testid="plo-line-step"
-        data-step="0"
-      >
-        {streetOfBoard(ownCards)}
-      </button>
-      {steps.map((step, i) => {
-        const isCurrent = i === steps.length - 1;
-        const goHere = () => onGo(truncateAddress(address, i + 1, ownCards));
-        if (step.kind === "deal") {
-          // How many cards are out once this one is: the street it opens.
-          const cardsOut = ownCards + steps.slice(0, i + 1).filter((s) => s.kind === "deal").length;
-          return (
-            <React.Fragment key={i}>
-              <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-              <button
-                type="button"
-                onClick={goHere}
-                className={`${chip} ${isCurrent ? current : idle}`}
-                aria-current={isCurrent ? "step" : undefined}
-                aria-label={`${streetOfBoard(cardsOut)} ${step.card}`}
-                data-testid="plo-line-step"
-                data-step={i + 1}
-                data-card={step.card}
-              >
-                <span className="text-xs font-medium text-slate-400">{streetOfBoard(cardsOut)}</span>
-                <PlayingCard code={step.card} width="18px" />
-              </button>
-            </React.Fragment>
-          );
-        }
-        // The action taken at step i is one of the actions offered at the
-        // decision before it; until that decision has loaded, show the code.
-        const taken = trail[i]?.next_actions.available_actions.find((a) => a.action.code === step.code)?.action;
-        return (
-          <React.Fragment key={i}>
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-            <button
-              type="button"
-              onClick={goHere}
-              className={`${chip} ${isCurrent ? current : idle}`}
-              aria-current={isCurrent ? "step" : undefined}
-              data-testid="plo-line-step"
-              data-step={i + 1}
-              data-code={step.code}
-            >
-              {taken ? (
-                <>
-                  <span className="text-xs font-medium text-slate-400">{taken.position}</span>
-                  {actionLabel(taken)}
-                </>
-              ) : (
-                step.code
-              )}
-            </button>
-          </React.Fragment>
-        );
-      })}
-    </nav>
-  );
-};
 
 /** A line that ended a street, waiting for the card that opens the next one.
  *  Every card that can come was solved, so any of them can be asked for. */
@@ -362,9 +127,9 @@ const DealCard: React.FC<{
   const used = useMemo(() => new Set(board), [board]);
   const street = streetOfBoard(board.length + 1).toLowerCase();
   return (
-    <div className="grid gap-2 animate-in fade-in duration-200" data-testid="plo-deal">
+    <div className="mx-auto grid w-full max-w-3xl gap-2 animate-in fade-in duration-200" data-testid="plo-deal">
       <div>
-        <div className={heading}>Deal the {street}</div>
+        <div className={HEADING}>Deal the {street}</div>
         <p className="mt-1 text-sm text-slate-300">
           {after ? `${after.position} ${actionLabel(after).toLowerCase()}s, and the betting is over. ` : ""}
           Pick the {street} card: every card that can come was solved, so each has its own strategy.
@@ -383,370 +148,6 @@ const DealCard: React.FC<{
           className="mx-auto inline-grid w-full"
         />
       </div>
-    </div>
-  );
-};
-
-const ToAct: React.FC<{ game: SpotGame }> = ({ game }) => {
-  const call = toCall(game);
-  return (
-    <div className="flex flex-wrap items-end gap-x-6 gap-y-2" data-testid="plo-to-act">
-      <div>
-        <div className={heading}>To act</div>
-        <div className="text-lg font-extrabold text-white" data-testid="plo-active">
-          {game.active_position}
-        </div>
-      </div>
-      <Stat label="Pot" testId="plo-pot">
-        {trimAmount(game.pot)} bb
-      </Stat>
-      {call > 0 && (
-        <Stat label="To call" testId="plo-to-call">
-          {trimAmount(call)} bb ({percent(Number(game.pot_odds), 0)} pot odds)
-        </Stat>
-      )}
-      {game.players.map((p) => (
-        <Stat key={p.position} label={`${p.position} behind`}>
-          {trimAmount(p.current_stack)} bb
-          {Number(p.chips_on_table) > 0 && (
-            <span className="font-normal text-slate-400"> · in for {trimAmount(p.chips_on_table)}</span>
-          )}
-        </Stat>
-      ))}
-    </div>
-  );
-};
-
-const ActionTiles: React.FC<{
-  actions: ActionSolution[];
-  selected: string | null;
-  /** The street an action that ends this one opens ("river"). */
-  nextStreet: string;
-  onSelect: (code: string) => void;
-  onPlay: (action: SpotAction) => void;
-}> = ({ actions, selected, nextStreet, onSelect, onPlay }) => (
-  <div data-testid="plo-strategy">
-    <SplitBar
-      className="h-3"
-      parts={actions.map((a) => ({
-        key: a.action.code,
-        share: a.overall_frequency,
-        color: colorOf(a.action),
-        title: `${actionLabel(a.action)} ${percent(a.overall_frequency)}`,
-      }))}
-    />
-    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-      {actions.map((a) => {
-        const isSelected = a.action.code === selected;
-        const share = actionPotShare(a.action);
-        const blocked = whyNotFollow(a.action);
-        return (
-          <div
-            key={a.action.code}
-            className={`overflow-hidden rounded-xl border transition-colors ${
-              isSelected ? "border-emerald-400/70 bg-slate-800" : "border-white/10 bg-slate-800/60"
-            }`}
-            data-testid="plo-action"
-            data-code={a.action.code}
-          >
-            <button
-              type="button"
-              onClick={() => onSelect(a.action.code)}
-              aria-pressed={isSelected}
-              className="block w-full px-3 pb-2 pt-2.5 text-left transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
-              data-testid="plo-action-select"
-            >
-              <span className="flex items-center gap-2">
-                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colorOf(a.action) }} aria-hidden />
-                <span className="truncate text-sm font-semibold text-white">{actionLabel(a.action)}</span>
-              </span>
-              <span className="mt-1 block text-2xl font-extrabold tabular-nums text-white" data-testid="plo-action-frequency">
-                {percent(a.overall_frequency)}
-              </span>
-              <span className="block text-xs text-slate-400">
-                {a.total_combos.toLocaleString(undefined, { maximumFractionDigits: 1 })} combos
-                {share && ` · ${share}`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onPlay(a.action)}
-              disabled={!canFollow(a.action)}
-              title={
-                blocked ??
-                (a.action.next_street
-                  ? `Pick the ${nextStreet} card and see how it is played after this`
-                  : `See ${a.action.next_position ?? "the next seat"}'s decision after this`)
-              }
-              className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-400/10 active:scale-[0.98] disabled:cursor-default disabled:text-slate-500 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
-              data-testid="plo-play"
-            >
-              {canFollow(a.action) ? (
-                <>
-                  <Play className="h-3 w-3" aria-hidden />
-                  {a.action.next_street ? `Deal the ${nextStreet}` : "Play this"}
-                </>
-              ) : a.action.is_showdown ? (
-                "Showdown"
-              ) : (
-                "Hand over"
-              )}
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  </div>
-);
-
-const HandsTable: React.FC<{
-  solution: ActionSolution;
-  limit: number;
-  /** A sampled solve: its EVs are each hand group's average, not the hand's own. */
-  grouped: boolean;
-  onMore: () => void;
-}> = ({ solution, limit, grouped, onMore }) => {
-  const { hands, total_hands_rows_count: total } = solution;
-  // The documents decide: a solve that kept no EVs lists the hands that take
-  // the action most often instead (engine/src/io/spot.cpp).
-  const hasEv = hands.some((h) => h.ev != null);
-  return (
-    <div data-testid="plo-hands" data-code={solution.action.code}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className={heading}>
-          {actionLabel(solution.action)}: {hasEv ? "hands by EV" : "hands that take it most"}
-        </h2>
-        <span className="text-xs text-slate-400" data-testid="plo-hands-count">
-          {hands.length.toLocaleString()} of {total.toLocaleString()}
-        </span>
-      </div>
-      {grouped && hasEv && (
-        <p className="mt-1 text-xs text-slate-400" data-testid="plo-ev-grouped">
-          Each EV is the average of the hand's group over the sampled deals, so similar hands share one.
-        </p>
-      )}
-      {hands.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-400" data-testid="plo-hands-none">
-          No hand takes this action here.
-        </p>
-      ) : (
-        <div className="mt-2 max-h-[28rem] overflow-y-auto rounded-lg border border-white/5">
-          <table className="w-full text-right text-sm tabular-nums">
-            <thead className="sticky top-0 bg-slate-900 text-[11px] uppercase tracking-wide text-slate-400">
-              <tr>
-                <th className="px-2 py-1.5 text-left font-semibold">Hand</th>
-                <th className="px-2 py-1.5 font-semibold" title="How much of this hand is in the range here">
-                  Weight
-                </th>
-                <th className="px-2 py-1.5 font-semibold" title="How often the hand takes this action">
-                  Freq
-                </th>
-                {hasEv && (
-                  <>
-                    <th
-                      className="px-2 py-1.5 font-semibold"
-                      title={
-                        grouped
-                          ? "The average EV of the hand's group taking this action, in big blinds"
-                          : "The hand's EV taking this action, in big blinds"
-                      }
-                    >
-                      EV
-                    </th>
-                    <th
-                      className="hidden px-2 py-1.5 font-semibold sm:table-cell"
-                      title="This action's EV minus the best other action's"
-                    >
-                      vs next best
-                    </th>
-                  </>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {hands.map((h) => (
-                <tr key={h.hand} className="border-t border-white/5 odd:bg-slate-800/30" data-testid="plo-hand-row">
-                  <td className="px-2 py-1 text-left">
-                    <HandText hand={h.hand} />
-                  </td>
-                  <td className="px-2 py-1 text-slate-300">{h.weight.toFixed(2)}</td>
-                  <td className="px-2 py-1 text-slate-100">{percent(h.frequency, 0)}</td>
-                  {hasEv && (
-                    <>
-                      <td className="px-2 py-1 font-semibold text-white">{h.ev != null ? h.ev.toFixed(2) : "-"}</td>
-                      <td
-                        className={`hidden px-2 py-1 sm:table-cell ${
-                          (h.ev_diff ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"
-                        }`}
-                      >
-                        {h.ev_diff == null ? "-" : `${h.ev_diff >= 0 ? "+" : ""}${h.ev_diff.toFixed(2)}`}
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {hands.length < total && limit < HAND_LIMIT_MORE && (
-        <button
-          type="button"
-          onClick={onMore}
-          className="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-400/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          data-testid="plo-hands-more"
-        >
-          Show the top {Math.min(HAND_LIMIT_MORE, total).toLocaleString()}
-        </button>
-      )}
-    </div>
-  );
-};
-
-const RANK_NAME: Record<string, string> = { T: "10", J: "J", Q: "Q", K: "K", A: "A" };
-
-/** The acting seat's range by card: how much of it holds each rank, and what
- *  the hands holding it do. */
-const ByCard: React.FC<{ rows: ReportRow[]; colors: Map<string, string>; labels: Map<string, string> }> = ({
-  rows,
-  colors,
-  labels,
-}) => {
-  // The engine lists ranks from the deuce up; a poker player reads ace first.
-  const ordered = useMemo(() => [...rows].reverse(), [rows]);
-  return (
-    <div data-testid="plo-by-card">
-      <h3 className={heading}>Range by card</h3>
-      <div className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
-        {ordered.map((row) => (
-          <div key={row.name} className="flex items-center gap-2 text-xs" data-testid="plo-card-row" data-card={row.name}>
-            <span className="w-5 shrink-0 text-center text-sm font-bold text-white">{RANK_NAME[row.name] ?? row.name}</span>
-            <span className="w-11 shrink-0 text-right tabular-nums text-slate-300" title="Share of the range holding this rank">
-              {percent(row.range_ratio, 0)}
-            </span>
-            <SplitBar
-              className="h-2"
-              parts={row.actions_frequencies.map((f) => ({
-                key: f.action,
-                share: f.frequency,
-                color: colors.get(f.action) ?? "#64748b",
-                title: `${labels.get(f.action) ?? f.action} ${percent(f.frequency)}`,
-              }))}
-            />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-/** EV across the range, weakest hand to strongest: one point per percentile. */
-const EvCurve: React.FC<{ report: PlayerReport }> = ({ report }) => {
-  const points = report.ev_data;
-  if (points.length < 2) return null;
-  const evs = points.map((p) => p.ev);
-  const low = Math.min(...evs);
-  const high = Math.max(...evs);
-  const span = high - low || 1;
-  const w = 300;
-  const h = 72;
-  const path = points
-    .map((p, i) => {
-      const x = (p.percentile / 100) * w;
-      const y = h - ((p.ev - low) / span) * (h - 6) - 3;
-      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  const median = points[Math.floor(points.length / 2)];
-  return (
-    <div data-testid="plo-ev-curve">
-      <h3 className={heading}>EV across the range</h3>
-      <svg viewBox={`0 0 ${w} ${h}`} className="mt-2 h-20 w-full" preserveAspectRatio="none" role="img"
-        aria-label={`EV from ${low.toFixed(2)} to ${high.toFixed(2)} big blinds, weakest hand to strongest`}>
-        <path d={path} fill="none" stroke="#34d399" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className="flex justify-between text-[11px] text-slate-400">
-        <span>
-          weakest <span className="font-semibold text-slate-200">{low.toFixed(2)}</span>
-        </span>
-        <span>
-          median <span className="font-semibold text-slate-200">{median.ev.toFixed(2)}</span>
-        </span>
-        <span>
-          strongest <span className="font-semibold text-slate-200">{high.toFixed(2)}</span>
-        </span>
-      </div>
-    </div>
-  );
-};
-
-/** How much the choice matters: the best action's EV over the second best's. */
-const EvAtStake: React.FC<{ report: PlayerReport }> = ({ report }) => {
-  const stats = report.ev_diff_stats;
-  if (!stats || stats.data_points.length === 0) return null;
-  return (
-    <div data-testid="plo-ev-at-stake">
-      <h3 className={heading}>How much the choice matters</h3>
-      <div className="mt-2 flex h-16 items-end gap-0.5">
-        {stats.data_points.map((bin, i) => (
-          <div
-            key={i}
-            className="flex-1 rounded-t bg-emerald-400/70"
-            style={{ height: `${Math.max(bin.height_ratio > 0 ? 4 : 0, bin.height_ratio * 100)}%` }}
-            title={`${bin.min_value.toFixed(2)} to ${bin.max_value.toFixed(2)} bb`}
-          />
-        ))}
-      </div>
-      <div className="mt-1 flex justify-between text-[11px] text-slate-400">
-        <span>{stats.total_min.toFixed(2)} bb</span>
-        <span>best action over second best, by range weight</span>
-        <span>{stats.total_max.toFixed(2)} bb</span>
-      </div>
-    </div>
-  );
-};
-
-const RangeReport: React.FC<{
-  players: PlayersResponse;
-  colors: Map<string, string>;
-  labels: Map<string, string>;
-}> = ({ players, colors, labels }) => {
-  const acting = players.players_report.find((p) => p.player.position === players.game.active_position);
-  return (
-    <div data-testid="plo-report">
-      <div className="grid gap-2 sm:grid-cols-2">
-        {players.players_report.map((p) => (
-          <div
-            key={p.player.position}
-            className={`rounded-xl border px-3 py-2 ${
-              p === acting ? "border-emerald-400/40 bg-emerald-400/5" : "border-white/10 bg-slate-800/50"
-            }`}
-            data-testid="plo-report-seat"
-            data-position={p.player.position}
-          >
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-bold text-white">{p.player.position}</span>
-              <span className="text-xs text-slate-400">
-                {p.num_combos.toLocaleString(undefined, { maximumFractionDigits: 1 })} combos
-              </span>
-            </div>
-            {p.ev != null && (
-              <div className="text-lg font-extrabold tabular-nums text-white" data-testid="plo-report-ev">
-                {p.ev.toFixed(2)} <span className="text-xs font-medium text-slate-400">bb EV</span>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {acting && acting.single_cards.length > 0 && (
-        <div className="mt-4 grid gap-5 lg:grid-cols-2">
-          <ByCard rows={acting.single_cards} colors={colors} labels={labels} />
-          <div className="grid gap-5">
-            <EvCurve report={acting} />
-            <EvAtStake report={acting} />
-          </div>
-        </div>
-      )}
     </div>
   );
 };
@@ -778,6 +179,28 @@ const Pending: React.FC<{ message: string; gaveUp: boolean; onRetry: () => void 
     </div>
   </div>
 );
+
+/** The table before any document has said how it stands: the solve's own
+ *  seats and pot, nothing bet, nobody to act. */
+function openingGame(solve: PloSolve): SpotGame {
+  return {
+    players: solve.players.map((p, i) => ({
+      position: p.position,
+      stack: p.stack ?? "0",
+      current_stack: p.stack ?? "0",
+      chips_on_table: "0",
+      is_active: false,
+      is_folded: false,
+      relative_postflop_position: i === solve.players.length - 1 ? "IP" : "OOP",
+    })),
+    current_street: { type: streetOfBoard(boardCards(solve.board).length).toUpperCase(), start_pot: solve.pot, end_pot: solve.pot },
+    pot: solve.pot,
+    pot_odds: "0",
+    active_position: "",
+    board: solve.board,
+    bet_display_name: "BET",
+  };
+}
 
 /* ───────────────────────────── the page ────────────────────────────────── */
 
@@ -968,7 +391,6 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const [picked, setPicked] = useState<{ key: string; code: string } | null>(null);
   const selected = (picked?.key === key ? picked.code : null) ?? (actions ? mostPlayed(actions) : null);
-  const selectedSolution = actions?.find((a) => a.action.code === selected) ?? null;
 
   const { colors, labels } = useMemo(() => {
     const colorMap = new Map<string, string>();
@@ -980,11 +402,15 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
     return { colors: colorMap, labels: labelMap };
   }, [tree]);
 
+  const { windowWidth } = useWindowDimensions();
+  const dashboard = windowWidth >= DASHBOARD_MIN_W;
+  const side = useElementSize<HTMLElement>();
+
   /* ---- gates ---- */
   if (!signedIn) {
     return (
       <Shell>
-        <div className={`${panel} max-w-md p-5`} data-testid="plo-signed-out">
+        <div className={`${PANEL} max-w-md p-5`} data-testid="plo-signed-out">
           <p className="text-base font-semibold text-white">Sign in to see PLO solutions</p>
           <p className="mt-2 text-sm text-slate-300">Solved spots are served to signed-in accounts.</p>
           <button
@@ -1009,7 +435,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   if (solves.state === "off") {
     return (
       <Shell>
-        <div className={`${panel} max-w-md p-5`} data-testid="plo-off">
+        <div className={`${PANEL} max-w-md p-5`} data-testid="plo-off">
           <p className="text-base font-semibold text-white">Not switched on yet</p>
           <p className="mt-2 text-sm text-slate-300">PLO solutions are not switched on for this site yet.</p>
         </div>
@@ -1019,7 +445,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   if (solves.state === "error") {
     return (
       <Shell>
-        <div className={`${panel} max-w-md p-5 text-sm text-rose-200`} data-testid="plo-error" role="alert">
+        <div className={`${PANEL} max-w-md p-5 text-sm text-rose-200`} data-testid="plo-error" role="alert">
           {solves.message}
         </div>
       </Shell>
@@ -1028,19 +454,27 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   if (solves.solves.length === 0) {
     return (
       <Shell>
-        <div className={`${panel} max-w-md p-5`} data-testid="plo-empty">
+        <div className={`${PANEL} max-w-md p-5`} data-testid="plo-empty">
           <p className="text-base font-semibold text-white">No solved spots yet</p>
           <p className="mt-2 text-sm text-slate-300">
             You have no solved PLO spots. Build a flop, a turn or a river in the Solver and it shows up here when it
             is done.
           </p>
-          <Link
-            to="/solver"
-            data-testid="plo-to-solver"
-            className="mt-4 inline-flex rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-emerald-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            Open the Solver
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Link
+              to="/solver"
+              data-testid="plo-to-solver"
+              className="inline-flex rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-emerald-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
+              Open the Solver
+            </Link>
+            <Link
+              to="/solutions"
+              className="text-sm font-semibold text-emerald-200 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
+              Hold'em solutions
+            </Link>
+          </div>
         </div>
       </Shell>
     );
@@ -1055,88 +489,160 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const failed = treeError?.key === key ? treeError.error : null;
   const busy = <LoadingIndicator variant="ring" size={18} className="text-emerald-100/60" />;
+  const ownBoard = boardCards(solve.board);
   const dealt = dealtCards(address, ownCards);
-  const cardsOut = [...boardCards(solve.board), ...dealt];
+  const cardsOut = [...ownBoard, ...dealt];
   const nextStreet = streetOfBoard(cardsOut.length + 1).toLowerCase();
+  const waitingForSolver = !!pendingHere && !tree && !failed;
+  // Is there a decision on screen (or on its way), rather than a card to pick,
+  // a street being worked out, or a line the solve does not hold?
+  const atDecision = !failed && waiting !== "yes" && !waitingForSolver;
 
-  return (
-    <Shell>
-      <div className="grid gap-3">
-        <SolveHeader solves={solves.solves} solve={solve} dealt={dealt} onPick={(id) => go(rootAddress(id))} />
+  /* The table as it stands. At a decision, its own document says. While the
+     line waits for a card, it is the decision before with the closing action
+     applied; while a street is worked out or nothing has loaded, the last
+     table the page knew, with nobody to act. */
+  const lastKnown = [...trail].reverse().find((doc) => doc)?.next_actions.game;
+  const tableGame: SpotGame = tree
+    ? tree.next_actions.game
+    : waiting === "yes" && before && closing
+    ? gameAfter(before.next_actions.game, closing)
+    : lastKnown
+    ? { ...lastKnown, active_position: "", players: lastKnown.players.map((p) => ({ ...p, chips_on_table: "0" })) }
+    : openingGame(solve);
 
-        <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
-          <LineStrip address={address} ownCards={ownCards} trail={trail} onGo={go} />
-          {waiting === "yes" ? (
-            <DealCard board={cardsOut} after={closing} onDeal={(card) => go(appendDeal(address, solve.board, card))} />
-          ) : pendingHere && !tree && !failed ? (
-            <Pending message={pendingHere.message} gaveUp={gaveUp === key} onRetry={askAgain} />
-          ) : failed ? (
-            <div className="text-sm text-rose-200" data-testid="plo-spot-error" role="alert">
-              <p>{failed}</p>
-              <button
-                type="button"
-                onClick={() => go(rootAddress(solve.id))}
-                className="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50"
-              >
-                Back to the start
-              </button>
-            </div>
-          ) : tree ? (
-            <ToAct game={tree.next_actions.game} />
-          ) : (
-            busy
-          )}
+  const play = (action: SpotAction) =>
+    tree && go(appendAction(address, tree.next_actions.game.current_street.type, action.code));
+  const strategyProps = actions
+    ? {
+        actions,
+        totalCombos: strategy?.data?.combo_stats?.total_combos ?? null,
+        limit,
+        grouped: !!solve.sampled,
+        nextStreet,
+        onPlay: play,
+        onMore: () => setLimit(HAND_LIMIT_MORE),
+      }
+    : null;
+
+  /* What stands where the strategy would, when there is no decision to show. */
+  const interlude =
+    waiting === "yes" ? (
+      <DealCard board={cardsOut} after={closing} onDeal={(card) => go(appendDeal(address, solve.board, card))} />
+    ) : waitingForSolver && pendingHere ? (
+      <Pending message={pendingHere.message} gaveUp={gaveUp === key} onRetry={askAgain} />
+    ) : failed ? (
+      <div className="text-sm text-rose-200" data-testid="plo-spot-error" role="alert">
+        <p>{failed}</p>
+        <button
+          type="button"
+          onClick={() => go(rootAddress(solve.id))}
+          className="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-400/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        >
+          Back to the start
+        </button>
+      </div>
+    ) : null;
+
+  const strategyError = strategy?.error ? (
+    <p className="text-sm text-rose-200" role="alert" data-testid="plo-strategy-error">
+      {strategy.error}
+    </p>
+  ) : null;
+  const reportError = report?.error ? (
+    <p className="text-sm text-rose-200" role="alert" data-testid="plo-report-error">
+      {report.error}
+    </p>
+  ) : null;
+
+  const box = <PloSolveBox solves={solves.solves} solve={solve} onPick={(id) => go(rootAddress(id))} />;
+  const line = (
+    <PloLine
+      address={address}
+      ownBoard={ownBoard}
+      rootPot={solve.pot}
+      trail={trail}
+      awaitingCard={waiting === "yes"}
+      onGo={go}
+    />
+  );
+
+  /* ---- the dashboard: one window, nothing scrolls but the lists ---- */
+  if (dashboard) {
+    return (
+      <div
+        className="flex h-[calc(100dvh-3rem)] min-h-[30rem] flex-col gap-2 overflow-hidden p-1 text-slate-200"
+        data-testid="plo-page"
+        data-layout="dashboard"
+      >
+        <div className="mt-1 flex flex-shrink-0 items-stretch gap-3 px-2 sm:px-4">
+          <div className="w-[300px] flex-shrink-0">{box}</div>
+          <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
         </div>
 
-        {!failed && waiting !== "yes" && !(pendingHere && !tree) && (
-          <>
-            <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
-              <h2 className={heading}>Strategy</h2>
-              {strategy?.error ? (
-                <p className="text-sm text-rose-200" role="alert" data-testid="plo-strategy-error">
-                  {strategy.error}
-                </p>
-              ) : actions ? (
-                <>
-                  <ActionTiles
-                    actions={actions}
-                    selected={selected}
-                    nextStreet={nextStreet}
-                    onSelect={(code) => setPicked({ key, code })}
-                    onPlay={(action) =>
-                      tree && go(appendAction(address, tree.next_actions.game.current_street.type, action.code))
-                    }
-                  />
-                  {selectedSolution && (
-                    <HandsTable
-                      solution={selectedSolution}
-                      limit={limit}
-                      grouped={!!solve?.sampled}
-                      onMore={() => setLimit(HAND_LIMIT_MORE)}
-                    />
-                  )}
-                </>
-              ) : (
-                busy
-              )}
-            </div>
+        <div className="flex min-h-0 flex-1 gap-3 px-2 pb-2 sm:px-4">
+          {interlude ? (
+            <section className={`${PANEL} flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4`}>{interlude}</section>
+          ) : strategyError ? (
+            <section className={`${PANEL} min-w-0 flex-1 p-4`}>{strategyError}</section>
+          ) : strategyProps ? (
+            <StrategyColumns key={key} {...strategyProps} />
+          ) : (
+            <section className={`${PANEL} flex min-w-0 flex-1 items-center justify-center`}>{busy}</section>
+          )}
 
-            <div className={`${panel} grid gap-4 p-3 sm:p-4`}>
-              <h2 className={heading}>Ranges</h2>
-              {report?.error ? (
-                <p className="text-sm text-rose-200" role="alert" data-testid="plo-report-error">
-                  {report.error}
-                </p>
-              ) : report?.data ? (
-                <RangeReport players={report.data} colors={colors} labels={labels} />
-              ) : (
-                busy
-              )}
+          <aside
+            ref={side.ref}
+            className="flex min-h-0 w-[clamp(20rem,30vw,32rem)] flex-shrink-0 flex-col gap-2"
+            aria-label="Table and ranges"
+          >
+            <div className="flex-shrink-0">
+              <SpotTable game={tableGame} board={cardsOut} width={tableWidthFor(side.width, side.height) || undefined} />
             </div>
-          </>
-        )}
+            {atDecision && (
+              <>
+                {tree && <ToAct game={tree.next_actions.game} compact className="flex-shrink-0" />}
+                <ReportPanel className="flex-1">
+                  {reportError ??
+                    (report?.data ? <RangeReport players={report.data} colors={colors} labels={labels} tabbed /> : busy)}
+                </ReportPanel>
+              </>
+            )}
+          </aside>
+        </div>
       </div>
-    </Shell>
+    );
+  }
+
+  /* ---- a phone: the same pieces, stacked, and the page scrolls ---- */
+  return (
+    <div
+      className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-3 px-2 pb-16 pt-2 text-slate-200 sm:px-4"
+      data-testid="plo-page"
+      data-layout="stacked"
+    >
+      {box}
+      {line}
+
+      <div className={`${PANEL} p-3`}>{interlude ?? (tree ? <ToAct game={tree.next_actions.game} stacks /> : busy)}</div>
+
+      {atDecision && (
+        <>
+          {strategyError ? (
+            <div className={`${PANEL} p-3`}>{strategyError}</div>
+          ) : strategyProps ? (
+            <StrategyTiles {...strategyProps} selected={selected} onSelect={(code) => setPicked({ key, code })} />
+          ) : (
+            <div className={`${PANEL} p-3`}>{busy}</div>
+          )}
+
+          <section className={`${PANEL} grid gap-3 p-3`} aria-label="Ranges">
+            <h2 className={HEADING}>Ranges</h2>
+            {reportError ?? (report?.data ? <RangeReport players={report.data} colors={colors} labels={labels} /> : busy)}
+          </section>
+        </>
+      )}
+    </div>
   );
 };
 

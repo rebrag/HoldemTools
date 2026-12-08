@@ -898,7 +898,7 @@ test.describe("job rows", () => {
     );
   });
 
-  test("a PLO job is read on /plo, once every decision is published", () => {
+  test("a PLO job is read on /solutions/plo, once every decision is published", () => {
     const plo = (status: string) =>
       job(status, { id: "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f", game: "plo", board: "AhKd7c4s2d" });
 
@@ -909,8 +909,8 @@ test.describe("job rows", () => {
     expect(isViewable(plo("Failed"))).toBe(false);
     expect(isOpenJob(plo("Uploading"))).toBe(true);
 
-    // The solve's id on /plo is the job's.
-    expect(jobSolutionUrl(plo("Done"))).toBe("/plo?solve=3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f");
+    // The solve's id on /solutions/plo is the job's.
+    expect(jobSolutionUrl(plo("Done"))).toBe("/solutions/plo?solve=3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f");
     // A river has no turns to prepare.
     expect(jobStageText(plo("Extracting"))).toBe("Reading the decisions");
     expect(jobStageText(plo("Solving"))).toBe("Solving");

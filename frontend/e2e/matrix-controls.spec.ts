@@ -139,6 +139,27 @@ test.describe("desktop study control row", () => {
     expect(await overflow()).toBeLessThanOrEqual(1);
   });
 
+  test("a window that gets a little shorter is fitted again", async ({ page }) => {
+    /* The height the layout budgets from used to ignore any change under
+     * 120px that left the width alone - a guard meant for a phone's URL bar.
+     * On a desktop that is a bookmarks bar appearing, a browser infobar, or
+     * the window dragged slightly shorter, and the page then overran the
+     * window by exactly that much and grew a scrollbar. */
+    const overflow = () =>
+      page.evaluate(() => {
+        const de = document.documentElement;
+        return de.scrollHeight - de.clientHeight;
+      });
+    expect(await overflow()).toBeLessThanOrEqual(1);
+
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width, height: height - 46 });
+    await expect.poll(overflow, { message: "the page kept its old height" }).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({ width, height });
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+  });
+
   test("the breakdown previews on hover and pins on click", async ({ page }) => {
     const cell = (hand: string) =>
       page.locator(`[data-testid="hand-cell"][data-hand="${hand}"]`);

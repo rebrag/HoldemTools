@@ -7,12 +7,14 @@
 // library, single-range toggle - while the matrix's own controls (display
 // mode, cell height) sit above the matrix; see SingleRangeStudy.
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { Info } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
+import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import type { FolderMetadata } from "@/hooks/useFolders";
 import type { Tier } from "@/lib/stripe/stripeTiers";
 import useIsMobile from "@/hooks/useIsMobile";
 import FolderSelectorDropdown from "./FolderSelectorDropdown";
+import GameSwitch from "./GameSwitch";
 import { useFolderSearch, parseFolderSafe } from "./useFolderSearch";
 import {
   FolderFilterPanel,
@@ -42,6 +44,12 @@ export interface SimSelectProps {
   /** Solved-flops library button. A slot because Solver owns the postflop
    *  index and the modal; this panel only owns the row it sits in. */
   libraryButton?: ReactNode;
+
+  /** The account has solved Pot-Limit Omaha spots, so the panel offers the
+   *  way to them (/solutions/plo): the Hold'em | PLO switch beside the sim's
+   *  name, or on a phone - whose panel is measured to its four buttons - a
+   *  link in the info card. */
+  showPlo?: boolean;
 }
 
 /** Square icon button shared by the filter and info controls, sized to match
@@ -70,6 +78,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
   singleRangeView,
   onToggleSingleRange,
   libraryButton,
+  showPlo = false,
 }) => {
   const reduceMotion = useReducedMotion();
   /* On mobile the trigger stays an <input> (so the focus/blur open-close
@@ -160,6 +169,16 @@ const SimSelect: React.FC<SimSelectProps> = ({
       ) : (
         <div className="text-xs text-gray-500">Chip EV · no ICM</div>
       )}
+      {showPlo && isMobile && (
+        <Link
+          to="/solutions/plo"
+          className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800 transition-colors active:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+          data-testid="holdem-to-plo"
+        >
+          Your Pot-Limit Omaha solves
+          <ChevronRight size={14} strokeWidth={2.4} aria-hidden />
+        </Link>
+      )}
     </div>
   );
 
@@ -221,36 +240,39 @@ const SimSelect: React.FC<SimSelectProps> = ({
           in the trigger below instead, and reaches this card via its own info
           button - two lines of chrome is more than a 170px panel can spare. */}
       {!isMobile && (
-        <div className="relative group min-w-0">
-          <button
-            type="button"
-            onClick={() => setInfoOpen((o) => !o)}
-            className="flex w-full min-w-0 items-center gap-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-md"
-            aria-label="Solution info"
-            title={label}
-          >
-            <Info size={14} strokeWidth={2.2} className="shrink-0 text-emerald-400" />
-            <span className="truncate text-xs font-semibold text-slate-100">{label}</span>
-          </button>
-          <div className="mt-0.5 truncate text-[10px] tabular-nums text-slate-400">
-            {playerCount} players
-            {avgStack != null && <> · {avgStack} bb avg</>}
-            {" · "}
-            {ante > 0 ? `${ante} bb ante` : "no ante"}
-            {isICM && " · ICM"}
-          </div>
+        <div className="flex min-w-0 items-start gap-1.5">
+          <div className="relative group min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setInfoOpen((o) => !o)}
+              className="flex w-full min-w-0 items-center gap-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-md"
+              aria-label="Solution info"
+              title={label}
+            >
+              <Info size={14} strokeWidth={2.2} className="shrink-0 text-emerald-400" />
+              <span className="truncate text-xs font-semibold text-slate-100">{label}</span>
+            </button>
+            <div className="mt-0.5 truncate text-[10px] tabular-nums text-slate-400">
+              {playerCount} players
+              {avgStack != null && <> · {avgStack} bb avg</>}
+              {" · "}
+              {ante > 0 ? `${ante} bb ante` : "no ante"}
+              {isICM && " · ICM"}
+            </div>
 
-          {/* Info popover on hover / click (same pattern as the wide header chip) */}
-          <div
-            className={[
-              "transition-opacity duration-150 absolute left-0 top-full mt-1 z-50 w-64",
-              infoOpen
-                ? "opacity-100 pointer-events-auto"
-                : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto",
-            ].join(" ")}
-          >
-            {infoCard}
+            {/* Info popover on hover / click (same pattern as the wide header chip) */}
+            <div
+              className={[
+                "transition-opacity duration-150 absolute left-0 top-full mt-1 z-50 w-64",
+                infoOpen
+                  ? "opacity-100 pointer-events-auto"
+                  : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto",
+              ].join(" ")}
+            >
+              {infoCard}
+            </div>
           </div>
+          {showPlo && <GameSwitch current="holdem" />}
         </div>
       )}
 

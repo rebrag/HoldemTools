@@ -522,7 +522,7 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
   });
 
-  test("the upload is a PLO river with no Pio text, and the solved job opens on /plo", async ({ page }) => {
+  test("the upload is a PLO river with no Pio text, and the solved job opens on /solutions/plo", async ({ page }) => {
     let jobs: unknown[] = [];
     const api = await open(page, {
       capabilities,
@@ -584,7 +584,7 @@ test.describe("a Pot-Limit Omaha river", () => {
     jobs = [ploJob("Done")];
     const link = page.getByTestId("solver-job-open");
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute("href", `/plo?solve=${PLO_JOB_ID}`);
+    await expect(link).toHaveAttribute("href", `/solutions/plo?solve=${PLO_JOB_ID}`);
   });
 
   test("a refusal at upload (the game is not open to this account) is shown in the API's words", async ({ page }) => {
@@ -731,7 +731,7 @@ test.describe("a Pot-Limit Omaha flop", () => {
     await expect(row).toContainText("BTN vs BB, flop");
     await expect(row).toContainText("PLO");
     jobs = [ploFlopJob("Done")];
-    await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/plo?solve=${PLO_FLOP_JOB_ID}`);
+    await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/solutions/plo?solve=${PLO_FLOP_JOB_ID}`);
   });
 });
 
@@ -849,7 +849,7 @@ test.describe("a Pot-Limit Omaha turn", () => {
     await expect(page.getByTestId("solver-job-open")).toHaveCount(0);
 
     jobs = [ploTurnJob("Done")];
-    await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/plo?solve=${PLO_TURN_JOB_ID}`);
+    await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/solutions/plo?solve=${PLO_TURN_JOB_ID}`);
   });
 
   test("the street is part of the draft: it survives a reload", async ({ page }) => {

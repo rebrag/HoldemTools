@@ -180,7 +180,7 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set([
 export const isOpenJob = (job: Pick<SolveJobDto, "status">): boolean =>
   OPEN_STATUSES.has(job.status);
 
-/** A Pot-Limit Omaha job: read on /plo rather than in Solutions. */
+/** A Pot-Limit Omaha job: read on /solutions/plo rather than in the Solution Library. */
 export const isPloJob = (job: Pick<SolveJobDto, "game">): boolean => job.game === "plo";
 
 /**
@@ -202,14 +202,14 @@ export const isViewable = (
       !!job.board;
 
 /** Where a job's result opens: the /solutions deep link for a hold'em board
- *  (same key as solutionOpenUrl), or the solved spot on /plo, whose id is the
+ *  (same key as solutionOpenUrl), or the solved spot on /solutions/plo, whose id is the
  *  job's. */
 export const jobSolutionUrl = (
   job: Pick<SolveJobDto, "resultStacks" | "resultNodeName" | "board"> &
     Partial<Pick<SolveJobDto, "id" | "game">>
 ): string =>
   job.game === "plo" && job.id
-    ? `/plo?solve=${encodeURIComponent(job.id)}`
+    ? `/solutions/plo?solve=${encodeURIComponent(job.id)}`
     : `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
 
 /** What a job row says about where the job is. */
