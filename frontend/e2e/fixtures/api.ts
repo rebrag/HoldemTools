@@ -154,6 +154,11 @@ export async function stubSolverApi(
     nodeRequestStatus?: number;
     /** The /solver page's routes. */
     solver?: SolverFixture;
+    /** The signed-in account's solved PLO spots, as GET /api/plo/solves lists
+     *  them. /solutions asks once, to decide whether to draw its Hold'em | PLO
+     *  switch; the default is an account with none, which is what a current
+     *  API answers almost everyone. */
+    ploSolves?: unknown[];
   } = {}
 ): Promise<ApiStub> {
   const unhandled: string[] = [];
@@ -240,6 +245,8 @@ export async function stubSolverApi(
           : route.fulfill({ status, json: body });
       }
     }
+
+    if (pathname.endsWith("/api/plo/solves")) return json({ solves: opts.ploSolves ?? [] });
 
     /* Hiding a solved board. The stub records the calls so a spec can assert
        what was sent; the library removes the row optimistically, so nothing

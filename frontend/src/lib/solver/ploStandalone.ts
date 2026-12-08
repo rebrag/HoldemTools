@@ -20,7 +20,7 @@
 //     filter syntax), not a 13x13 grid: there are 270,725 four-card hands.
 //
 // What the result is differs too. A hold'em job becomes a board in the
-// Solution Library; a PLO job is read on /plo, one decision at a time.
+// Solution Library; a PLO job is read on /solutions/plo, one decision at a time.
 import {
   DEFAULT_SEATS,
   STANDALONE_CHIP_SCALE,

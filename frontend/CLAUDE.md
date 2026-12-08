@@ -46,9 +46,18 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
   flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street` is
   what the page's "Starts on" control sets for that game, and a flop keeps its own sizing
-  block per street in `flopTree`), whose result opens on `/plo` (`src/pages/plo/`), not in
-  Solutions. A flop's later streets are published when first dealt, so `/plo` treats a 202
-  (`PloPendingError`) as "being worked out" and asks again; see the monorepo `CLAUDE.md`.
+  block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
+  Solution Library.
+- `src/pages/plo/` is the PLO half of Solutions (`/solutions/plo`; `/plo` redirects to it): a
+  dashboard that never scrolls from 1024px wide (solve box and line strip, a column of hands
+  per action, the table and range report beside them) and a stacked, scrolling page below
+  that. The dashboard is sized in CSS (`100dvh` less the navbar, `min-h-0` columns whose
+  lists scroll), never from measured pixels; keep it that way. The Hold'em | PLO switch
+  (`src/pages/solver/GameSwitch.tsx`) is on both pages; `/solutions` draws it only for an
+  account with a solved PLO spot (`useHasPloSolves`), and specs that sign in on `/solutions`
+  get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are
+  published when first dealt, so the page treats a 202 (`PloPendingError`) as "being worked
+  out" and asks again; see the monorepo `CLAUDE.md`.
 
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.

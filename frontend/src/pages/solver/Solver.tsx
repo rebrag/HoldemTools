@@ -21,6 +21,7 @@ import "intro.js/introjs.css";
 import { User } from "firebase/auth";
 import LoginSignupModal from "@/components/LoginSignupModal";
 import StudyTopStrip from "./header/StudyTopStrip";
+import { useHasPloSolves } from "@/lib/plo/useHasPloSolves";
 import { MatrixHeightModePill } from "./FolderSelector";
 import ProUpsell from "@/components/ProUpsell";
 import {
@@ -272,6 +273,9 @@ type SolverProps = { user: User | null };
 const Solver = ({ user }: SolverProps) => {
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
   const uid = user?.uid ?? null;
+  /* The way to the PLO half of Solutions, for an account that has solved a
+   * PLO spot (see useHasPloSolves for why not for everyone). */
+  const hasPloSolves = useHasPloSolves(uid);
   const { tier, loading: tierLoading } = useCurrentTier();
 
   const [folder, setFolder] = useState<string>("23UTG_23UTG1_23LJ_23HJ_23CO_23BTN_23SB_23BB");
@@ -1769,6 +1773,7 @@ const Solver = ({ user }: SolverProps) => {
             onFolderSelect={handleFolderSelect}
             metaByFolder={folderMetaMap}
             userTier={tier ?? "free"}
+            showPlo={hasPloSolves}
             simName={metadata.name}
             playerCount={playerCount}
             avgStack={avgStack}

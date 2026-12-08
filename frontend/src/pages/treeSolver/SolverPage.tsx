@@ -2,7 +2,7 @@
 //
 // /solver: build a postflop tree by hand and queue it on the solver. A
 // hold'em result opens in the /solutions viewer, like every other solved
-// board; a Pot-Limit Omaha river, turn or flop opens on /plo, one decision at
+// board; a Pot-Limit Omaha river, turn or flop opens on /solutions/plo, one decision at
 // a time.
 //
 // Three things on this page come from the running system rather than from this

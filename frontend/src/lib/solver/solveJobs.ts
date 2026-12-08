@@ -49,7 +49,7 @@ export type SolveJobDto = {
   /** The name its author gave a standalone solve. */
   label?: string | null;
   /** The game the tree is of ("nlhe" | "plo"). It decides where a finished
-   *  job is read: a hold'em board in Solutions, a PLO spot on /plo. Absent
+   *  job is read: a hold'em board in Solutions, a PLO spot on /solutions/plo. Absent
    *  from an API older than Pot-Limit Omaha, where every job is hold'em. */
   game?: string;
   /** Median claim-to-Done seconds of recent solves of this solver and kind,
