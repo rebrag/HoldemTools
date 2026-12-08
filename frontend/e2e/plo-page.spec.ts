@@ -70,9 +70,20 @@ async function open(
      *  of the page's three requests). */
     flop?: boolean;
     pendingAsks?: number;
+    /** Serve range reports as an engine from before hand categories wrote
+     *  them: without `hand_categories` and `draw_categories`. */
+    noCategories?: boolean;
   } = {}
 ): Promise<PloStub> {
-  const { url = "/solutions/plo", signedIn = true, solves = "ok", turn = false, flop = false, pendingAsks = 3 } = opts;
+  const {
+    url = "/solutions/plo",
+    signedIn = true,
+    solves = "ok",
+    turn = false,
+    flop = false,
+    pendingAsks = 3,
+    noCategories = false,
+  } = opts;
   const streetAsks = new Map<string, number>();
   await page.addInitScript((isSignedIn) => {
     try {
@@ -145,7 +156,15 @@ async function open(
     if (!spot) return route.fulfill({ status: 400, json: { error: REFUSAL } });
     if (pathname.endsWith("/api/plo/next-actions")) return route.fulfill({ json: spot.next_actions });
     if (pathname.endsWith("/api/plo/solutions")) return route.fulfill({ json: spot.solution });
-    if (pathname.endsWith("/api/plo/solutions/players")) return route.fulfill({ json: spot.players });
+    if (pathname.endsWith("/api/plo/solutions/players")) {
+      if (!noCategories) return route.fulfill({ json: spot.players });
+      const players = JSON.parse(JSON.stringify(spot.players)) as { players_report: Record<string, unknown>[] };
+      for (const seat of players.players_report) {
+        delete seat.hand_categories;
+        delete seat.draw_categories;
+      }
+      return route.fulfill({ json: players });
+    }
     return route.fulfill({ status: 404, body: "" });
   });
 
@@ -269,7 +288,7 @@ test.describe("a solved river", () => {
     }
     const checks = await hands(page, "X");
     await expect(checks.getByTestId("plo-hand-row")).toHaveCount(27);
-    await expect(headings(checks)).toHaveText(["Hand", "Freq", "EV", "EV diff", "Weight"]);
+    await expect(headings(checks)).toHaveText(["Hand", "Freq %", "EV bb", "EV Diff bb", "Weight"]);
     await expect(handsFooter(page, "X", "plo-hands-count")).toHaveText("27 of 27");
     await expect(page.getByTestId("plo-hands-more")).toHaveCount(0);
 
@@ -299,6 +318,15 @@ test.describe("a solved river", () => {
     await expect(seats).toHaveCount(2);
     await expect(seats.filter({ hasText: "OOP" }).getByTestId("plo-report-ev")).toContainText("0.86");
     await expect(seats.filter({ hasText: "IP" }).getByTestId("plo-report-ev")).toContainText("0.14");
+    // The seats are a small table under the felt on a desktop, the seat to
+    // act marked; a phone has them as two cards.
+    if (!isPhone(testInfo)) {
+      await expect(seats.filter({ hasText: "OOP" })).toHaveAttribute("aria-current", "true");
+      await expect(seats.filter({ hasText: "IP" })).not.toHaveAttribute("aria-current", "true");
+      // The whole range's strategy heads the report, and the cards are a tab.
+      await expect(page.getByTestId("plo-range-bar")).toBeVisible();
+      await page.getByTestId("plo-report-tab-cards").click();
+    }
     // Thirteen ranks, ace first.
     await expect(page.getByTestId("plo-card-row")).toHaveCount(13);
     await expect(page.getByTestId("plo-card-row").first()).toHaveAttribute("data-card", "A");
@@ -412,6 +440,179 @@ test.describe("a solved river", () => {
     await open(page, { url: "/solutions/plo?solve=no_such_solve&river_actions=X" });
     await expect(page).toHaveURL(new RegExp(`/solutions/plo\\?solve=${SOLVE}$`));
     await expect(page.getByTestId("plo-active")).toHaveText("OOP");
+  });
+});
+
+/* The range grouped by what its hands are on the board, and the filter that
+   makes one group the strategy's subject. Every number is the fixture's, which
+   is `engine spot`'s own output. */
+const category = (page: Page, syntax: string) =>
+  page.locator(`[data-testid="plo-category-row"][data-syntax="${syntax}"]`);
+const filterBy = (page: Page, syntax: string) => category(page, syntax).getByTestId("plo-category-filter");
+const expand = (page: Page, syntax: string) => category(page, syntax).getByTestId("plo-category-expand");
+const chip = (page: Page) => page.getByTestId("plo-filter-chip");
+
+test.describe("hand types and the filter", () => {
+  test("the range by kind of hand: a row per made hand, and the kinds under it", async ({ page }, testInfo) => {
+    await open(page);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    // The hand types are the report's first view; a river has nothing to draw to.
+    const table = page.getByTestId("plo-by-category");
+    await expect(table).toBeVisible();
+    if (!isPhone(testInfo)) {
+      await expect(page.getByTestId("plo-report-tab-categories")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByTestId("plo-report-tab-draws")).toHaveCount(0);
+    }
+    await expect(page.getByTestId("plo-by-draw")).toHaveCount(0);
+    // On AhKd7c4s2d this range is the wheel and sets, strongest first.
+    const rows = table.getByTestId("plo-category-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Straight");
+    await expect(rows.nth(0)).toContainText("22.2");
+    await expect(rows.nth(1)).toContainText("Set");
+    await expect(rows.nth(1)).toContainText("77.8");
+    // A kind that has kinds of its own opens on its "+".
+    await expect(category(page, "SETT")).toHaveCount(0);
+    await expand(page, "SET").click();
+    await expect(expand(page, "SET")).toHaveAttribute("aria-expanded", "true");
+    await expect(category(page, "SETT")).toContainText("Top Set");
+    await expect(category(page, "SETT")).toContainText("66.7");
+    await expect(category(page, "SETM")).toContainText("Middle Set");
+    await expect(category(page, "SETM")).toContainText("11.1");
+    await expand(page, "SET").click();
+    await expect(category(page, "SETT")).toHaveCount(0);
+  });
+
+  test("before the river the draws are a view of their own", async ({ page }, testInfo) => {
+    await open(page, { flop: true });
+    await expect(frequency(page, "X")).toHaveText("58.8%");
+    await expect(category(page, "SET")).toContainText("18.9");
+    await expect(category(page, "PAIR")).toContainText("77.5");
+    if (!isPhone(testInfo)) await page.getByTestId("plo-report-tab-draws").click();
+    const draws = page.getByTestId("plo-by-draw");
+    await expect(draws.getByTestId("plo-category-row")).toHaveCount(4);
+    await expect(category(page, ">FD")).toContainText("Flush Draw");
+    await expect(category(page, ">FD")).toContainText("20.8");
+    await expect(category(page, "ND")).toContainText("No Draw");
+    await expand(page, ">SD").click();
+    await expect(category(page, "=WRAP")).toContainText("Wrap");
+    await expect(category(page, "=GS")).toContainText("Gutshot");
+  });
+
+  test("a row's filter narrows the strategy to that kind of hand, and is in the URL", async ({ page }, testInfo) => {
+    const { api, calls } = await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5` });
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    await expect(frequency(page, "C")).toHaveText("66.7%");
+    const asked = calls.length;
+
+    // Sets alone: they fold more than the range does, and there are 21 of its 27 combos.
+    await filterBy(page, "SET").click();
+    await expect(filterBy(page, "SET")).toHaveAttribute("aria-pressed", "true");
+    await expect(chip(page)).toHaveText("Set");
+    expect(param(page, "filter")).toBe("SET");
+    await expect(frequency(page, "F")).toHaveText("42.9%");
+    await expect(frequency(page, "C")).toHaveText("57.1%");
+    await expect(action(page, "F")).toContainText("9 combos");
+    if (!isPhone(testInfo)) await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 21 of 27");
+    const folds = await hands(page, "F");
+    await expect(folds.getByTestId("plo-hand-row")).toHaveCount(21);
+    await expect(handsFooter(page, "F", "plo-hands-count")).toHaveText("21 of 21");
+    // The report already held every kind's numbers and hands: nothing was asked.
+    expect(calls.length).toBe(asked);
+
+    // A kind under it, from its own row: middle set only ever folds here.
+    await expand(page, "SET").click();
+    await filterBy(page, "SETM").click();
+    await expect(chip(page)).toHaveText("Set: Middle Set");
+    expect(param(page, "filter")).toBe("SETM");
+    await expect(frequency(page, "F")).toHaveText("100.0%");
+    await expect(frequency(page, "C")).toHaveText("0.0%");
+    const calls_ = await hands(page, "C");
+    await expect(calls_.getByTestId("plo-hands-none")).toHaveText("No Set: Middle Set takes this action here.");
+
+    // The same button takes it off again, and so does the chip's.
+    await filterBy(page, "SETM").click();
+    await expect(chip(page)).toHaveCount(0);
+    expect(param(page, "filter")).toBeNull();
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    await filterBy(page, "STR").click();
+    await expect(frequency(page, "C")).toHaveText("100.0%");
+    await page.getByTestId("plo-filter-clear").click();
+    await expect(chip(page)).toHaveCount(0);
+    await expect(frequency(page, "C")).toHaveText("66.7%");
+    expect(api.unhandled).toEqual([]);
+  });
+
+  test("the search box finds a kind of hand by name", async ({ page }) => {
+    await open(page, { flop: true });
+    await expect(frequency(page, "X")).toHaveText("58.8%");
+    const input = page.getByTestId("plo-filter-input");
+    await input.click();
+    // Everything the range holds here, made hands then draws.
+    const options = page.getByTestId("plo-filter-option");
+    await expect(options.first()).toContainText("Set");
+    await expect(page.locator('[data-testid="plo-filter-option"][data-syntax=">FD"]')).toContainText("20.8%");
+
+    await input.fill("nut flush");
+    await expect(options).toHaveCount(1);
+    await expect(options.first()).toHaveText(/Flush Draw: Nut Flush Draw\s*9\.4%/);
+    await input.press("Enter");
+    await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
+    expect(param(page, "filter")).toBe("=NFD");
+    await expect(frequency(page, "X")).toHaveText("33.6%");
+    await expect(frequency(page, "R5.63")).toHaveText("66.4%");
+    // A kind's list is its fifty best hands an action; the count says of how many.
+    await expect(handsFooter(page, "X", "plo-hands-count")).toHaveText("50 of 1,403");
+    await expect(page.getByTestId("plo-hands-more")).toHaveCount(0);
+
+    await input.fill("zzz");
+    await expect(page.getByTestId("plo-filter-none")).toBeVisible();
+    await input.press("Escape");
+    await expect(page.getByTestId("plo-filter-options")).toHaveCount(0);
+    await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
+  });
+
+  test("a filter stays on down the line, and says where the range holds none of it", async ({ page }) => {
+    await open(page, { url: `/solutions/plo?solve=${SOLVE}&filter=STR` });
+    // A filtered decision is a link: it opens filtered.
+    await expect(chip(page)).toHaveText("Straight");
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    await expect(action(page, "X")).toContainText("6 combos");
+
+    // OOP checks; IP's straights always bet, where its range mostly checks.
+    await play(page, "X").click();
+    await expect(page.getByTestId("plo-active")).toHaveText("IP");
+    expect(param(page, "filter")).toBe("STR");
+    await expect(chip(page)).toHaveText("Straight");
+    await expect(frequency(page, "X")).toHaveText("0.0%");
+    await expect(frequency(page, "R0.5")).toHaveText("100.0%");
+
+    // IP has no top set here: the filter stays, marked, and nothing is listed.
+    await page.goto(`/solutions/plo?solve=${SOLVE}&river_actions=X&filter=SETT`);
+    await expect(chip(page)).toHaveAttribute("data-syntax", "SETT");
+    await expect(frequency(page, "X")).toHaveText("0.0%");
+    await expect(frequency(page, "R0.5")).toHaveText("0.0%");
+    await expect((await hands(page, "R0.5")).getByTestId("plo-hands-none")).toBeVisible();
+    // A value that is not a filter is not kept.
+    await page.goto(`/solutions/plo?solve=${SOLVE}&filter=<script>`);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    await expect(chip(page)).toHaveCount(0);
+  });
+
+  test("a solve from before hand types says so, and has nothing to filter by", async ({ page }, testInfo) => {
+    await open(page, { noCategories: true, url: `/solutions/plo?solve=${SOLVE}&filter=SET` });
+    // The filter in the link is not applied: the whole range is shown.
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    await expect(action(page, "X")).toContainText("27 combos");
+    await expect(chip(page)).toHaveCount(0);
+    await expect(page.getByTestId("plo-filter-input")).toBeDisabled();
+    await expect(page.getByTestId("plo-filter-input")).toHaveAttribute("title", /before it grouped hands/);
+    await expect(page.getByTestId("plo-by-category")).toHaveCount(0);
+    await expect(page.getByTestId("plo-card-row")).toHaveCount(13);
+    if (!isPhone(testInfo)) {
+      await expect(page.getByTestId("plo-report-tab-categories")).toHaveCount(0);
+      await expect(page.getByTestId("plo-no-categories")).toBeVisible();
+    }
   });
 });
 
@@ -592,7 +793,7 @@ test.describe("a solved flop", () => {
     // hand's group's, averaged over the sampled deals.
     const checks = await hands(page, "X");
     await expect(checks.getByTestId("plo-hand-row")).toHaveCount(200);
-    await expect(headings(checks)).toHaveText(["Hand", "Freq", "EV", "EV diff", "Weight"]);
+    await expect(headings(checks)).toHaveText(["Hand", "Freq %", "EV bb", "EV Diff bb", "Weight"]);
     await expect(page.getByTestId("plo-ev-grouped")).toContainText("average of the hand's group");
     // More of them than the page was sent: the count says so, and offers the rest.
     await expect(handsFooter(page, "X", "plo-hands-count")).toHaveText("200 of 14,761");
@@ -662,7 +863,7 @@ test.describe("a solved flop", () => {
     // Too few of this small solve's deals reached the river for an EV: the
     // page lists the hands by how often they act and prints no number.
     const checks = await hands(page, "X");
-    await expect(headings(checks)).toHaveText(["Hand", "Freq", "Weight"]);
+    await expect(headings(checks)).toHaveText(["Hand", "Freq %", "Weight"]);
     await expect(page.getByTestId("plo-ev-grouped")).toHaveCount(0);
     await expect(page.getByTestId("plo-report-ev")).toHaveCount(0);
     await play(page, "X").click();

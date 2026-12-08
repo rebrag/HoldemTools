@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -500,8 +501,108 @@ TEST_CASE("spot players: the range report of the seat to act") {
   CHECK(height == doctest::Approx(1.0));
 
   // Left out, because this build cannot compute them as they do.
-  for (const char* key : {"hand_categories", "ev_buckets", "ev_win_rate_per_100"}) {
+  for (const char* key : {"ev_buckets", "ev_win_rate_per_100"}) {
     CHECK_FALSE(actor.contains(key));
+  }
+}
+
+TEST_CASE("spot players: the range grouped by what each hand is on the board") {
+  LocalStore store;
+  const ArtifactReader reader(store, plo_artifact());
+  const ArtifactNodeData data = reader.read_node(0);
+  const ArtifactSeatData& seat = data.seats[0];
+  const std::size_t num_actions = data.num_actions;
+  const json out = spot(plo_artifact(), SpotResponse::Players);
+  const json& actor = out.at("players_report")[0];
+  const double combos = actor.at("num_combos").get<double>();
+
+  // The seat not to act has no strategy here, so no categories; and a river
+  // has nothing left to draw to.
+  CHECK_FALSE(out.at("players_report")[1].contains("hand_categories"));
+  CHECK_FALSE(actor.contains("draw_categories"));
+
+  // On Ah Kd 7c 4s 2d the big blind's AAQQ is top set, its 7766 middle set
+  // and its 5533 the wheel, which is the only straight there is.
+  const json& rows = actor.at("hand_categories");
+  REQUIRE(rows.size() == 2);
+  CHECK(rows[0].at("name") == "straight");
+  CHECK(rows[0].at("filter_syntax") == "STR");
+  CHECK(rows[1].at("name") == "set");
+  CHECK(rows[1].at("filter_syntax") == "SET");
+  REQUIRE(rows[0].at("subcategories").size() == 1);
+  CHECK(rows[0].at("subcategories")[0].at("name") == "straight/nut_straight");
+  REQUIRE(rows[1].at("subcategories").size() == 2);
+  CHECK(rows[1].at("subcategories")[0].at("name") == "set/top_set");
+  CHECK(rows[1].at("subcategories")[0].at("filter_syntax") == "SETT");
+  CHECK(rows[1].at("subcategories")[1].at("name") == "set/middle_set");
+
+  // The top rows are a partition of the range, and each row is the sum of
+  // the rows under it.
+  double top_mass = 0.0;
+  for (const json& row : rows) {
+    top_mass += row.at("num_combos").get<double>();
+    CHECK(row.at("has_subcategories") == true);
+    double under = 0.0;
+    for (const json& sub : row.at("subcategories")) {
+      under += sub.at("num_combos").get<double>();
+      CHECK(sub.at("has_subcategories") == false);
+      CHECK(sub.at("subcategories").empty());
+    }
+    CHECK(under == doctest::Approx(row.at("num_combos").get<double>()));
+    CHECK(row.at("range_ratio").get<double>() ==
+          doctest::Approx(row.at("num_combos").get<double>() / combos));
+  }
+  CHECK(top_mass == doctest::Approx(combos));
+
+  // A row's numbers are the artifact's, over the hands that hold what its
+  // name says: here, the sets are every hand with a pocket pair of a board
+  // rank (aces or sevens).
+  const auto is_set = [&](std::size_t i) {
+    const std::uint64_t mask = plo_hand_mask(static_cast<int>(reader.hand_dicts()[0][seat.idx[i]]));
+    for (int rank : {12, 5}) {
+      if (std::popcount((mask >> (rank * 4)) & 0xFULL) >= 2) return true;
+    }
+    return false;
+  };
+  double mass = 0.0;
+  std::vector<double> by(num_actions, 0.0);
+  std::vector<std::size_t> members;
+  for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+    if (!is_set(i)) continue;
+    members.push_back(i);
+    mass += seat.reach[i];
+    for (std::size_t k = 0; k < num_actions; ++k) {
+      by[k] += static_cast<double>(seat.reach[i]) * data.strategy[i * num_actions + k];
+    }
+  }
+  const json& sets = rows[1];
+  CHECK(sets.at("num_combos").get<double>() == doctest::Approx(mass));
+  REQUIRE(sets.at("actions_frequencies").size() == num_actions);
+  REQUIRE(sets.at("hands_by_action").size() == num_actions);
+  SpotOptions every_hand;
+  every_hand.limit = 1000000;
+  every_hand.weight_from = 0.01;
+  const json whole = spot(plo_artifact(), SpotResponse::Solution, "", every_hand);
+  for (std::size_t k = 0; k < num_actions; ++k) {
+    const json& frequency = sets.at("actions_frequencies")[k];
+    CHECK(frequency.at("action") == whole.at("action_solutions")[k].at("action").at("code"));
+    CHECK(frequency.at("frequency").get<double>() == doctest::Approx(by[k] / mass));
+
+    // Its listing is the strategy response's listing, narrowed to the
+    // category: the same rows in the same order.
+    const json& listing = sets.at("hands_by_action")[k];
+    CHECK(listing.at("action") == frequency.at("action"));
+    std::map<std::string, bool> in_category;
+    for (std::size_t i : members) {
+      in_category[plo_hand_to_string(static_cast<int>(reader.hand_dicts()[0][seat.idx[i]]))] = true;
+    }
+    json expected = json::array();
+    for (const json& row : whole.at("action_solutions")[k].at("hands")) {
+      if (in_category.count(row.at("hand").get<std::string>())) expected.push_back(row);
+    }
+    CHECK(listing.at("total_hands_rows_count") == expected.size());
+    REQUIRE(expected.size() <= 50);  // the test's range is small enough to list whole
+    CHECK(listing.at("hands") == expected);
   }
 }
 

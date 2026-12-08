@@ -192,6 +192,7 @@ add_executable(engine_tests
   tests/test_dump_streets.cpp
   tests/test_capabilities.cpp
   tests/test_plo_cards.cpp
+  tests/test_plo_categories.cpp
   tests/test_plo_terminal.cpp
   tests/test_plo_river.cpp
   tests/test_plo_turn.cpp

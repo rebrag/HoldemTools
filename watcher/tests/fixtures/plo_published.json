@@ -34,7 +34,7 @@
     "budget": {
      "checkpoint_every": 25,
      "iterations": 400,
-     "target_exploitable_pct": 0.2
+     "target_exploitable_pct": 0.02
     },
     "chip_scale": 100,
     "game": "plo",
@@ -76,7 +76,7 @@
     ],
     "weight_from": 0.01
    },
-   "engine_build": "23826d6f2fb7-dirty",
+   "engine_build": "a4163d67a816-dirty",
    "engine_version": "0.1.0",
    "game": "plo",
    "layout": 1,
@@ -121,7 +121,7 @@
       "checkpoint_every": 25,
       "iterations": 400,
       "max_seconds": 1500.0,
-      "target_exploitable_pct": 0.2
+      "target_exploitable_pct": 0.02
      },
      "chip_scale": 100,
      "game": "plo",
@@ -151,10 +151,10 @@
      "schema": 1,
      "threads": 2
     },
-    "config_hash": "b175c0bea324690c6ad18b6d7ba52c481340aeaf533bf6bc4147b6d53ddf8e9f",
+    "config_hash": "caae654b6e1d97c2150468cd3cd111def383d8ae238bc10b8cd429a7207a9bc5",
     "decision_node_count": 4,
     "effective_stack": 8000,
-    "engine_build": "23826d6f2fb7-dirty",
+    "engine_build": "a4163d67a816-dirty",
     "ev_chips": [
      -0.13076712439457575,
      2000.1307169596355
@@ -221,7 +221,7 @@
      "measured_at_iteration": 25,
      "reached": true,
      "stopped_reason": "budget",
-     "target_exploitable_pct": 0.2
+     "target_exploitable_pct": 0.02
     },
     "solver_family": "vectorized",
     "solver_version": "0.1.0",
@@ -924,6 +924,254 @@
       "total_max": 30.0,
       "total_min": 30.0
      },
+     "hand_categories": [
+      {
+       "actions_frequencies": [
+        {
+         "action": "F",
+         "frequency": 4.733726655103965e-06
+        },
+        {
+         "action": "C",
+         "frequency": 0.9999952912330627
+        }
+       ],
+       "filter_syntax": "STR",
+       "hands_by_action": [
+        {
+         "action": "F",
+         "hands": [
+          {
+           "ev": 0.0,
+           "ev_diff": -30.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "6h6d5s3s",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        },
+        {
+         "action": "C",
+         "hands": [
+          {
+           "ev": 30.0,
+           "ev_diff": 30.0,
+           "frequency": 0.9999952912330627,
+           "hand": "6h6d5s3s",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        }
+       ],
+       "has_subcategories": true,
+       "name": "straight",
+       "num_combos": 1.0,
+       "range_ratio": 0.3333333333333333,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "F",
+           "frequency": 4.733726655103965e-06
+          },
+          {
+           "action": "C",
+           "frequency": 0.9999952912330627
+          }
+         ],
+         "filter_syntax": "STRN",
+         "hands_by_action": [
+          {
+           "action": "F",
+           "hands": [
+            {
+             "ev": 0.0,
+             "ev_diff": -30.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "6h6d5s3s",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "C",
+           "hands": [
+            {
+             "ev": 30.0,
+             "ev_diff": 30.0,
+             "frequency": 0.9999952912330627,
+             "hand": "6h6d5s3s",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "straight/nut_straight",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      },
+      {
+       "actions_frequencies": [
+        {
+         "action": "F",
+         "frequency": 4.733726655103965e-06
+        },
+        {
+         "action": "C",
+         "frequency": 0.9999952912330627
+        }
+       ],
+       "filter_syntax": "SET",
+       "hands_by_action": [
+        {
+         "action": "F",
+         "hands": [
+          {
+           "ev": 0.0,
+           "ev_diff": -30.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "AdAcQdQc",
+           "weight": 1.0
+          },
+          {
+           "ev": 0.0,
+           "ev_diff": -30.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "KsKc7h7d",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        },
+        {
+         "action": "C",
+         "hands": [
+          {
+           "ev": 30.0,
+           "ev_diff": 30.0,
+           "frequency": 0.9999952912330627,
+           "hand": "AdAcQdQc",
+           "weight": 1.0
+          },
+          {
+           "ev": 30.0,
+           "ev_diff": 30.0,
+           "frequency": 0.9999952912330627,
+           "hand": "KsKc7h7d",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        }
+       ],
+       "has_subcategories": true,
+       "name": "set",
+       "num_combos": 2.0,
+       "range_ratio": 0.6666666666666666,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "F",
+           "frequency": 4.733726655103965e-06
+          },
+          {
+           "action": "C",
+           "frequency": 0.9999952912330627
+          }
+         ],
+         "filter_syntax": "SETT",
+         "hands_by_action": [
+          {
+           "action": "F",
+           "hands": [
+            {
+             "ev": 0.0,
+             "ev_diff": -30.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "AdAcQdQc",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "C",
+           "hands": [
+            {
+             "ev": 30.0,
+             "ev_diff": 30.0,
+             "frequency": 0.9999952912330627,
+             "hand": "AdAcQdQc",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/top_set",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        },
+        {
+         "actions_frequencies": [
+          {
+           "action": "F",
+           "frequency": 4.733726655103965e-06
+          },
+          {
+           "action": "C",
+           "frequency": 0.9999952912330627
+          }
+         ],
+         "filter_syntax": "SETM",
+         "hands_by_action": [
+          {
+           "action": "F",
+           "hands": [
+            {
+             "ev": 0.0,
+             "ev_diff": -30.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "KsKc7h7d",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "C",
+           "hands": [
+            {
+             "ev": 30.0,
+             "ev_diff": 30.0,
+             "frequency": 0.9999952912330627,
+             "hand": "KsKc7h7d",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/middle_set",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      }
+     ],
      "num_combos": 3.0,
      "player": {
       "chips_on_table": "0.000",
@@ -2074,6 +2322,222 @@
       "total_max": 10.0,
       "total_min": 10.0
      },
+     "hand_categories": [
+      {
+       "actions_frequencies": [
+        {
+         "action": "F",
+         "frequency": 0.9999952912330627
+        },
+        {
+         "action": "C",
+         "frequency": 4.733726655103965e-06
+        }
+       ],
+       "filter_syntax": "SET",
+       "hands_by_action": [
+        {
+         "action": "F",
+         "hands": [
+          {
+           "ev": 0.0,
+           "ev_diff": 10.0,
+           "frequency": 0.9999952912330627,
+           "hand": "AsAdKsKh",
+           "weight": 0.9998716115951538
+          }
+         ],
+         "total_hands_rows_count": 1
+        },
+        {
+         "action": "C",
+         "hands": [
+          {
+           "ev": -10.0,
+           "ev_diff": -10.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "AsAdKsKh",
+           "weight": 0.9998716115951538
+          }
+         ],
+         "total_hands_rows_count": 1
+        }
+       ],
+       "has_subcategories": true,
+       "name": "set",
+       "num_combos": 0.9998716115951538,
+       "range_ratio": 0.3333333333333333,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "F",
+           "frequency": 0.9999952912330627
+          },
+          {
+           "action": "C",
+           "frequency": 4.733726655103965e-06
+          }
+         ],
+         "filter_syntax": "SETT",
+         "hands_by_action": [
+          {
+           "action": "F",
+           "hands": [
+            {
+             "ev": 0.0,
+             "ev_diff": 10.0,
+             "frequency": 0.9999952912330627,
+             "hand": "AsAdKsKh",
+             "weight": 0.9998716115951538
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "C",
+           "hands": [
+            {
+             "ev": -10.0,
+             "ev_diff": -10.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "AsAdKsKh",
+             "weight": 0.9998716115951538
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/top_set",
+         "num_combos": 0.9998716115951538,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      },
+      {
+       "actions_frequencies": [
+        {
+         "action": "F",
+         "frequency": 0.9999952912330627
+        },
+        {
+         "action": "C",
+         "frequency": 4.733726655103965e-06
+        }
+       ],
+       "filter_syntax": "PAIR",
+       "hands_by_action": [
+        {
+         "action": "F",
+         "hands": [
+          {
+           "ev": 0.0,
+           "ev_diff": 10.0,
+           "frequency": 0.9999952912330627,
+           "hand": "QsQdJsJd",
+           "weight": 0.9998716115951538
+          },
+          {
+           "ev": 0.0,
+           "ev_diff": 10.0,
+           "frequency": 0.9999952912330627,
+           "hand": "Tc9c8c7s",
+           "weight": 0.9998716115951538
+          }
+         ],
+         "total_hands_rows_count": 2
+        },
+        {
+         "action": "C",
+         "hands": [
+          {
+           "ev": -10.0,
+           "ev_diff": -10.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "QsQdJsJd",
+           "weight": 0.9998716115951538
+          },
+          {
+           "ev": -10.0,
+           "ev_diff": -10.0,
+           "frequency": 4.733726655103965e-06,
+           "hand": "Tc9c8c7s",
+           "weight": 0.9998716115951538
+          }
+         ],
+         "total_hands_rows_count": 2
+        }
+       ],
+       "has_subcategories": true,
+       "name": "pair",
+       "num_combos": 1.9997432231903076,
+       "range_ratio": 0.6666666666666666,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "F",
+           "frequency": 0.9999952912330627
+          },
+          {
+           "action": "C",
+           "frequency": 4.733726655103965e-06
+          }
+         ],
+         "filter_syntax": "MP",
+         "hands_by_action": [
+          {
+           "action": "F",
+           "hands": [
+            {
+             "ev": 0.0,
+             "ev_diff": 10.0,
+             "frequency": 0.9999952912330627,
+             "hand": "QsQdJsJd",
+             "weight": 0.9998716115951538
+            },
+            {
+             "ev": 0.0,
+             "ev_diff": 10.0,
+             "frequency": 0.9999952912330627,
+             "hand": "Tc9c8c7s",
+             "weight": 0.9998716115951538
+            }
+           ],
+           "total_hands_rows_count": 2
+          },
+          {
+           "action": "C",
+           "hands": [
+            {
+             "ev": -10.0,
+             "ev_diff": -10.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "QsQdJsJd",
+             "weight": 0.9998716115951538
+            },
+            {
+             "ev": -10.0,
+             "ev_diff": -10.0,
+             "frequency": 4.733726655103965e-06,
+             "hand": "Tc9c8c7s",
+             "weight": 0.9998716115951538
+            }
+           ],
+           "total_hands_rows_count": 2
+          }
+         ],
+         "has_subcategories": false,
+         "name": "pair/middle_pair",
+         "num_combos": 1.9997432231903076,
+         "range_ratio": 0.6666666666666666,
+         "subcategories": []
+        }
+       ]
+      }
+     ],
      "num_combos": 2.9996148347854614,
      "player": {
       "chips_on_table": "0.000",
@@ -3256,6 +3720,254 @@
       "total_max": 4.638671875e-05,
       "total_min": 4.638671875e-05
      },
+     "hand_categories": [
+      {
+       "actions_frequencies": [
+        {
+         "action": "X",
+         "frequency": 0.5
+        },
+        {
+         "action": "R10",
+         "frequency": 0.5
+        }
+       ],
+       "filter_syntax": "STR",
+       "hands_by_action": [
+        {
+         "action": "X",
+         "hands": [
+          {
+           "ev": 20.0,
+           "ev_diff": -4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "6h6d5s3s",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        },
+        {
+         "action": "R10",
+         "hands": [
+          {
+           "ev": 20.00004638671875,
+           "ev_diff": 4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "6h6d5s3s",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        }
+       ],
+       "has_subcategories": true,
+       "name": "straight",
+       "num_combos": 1.0,
+       "range_ratio": 0.3333333333333333,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "X",
+           "frequency": 0.5
+          },
+          {
+           "action": "R10",
+           "frequency": 0.5
+          }
+         ],
+         "filter_syntax": "STRN",
+         "hands_by_action": [
+          {
+           "action": "X",
+           "hands": [
+            {
+             "ev": 20.0,
+             "ev_diff": -4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "6h6d5s3s",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "R10",
+           "hands": [
+            {
+             "ev": 20.00004638671875,
+             "ev_diff": 4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "6h6d5s3s",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "straight/nut_straight",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      },
+      {
+       "actions_frequencies": [
+        {
+         "action": "X",
+         "frequency": 0.5
+        },
+        {
+         "action": "R10",
+         "frequency": 0.5
+        }
+       ],
+       "filter_syntax": "SET",
+       "hands_by_action": [
+        {
+         "action": "X",
+         "hands": [
+          {
+           "ev": 20.0,
+           "ev_diff": -4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "AdAcQdQc",
+           "weight": 1.0
+          },
+          {
+           "ev": 20.0,
+           "ev_diff": -4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "KsKc7h7d",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        },
+        {
+         "action": "R10",
+         "hands": [
+          {
+           "ev": 20.00004638671875,
+           "ev_diff": 4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "AdAcQdQc",
+           "weight": 1.0
+          },
+          {
+           "ev": 20.00004638671875,
+           "ev_diff": 4.638671875e-05,
+           "frequency": 0.5,
+           "hand": "KsKc7h7d",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        }
+       ],
+       "has_subcategories": true,
+       "name": "set",
+       "num_combos": 2.0,
+       "range_ratio": 0.6666666666666666,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "X",
+           "frequency": 0.5
+          },
+          {
+           "action": "R10",
+           "frequency": 0.5
+          }
+         ],
+         "filter_syntax": "SETT",
+         "hands_by_action": [
+          {
+           "action": "X",
+           "hands": [
+            {
+             "ev": 20.0,
+             "ev_diff": -4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "AdAcQdQc",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "R10",
+           "hands": [
+            {
+             "ev": 20.00004638671875,
+             "ev_diff": 4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "AdAcQdQc",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/top_set",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        },
+        {
+         "actions_frequencies": [
+          {
+           "action": "X",
+           "frequency": 0.5
+          },
+          {
+           "action": "R10",
+           "frequency": 0.5
+          }
+         ],
+         "filter_syntax": "SETM",
+         "hands_by_action": [
+          {
+           "action": "X",
+           "hands": [
+            {
+             "ev": 20.0,
+             "ev_diff": -4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "KsKc7h7d",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "R10",
+           "hands": [
+            {
+             "ev": 20.00004638671875,
+             "ev_diff": 4.638671875e-05,
+             "frequency": 0.5,
+             "hand": "KsKc7h7d",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/middle_set",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      }
+     ],
      "num_combos": 3.0,
      "player": {
       "chips_on_table": "0.000",
@@ -4406,6 +5118,222 @@
       "total_max": 9.999834119456354,
       "total_min": 9.999834119454027
      },
+     "hand_categories": [
+      {
+       "actions_frequencies": [
+        {
+         "action": "X",
+         "frequency": 0.9998716115951538
+        },
+        {
+         "action": "R10",
+         "frequency": 0.00012840238923672587
+        }
+       ],
+       "filter_syntax": "SET",
+       "hands_by_action": [
+        {
+         "action": "X",
+         "hands": [
+          {
+           "ev": -2.366863191127777e-05,
+           "ev_diff": 9.999834119454027,
+           "frequency": 0.9998716115951538,
+           "hand": "AsAdKsKh",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        },
+        {
+         "action": "R10",
+         "hands": [
+          {
+           "ev": -9.999857788085938,
+           "ev_diff": -9.999834119454027,
+           "frequency": 0.00012840238923672587,
+           "hand": "AsAdKsKh",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 1
+        }
+       ],
+       "has_subcategories": true,
+       "name": "set",
+       "num_combos": 1.0,
+       "range_ratio": 0.3333333333333333,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "X",
+           "frequency": 0.9998716115951538
+          },
+          {
+           "action": "R10",
+           "frequency": 0.00012840238923672587
+          }
+         ],
+         "filter_syntax": "SETT",
+         "hands_by_action": [
+          {
+           "action": "X",
+           "hands": [
+            {
+             "ev": -2.366863191127777e-05,
+             "ev_diff": 9.999834119454027,
+             "frequency": 0.9998716115951538,
+             "hand": "AsAdKsKh",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          },
+          {
+           "action": "R10",
+           "hands": [
+            {
+             "ev": -9.999857788085938,
+             "ev_diff": -9.999834119454027,
+             "frequency": 0.00012840238923672587,
+             "hand": "AsAdKsKh",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 1
+          }
+         ],
+         "has_subcategories": false,
+         "name": "set/top_set",
+         "num_combos": 1.0,
+         "range_ratio": 0.3333333333333333,
+         "subcategories": []
+        }
+       ]
+      },
+      {
+       "actions_frequencies": [
+        {
+         "action": "X",
+         "frequency": 0.9998716115951538
+        },
+        {
+         "action": "R10",
+         "frequency": 0.00012840238923672587
+        }
+       ],
+       "filter_syntax": "PAIR",
+       "hands_by_action": [
+        {
+         "action": "X",
+         "hands": [
+          {
+           "ev": -2.3668629582971336e-05,
+           "ev_diff": 9.999834119456354,
+           "frequency": 0.9998716115951538,
+           "hand": "Tc9c8c7s",
+           "weight": 1.0
+          },
+          {
+           "ev": -2.366863191127777e-05,
+           "ev_diff": 9.999834119454027,
+           "frequency": 0.9998716115951538,
+           "hand": "QsQdJsJd",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        },
+        {
+         "action": "R10",
+         "hands": [
+          {
+           "ev": -9.999857788085938,
+           "ev_diff": -9.999834119454027,
+           "frequency": 0.00012840238923672587,
+           "hand": "QsQdJsJd",
+           "weight": 1.0
+          },
+          {
+           "ev": -9.999857788085938,
+           "ev_diff": -9.999834119456354,
+           "frequency": 0.00012840238923672587,
+           "hand": "Tc9c8c7s",
+           "weight": 1.0
+          }
+         ],
+         "total_hands_rows_count": 2
+        }
+       ],
+       "has_subcategories": true,
+       "name": "pair",
+       "num_combos": 2.0,
+       "range_ratio": 0.6666666666666666,
+       "subcategories": [
+        {
+         "actions_frequencies": [
+          {
+           "action": "X",
+           "frequency": 0.9998716115951538
+          },
+          {
+           "action": "R10",
+           "frequency": 0.00012840238923672587
+          }
+         ],
+         "filter_syntax": "MP",
+         "hands_by_action": [
+          {
+           "action": "X",
+           "hands": [
+            {
+             "ev": -2.3668629582971336e-05,
+             "ev_diff": 9.999834119456354,
+             "frequency": 0.9998716115951538,
+             "hand": "Tc9c8c7s",
+             "weight": 1.0
+            },
+            {
+             "ev": -2.366863191127777e-05,
+             "ev_diff": 9.999834119454027,
+             "frequency": 0.9998716115951538,
+             "hand": "QsQdJsJd",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 2
+          },
+          {
+           "action": "R10",
+           "hands": [
+            {
+             "ev": -9.999857788085938,
+             "ev_diff": -9.999834119454027,
+             "frequency": 0.00012840238923672587,
+             "hand": "QsQdJsJd",
+             "weight": 1.0
+            },
+            {
+             "ev": -9.999857788085938,
+             "ev_diff": -9.999834119456354,
+             "frequency": 0.00012840238923672587,
+             "hand": "Tc9c8c7s",
+             "weight": 1.0
+            }
+           ],
+           "total_hands_rows_count": 2
+          }
+         ],
+         "has_subcategories": false,
+         "name": "pair/middle_pair",
+         "num_combos": 2.0,
+         "range_ratio": 0.6666666666666666,
+         "subcategories": []
+        }
+       ]
+      }
+     ],
      "num_combos": 3.0,
      "player": {
       "chips_on_table": "0.000",

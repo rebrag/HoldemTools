@@ -160,6 +160,41 @@ test.describe("desktop study control row", () => {
     await expect.poll(overflow).toBeLessThanOrEqual(1);
   });
 
+  test("chrome that grows above the matrix is fitted again, with no resize and no re-render", async ({
+    page,
+  }) => {
+    /* The view budgets its height from where it starts on the page. That
+     * used to be measured when the view itself re-rendered and when the
+     * window was resized - so anything else that made the strip above it
+     * taller (its own late content, a font, a banner) left the old budget in
+     * place, and the page overran the window by the difference and scrolled
+     * until the next resize. Grown here from outside React, which is the
+     * case nothing but an observer hears. */
+    const overflow = () =>
+      page.evaluate(() => {
+        const de = document.documentElement;
+        return de.scrollHeight - de.clientHeight;
+      });
+    expect(await overflow()).toBeLessThanOrEqual(1);
+    const matrixHeight = () =>
+      page.locator(".grid-cols-13").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const before = await matrixHeight();
+
+    await page.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>('[data-intro-target="folder-selector"]')!.parentElement!;
+      strip.style.height = `${strip.getBoundingClientRect().height + 40}px`;
+    });
+    await expect.poll(overflow, { message: "the page still overruns the window" }).toBeLessThanOrEqual(1);
+    expect(await matrixHeight()).toBeLessThan(before);
+
+    // And given back when the strip is its own height again.
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-intro-target="folder-selector"]')!.parentElement!.style.height = "";
+    });
+    await expect.poll(matrixHeight).toBe(before);
+    expect(await overflow()).toBeLessThanOrEqual(1);
+  });
+
   test("the breakdown previews on hover and pins on click", async ({ page }) => {
     const cell = (hand: string) =>
       page.locator(`[data-testid="hand-cell"][data-hand="${hand}"]`);

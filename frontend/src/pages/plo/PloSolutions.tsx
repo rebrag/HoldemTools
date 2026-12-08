@@ -73,6 +73,9 @@ import {
   lineSteps,
   mostPlayed,
   readAddress,
+  readFilter,
+  flatCategories,
+  filterSolutions,
   rootAddress,
   streetOfBoard,
   writeAddress,
@@ -86,7 +89,8 @@ import {
 } from "@/lib/plo/spot";
 import PloLine from "./PloLine";
 import PloSolveBox from "./PloSolveBox";
-import { RangeReport, ReportPanel, SpotTable, ToAct } from "./PloSidebar";
+import { RangeReport, ReportPanel, SeatTable, SpotTable, ToAct } from "./PloSidebar";
+import type { ActiveFilter } from "./PloFilterBox";
 import { HAND_LIMIT, HAND_LIMIT_MORE, StrategyColumns, StrategyTiles } from "./PloStrategy";
 import { HEADING, PANEL } from "./ploParts";
 import { colorOf, tableWidthFor } from "./ploLayout";
@@ -95,6 +99,10 @@ import { colorOf, tableWidthFor } from "./ploLayout";
  *  GTO Wizard's own default. At 0 a fold's list, where every EV ties at zero,
  *  opens on hands that are barely there. */
 const WEIGHT_FROM = 0.01;
+
+/** Said by the filter box of a solve that has no hand types to filter by. */
+const NO_CATEGORIES =
+  "This spot was solved by an engine from before it grouped hands by kind, so there is nothing to filter by. A new solve of the spot has them.";
 
 /** From this width the page is the dashboard; under it, the stacked phone
  *  layout. The same line /solutions draws between its study view and its
@@ -222,9 +230,25 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const address = useMemo(() => readAddress(searchParams), [searchParams]);
   const key = addressKey(address);
+  /* The filter: one kind of hand (a category's `filter_syntax`), kept in the
+     URL beside the spot so a filtered decision is a link too. It stays on as
+     the line is walked - studying how sets play means following them down. */
+  const filter = useMemo(() => readFilter(searchParams), [searchParams]);
   const go = useCallback(
-    (next: SpotAddress, replace = false) => setSearchParams(writeAddress(next), { replace }),
-    [setSearchParams]
+    (next: SpotAddress, replace = false) => {
+      const params = writeAddress(next);
+      if (filter) params.set("filter", filter);
+      setSearchParams(params, { replace });
+    },
+    [setSearchParams, filter]
+  );
+  const setFilter = useCallback(
+    (syntax: string | null) => {
+      const params = writeAddress(address);
+      if (syntax) params.set("filter", syntax);
+      setSearchParams(params, { replace: true });
+    },
+    [setSearchParams, address]
   );
 
   /* The solved spots there are. */
@@ -375,6 +399,24 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const report = players?.key === key ? players : null;
   const actions = strategy?.data?.action_solutions ?? null;
 
+  /* The kinds of hand the acting seat's range holds here, from the range
+     report, and the one the strategy is narrowed to. A filter needs the
+     report: until it is in, the strategy waits rather than show the whole
+     range under a filter's name. */
+  const actingReport = report?.data?.players_report.find(
+    (p) => p.player.position === report.data?.game.active_position
+  );
+  const categories = useMemo(() => flatCategories(actingReport), [actingReport]);
+  const filtered = filter ? categories.find((c) => c.row.filter_syntax === filter) : undefined;
+  // The name of a filter the range holds none of here is the one it had where
+  // it was last seen; a link opened straight onto such a spot shows its code.
+  const [filterNames, setFilterNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (filtered && filterNames[filtered.row.filter_syntax] !== filtered.label) {
+      setFilterNames((names) => ({ ...names, [filtered.row.filter_syntax]: filtered.label }));
+    }
+  }, [filtered, filterNames]);
+
   /* Still waiting while any of the three documents is: the three requests ask
      one street, and a 202 to one can come just before the street lands. */
   const pendingHere =
@@ -513,17 +555,31 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const play = (action: SpotAction) =>
     tree && go(appendAction(address, tree.next_actions.game.current_street.type, action.code));
-  const strategyProps = actions
-    ? {
-        actions,
-        totalCombos: strategy?.data?.combo_stats?.total_combos ?? null,
-        limit,
-        grouped: !!solve.sampled,
-        nextStreet,
-        onPlay: play,
-        onMore: () => setLimit(HAND_LIMIT_MORE),
-      }
-    : null;
+  /* The whole range's strategy here, for the bar that heads the range report. */
+  const overall = actions?.map((a) => ({ action: a.action.code, frequency: a.overall_frequency }));
+
+  const filterable = categories.length > 0;
+  const activeFilter: ActiveFilter | null =
+    filter && filterable
+      ? { syntax: filter, label: filtered?.label ?? filterNames[filter] ?? filter, present: !!filtered }
+      : null;
+  const reportSettled = !!report?.data || !!report?.error;
+  const strategyProps =
+    actions && (!filter || reportSettled)
+      ? {
+          actions: activeFilter ? filterSolutions(actions, filtered?.row ?? null) : actions,
+          totalCombos: strategy?.data?.combo_stats?.total_combos ?? null,
+          limit,
+          grouped: !!solve.sampled,
+          nextStreet,
+          onPlay: play,
+          onMore: () => setLimit(HAND_LIMIT_MORE),
+          categories,
+          filter: activeFilter,
+          onFilter: setFilter,
+          filterUnavailable: reportSettled && !filterable ? NO_CATEGORIES : null,
+        }
+      : null;
 
   /* What stands where the strategy would, when there is no decision to show. */
   const interlude =
@@ -571,7 +627,10 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   if (dashboard) {
     return (
       <div
-        className="flex h-[calc(100dvh-3rem)] min-h-[30rem] flex-col gap-2 overflow-hidden p-1 text-slate-200"
+        /* Fixed under the navbar rather than sized to the window in flow: an
+           element out of flow adds nothing to the document's height, so the
+           page cannot grow a scrollbar whatever a panel inside it does. */
+        className="fixed inset-x-0 bottom-0 top-12 flex flex-col gap-2 overflow-hidden p-1 text-slate-200"
         data-testid="plo-page"
         data-layout="dashboard"
       >
@@ -593,20 +652,33 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
           <aside
             ref={side.ref}
-            className="flex min-h-0 w-[clamp(20rem,30vw,32rem)] flex-shrink-0 flex-col gap-2"
+            className="flex min-h-0 w-[clamp(20rem,23vw,29rem)] flex-shrink-0 flex-col gap-2"
             aria-label="Table and ranges"
           >
-            <div className="flex-shrink-0">
+            {/* The table, and under the felt the seats' EVs: one panel, as a
+                PLO player is used to finding them. */}
+            <section className={`${PANEL} flex flex-shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1`} aria-label="Table">
               <SpotTable game={tableGame} board={cardsOut} width={tableWidthFor(side.width, side.height) || undefined} />
-            </div>
+              {atDecision && report?.data && <SeatTable players={report.data} />}
+              {atDecision && tree && <ToAct game={tree.next_actions.game} compact />}
+            </section>
             {atDecision && (
-              <>
-                {tree && <ToAct game={tree.next_actions.game} compact className="flex-shrink-0" />}
-                <ReportPanel className="flex-1">
-                  {reportError ??
-                    (report?.data ? <RangeReport players={report.data} colors={colors} labels={labels} tabbed /> : busy)}
-                </ReportPanel>
-              </>
+              <ReportPanel className="flex-1">
+                {reportError ??
+                  (report?.data ? (
+                    <RangeReport
+                      players={report.data}
+                      colors={colors}
+                      labels={labels}
+                      overall={overall}
+                      filter={activeFilter?.syntax ?? null}
+                      onFilter={setFilter}
+                      tabbed
+                    />
+                  ) : (
+                    busy
+                  ))}
+              </ReportPanel>
             )}
           </aside>
         </div>
@@ -638,7 +710,19 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
           <section className={`${PANEL} grid gap-3 p-3`} aria-label="Ranges">
             <h2 className={HEADING}>Ranges</h2>
-            {reportError ?? (report?.data ? <RangeReport players={report.data} colors={colors} labels={labels} /> : busy)}
+            {reportError ??
+              (report?.data ? (
+                <RangeReport
+                  players={report.data}
+                  colors={colors}
+                  labels={labels}
+                  overall={overall}
+                  filter={activeFilter?.syntax ?? null}
+                  onFilter={setFilter}
+                />
+              ) : (
+                busy
+              ))}
           </section>
         </>
       )}

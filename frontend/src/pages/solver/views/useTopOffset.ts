@@ -61,7 +61,28 @@ export function useTopOffset() {
   useLayoutEffect(() => {
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    // The chrome above the wrapper also changes height in ways this
+    // component never hears about: a commit of the top strip alone (the line
+    // cards arriving, a control appearing in the sim panel), a font swapping
+    // in, a banner. None re-renders the view and none resizes the window, so
+    // the budget stayed the one measured before, and the page - built to fit
+    // the window exactly - overran it by the difference and grew a scrollbar
+    // that stayed until the next resize. Every one of them changes the size
+    // of something the wrapper sits inside, though, so that is what is
+    // watched: each of its ancestors (the nearest holds the chrome and the
+    // view together, so it changes when either does; the body is as tall as
+    // the content once that passes the window) and the root for the viewport
+    // (a scrollbar coming or going). Idempotent like the effect above: a
+    // measure that changes nothing sets nothing, so this settles in one round.
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+    for (let p = ref.current?.parentElement ?? null; observer && p; p = p.parentElement) {
+      observer.observe(p);
+    }
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [measure]);
 
   return { ref, top: box.top, bottomInset: box.bottomInset };

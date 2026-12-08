@@ -98,6 +98,20 @@ export interface ReportRow {
   actions_frequencies: { action: string; frequency: number }[];
 }
 
+/**
+ * A row of a category tree: the part of the range whose hands ARE this on the
+ * board (a set, top pair, a flush draw), how it plays, and the rows under it.
+ * Their `hand_categories` row, plus one field of ours: `hands_by_action`, the
+ * category's own top hands under each action, in the order and with the rows
+ * of the strategy document. That list is what makes a category a filter - the
+ * page shows it where the whole range's was, with no second request.
+ */
+export interface HandCategory extends ReportRow {
+  has_subcategories: boolean;
+  subcategories: HandCategory[];
+  hands_by_action: { action: string; hands: SolutionHand[]; total_hands_rows_count: number }[];
+}
+
 export interface EvDiffStats {
   data_points: { min_value: number; max_value: number; height_ratio: number }[];
   total_min: number;
@@ -112,6 +126,13 @@ export interface PlayerReport {
   ev: number | null;
   /** Empty for a seat that is not the one to act. */
   single_cards: ReportRow[];
+  /** The acting seat's range by made hand, strongest first: a partition of
+   *  it. Absent on a solve published before the engine grouped hands
+   *  (2026-12-08), and for the seat that is not to act. */
+  hand_categories?: HandCategory[];
+  /** Ours: the same range by what it is drawing to. Flop and turn only, and
+   *  the rows overlap (a hand with both draws is in three). */
+  draw_categories?: HandCategory[];
   ev_data: { hand: string; ev: number; percentile: number }[];
   ev_diff_stats: EvDiffStats | null;
 }
@@ -412,6 +433,79 @@ export function whyNotFollow(action: SpotAction): string | null {
 /** The street a board of this many cards is on. */
 export function streetOfBoard(cards: number): "Flop" | "Turn" | "River" {
   return cards <= 3 ? "Flop" : cards === 4 ? "Turn" : "River";
+}
+
+/* ───────────────────────────── hand categories ─────────────────────────── */
+
+/** Names that read better than their path's last word. */
+const CATEGORY_LABELS: Record<string, string> = {
+  high_card: "No Made Hand",
+  two_pair_with_top_pair: "Top & Lower Pair",
+  open_ended_straight_draw: "Open-Ended",
+  gutshot_straight_draw: "Gutshot",
+};
+
+/** A category's name as a row shows it: "set/top_set" -> "Top Set". */
+export function categoryLabel(name: string): string {
+  const last = name.slice(name.lastIndexOf("/") + 1);
+  return (
+    CATEGORY_LABELS[last] ??
+    last
+      .split("_")
+      .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : word))
+      .join(" ")
+  );
+}
+
+export interface FlatCategory {
+  row: HandCategory;
+  /** 0 for a top row, 1 for a row under it. */
+  depth: number;
+  group: "made" | "draw";
+  /** "Set" for a top row, "Set: Top Set" under it: what a search matches. */
+  label: string;
+}
+
+/** Every category the report carries, parents before their children. */
+export function flatCategories(report: PlayerReport | undefined | null): FlatCategory[] {
+  const out: FlatCategory[] = [];
+  const walk = (rows: HandCategory[], group: "made" | "draw", depth: number, parent: string) => {
+    for (const row of rows) {
+      const own = categoryLabel(row.name);
+      out.push({ row, depth, group, label: parent ? `${parent}: ${own}` : own });
+      walk(row.subcategories ?? [], group, depth + 1, own);
+    }
+  };
+  walk(report?.hand_categories ?? [], "made", 0, "");
+  walk(report?.draw_categories ?? [], "draw", 0, "");
+  return out;
+}
+
+/** A filter as a URL may carry it: a category's `filter_syntax`, or nothing. */
+export const readFilter = (params: URLSearchParams): string | null => {
+  const value = params.get("filter") ?? "";
+  return /^[A-Z0-9=>:!]{1,24}$/.test(value) ? value : null;
+};
+
+/**
+ * The strategy narrowed to one category: each action's frequency and combos
+ * are the category's (`filtered_*`, the fields their response has for this),
+ * and its hands are the category's own listing. `category` null is a filter
+ * nothing in the range matches here: every action is then empty, which is the
+ * truthful answer to "how are my sets played" where there are none.
+ */
+export function filterSolutions(actions: ActionSolution[], category: HandCategory | null): ActionSolution[] {
+  return actions.map((a) => {
+    const frequency = category?.actions_frequencies.find((f) => f.action === a.action.code)?.frequency ?? 0;
+    const listing = category?.hands_by_action.find((h) => h.action === a.action.code);
+    return {
+      ...a,
+      filtered_frequency: frequency,
+      filtered_combos: (category?.num_combos ?? 0) * frequency,
+      hands: listing?.hands ?? [],
+      total_hands_rows_count: listing?.total_hands_rows_count ?? 0,
+    };
+  });
 }
 
 /** The action a spot opens on: the one played most. */
