@@ -183,6 +183,11 @@ PIPELINE_LIMITS: Dict[str, Any] = {
 # measured it. The lane count is fixed, not the slot's thread count, because
 # the lanes decide which deals fold together: the same deals give the same
 # strategy at any thread count only for the same lanes.
+# `row_ev` keeps, beside each bucket's strategy, the mean value of each of its
+# actions over the deals that reached it: the EVs `engine spot` then prints
+# for a flop, which has no exact per-hand EV pass it could afford (about one
+# percent of the deal rate; an engine from before the key ignores it and
+# publishes a flop without EVs, as it did).
 PLO_FLOP_SAMPLED: Dict[str, Any] = {
     "hero": "pinned",
     "update": "external",
@@ -190,9 +195,22 @@ PLO_FLOP_SAMPLED: Dict[str, Any] = {
     "lanes": 20,
     "seed": 1,
     "abstraction": {"preset": "monker_plo"},
+    "row_ev": True,
 }
 # The engine prints a line (`iter N`) every this many deals of a sampled solve.
 PLO_FLOP_PRINT_EVERY = 25_000_000
+# A flop's deals follow its size (Settings.plo_flop_deals_for): this many for
+# each storage cell (a bucket's action at a decision, which is what the deals
+# have to fill), never fewer than the floor, never more than HT_PLO_FLOP_DEALS.
+# Forty is what the page's default flop gets from a billion (27.3M cells), and
+# deals per cell is the measure on which two trees eight times apart in size
+# agree: the default flop is 4.7% of the pot at 4.5 a cell, 3.6% at 9 and 2.6%
+# at 36; a pot-or-check flop of 3.4M cells is 5.6% at 4.8, 4.0% at 9.6, 3.0%
+# at 19 and 2.4% at 38 (engine/docs/plo-plan.md, "EVs for a sampled flop").
+# So a small tree stops where a large one would at the same accuracy, minutes
+# sooner, and a tree the size of the default one or larger runs as before.
+PLO_FLOP_DEALS_PER_CELL = 40.0
+PLO_FLOP_MIN_DEALS = 20_000_000
 # A flop tree with more decisions than this is refused before it is solved:
 # its artifact and its memory grow with the count (the measured spot, two
 # sizes a street and a raise, is 1.07 million).
@@ -305,12 +323,18 @@ class Settings:
     plo_memory_limit_gb: float = 0.0
     # `engine spot` processes run at once while a PLO solve is read.
     spot_workers: int = 8
-    # A PLO flop: the deals it is solved to, and the wall-clock budget that
-    # stops it sooner (a solve stopped by it is published, labelled with the
-    # deals it reached). 1B deals is 34 minutes on one socket of M13001 for
-    # the measured spot (engine/docs/plo-plan.md).
+    # A PLO flop: the most deals it is solved to, and the wall-clock budget
+    # that stops it sooner (a solve stopped by it is published, labelled with
+    # the deals it reached). 1B deals is 34 minutes on one socket of M13001
+    # for the measured spot (engine/docs/plo-plan.md).
     plo_flop_deals: int = 1_000_000_000
     plo_flop_max_seconds: float = 2700.0
+    # ... and a smaller tree is solved to fewer: this many deals for each
+    # storage cell it has, never fewer than the floor and never more than
+    # plo_flop_deals (PLO_FLOP_DEALS_PER_CELL says where forty comes from).
+    # 0 solves every flop to plo_flop_deals.
+    plo_flop_deals_per_cell: float = PLO_FLOP_DEALS_PER_CELL
+    plo_flop_min_deals: int = PLO_FLOP_MIN_DEALS
     max_iterations: int = 2000
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
@@ -358,6 +382,8 @@ class Settings:
                                                              physical_memory_gb())),
             spot_workers=_env_int(env, "HT_SPOT_WORKERS", 8),
             plo_flop_deals=_env_int(env, "HT_PLO_FLOP_DEALS", 1_000_000_000),
+            plo_flop_deals_per_cell=_env_float(env, "HT_PLO_FLOP_DEALS_PER_CELL", PLO_FLOP_DEALS_PER_CELL),
+            plo_flop_min_deals=_env_int(env, "HT_PLO_FLOP_MIN_DEALS", PLO_FLOP_MIN_DEALS),
             plo_flop_max_seconds=_env_float(env, "HT_PLO_FLOP_MAX_SECONDS", 2700.0),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
@@ -382,6 +408,17 @@ class Settings:
         if game == PLO and self.plo_memory_limit_gb > 0:
             return self.plo_memory_limit_gb
         return self.memory_limit_gb
+
+    def plo_flop_deals_for(self, cells: Optional[int]) -> int:
+        """The deals a PLO flop of `cells` storage cells is solved to: in
+        proportion to its size, in whole batches, between the floor and
+        plo_flop_deals. A tree whose size is not known gets plo_flop_deals."""
+        cap = int(self.plo_flop_deals)
+        if not cells or cells <= 0 or self.plo_flop_deals_per_cell <= 0:
+            return cap
+        batch = int(PLO_FLOP_SAMPLED["batch"])
+        want = max(int(self.plo_flop_min_deals), math.ceil(cells * self.plo_flop_deals_per_cell))
+        return min(cap, -(-want // batch) * batch)
 
     def plo_flop_kill_secs(self) -> float:
         """The kill ceiling of a PLO flop solve: its budget, plus the setup,
@@ -1373,6 +1410,13 @@ class Worker:
                 raise JobFailed(
                     f"the tree has {decisions} decisions, and this worker solves a Pot-Limit Omaha flop "
                     f"of at most {MAX_PLO_FLOP_DECISIONS}; use fewer bet sizes or raises")
+            # The deals follow the tree's size, which only the dry run knows.
+            cells = plo_spots.cells_in_dry_run(printed)
+            deals = self.settings.plo_flop_deals_for(cells)
+            if deals != config["budget"]["iterations"]:
+                config["budget"]["iterations"] = deals
+                config_path = self._write_config(run_dir, config)
+            log(f"  {cells if cells is not None else 'unknown'} storage cells: solving to {deals} deals")
 
             self.api.report(job_id, status="Solving")
             with self.api.Heartbeat(job_id):

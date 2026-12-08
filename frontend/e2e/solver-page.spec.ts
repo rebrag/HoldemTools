@@ -675,7 +675,7 @@ test.describe("a Pot-Limit Omaha flop", () => {
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
     // A flop is not solved to an accuracy, and the page does not say it is.
     await expect(
-      page.getByText("A solve runs 1 billion sampled deals or 45 min, whichever comes first", { exact: false })
+      page.getByText("at most 1 billion, or 45 min, whichever comes first", { exact: false })
     ).toBeVisible();
     await expect(page.getByText("A solve stops at", { exact: false })).toHaveCount(0);
 

@@ -148,7 +148,14 @@ Three things here are the best reading of the preflop ones: that postflop sizes 
 **Left out rather than invented**: `hand_categories` (needs their whole filter grammar), `ev_buckets`, `simple_group` / `advanced_group`, `relative_range_ratio_*` (their thresholds and scaling are not known), and everything about a hand being played or a tournament (`hand`, `is_hero`, `is_dealer`, `bounty*`, `profile`, `tournament_evs_converter`, `ev_win_rate_per_100`, `selected`, `can_be_solved_by_ai`, the node-lock and edit fields, `preset_action_code`).
 
 Anything but a two-seat artifact with real cards is refused.
-A bucketed export (a sampled PLO flop) is read per hand through its bucket maps, and since it holds no per-hand EVs, a hand row's `ev` and `ev_diff`, a seat's `ev` and the report's `ev_diff_stats` are `null` rather than a zero that would read as a value, `ev_data` is empty, and an action's hands are listed by how often they take it, then by weight.
+A bucketed export (a sampled PLO flop) is read per hand through its bucket maps, and what it has for an EV is its rows' (`algorithm.sampled.row_ev`, which the worker sets since 2026-12-08):
+
+- **A hand's `ev` is its bucket's**: the mean value of the action over the sampled deals that reached the hand's row, so every hand of a row prints the same number. It is "take the action, then play as the solve was playing", averaged over the solve - what MonkerSolver shows for a bucket - and not the exact value under the final strategy, which a flop cannot afford (`docs/plo-plan.md`, "EVs for a sampled flop").
+- **A row fewer than 100 deals reached has none** (`null`, sorted after every hand that has one): its mean would be noise. On a street deep in a rarely played line that can be every hand listed.
+- **`players_report[].ev`** is, for the seat to act, the same weighted mean as on a per-hand export, over every row a deal reached, the ones too thin to list included (a mean over the listed hands alone would be the well-visited hands' and not the range's); for the other seat it is the pot minus that, since a row EV is the actor's alone and every deal's payoffs sum to the pot. Both are `null` where fewer than 1,000 deals reached the decision.
+- `ev_data` and `ev_diff_stats` are taken over the hands that have an EV.
+
+A bucketed export without row EVs (a flop solved before them) holds no EV at all: a hand row's `ev` and `ev_diff`, a seat's `ev` and the report's `ev_diff_stats` are `null` rather than a zero that would read as a value, `ev_data` is empty, and an action's hands are listed by how often they take it, then by weight.
 
 **`--batch` answers many requests from one process**, which is how the worker reads a whole tree back.
 The file is `{"requests": [{"response": ..., "out": "<file name>", ...}]}` with the same keys as the flags (`flop_actions`, `turn_actions`, `river_actions`, `board`, `limit`, `weight_from`, `show_zero_action_combos`), and each document is written to `<dir>/<out>`, byte for byte what the single form prints for the same request (newline included, so CRLF on Windows).

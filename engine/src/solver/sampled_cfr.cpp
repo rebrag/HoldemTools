@@ -131,7 +131,11 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
   }
   store_total_ = indexer_.store_total;
   store_.assign(2 * store_total_, 0.0f);
-  if (agents_.has_team()) ev_store_.assign(2 * store_total_, 0.0f);
+  row_ev_ = config_.row_ev;
+  if (row_ev_ && config_.hero != HeroMode::Pinned) {
+    throw std::runtime_error("sampled.row_ev needs the pinned hero");
+  }
+  if (agents_.has_team() || row_ev_) ev_store_.assign(2 * store_total_, 0.0f);
   max_depth_ = tree_depth(game.tree());
   lanes_.resize(config_.lanes);
   for (Lane& lane : lanes_) {
@@ -188,6 +192,7 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
   if (shard_cells_ == 0) shard_cells_ = 1;
   for (Lane& lane : lanes_) {
     lane.shard_begin.assign(static_cast<std::size_t>(fold_shards_) + 1, 0);
+    if (row_ev_) lane.ev_shard_begin.assign(static_cast<std::size_t>(fold_shards_) + 1, 0);
   }
   // Abstraction maps are clustered here, once, before any traversal reads
   // them; a no-op in the other two modes.
@@ -257,6 +262,7 @@ void SampledCfrSolver::run(std::uint64_t iterations) {
       lane.delta.clear();
       lane.ev_delta.clear();
       lane.log.clear();
+      lane.ev_log.clear();
       // Iteration t belongs to lane t % lanes: start at the first such t in
       // the batch and step by the lane count.
       const std::uint64_t L = static_cast<std::uint64_t>(lanes);
@@ -568,40 +574,69 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
   for (std::uint16_t a = 0; a < actions; ++a) {
     lane.log.push_back({static_cast<std::uint32_t>(r0 + a), static_cast<float>(vals[a] - v), 0.0f});
   }
+  if (row_ev_) {
+    // Row EVs: ONE entry, the node's value and the weight the walk carries
+    // (the deal's measure, times the other seats' strategy under chance
+    // sampling - under external sampling this node was reached in proportion
+    // to it), on the row's first cell. The actions' values need no entries of
+    // their own: the regret entries above are vals[a] - v at the same fold
+    // weight, and nothing ever floors or rescales a regret sum, so a row's
+    // summed value of action a IS its regret sum plus this value sum
+    // (bucket_action_ev). A third of the entries, and a third of the fold.
+    lane.ev_log.push_back({static_cast<std::uint32_t>(r0), static_cast<float>(v),
+                           static_cast<float>(opp_w)});
+  }
   return v;
 }
 
 void SampledCfrSolver::fold_logs(float weight) {
+  fold_one(weight, &Lane::log, &Lane::sorted, &Lane::shard_begin, store_);
+  for (const Lane& lane : lanes_) max_log_entries_ = std::max(max_log_entries_, lane.log.size());
+  if (row_ev_) {
+    fold_one(weight, &Lane::ev_log, &Lane::ev_sorted, &Lane::ev_shard_begin, ev_store_);
+    for (const Lane& lane : lanes_) {
+      max_ev_log_entries_ = std::max(max_ev_log_entries_, lane.ev_log.size());
+    }
+  }
+}
+
+void SampledCfrSolver::fold_one(float weight, std::vector<LogEntry> Lane::*log_of,
+                                std::vector<LogEntry> Lane::*sorted_of,
+                                std::vector<std::size_t> Lane::*begin_of,
+                                std::vector<float>& target) {
   const int lanes = static_cast<int>(config_.lanes);
   const int shards = fold_shards_;
   // Per lane: a stable counting partition of the log by shard (cell range).
   // Stable, so inside a shard this lane's entries keep their append order.
   pool_->parallel_for(lanes, [&](int l) {
     Lane& lane = lanes_[static_cast<std::size_t>(l)];
-    std::vector<std::size_t>& begin = lane.shard_begin;
+    const std::vector<LogEntry>& log = lane.*log_of;
+    std::vector<LogEntry>& sorted = lane.*sorted_of;
+    std::vector<std::size_t>& begin = lane.*begin_of;
     std::fill(begin.begin(), begin.end(), 0);
-    for (const LogEntry& e : lane.log) ++begin[static_cast<std::size_t>(e.cell / shard_cells_) + 1];
+    for (const LogEntry& e : log) ++begin[static_cast<std::size_t>(e.cell / shard_cells_) + 1];
     for (int s = 0; s < shards; ++s) {
       begin[static_cast<std::size_t>(s) + 1] += begin[static_cast<std::size_t>(s)];
     }
-    lane.sorted.resize(lane.log.size());
+    sorted.resize(log.size());
     std::vector<std::size_t> next(begin.begin(), begin.end() - 1);
-    for (const LogEntry& e : lane.log) {
-      lane.sorted[next[static_cast<std::size_t>(e.cell / shard_cells_)]++] = e;
+    for (const LogEntry& e : log) {
+      sorted[next[static_cast<std::size_t>(e.cell / shard_cells_)]++] = e;
     }
   });
-  for (const Lane& lane : lanes_) max_log_entries_ = std::max(max_log_entries_, lane.log.size());
   // Per shard: lanes in lane order, entries in append order. A cell belongs
   // to exactly one shard, so the per-cell addition order is (lane, append)
   // whatever the shard count or which thread took which shard.
-  float* const master = store_.data();
+  float* const master = target.data();
   pool_->parallel_for(shards, [&](int s) {
     for (int l = 0; l < lanes; ++l) {
       const Lane& lane = lanes_[static_cast<std::size_t>(l)];
-      const std::size_t from = lane.shard_begin[static_cast<std::size_t>(s)];
-      const std::size_t to = lane.shard_begin[static_cast<std::size_t>(s) + 1];
+      const std::vector<LogEntry>& sorted = lane.*sorted_of;
+      const std::vector<std::size_t>& begin = lane.*begin_of;
+      const std::size_t from = begin[static_cast<std::size_t>(s)];
+      const std::size_t to = begin[static_cast<std::size_t>(s) + 1];
       for (std::size_t i = from; i < to; ++i) {
-        const LogEntry& e = lane.sorted[i];
+        const LogEntry& e = sorted[i];
         master[2 * static_cast<std::size_t>(e.cell) + kRegret] += weight * e.regret;
         master[2 * static_cast<std::size_t>(e.cell) + kStrat] += weight * e.strat;
       }
@@ -1092,6 +1127,55 @@ void SampledCfrSolver::bucket_strategy(std::uint32_t group, std::vector<float>& 
   }
 }
 
+bool SampledCfrSolver::bucket_action_ev(std::uint32_t group, std::vector<float>& ev,
+                                        std::vector<float>& weight) const {
+  if (!row_ev_) return false;
+  // One storage group's row EVs: per row and action the value sum over the
+  // row's weight, and the weight itself as the share of ALL the weight a seat
+  // was dealt (the root group's rows hold it: the first seat to act walks its
+  // root row on every deal). A row nobody visited has weight 0 and its EVs
+  // are written 0; the weight is what says they mean nothing.
+  //
+  // The value sum of an action is the row's value sum plus the action's
+  // regret sum: each visit folded vals[a] - v into the regret and v into the
+  // row's value at the same weight (traverse_pinned), and the linear weighting
+  // is applied at the fold, never to the stored sum.
+  const std::uint32_t rep = indexer_.group_rep[group];
+  const std::size_t offset = indexer_.group_offset[group];
+  const std::uint32_t rows = store_hands_[rep];
+  const std::uint16_t actions = layout_.node_actions[rep];
+  ev.assign(static_cast<std::size_t>(rows) * actions, 0.0f);
+  weight.assign(rows, 0.0f);
+  const double total = row_ev_total();
+  for (std::uint32_t r = 0; r < rows; ++r) {
+    const std::size_t r0 = cell_index(offset, actions, r, 0);
+    const double w = ev_store_[2 * r0 + kStrat];
+    if (!(w > 0.0)) continue;
+    weight[r] = total > 0.0 ? static_cast<float>(w / total) : 0.0f;
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      ev[static_cast<std::size_t>(r) * actions + a] =
+          static_cast<float>((static_cast<double>(ev_store_[2 * r0 + kRegret]) +
+                              static_cast<double>(store_[2 * (r0 + a) + kRegret])) /
+                             w);
+    }
+  }
+  return true;
+}
+
+double SampledCfrSolver::row_ev_total() const {
+  // The weight of every deal, as the root's rows hold it.
+  const Node& root = game_.tree()[game_.tree().root()];
+  if (!row_ev_ || root.kind != NodeKind::Decision) return 0.0;
+  const std::uint32_t d = root.decision_index;
+  const std::size_t offset = store_offset_[d];
+  const std::uint16_t actions = store_actions_[d];
+  double total = 0.0;
+  for (std::uint32_t r = 0; r < store_hands_[d]; ++r) {
+    total += static_cast<double>(ev_store_[2 * cell_index(offset, actions, r, 0) + kStrat]);
+  }
+  return total;
+}
+
 std::vector<float> SampledCfrSolver::canonical(const std::vector<float>& interleaved,
                                                std::size_t half) const {
   // Action-major within each group, groups in store order: the layout the
@@ -1125,10 +1209,10 @@ void SampledCfrSolver::restore_canonical(std::uint64_t iteration,
     throw std::runtime_error("checkpoint: solver state size does not match this tree");
   }
   const bool team_state = !ev_sum.empty() || !ev_w.empty();
-  if (team_state != agents_.has_team() || ev_sum.size() != ev_w.size() ||
+  if (team_state != (agents_.has_team() || row_ev_) || ev_sum.size() != ev_w.size() ||
       (team_state && ev_sum.size() != store_total_)) {
     throw std::runtime_error("checkpoint: conditioned-EV state does not match this solve "
-                             "(team present in one and not the other)");
+                             "(a team or row EVs in one and not the other)");
   }
   std::vector<float> st(2 * store_total_, 0.0f);
   std::vector<float> ev;
@@ -1163,7 +1247,7 @@ void SampledCfrSolver::restore(std::uint64_t iteration, std::vector<float> store
   }
   if (ev_store.size() != ev_store_.size()) {
     throw std::runtime_error("checkpoint: conditioned-EV state does not match this solve "
-                             "(team present in one and not the other)");
+                             "(a team or row EVs in one and not the other)");
   }
   if (!frozen_seat.empty() &&
       frozen_seat.size() != static_cast<std::size_t>(game_.num_seats())) {

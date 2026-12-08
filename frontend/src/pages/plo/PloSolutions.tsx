@@ -27,8 +27,11 @@
 // API answers such a decision with a 202 and asks the solver for it, and the
 // page waits and asks again (every `retry_after_ms`, never while the tab is
 // hidden, and not past PENDING_GIVE_UP_MS). A flop is also solved on sampled
-// deals over groups of similar hands, so it has no per-hand EVs: the tables
-// and the range report leave them out rather than print a zero.
+// deals over groups of similar hands, so its EVs are each group's average
+// over the deals that reached it, and the hands table says so. Where there
+// is none - a flop solved before it kept them, or a group too few deals
+// reached - the tables and the range report leave the EV out rather than
+// print a zero.
 //
 // URL-only, like /compare and /multiway: there is no navbar slot. What it
 // lists is the signed-in user's own PLO solves from /solver, whose documents
@@ -499,11 +502,13 @@ const ActionTiles: React.FC<{
 const HandsTable: React.FC<{
   solution: ActionSolution;
   limit: number;
+  /** A sampled solve: its EVs are each hand group's average, not the hand's own. */
+  grouped: boolean;
   onMore: () => void;
-}> = ({ solution, limit, onMore }) => {
+}> = ({ solution, limit, grouped, onMore }) => {
   const { hands, total_hands_rows_count: total } = solution;
-  // A sampled solve has no EV per hand, and lists the hands that take the
-  // action most often instead (engine/src/io/spot.cpp).
+  // The documents decide: a solve that kept no EVs lists the hands that take
+  // the action most often instead (engine/src/io/spot.cpp).
   const hasEv = hands.some((h) => h.ev != null);
   return (
     <div data-testid="plo-hands" data-code={solution.action.code}>
@@ -515,6 +520,11 @@ const HandsTable: React.FC<{
           {hands.length.toLocaleString()} of {total.toLocaleString()}
         </span>
       </div>
+      {grouped && hasEv && (
+        <p className="mt-1 text-xs text-slate-400" data-testid="plo-ev-grouped">
+          Each EV is the average of the hand's group over the sampled deals, so similar hands share one.
+        </p>
+      )}
       {hands.length === 0 ? (
         <p className="mt-3 text-sm text-slate-400" data-testid="plo-hands-none">
           No hand takes this action here.
@@ -533,7 +543,14 @@ const HandsTable: React.FC<{
                 </th>
                 {hasEv && (
                   <>
-                    <th className="px-2 py-1.5 font-semibold" title="The hand's EV taking this action, in big blinds">
+                    <th
+                      className="px-2 py-1.5 font-semibold"
+                      title={
+                        grouped
+                          ? "The average EV of the hand's group taking this action, in big blinds"
+                          : "The hand's EV taking this action, in big blinds"
+                      }
+                    >
                       EV
                     </th>
                     <th
@@ -1091,7 +1108,12 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                     }
                   />
                   {selectedSolution && (
-                    <HandsTable solution={selectedSolution} limit={limit} onMore={() => setLimit(HAND_LIMIT_MORE)} />
+                    <HandsTable
+                      solution={selectedSolution}
+                      limit={limit}
+                      grouped={!!solve?.sampled}
+                      onMore={() => setLimit(HAND_LIMIT_MORE)}
+                    />
                   )}
                 </>
               ) : (

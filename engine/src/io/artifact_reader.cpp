@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 
 #include "cards/combos.hpp"
@@ -129,6 +130,10 @@ ArtifactReader::ArtifactReader(ArtifactStore& store, std::string path)
       node_group_[i] = fmt::get<std::uint32_t>(p);
       node_map_[i] = fmt::get<std::uint32_t>(p + 4);
     }
+    // Row EVs are read only where their kind is one this reader knows: a
+    // different average under the same key must not be shown as this one.
+    row_ev_ = metadata_.contains("row_ev") && metadata_.at("row_ev").is_object() &&
+              metadata_.at("row_ev").value("kind", "") == "sampled_row_mean";
     const auto& rr = metadata_.at("sections").at("root_reach");
     const auto rbytes = store_.read_range(path_, rr.at("offset").get<std::uint64_t>(),
                                           rr.at("length").get<std::uint64_t>());
@@ -236,6 +241,29 @@ const std::vector<std::vector<float>>& ArtifactReader::reach_at(std::uint32_t no
   return reach_cache_.emplace(node_id, std::move(reach)).first->second;
 }
 
+bool ArtifactReader::read_row_ev(std::uint32_t node_id, std::vector<float>& ev,
+                                 std::vector<float>& weight) const {
+  if (!row_ev_) return false;
+  const std::uint32_t d = decision_index_.at(node_id);
+  const auto it = index_.find(node_group_[d]);
+  if (it == index_.end()) throw std::runtime_error("bucketed artifact: missing group blob");
+  const auto blob = store_.read_range(path_, it->second.first, it->second.second);
+  const std::uint8_t* p = blob.data();
+  if (blob.size() < 12 || fmt::get<std::uint16_t>(p + 6) != fmt::kBucketBlobRowEv) return false;
+  const std::size_t actions = fmt::get<std::uint16_t>(p + 2);
+  const std::size_t rows = fmt::get<std::uint32_t>(p + 8);
+  std::size_t at = 12 + rows * actions * ((flags_ & fmt::kFlagStrategyU8) ? 1 : 4);
+  at = (at + 3) / 4 * 4;
+  if (blob.size() < at + (rows * actions + rows) * sizeof(float)) {
+    throw std::runtime_error("bucketed artifact: truncated row EVs");
+  }
+  ev.resize(rows * actions);
+  weight.resize(rows);
+  for (std::size_t i = 0; i < ev.size(); ++i, at += 4) ev[i] = fmt::get<float>(p + at);
+  for (std::size_t r = 0; r < rows; ++r, at += 4) weight[r] = fmt::get<float>(p + at);
+  return true;
+}
+
 ArtifactNodeData ArtifactReader::read_bucketed_node(std::uint32_t node_id) const {
   const ArtifactNodeRecord& node = nodes_.at(node_id);
   if (node.kind != 0) {
@@ -258,13 +286,46 @@ ArtifactNodeData ArtifactReader::read_bucketed_node(std::uint32_t node_id) const
       }
     }
   }
-  const ArtifactSeatData& actor_seat = data.seats[data.actor];
+  ArtifactSeatData& actor_seat = data.seats[data.actor];
   const std::size_t cells = actor_seat.idx.size() * data.num_actions;
   data.strategy.resize(cells);
   data.action_ev.assign(cells, 0.0f);
   for (std::size_t i = 0; i < actor_seat.idx.size(); ++i) {
     const float* src = dense.data() + static_cast<std::size_t>(actor_seat.idx[i]) * data.num_actions;
     std::copy(src, src + data.num_actions, data.strategy.data() + i * data.num_actions);
+  }
+  std::vector<float> row_ev, row_weight;
+  if (read_row_ev(node_id, row_ev, row_weight)) {
+    // Each of the actor's hands reads its row's EVs; the hand's own EV is
+    // what its strategy makes of them. A row no deal visited has no EV.
+    data.row_ev = true;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::uint16_t* map =
+        maps_.data() + static_cast<std::size_t>(node_map_[decision_index_[node_id]]) * map_hands_;
+    data.ev_weight.resize(actor_seat.idx.size());
+    for (float w : row_weight) data.ev_node_weight += static_cast<double>(w);
+    for (std::size_t i = 0; i < actor_seat.idx.size(); ++i) {
+      const std::size_t row = map[actor_seat.idx[i]];
+      const float w = row < row_weight.size() ? row_weight[row] : 0.0f;
+      data.ev_weight[i] = w;
+      float* out = data.action_ev.data() + i * data.num_actions;
+      if (!(w > 0.0f)) {
+        std::fill(out, out + data.num_actions, nan);
+        actor_seat.ev[i] = nan;
+        continue;
+      }
+      double mean = 0.0;
+      for (std::size_t k = 0; k < data.num_actions; ++k) {
+        out[k] = row_ev[row * data.num_actions + k];
+        mean += static_cast<double>(data.strategy[i * data.num_actions + k]) *
+                static_cast<double>(out[k]);
+      }
+      actor_seat.ev[i] = static_cast<float>(mean);
+    }
+    for (int s = 0; s < data.num_seats; ++s) {
+      if (s == data.actor) continue;
+      std::fill(data.seats[s].ev.begin(), data.seats[s].ev.end(), nan);
+    }
   }
   if (nlhe_) {
     // The writer's rollup rule, recomputed: reach-weighted class frequency,

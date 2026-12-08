@@ -44,6 +44,12 @@ inline constexpr std::uint32_t kFlagRollups = 1u << 2;
 // map and derive reach from the root. An artifact without this bit is
 // byte-for-byte the pre-abstraction layout.
 inline constexpr std::uint32_t kFlagBucketed = 1u << 3;
+// The fourth u16 of a bucketed blob: what follows its header.
+inline constexpr std::uint16_t kBucketBlobStrategy = 1;  // rows x actions strategy
+// The strategy, zero bytes to a multiple of four, then f32 ev[rows x actions]
+// (row-major) and f32 weight[rows]. A reader that knows only kind 1 reads the
+// strategy and stops, which is still right.
+inline constexpr std::uint16_t kBucketBlobRowEv = 2;
 
 // Node reach below this weight is dropped from the sparse per-node arrays.
 inline constexpr float kSparseEps = 1e-6f;

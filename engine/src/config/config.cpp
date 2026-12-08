@@ -502,6 +502,16 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     if (config.sampled.fold_shards > 65536) {
       fail("algorithm.sampled.fold_shards must be in [0, 65536] (0 = automatic)");
     }
+    if (s.contains("row_ev")) {
+      if (!s.at("row_ev").is_boolean()) fail("algorithm.sampled.row_ev must be true or false");
+      config.sampled.row_ev = s.at("row_ev").get<bool>();
+      if (config.sampled.row_ev && config.sampled.hero != HeroMode::Pinned) {
+        // The vectorized hero's EVs are the conditioned team accumulators, a
+        // different quantity kept for a different reader.
+        fail("algorithm.sampled.row_ev needs algorithm.sampled.hero \"pinned\": it keeps the "
+             "values the pinned walk holds at the hero's own nodes");
+      }
+    }
     if (s.contains("symmetry")) {
       config.sampled.symmetry = s.at("symmetry").get<bool>();
       // Recorded so the solver can refuse an EXPLICIT request on a game

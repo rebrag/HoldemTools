@@ -65,8 +65,10 @@ export interface SolutionHand {
   hand: string;
   weight: number;
   frequency: number;
-  /** Null on a sampled solve (a flop): it keeps a strategy per group of
-   *  similar hands and no value per hand, so there is none to show. */
+  /** On a sampled solve (a flop) this is the hand's GROUP's: the solve keeps
+   *  a strategy and an average value per group of similar hands, so every
+   *  hand of a group shows the same number. Null where it kept none - a flop
+   *  solved before 2026-12-08, or a group too few sampled deals reached. */
   ev: number | null;
   ev_diff: number | null;
 }
@@ -105,7 +107,8 @@ export interface EvDiffStats {
 export interface PlayerReport {
   player: SpotPlayer;
   num_combos: number;
-  /** Null on a sampled solve, as a hand's is; `ev_data` is then empty. */
+  /** Null where the solve kept no EVs (a hand's `ev` says when); `ev_data`
+   *  is then empty. */
   ev: number | null;
   /** Empty for a seat that is not the one to act. */
   single_cards: ReportRow[];
@@ -151,7 +154,8 @@ export interface PloSolve {
   converged?: boolean | null;
   /** A solve on the sampled core (a flop): the deals it ran, where it was
    *  asked for more and stopped on its time budget first, and the hand groups
-   *  it was solved over. It has no accuracy to show, and this says why. */
+   *  it was solved over. It has no accuracy to show, and this says why. Its
+   *  EVs, where it has them, are each group's average (SolutionHand.ev). */
   sampled?: {
     deals: number;
     requested_deals?: number;
@@ -176,7 +180,7 @@ export function sampledText(solve: PloSolve): string | null {
     s.stopped_reason === "time_budget" && s.requested_deals && s.requested_deals > s.deals
       ? `Stopped at its time limit after ${dealCount(s.deals)} of ${dealCount(s.requested_deals)} sampled deals`
       : `Solved on ${dealCount(s.deals)} sampled deals`;
-  return `${ran}, with similar hands grouped. Its accuracy is not measured, and there are no hand EVs.`;
+  return `${ran}, with similar hands grouped. Its accuracy is not measured.`;
 }
 
 /** What a solve is called in a list: its author's name for it, else its id

@@ -40,6 +40,18 @@ struct ArtifactNodeData {
   std::vector<ArtifactSeatData> seats;
   std::vector<float> strategy;   // actor rows [hand][action], renormalized to sum 1
   std::vector<float> action_ev;  // actor rows [hand][action]
+  // A bucketed artifact with row EVs (metadata.row_ev): the EV columns are
+  // the ACTOR's alone, each hand reading its storage row's - `action_ev` as
+  // stored, the actor's `ev` as the strategy-weighted mean of them - and NaN
+  // for a hand whose row no sampled deal visited. `ev_weight` is, per actor
+  // hand, the share of all dealt weight its row's EV was averaged over. The
+  // other seat's `ev` is all NaN: no row of its own exists at this node.
+  // `ev_node_weight` is the same share for the whole node (its rows' weights
+  // summed, each row once): times the solve's deals, the deals that reached
+  // this decision with the actor as the hero.
+  bool row_ev = false;
+  std::vector<float> ev_weight;  // actor rows [hand]; empty without row EVs
+  double ev_node_weight = 0.0;
   // Rollups (169-class, present when the flag is set): grid order documented
   // in the format spec.
   bool has_rollup = false;
@@ -71,6 +83,8 @@ class ArtifactReader {
   ArtifactNodeData read_node(std::uint32_t node_id) const;
 
   bool bucketed() const { return bucketed_; }
+  // A bucketed artifact whose blobs carry row EVs of a kind this reader knows.
+  bool row_ev() const { return row_ev_; }
 
  private:
   // Bucketed artifacts: the expanded [hand][action] strategy of a decision
@@ -82,6 +96,10 @@ class ArtifactReader {
   const std::vector<float>& dense_strategy(std::uint32_t node_id) const;
   const std::vector<std::vector<float>>& reach_at(std::uint32_t node_id) const;
   ArtifactNodeData read_bucketed_node(std::uint32_t node_id) const;
+  // The node's group's row EVs ([row][action]) and row weights; false when
+  // the blob carries none.
+  bool read_row_ev(std::uint32_t node_id, std::vector<float>& ev,
+                   std::vector<float>& weight) const;
 
   ArtifactStore& store_;
   std::string path_;
@@ -93,6 +111,7 @@ class ArtifactReader {
   std::map<std::uint32_t, std::pair<std::uint64_t, std::uint64_t>> index_;  // id -> (off, len)
 
   bool bucketed_ = false;
+  bool row_ev_ = false;
   std::uint32_t map_hands_ = 0;
   std::vector<std::uint16_t> maps_;             // num_maps x map_hands_
   std::vector<std::uint32_t> group_rows_;       // per group

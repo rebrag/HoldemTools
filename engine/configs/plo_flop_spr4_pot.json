@@ -1,0 +1,56 @@
+{
+  // The MonkerSolver comparison flop (engine/docs/plo-flop-vs-monker.md): every hand
+  // for both seats, a 20bb pot with 80bb behind (an SPR of 4), and one size
+  // everywhere - pot or check, a pot raise, OOP free to lead any street.
+  // At an SPR of 4 a pot bet and a pot raise is exactly the stack, so every
+  // line ends all-in on a pot-sized bet and no size is rounded or capped.
+  // The sizes are spelled per seat on every street: a street with an "oop"
+  // or "ip" block reads ONLY those blocks, so a street-level "bets" beside
+  // an "oop" block with donks alone is a street nobody can bet.
+  "schema": 1,
+  "game": "plo",
+  "board": "Kh 9h 4c",
+  "pot": 2000,
+  "chip_scale": 100,
+  "players": [
+    { "seat": "BB", "stack": 8000, "range": "*" },
+    { "seat": "BTN", "stack": 8000, "range": "*" }
+  ],
+  "preflop_aggressor": "none",
+  "bet_sizing": {
+    "flop": {
+      "oop": { "bets": [100], "raises": [100] },
+      "ip": { "bets": [100], "raises": [100] },
+      "max_raises": 3
+    },
+    "turn": {
+      "oop": { "bets": [100], "donks": [100], "raises": [100] },
+      "ip": { "bets": [100], "raises": [100] },
+      "max_raises": 3
+    },
+    "river": {
+      "oop": { "bets": [100], "donks": [100], "raises": [100] },
+      "ip": { "bets": [100], "raises": [100] },
+      "max_raises": 3
+    }
+  },
+  "algorithm": {
+    "family": "sampled",
+    "sampled": {
+      "hero": "pinned",
+      "update": "external",
+      "batch": 4096,
+      "lanes": 20,
+      "seed": 1,
+      "abstraction": { "preset": "monker_plo" },
+      "row_ev": true
+    }
+  },
+  // 262,144,000 deals is the solve the comparison's tables were read from
+  // (2.11% of the pot by the exact best response, which "best_response": true
+  // measures, for a few minutes more and about 8 GB at its peak).
+  "budget": { "iterations": 262144000, "best_response": false },
+  "memory_limit_gb": 96,
+  "threads": 20,
+  "output": { "path": "out/plo_flop_spr4_pot.hta", "export": "bucketed" }
+}

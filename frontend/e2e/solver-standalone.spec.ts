@@ -240,7 +240,8 @@ test.describe("reading the API's capabilities response", () => {
     });
     expect(solveTargetPct(caps, "plo", "flop")).toBeNull();
     expect(solveSettingsText(caps, "plo", "flop")).toBe(
-      "A solve runs 1 billion sampled deals or 45 min, whichever comes first, with similar hands grouped. " +
+      "A solve runs as many sampled deals as its tree calls for, at most 1 billion, or 45 min, " +
+        "whichever comes first, with similar hands grouped. " +
         "Its accuracy is not measured on each solve."
     );
     expect(streetSolveSettings(caps, "nlhe", "flop")).toBeNull();

@@ -648,6 +648,19 @@ std::size_t max_group_cells(const PublicTree& tree, const InfosetIndexer& ix) {
   return widest;
 }
 
+// The widest storage group, in rows.
+std::size_t max_group_rows(const PublicTree& tree, const InfosetIndexer& ix) {
+  std::size_t widest = 0;
+  for (const Node& n : tree.nodes) {
+    if (n.kind != NodeKind::Decision) continue;
+    widest = std::max(widest, static_cast<std::size_t>(ix.rows(n.decision_index)));
+  }
+  return widest;
+}
+
+// A blob with row EVs pads its strategy to a multiple of four bytes first.
+constexpr std::size_t kBucketBlobPad = 3;
+
 void pad_to(ArtifactStore& store, std::uint64_t alignment) {
   static const std::uint8_t zeros[64] = {};
   const std::uint64_t pos = store.tell();
@@ -662,7 +675,7 @@ std::size_t export_pass_bytes(const Game& game) {
   return export_store_bytes(sizing) + export_window_bytes(sizing);
 }
 
-std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer) {
+std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer, bool row_ev) {
   const PublicTree& tree = game.tree();
   std::size_t dict_entries = 0;
   for (int s = 0; s < game.num_seats(); ++s) {
@@ -671,7 +684,12 @@ std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexe
   // rows is f32 and a blob at most f32 a cell; both are reserved once.
   const std::size_t cells = max_group_cells(tree, indexer);
   constexpr std::size_t kBlocks = 8;  // dicts, index, node_of_decision, rows, blob, section buffer
-  return dict_entries * sizeof(std::uint32_t) +
+  // Row EVs: the group's EV and weight vectors, and the same again in the blob.
+  const std::size_t ev_bytes =
+      row_ev ? 2 * (cells * sizeof(float) + max_group_rows(tree, indexer) * sizeof(float)) +
+                   kBucketBlobPad + 2 * kHeapBlockOverhead
+             : 0;
+  return ev_bytes + dict_entries * sizeof(std::uint32_t) +
          static_cast<std::size_t>(indexer.num_groups) * sizeof(IndexEntry) +
          static_cast<std::size_t>(tree.num_decision_nodes) * sizeof(NodeId) +
          cells * sizeof(float) + kBucketBlobHeader + cells * sizeof(float) + kWriteChunk +
@@ -830,6 +848,7 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // id) in the per-hand export, one per storage group (keyed by group id)
   // in the bucketed one.
   std::vector<IndexEntry> index;
+  bool row_evs = false;
   if (bucketed) {
     const InfosetIndexer& ix = *indexer;
     std::vector<NodeId> node_of_decision(tree.num_decision_nodes);
@@ -843,7 +862,18 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
     std::vector<float> rows;
     rows.reserve(widest);
     std::vector<std::uint8_t> blob;
-    blob.reserve(kBucketBlobHeader + widest * sizeof(float));
+    // Row EVs (a solve with algorithm.sampled.row_ev): after the strategy,
+    // padded to four bytes, each row's action EVs and then each row's weight.
+    std::vector<float> row_ev, row_weight;
+    row_evs = source.bucket_action_ev(0, row_ev, row_weight);
+    if (row_evs) {
+      row_ev.reserve(widest);
+      row_weight.reserve(max_group_rows(tree, ix));
+    }
+    blob.reserve(kBucketBlobHeader + widest * sizeof(float) +
+                 (row_evs ? kBucketBlobPad + widest * sizeof(float) +
+                                max_group_rows(tree, ix) * sizeof(float)
+                          : 0));
     for (std::uint32_t g = 0; g < ix.num_groups; ++g) {
       const Node& rep = tree[node_of_decision[ix.group_rep[g]]];
       const std::uint32_t nrows = ix.rows(ix.group_rep[g]);
@@ -852,7 +882,8 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
       fmt::put<std::uint16_t>(blob, static_cast<std::uint16_t>(game.num_seats()));
       fmt::put<std::uint16_t>(blob, rep.num_children);
       fmt::put<std::uint16_t>(blob, rep.actor);
-      fmt::put<std::uint16_t>(blob, 1);  // bucketed blob marker
+      // The blob's kind: 1 a strategy alone, 2 a strategy and its row EVs.
+      fmt::put<std::uint16_t>(blob, row_evs ? fmt::kBucketBlobRowEv : fmt::kBucketBlobStrategy);
       fmt::put<std::uint32_t>(blob, nrows);
       for (std::size_t i = 0; i < rows.size(); ++i) {
         if (strategy_u8) {
@@ -861,6 +892,12 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
         } else {
           fmt::put<float>(blob, rows[i]);
         }
+      }
+      if (row_evs) {
+        source.bucket_action_ev(g, row_ev, row_weight);
+        while (blob.size() % 4 != 0) fmt::put<std::uint8_t>(blob, 0);
+        for (float v : row_ev) fmt::put<float>(blob, v);
+        for (float v : row_weight) fmt::put<float>(blob, v);
       }
       pad_to(store, 64);
       const std::uint64_t off = store.tell();
@@ -1129,6 +1166,17 @@ double write_artifact(ArtifactStore& store, const std::string& path, const Game&
   // A bucketed artifact carries no EV columns at all, whatever the seat
   // count; the reader zero-fills them and this says so.
   meta["per_hand_ev"] = game.vectorized_terminals() && !bucketed;
+  // What a bucketed export may carry instead: an EV per storage row and
+  // action, averaged over the sampled deals that visited the row (and so over
+  // the hands sharing it and over the iterates, not the value of the final
+  // strategy for one hand). `kind` names that; a reader that does not know it
+  // must not read the numbers as something else.
+  if (row_evs) {
+    meta["row_ev"] = {{"kind", "sampled_row_mean"},
+                      {"deals", stats.iterations},
+                      {"units", "chips"},
+                      {"convention", "pot_share_minus_post_root_commitment"}};
+  }
   // Hand abstraction, when the sampled core solved per bucket. The blobs
   // are still per hand (average_strategy expands through the bucket map),
   // and hands sharing a bucket carry identical rows; this says which hands

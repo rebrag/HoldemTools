@@ -248,6 +248,16 @@ struct SampledConfig {
   // is still lane order), so this is a throughput knob only: 0 = one per
   // pool thread times four. Excluded from the solve key like `threads`.
   std::uint32_t fold_shards = 0;
+  // Keep an EV per storage row and action beside the regrets (pinned hero
+  // only): at each of the hero's own nodes the walk already holds the node's
+  // sampled value for the dealt hand, and this accumulates it and the visit's
+  // weight into the row, under the same linear discount as everything else.
+  // With the regret sums the solve keeps anyway that is every action's EV
+  // for the row, averaged over the iterates and over the hands sharing the
+  // row - what a bucketed export can carry where it has no value per hand.
+  // Off by default: it is a second store the size of the first, and one more
+  // log entry per hero node visited.
+  bool row_ev = false;
   AbstractionConfig abstraction;
   // Deal the OPPONENTS of each hero traversal in proportion to their ranges
   // (DealGame::sample_hero_deal), one deal per hero per iteration, weighted

@@ -86,6 +86,10 @@ MemoryEstimate estimate_memory(const Game& game, int threads = 1, bool recalc = 
 // sampling), one entry per hero action. A ceiling from the tree, never an
 // expectation; the solver's max_log_entries() must stay under it.
 std::size_t pinned_log_entries_per_lane(const Game& game, const SampledConfig& sampled);
+// The same ceiling for the row-EV log (SampledConfig::row_ev): one entry per
+// action at the hero's OWN nodes only. The solver's max_ev_log_entries() must
+// stay under it.
+std::size_t pinned_ev_log_entries_per_lane(const Game& game, const SampledConfig& sampled);
 
 // Process memory high-water marks, in bytes (0 where unavailable).
 //

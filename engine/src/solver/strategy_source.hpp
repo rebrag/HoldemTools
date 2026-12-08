@@ -49,6 +49,14 @@ class StrategySource {
   virtual void bucket_strategy(std::uint32_t, std::vector<float>&) const {
     throw std::runtime_error("this solver core has no bucketed strategy rows");
   }
+  // One storage group's row EVs, for the bucketed export: `ev` row-major
+  // [row][action] in chips, in the utility convention (share of the final pot
+  // minus the actor's post-root commitment), and `weight` per row, the mass
+  // the row's EV was averaged over (0 = the row was never visited and its EV
+  // entries mean nothing). False when the core kept none.
+  virtual bool bucket_action_ev(std::uint32_t, std::vector<float>&, std::vector<float>&) const {
+    return false;
+  }
 };
 
 // Adapter over the vectorized core. Holds a reference only - the solver must

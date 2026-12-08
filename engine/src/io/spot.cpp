@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -109,6 +111,17 @@ std::string money_short(double units) {
 // The code of a bet or raise: `R` and the street total it raises TO.
 std::string raise_code(double street_total_units) { return "R" + money_short(street_total_units); }
 
+// A row EV (a sampled flop's, engine/README.md) is shown only where at least
+// this many sampled deals are behind it: fewer, and the mean of a handful of
+// all-in pots would be printed to two decimals as if it were known.
+constexpr double kMinRowEvDeals = 100.0;
+// A SEAT's EV there is a mean over every row a deal reached, shown or not:
+// rows too thin to print one by one still average to the node's value, and
+// leaving them out would average the well-visited hands alone, which are not
+// the range (measured: a river bet's caller at 0.83bb where the node is worth
+// several). It needs this many deals at the node as a whole.
+constexpr double kMinSeatEvDeals = 1000.0;
+
 // The all-in size's other name, accepted on input only.
 constexpr const char* kAllInCode = "RAI";
 
@@ -120,6 +133,9 @@ constexpr const char* kAllInCode = "RAI";
 double shown_ev(double conditional_ev_chips, std::int64_t committed_chips, double scale) {
   return (conditional_ev_chips + static_cast<double>(committed_chips)) / scale;
 }
+
+// An EV to sort by: one that is not known (NaN) goes below every real one.
+float known(float ev) { return std::isnan(ev) ? -std::numeric_limits<float>::infinity() : ev; }
 
 // -----------------------------------------------------------------------
 
@@ -165,7 +181,12 @@ class SpotView {
     }
     root_board_ = parse_cards(meta.value("board", ""));
     board_ = root_board_;
-    has_ev_ = meta.value("per_hand_ev", true) && !reader_.bucketed();
+    // EVs to show: a per-hand export's own, or a bucketed export's row EVs -
+    // the actor's alone, one value per storage row, and none for a row too
+    // few deals visited (node_data() blanks those).
+    row_ev_ = reader_.row_ev();
+    has_ev_ = (meta.value("per_hand_ev", true) && !reader_.bucketed()) || row_ev_;
+    if (row_ev_) row_ev_deals_ = meta.at("row_ev").value("deals", 0.0);
     node_ = resolve();
   }
 
@@ -469,6 +490,23 @@ class SpotView {
       cached_.reset();
       cached_ = reader_.read_node(node_);
       cached_node_ = node_;
+      row_ev_all_.clear();
+      if (cached_->row_ev) {
+        // Row EVs behind too few deals are not shown (kMinRowEvDeals); the
+        // seat's EV still averages them (kMinSeatEvDeals), so they are kept
+        // aside first.
+        ArtifactNodeData& data = *cached_;
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        ArtifactSeatData& actor = data.seats[data.actor];
+        row_ev_all_ = actor.ev;
+        for (std::size_t i = 0; i < actor.idx.size(); ++i) {
+          if (static_cast<double>(data.ev_weight[i]) * row_ev_deals_ >= kMinRowEvDeals) continue;
+          actor.ev[i] = nan;
+          std::fill(data.action_ev.begin() + static_cast<std::ptrdiff_t>(i * data.num_actions),
+                    data.action_ev.begin() + static_cast<std::ptrdiff_t>((i + 1) * data.num_actions),
+                    nan);
+        }
+      }
     }
     return *cached_;
   }
@@ -545,8 +583,9 @@ class SpotView {
           if (seat.reach[x] != seat.reach[y]) return seat.reach[x] > seat.reach[y];
           return seat.idx[x] < seat.idx[y];
         }
-        const float ex = data.action_ev[x * num_actions + k];
-        const float ey = data.action_ev[y * num_actions + k];
+        // A hand with no EV (a row EV too few deals stand behind) sorts last.
+        const float ex = known(data.action_ev[x * num_actions + k]);
+        const float ey = known(data.action_ev[y * num_actions + k]);
         return ex != ey ? ex > ey : seat.idx[x] < seat.idx[y];
       });
       json listed = json::array();
@@ -559,10 +598,11 @@ class SpotView {
         row["hand"] = hand_name(actor, seat.idx[i]);
         row["weight"] = seat.reach[i];
         row["frequency"] = data.strategy[i * num_actions + k];
-        row["ev"] = has_ev_ ? json(shown_ev(ev, committed, scale_)) : json(nullptr);
+        const bool ev_known = has_ev_ && !std::isnan(ev);
+        row["ev"] = ev_known ? json(shown_ev(ev, committed, scale_)) : json(nullptr);
         // OURS: this action's EV minus the best OTHER action's, so the best
         // action is positive by its margin and every other one negative.
-        if (num_actions > 1 && has_ev_) {
+        if (num_actions > 1 && ev_known) {
           double best_other = 0.0;
           bool any = false;
           for (std::size_t j = 0; j < num_actions; ++j) {
@@ -656,26 +696,49 @@ class SpotView {
     const std::size_t num_actions = data.num_actions;
     const int actor = data.actor;
 
+    // OURS: each seat's EV at this node. Each hand counts by how often the
+    // seat holds it AND how much of the opponent's range it can face, which
+    // is the weighting under which the two seats' EVs add up to the pot.
+    // Over the hands that have an EV: on a per-hand export all of them.
+    std::optional<double> seat_ev[kSeats];
+    double seat_combos[kSeats] = {0.0, 0.0};
+    for (int s = 0; s < kSeats; ++s) {
+      const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
+      const std::int64_t committed = rec(node_).commit[s];
+      const std::vector<double> facing = matchups(data, s);
+      // Row EVs: every row a deal reached counts toward the seat's EV, the
+      // ones too thin to list included (kMinSeatEvDeals).
+      const bool all_rows = row_ev_ && s == actor && row_ev_all_.size() == seat.idx.size();
+      const std::vector<float>& evs = all_rows ? row_ev_all_ : seat.ev;
+      double deals = 0.0, ev_mass = 0.0;
+      for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+        seat_combos[s] += seat.reach[i];
+        if (std::isnan(evs[i])) continue;
+        const double w = static_cast<double>(seat.reach[i]) * facing[i];
+        deals += w;
+        ev_mass += w * shown_ev(evs[i], committed, scale_);
+      }
+      if (deals > 0.0 && has_ev_) seat_ev[s] = ev_mass / deals;
+    }
+    if (row_ev_) {
+      // Row EVs are the actor's alone. The other seat's is what the pot leaves:
+      // every deal's payoffs sum to the pot, so the two seats' EVs do. Neither
+      // is shown where too few deals reached the node for a mean.
+      seat_ev[1 - actor].reset();
+      if (data.ev_node_weight * row_ev_deals_ < kMinSeatEvDeals) seat_ev[actor].reset();
+      if (seat_ev[actor]) seat_ev[1 - actor] = units(rec(node_).pot) - *seat_ev[actor];
+    }
+
     json report = json::array();
     for (int s = 0; s < kSeats; ++s) {
       const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
       const std::int64_t committed = rec(node_).commit[s];
       const std::size_t hands = seat.idx.size();
-      const std::vector<double> facing = matchups(data, s);
-      double combos = 0.0, deals = 0.0, ev_mass = 0.0;
-      for (std::size_t i = 0; i < hands; ++i) {
-        combos += seat.reach[i];
-        const double w = static_cast<double>(seat.reach[i]) * facing[i];
-        deals += w;
-        ev_mass += w * shown_ev(seat.ev[i], committed, scale_);
-      }
+      const double combos = seat_combos[s];
       json entry;
       entry["player"] = player_json(s);
       entry["num_combos"] = combos;
-      // OURS: the seat's EV at this node. Each hand counts by how often the
-      // seat holds it AND how much of the opponent's range it can face, which
-      // is the weighting under which the two seats' EVs add up to the pot.
-      entry["ev"] = deals > 0.0 && has_ev_ ? json(ev_mass / deals) : json(nullptr);
+      entry["ev"] = seat_ev[s] ? json(*seat_ev[s]) : json(nullptr);
       entry["single_cards"] = json::array();
       entry["ev_data"] = json::array();
       entry["ev_diff_stats"] = nullptr;
@@ -718,25 +781,34 @@ class SpotView {
         continue;
       }
       // The EV distribution: the hand at each percentile of the range's
-      // weight, worst first.
-      std::vector<std::size_t> order(hands);
-      for (std::size_t i = 0; i < hands; ++i) order[i] = i;
+      // weight, worst first - over the hands that have an EV, which on a
+      // per-hand export is all of them.
+      std::vector<std::size_t> order;
+      order.reserve(hands);
+      for (std::size_t i = 0; i < hands; ++i) {
+        if (!std::isnan(seat.ev[i])) order.push_back(i);
+      }
+      if (order.empty()) {
+        report.push_back(std::move(entry));
+        continue;
+      }
       std::sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) {
         return seat.ev[x] != seat.ev[y] ? seat.ev[x] < seat.ev[y] : seat.idx[x] > seat.idx[y];
       });
-      std::vector<double> running(hands);
+      const std::size_t with_ev = order.size();
+      std::vector<double> running(with_ev);
       double sum = 0.0;
-      for (std::size_t r = 0; r < hands; ++r) {
+      for (std::size_t r = 0; r < with_ev; ++r) {
         sum += seat.reach[order[r]];
         running[r] = sum;
       }
       for (int pct = 0; pct <= 100; ++pct) {
-        std::size_t r = hands - 1;
+        std::size_t r = with_ev - 1;
         if (pct < 100) {
           const double target = sum * static_cast<double>(pct) / 100.0;
           r = static_cast<std::size_t>(std::lower_bound(running.begin(), running.end(), target) -
                                        running.begin());
-          r = std::min(r, hands - 1);
+          r = std::min(r, with_ev - 1);
         }
         const std::size_t i = order[r];
         entry["ev_data"].push_back({{"hand", hand_name(s, seat.idx[i])},
@@ -747,9 +819,11 @@ class SpotView {
       // How much the choice matters: per hand, the best action's EV over the
       // second best's, as a ten-bin histogram of the range's weight.
       if (num_actions > 1) {
-        std::vector<double> gap(hands);
-        double lo = 0.0, hi = 0.0;
-        for (std::size_t i = 0; i < hands; ++i) {
+        std::vector<double> gap(with_ev);
+        double lo = 0.0, hi = 0.0, gap_mass = 0.0;
+        for (std::size_t g = 0; g < with_ev; ++g) {
+          const std::size_t i = order[g];
+          gap_mass += seat.reach[i];
           float best = data.action_ev[i * num_actions];
           float second = data.action_ev[i * num_actions + 1];
           if (second > best) std::swap(best, second);
@@ -762,21 +836,23 @@ class SpotView {
               second = v;
             }
           }
-          gap[i] = (static_cast<double>(best) - static_cast<double>(second)) / scale_;
-          lo = i == 0 ? gap[i] : std::min(lo, gap[i]);
-          hi = i == 0 ? gap[i] : std::max(hi, gap[i]);
+          gap[g] = (static_cast<double>(best) - static_cast<double>(second)) / scale_;
+          lo = g == 0 ? gap[g] : std::min(lo, gap[g]);
+          hi = g == 0 ? gap[g] : std::max(hi, gap[g]);
         }
         constexpr int kBins = 10;
         std::vector<double> height(kBins, 0.0);
         const double width = (hi - lo) / kBins;
-        for (std::size_t i = 0; i < hands; ++i) {
-          int bin = width > 0.0 ? static_cast<int>((gap[i] - lo) / width) : 0;
+        for (std::size_t g = 0; g < with_ev; ++g) {
+          int bin = width > 0.0 ? static_cast<int>((gap[g] - lo) / width) : 0;
           bin = std::min(std::max(bin, 0), kBins - 1);
-          height[static_cast<std::size_t>(bin)] += seat.reach[i];
+          height[static_cast<std::size_t>(bin)] += seat.reach[order[g]];
         }
+        // On a per-hand export every hand has an EV and this is `combos`.
+        const double shown_mass = row_ev_ ? gap_mass : combos;
         json points = json::array();
         for (int b = 0; b < kBins; ++b) {
-          points.push_back({{"height_ratio", height[static_cast<std::size_t>(b)] / combos},
+          points.push_back({{"height_ratio", height[static_cast<std::size_t>(b)] / shown_mass},
                             {"min_value", lo + width * b},
                             {"max_value", b == kBins - 1 ? hi : lo + width * (b + 1)}});
         }
@@ -801,7 +877,10 @@ class SpotView {
   std::vector<Card> root_board_;  // the artifact's own board
   std::vector<Card> board_;       // the artifact's board plus every card the line dealt
   std::uint32_t node_ = 0;
-  bool has_ev_ = true;  // per-hand EVs in the file (not a bucketed or EV-less export)
+  bool has_ev_ = true;  // EVs to show: a per-hand export's, or a bucketed one's row EVs
+  bool row_ev_ = false;  // ... the second kind: the actor's alone, per storage row
+  double row_ev_deals_ = 0.0;  // the sampled deals the row weights are shares of
+  mutable std::vector<float> row_ev_all_;  // the actor's EVs before the thin rows are blanked
   mutable std::optional<ArtifactNodeData> cached_;  // node_data()'s last read
   mutable std::uint32_t cached_node_ = 0;
 };
