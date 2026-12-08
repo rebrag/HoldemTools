@@ -26,7 +26,7 @@ export const HandTiles: React.FC<{ hand: string }> = React.memo(({ hand }) => (
       <span
         key={i}
         aria-hidden
-        className={`inline-flex h-[18px] w-[18px] items-center justify-center rounded-[3px] text-[11px] font-bold leading-none text-white ${
+        className={`inline-flex h-5 w-4 items-center justify-center rounded-[3px] text-xs font-bold leading-none text-white 2xl:h-[22px] 2xl:w-[18px] 2xl:text-[13px] ${
           (SUIT_TILE[card[1]] ?? SUIT_TILE.s).fill
         }`}
       >

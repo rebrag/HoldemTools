@@ -1134,4 +1134,7 @@ Node locking (fixing one player's strategy at chosen spots so the other learns t
    What is left of it: the check against the feature tables, the tier cut points and suit symmetry on the runouts. The way past the engine landed on 2026-12-07 ("A flop's way to a browser"): a flop is published at a number of deals, labelled with it, because it cannot be published at a turn's accuracy.
    And a finer layout: `monker_plo`'s turn and river buckets alone cost 1.4% to 3.6% of the pot on exact turns solved to convergence, so its flop cannot be published at a turn's accuracy at any compute ("The abstraction's floor").
    Re-solving the later streets exactly does not rescue the layout either: one street down it gives back only a fifth to two fifths of the floor, because the bucketed street above keeps proportions chosen against bucketed values ("Re-solving below a bucketed street").
-7. Node locking, built once for both games.
+7. **Done 2026-12-08.** Hand categories in the range report: `engine spot` groups the acting seat's range by the made hand each hand has on the board, and before the river by its draw, and gives every group its own top hands an action, so `/solutions/plo` filters the strategy by kind of hand from documents it already has (`README.md`, "`engine spot`"; the rules are `src/eval/plo_categories.hpp`).
+   Measured on the full-range river (`configs/plo_river_fullrange.json`, 178,365 hands a seat): the report takes 0.41 to 0.46 s where it took 0.36 to 0.38 s, and is 24 KB gzipped where it was 3 KB.
+   A filter by an arbitrary expression is not done: it needs the artifact at request time, which a published river or turn does not keep.
+8. Node locking, built once for both games.

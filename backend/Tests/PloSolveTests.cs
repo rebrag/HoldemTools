@@ -563,9 +563,9 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal("AK742 river", solve["label"]!.GetValue<string>());
             Assert.Equal("solver", solve["source"]!.GetValue<string>());
             // It reached its target, and says what that was.
-            Assert.Equal(0.2, solve["target_exploitable_pct"]!.GetValue<double>());
+            Assert.Equal(0.02, solve["target_exploitable_pct"]!.GetValue<double>());
             Assert.True(solve["converged"]!.GetValue<bool>());
-            Assert.True(solve["exploitable_pct_pot"]!.GetValue<double>() < 0.2);
+            Assert.True(solve["exploitable_pct_pot"]!.GetValue<double>() < 0.02);
             // There is no artifact here to have a size.
             Assert.Null(solve["size_bytes"]);
 
@@ -589,7 +589,7 @@ namespace HoldemToolsAPI.Tests
             var content = Assert.IsType<ContentResult>(await Controller(db, store).Solves(CancellationToken.None));
             var solve = Assert.Single(JsonNode.Parse(content.Content!)!["solves"]!.AsArray())!;
             Assert.False(solve["converged"]!.GetValue<bool>());
-            Assert.Equal(0.2, solve["target_exploitable_pct"]!.GetValue<double>());
+            Assert.Equal(0.02, solve["target_exploitable_pct"]!.GetValue<double>());
             Assert.Equal(0.9, solve["exploitable_pct_pot"]!.GetValue<double>());
         }
 

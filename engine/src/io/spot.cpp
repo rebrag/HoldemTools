@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "cards/cards.hpp"
+#include "eval/plo_categories.hpp"
 #include "io/artifact_reader.hpp"
 #include "io/hand_labels.hpp"
 
@@ -124,6 +126,90 @@ constexpr double kMinSeatEvDeals = 1000.0;
 
 // The all-in size's other name, accepted on input only.
 constexpr const char* kAllInCode = "RAI";
+
+// A hand category's own listing (`hands_by_action`, OURS): this many hands an
+// action, among the hands of at least this weight - the floor the page asks
+// the strategy response for, so a category's list is that list narrowed.
+constexpr std::size_t kCategoryHands = 50;
+constexpr double kCategoryWeightFrom = 0.01;
+
+// The hand categories of a range report, as a tree: `name` is the path they
+// write (`set/top_set`), `syntax` the row's `filter_syntax`, `parent` an
+// index into the same table. The made hands partition the range; the draws
+// (OURS, `draw_categories`) overlap, a hand with both draws being in three.
+// Codes marked * are in their captures; the rest follow their pattern.
+struct CategoryDef {
+  const char* name;
+  const char* syntax;
+  int parent;
+};
+
+constexpr CategoryDef kMadeCategories[] = {
+    {"straight_flush", "STRFL", -1},
+    {"quads", "QUADS", -1},
+    {"full_house", "FH", -1},
+    {"flush", "FL", -1},
+    {"flush/nut_flush", "FLN", 3},
+    {"flush/other_flush", "=FL", 3},
+    {"straight", "STR", -1},                        // *
+    {"straight/nut_straight", "STRN", 6},           // *
+    {"straight/other_straight", "=STR", 6},
+    {"set", "SET", -1},                             // *
+    {"set/top_set", "SETT", 9},                     // *
+    {"set/middle_set", "SETM", 9},                  // *
+    {"set/bottom_set", "SETB", 9},                  // *
+    {"trips", "TRIPS", -1},
+    {"two_pair", "2P", -1},                         // *
+    {"two_pair/top_two_pair", "2PTT", 14},          // *
+    {"two_pair/two_pair_with_top_pair", "2PTB", 14},  // *
+    {"two_pair/other_two_pair", "=2P", 14},         // *
+    {"pair", "PAIR", -1},                           // *
+    {"pair/over_pair", "OP", 18},                   // *
+    {"pair/top_pair", "TP", 18},                    // *
+    {"pair/middle_pair", "MP", 18},                 // *
+    {"pair/bottom_pair", "BP", 18},                 // *
+    {"pair/under_pair", "UP", 18},                  // *
+    {"high_card", "AIR", -1},                       // *
+};
+
+constexpr CategoryDef kDrawCategories[] = {
+    {"flush_draw", ">FD", -1},
+    {"flush_draw/nut_flush_draw", "=NFD", 0},
+    {"flush_draw/other_flush_draw", "=FD", 0},
+    {"straight_draw", ">SD", -1},
+    {"straight_draw/wrap", "=WRAP", 3},
+    {"straight_draw/open_ended_straight_draw", "=OESD", 3},
+    {"straight_draw/gutshot_straight_draw", "=GS", 3},
+    {"combo_draw", ">FD:>SD", -1},
+    {"no_draw", "ND", -1},
+};
+
+// A hand's place in kMadeCategories: the deepest row it belongs to.
+int made_category(const PloHandClass& c) {
+  switch (c.made) {
+    case PloMade::StraightFlush: return 0;
+    case PloMade::Quads: return 1;
+    case PloMade::FullHouse: return 2;
+    case PloMade::Flush: return c.kind == PloMadeKind::NutFlush ? 4 : 5;
+    case PloMade::Straight: return c.kind == PloMadeKind::NutStraight ? 7 : 8;
+    case PloMade::Set:
+      return c.kind == PloMadeKind::TopSet ? 10 : c.kind == PloMadeKind::MiddleSet ? 11 : 12;
+    case PloMade::Trips: return 13;
+    case PloMade::TwoPair:
+      return c.kind == PloMadeKind::TopTwoPair ? 15
+             : c.kind == PloMadeKind::TwoPairWithTopPair ? 16 : 17;
+    case PloMade::Pair:
+      switch (c.kind) {
+        case PloMadeKind::OverPair: return 19;
+        case PloMadeKind::TopPair: return 20;
+        case PloMadeKind::MiddlePair: return 21;
+        case PloMadeKind::BottomPair: return 22;
+        default: return 23;
+      }
+    case PloMade::HighCard: break;
+  }
+  return 24;
+}
 
 // An EV as it is shown: the artifact's conditional EV counts every chip the
 // seat has put in since the root as lost (Pio's calc_ev convention, which
@@ -535,6 +621,54 @@ class SpotView {
     return hand_label(universe_, reader_.hand_dicts()[static_cast<std::size_t>(seat)][position]);
   }
 
+  // Whether row `x` is listed before row `y` under action `k`.
+  bool listed_before(const ArtifactNodeData& data, std::size_t k, std::size_t x, std::size_t y) const {
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(data.actor)];
+    const std::size_t num_actions = data.num_actions;
+    if (!has_ev_) {
+      const float fx = data.strategy[x * num_actions + k];
+      const float fy = data.strategy[y * num_actions + k];
+      if (fx != fy) return fx > fy;
+      if (seat.reach[x] != seat.reach[y]) return seat.reach[x] > seat.reach[y];
+      return seat.idx[x] < seat.idx[y];
+    }
+    // A hand with no EV (a row EV too few deals stand behind) sorts last.
+    const float ex = known(data.action_ev[x * num_actions + k]);
+    const float ey = known(data.action_ev[y * num_actions + k]);
+    return ex != ey ? ex > ey : seat.idx[x] < seat.idx[y];
+  }
+
+  // One hand of the seat to act under action `k`, as a strategy row.
+  json hand_row(const ArtifactNodeData& data, std::size_t i, std::size_t k) const {
+    const int actor = data.actor;
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
+    const std::size_t num_actions = data.num_actions;
+    const std::int64_t committed = rec(node_).commit[actor];
+    const double ev = data.action_ev[i * num_actions + k];
+    json row;
+    row["hand"] = hand_name(actor, seat.idx[i]);
+    row["weight"] = seat.reach[i];
+    row["frequency"] = data.strategy[i * num_actions + k];
+    const bool ev_known = has_ev_ && !std::isnan(ev);
+    row["ev"] = ev_known ? json(shown_ev(ev, committed, scale_)) : json(nullptr);
+    // OURS: this action's EV minus the best OTHER action's, so the best
+    // action is positive by its margin and every other one negative.
+    if (num_actions > 1 && ev_known) {
+      double best_other = 0.0;
+      bool any = false;
+      for (std::size_t j = 0; j < num_actions; ++j) {
+        if (j == k) continue;
+        const double other = data.action_ev[i * num_actions + j];
+        if (!any || other > best_other) best_other = other;
+        any = true;
+      }
+      row["ev_diff"] = (ev - best_other) / scale_;
+    } else {
+      row["ev_diff"] = nullptr;
+    }
+    return row;
+  }
+
   json solution() const {
     const ArtifactNodeData& data = node_data();
     const std::vector<ActionInfo> actions = actions_at(node_);
@@ -545,7 +679,6 @@ class SpotView {
     }
     const int actor = data.actor;
     const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
-    const std::int64_t committed = rec(node_).commit[actor];
     const std::size_t hands = seat.idx.size();
 
     double total = 0.0, filtered = 0.0;
@@ -575,48 +708,12 @@ class SpotView {
       // so the listing does not depend on the sort. Without EVs (a bucketed
       // export), the hands that take the action most often, then the most
       // weight, first.
-      std::sort(rows.begin(), rows.end(), [&](std::size_t x, std::size_t y) {
-        if (!has_ev_) {
-          const float fx = data.strategy[x * num_actions + k];
-          const float fy = data.strategy[y * num_actions + k];
-          if (fx != fy) return fx > fy;
-          if (seat.reach[x] != seat.reach[y]) return seat.reach[x] > seat.reach[y];
-          return seat.idx[x] < seat.idx[y];
-        }
-        // A hand with no EV (a row EV too few deals stand behind) sorts last.
-        const float ex = known(data.action_ev[x * num_actions + k]);
-        const float ey = known(data.action_ev[y * num_actions + k]);
-        return ex != ey ? ex > ey : seat.idx[x] < seat.idx[y];
-      });
+      std::sort(rows.begin(), rows.end(),
+                [&](std::size_t x, std::size_t y) { return listed_before(data, k, x, y); });
       json listed = json::array();
       const std::size_t limit =
           std::min(rows.size(), static_cast<std::size_t>(std::max(options_.limit, 0)));
-      for (std::size_t r = 0; r < limit; ++r) {
-        const std::size_t i = rows[r];
-        const double ev = data.action_ev[i * num_actions + k];
-        json row;
-        row["hand"] = hand_name(actor, seat.idx[i]);
-        row["weight"] = seat.reach[i];
-        row["frequency"] = data.strategy[i * num_actions + k];
-        const bool ev_known = has_ev_ && !std::isnan(ev);
-        row["ev"] = ev_known ? json(shown_ev(ev, committed, scale_)) : json(nullptr);
-        // OURS: this action's EV minus the best OTHER action's, so the best
-        // action is positive by its margin and every other one negative.
-        if (num_actions > 1 && ev_known) {
-          double best_other = 0.0;
-          bool any = false;
-          for (std::size_t j = 0; j < num_actions; ++j) {
-            if (j == k) continue;
-            const double other = data.action_ev[i * num_actions + j];
-            if (!any || other > best_other) best_other = other;
-            any = true;
-          }
-          row["ev_diff"] = (ev - best_other) / scale_;
-        } else {
-          row["ev_diff"] = nullptr;
-        }
-        listed.push_back(std::move(row));
-      }
+      for (std::size_t r = 0; r < limit; ++r) listed.push_back(hand_row(data, rows[r], k));
       json entry;
       entry["action"] = action_json(actions[k]);
       entry["overall_frequency"] = total > 0.0 ? total_by[k] / total : 0.0;
@@ -688,6 +785,118 @@ class SpotView {
       out[i] = std::max(mass, 0.0);
     }
     return out;
+  }
+
+  // One row of a category tree and the rows under it, or null for a category
+  // no hand of the range is in: theirs, too, lists only what is present.
+  json category_json(const CategoryDef* defs, std::size_t count, std::size_t at,
+                     const std::vector<std::vector<std::uint32_t>>& members,
+                     const ArtifactNodeData& data, const std::vector<ActionInfo>& actions,
+                     double combos) const {
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(data.actor)];
+    const std::size_t num_actions = data.num_actions;
+    const std::vector<std::uint32_t>& rows = members[at];
+    double mass = 0.0;
+    std::vector<double> by(num_actions, 0.0);
+    for (std::uint32_t i : rows) {
+      mass += seat.reach[i];
+      for (std::size_t k = 0; k < num_actions; ++k) {
+        by[k] += static_cast<double>(seat.reach[i]) *
+                 static_cast<double>(data.strategy[i * num_actions + k]);
+      }
+    }
+    if (!(mass > 0.0)) return nullptr;
+
+    json frequencies = json::array();
+    // OURS: the category's own top hands under each action, in the order and
+    // with the rows of the strategy response. It is what makes a category a
+    // filter: the page shows this list where the whole range's was.
+    json listings = json::array();
+    std::vector<std::uint32_t> listed;
+    for (std::size_t k = 0; k < num_actions; ++k) {
+      frequencies.push_back({{"action", actions[k].code}, {"frequency", by[k] / mass}});
+      listed.clear();
+      for (std::uint32_t i : rows) {
+        if (static_cast<double>(seat.reach[i]) < kCategoryWeightFrom) continue;
+        if (!(data.strategy[i * num_actions + k] > 0.0f)) continue;
+        listed.push_back(i);
+      }
+      const std::size_t shown = std::min(listed.size(), kCategoryHands);
+      std::partial_sort(listed.begin(), listed.begin() + static_cast<std::ptrdiff_t>(shown),
+                        listed.end(), [&](std::uint32_t x, std::uint32_t y) {
+                          return listed_before(data, k, x, y);
+                        });
+      json hands = json::array();
+      for (std::size_t r = 0; r < shown; ++r) hands.push_back(hand_row(data, listed[r], k));
+      listings.push_back({{"action", actions[k].code},
+                          {"hands", std::move(hands)},
+                          {"total_hands_rows_count", listed.size()}});
+    }
+
+    json under = json::array();
+    for (std::size_t c = 0; c < count; ++c) {
+      if (defs[c].parent != static_cast<int>(at)) continue;
+      json child = category_json(defs, count, c, members, data, actions, combos);
+      if (!child.is_null()) under.push_back(std::move(child));
+    }
+    json row;
+    row["name"] = defs[at].name;
+    row["filter_syntax"] = defs[at].syntax;
+    row["range_ratio"] = combos > 0.0 ? mass / combos : 0.0;
+    row["num_combos"] = mass;
+    row["actions_frequencies"] = std::move(frequencies);
+    row["has_subcategories"] = !under.empty();
+    row["subcategories"] = std::move(under);
+    row["hands_by_action"] = std::move(listings);
+    return row;
+  }
+
+  // `hand_categories` and, before the river, `draw_categories` of the seat
+  // to act: its range grouped by what each hand is on this board
+  // (eval/plo_categories.hpp has the definitions).
+  void add_categories(json& entry, const ArtifactNodeData& data,
+                      const std::vector<ActionInfo>& actions, double combos) const {
+    const int actor = data.actor;
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
+    const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(actor)];
+    constexpr std::size_t kMade = std::size(kMadeCategories);
+    constexpr std::size_t kDraws = std::size(kDrawCategories);
+    std::vector<std::vector<std::uint32_t>> made(kMade), draws(kDraws);
+    const bool drawing = board_.size() < 5;
+    const PloBoardClassifier classifier(board_);
+    for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+      const std::uint32_t row = static_cast<std::uint32_t>(i);
+      const PloHandClass c = classifier.classify(hand_mask(universe_, dict[seat.idx[i]]));
+      for (int at = made_category(c); at >= 0; at = kMadeCategories[at].parent) {
+        made[static_cast<std::size_t>(at)].push_back(row);
+      }
+      if (!drawing) continue;
+      const bool flush = c.flush_draw != PloFlushDraw::None;
+      const bool straight = c.straight_draw != PloStraightDraw::None;
+      if (flush) {
+        draws[0].push_back(row);
+        draws[c.flush_draw == PloFlushDraw::NutFlushDraw ? 1 : 2].push_back(row);
+      }
+      if (straight) {
+        draws[3].push_back(row);
+        draws[c.straight_draw == PloStraightDraw::Wrap ? 4
+              : c.straight_draw == PloStraightDraw::OpenEnded ? 5 : 6].push_back(row);
+      }
+      if (flush && straight) draws[7].push_back(row);
+      if (!flush && !straight) draws[8].push_back(row);
+    }
+    const auto tree = [&](const CategoryDef* defs, std::size_t count,
+                          const std::vector<std::vector<std::uint32_t>>& members) {
+      json rows = json::array();
+      for (std::size_t at = 0; at < count; ++at) {
+        if (defs[at].parent >= 0) continue;
+        json row = category_json(defs, count, at, members, data, actions, combos);
+        if (!row.is_null()) rows.push_back(std::move(row));
+      }
+      return rows;
+    };
+    entry["hand_categories"] = tree(kMadeCategories, kMade, made);
+    if (drawing) entry["draw_categories"] = tree(kDrawCategories, kDraws, draws);
   }
 
   json players() const {
@@ -773,6 +982,11 @@ class SpotView {
                                          {"range_ratio", combos > 0.0 ? mass / combos : 0.0},
                                          {"num_combos", mass},
                                          {"actions_frequencies", std::move(frequencies)}});
+      }
+
+      // What the hands ARE on this board, and how each kind plays.
+      if (universe_ == HandUniverseKind::Plo && board_.size() >= 3) {
+        add_categories(entry, data, actions, combos);
       }
 
       if (!has_ev_) {

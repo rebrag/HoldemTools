@@ -39,6 +39,7 @@ export default function useWindowDimensions() {
         // budgeting for a taller window than there was, so a page built to fit
         // the window exactly overran it by the difference and scrolled.
         if (!widthChanged && heightDelta < 120 && urlBarJiggles()) return;
+        if (!widthChanged && heightDelta === 0) return;
 
         last.current = next;
         setDims(next);
@@ -49,9 +50,25 @@ export default function useWindowDimensions() {
     window.addEventListener("orientationchange", onResize);
     window.addEventListener("resize", onResize);
 
+    // The viewport also changes size with no resize event at all: a classic
+    // scrollbar takes its fifteen pixels out of the width when the page grows
+    // past the window and gives them back when it shrinks again - which is
+    // what happens around every navigation between a page that scrolls and
+    // one that does not. The root element is as wide as the viewport less
+    // that scrollbar, so observing it is how the change is heard; without
+    // this the size read when a page mounted was kept until the window was
+    // next resized.
+    const root =
+      typeof ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
+    root?.observe(document.documentElement);
+    // And what was read at mount may already be stale by the time the effect
+    // runs (the page before this one was still laid out when it was read).
+    onResize();
+
     return () => {
       window.removeEventListener("orientationchange", onResize);
       window.removeEventListener("resize", onResize);
+      root?.disconnect();
       cancelAnimationFrame(raf);
     };
   }, []);

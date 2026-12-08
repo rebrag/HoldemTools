@@ -51,8 +51,11 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
 - `src/pages/plo/` is the PLO half of Solutions (`/solutions/plo`; `/plo` redirects to it): a
   dashboard that never scrolls from 1024px wide (solve box and line strip, a column of hands
   per action, the table and range report beside them) and a stacked, scrolling page below
-  that. The dashboard is sized in CSS (`100dvh` less the navbar, `min-h-0` columns whose
-  lists scroll), never from measured pixels; keep it that way. The Hold'em | PLO switch
+  that. The dashboard is sized in CSS (`position: fixed` under the navbar, `min-h-0` columns
+  whose lists scroll), never from measured pixels; keep it that way. The range report's
+  Categories and Draws tabs and the filter box (`PloFilterBox.tsx`) are drawn from the range
+  report alone: a filter swaps in lists the report already carries (`filterSolutions`), so it
+  never adds a request, and it lives in the URL as `filter=<filter_syntax>`. The Hold'em | PLO switch
   (`src/pages/solver/GameSwitch.tsx`) is on both pages; `/solutions` draws it only for an
   account with a solved PLO spot (`useHasPloSolves`), and specs that sign in on `/solutions`
   get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are

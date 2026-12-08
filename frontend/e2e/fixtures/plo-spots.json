@@ -977,6 +977,543 @@
               "total_max": 0.019182968139648437,
               "total_min": 0.0009783935546875
             },
+            "hand_categories": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "STR",
+                "hands_by_action": [
+                  {
+                    "action": "X",
+                    "hands": [
+                      {
+                        "ev": 1.012609634399414,
+                        "ev_diff": 0.013196640014648438,
+                        "frequency": 1.0,
+                        "hand": "5s5d3s3d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.012609634399414,
+                        "ev_diff": 0.013196640014648438,
+                        "frequency": 1.0,
+                        "hand": "5s5c3s3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.012609634399414,
+                        "ev_diff": 0.013196640014648438,
+                        "frequency": 1.0,
+                        "hand": "5d5c3d3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.000106964111328,
+                        "ev_diff": 0.012874755859375,
+                        "frequency": 1.0,
+                        "hand": "5s5h3s3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.000106964111328,
+                        "ev_diff": 0.012874755859375,
+                        "frequency": 1.0,
+                        "hand": "5h5d3h3d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.000106964111328,
+                        "ev_diff": 0.012874755859375,
+                        "frequency": 1.0,
+                        "hand": "5h5c3h3c",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 6
+                  },
+                  {
+                    "action": "R0.5",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "straight",
+                "num_combos": 6.0,
+                "range_ratio": 0.2222222222222222,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "X",
+                        "frequency": 1.0
+                      },
+                      {
+                        "action": "R0.5",
+                        "frequency": 0.0
+                      }
+                    ],
+                    "filter_syntax": "STRN",
+                    "hands_by_action": [
+                      {
+                        "action": "X",
+                        "hands": [
+                          {
+                            "ev": 1.012609634399414,
+                            "ev_diff": 0.013196640014648438,
+                            "frequency": 1.0,
+                            "hand": "5s5d3s3d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.012609634399414,
+                            "ev_diff": 0.013196640014648438,
+                            "frequency": 1.0,
+                            "hand": "5s5c3s3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.012609634399414,
+                            "ev_diff": 0.013196640014648438,
+                            "frequency": 1.0,
+                            "hand": "5d5c3d3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.000106964111328,
+                            "ev_diff": 0.012874755859375,
+                            "frequency": 1.0,
+                            "hand": "5s5h3s3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.000106964111328,
+                            "ev_diff": 0.012874755859375,
+                            "frequency": 1.0,
+                            "hand": "5h5d3h3d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.000106964111328,
+                            "ev_diff": 0.012874755859375,
+                            "frequency": 1.0,
+                            "hand": "5h5c3h3c",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 6
+                      },
+                      {
+                        "action": "R0.5",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "straight/nut_straight",
+                    "num_combos": 6.0,
+                    "range_ratio": 0.2222222222222222,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "SET",
+                "hands_by_action": [
+                  {
+                    "action": "X",
+                    "hands": [
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQsQh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQsQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQsQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQhQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQhQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAdQdQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQsQh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQsQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQsQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQhQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQhQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AsAcQdQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQsQh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQsQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQsQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQhQd",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQhQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.8333333587646484,
+                        "ev_diff": 0.0009783935546875,
+                        "frequency": 1.0,
+                        "hand": "AdAcQdQc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.7081505584716797,
+                        "ev_diff": 0.019182968139648437,
+                        "frequency": 1.0,
+                        "hand": "7s7h6s6h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.7081505584716797,
+                        "ev_diff": 0.019182968139648437,
+                        "frequency": 1.0,
+                        "hand": "7s7d6s6d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.7081505584716797,
+                        "ev_diff": 0.019182968139648437,
+                        "frequency": 1.0,
+                        "hand": "7h7d6h6d",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 21
+                  },
+                  {
+                    "action": "R0.5",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "set",
+                "num_combos": 21.0,
+                "range_ratio": 0.7777777777777778,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "X",
+                        "frequency": 1.0
+                      },
+                      {
+                        "action": "R0.5",
+                        "frequency": 0.0
+                      }
+                    ],
+                    "filter_syntax": "SETT",
+                    "hands_by_action": [
+                      {
+                        "action": "X",
+                        "hands": [
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQsQh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQsQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQsQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQhQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQhQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAdQdQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQsQh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQsQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQsQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQhQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQhQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AsAcQdQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQsQh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQsQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQsQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQhQd",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQhQc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.8333333587646484,
+                            "ev_diff": 0.0009783935546875,
+                            "frequency": 1.0,
+                            "hand": "AdAcQdQc",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 18
+                      },
+                      {
+                        "action": "R0.5",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/top_set",
+                    "num_combos": 18.0,
+                    "range_ratio": 0.6666666666666666,
+                    "subcategories": []
+                  },
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "X",
+                        "frequency": 1.0
+                      },
+                      {
+                        "action": "R0.5",
+                        "frequency": 0.0
+                      }
+                    ],
+                    "filter_syntax": "SETM",
+                    "hands_by_action": [
+                      {
+                        "action": "X",
+                        "hands": [
+                          {
+                            "ev": 0.7081505584716797,
+                            "ev_diff": 0.019182968139648437,
+                            "frequency": 1.0,
+                            "hand": "7s7h6s6h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.7081505584716797,
+                            "ev_diff": 0.019182968139648437,
+                            "frequency": 1.0,
+                            "hand": "7s7d6s6d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.7081505584716797,
+                            "ev_diff": 0.019182968139648437,
+                            "frequency": 1.0,
+                            "hand": "7h7d6h6d",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 3
+                      },
+                      {
+                        "action": "R0.5",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/middle_set",
+                    "num_combos": 3.0,
+                    "range_ratio": 0.1111111111111111,
+                    "subcategories": []
+                  }
+                ]
+              }
+            ],
             "num_combos": 27.0,
             "player": {
               "chips_on_table": "0.000",
@@ -2580,6 +3117,838 @@
               "total_max": 0.2000206756591797,
               "total_min": 6.415804848074912e-05
             },
+            "hand_categories": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "STR",
+                "hands_by_action": [
+                  {
+                    "action": "X",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  },
+                  {
+                    "action": "R0.5",
+                    "hands": [
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "As5s5h3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "As5s5d3d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "As5s5c3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ad5s5d3s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ad5h5d3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ad5d5c3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ac5s5c3s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ac5h5c3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.1500171661376952,
+                        "ev_diff": 0.2000206756591797,
+                        "frequency": 1.0,
+                        "hand": "Ac5d5c3d",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 9
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "straight",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "X",
+                        "frequency": 0.0
+                      },
+                      {
+                        "action": "R0.5",
+                        "frequency": 1.0
+                      }
+                    ],
+                    "filter_syntax": "STRN",
+                    "hands_by_action": [
+                      {
+                        "action": "X",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      },
+                      {
+                        "action": "R0.5",
+                        "hands": [
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "As5s5h3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "As5s5d3d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "As5s5c3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ad5s5d3s",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ad5h5d3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ad5d5c3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ac5s5c3s",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ac5h5c3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.1500171661376952,
+                            "ev_diff": 0.2000206756591797,
+                            "frequency": 1.0,
+                            "hand": "Ac5d5c3d",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 9
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "straight/nut_straight",
+                    "num_combos": 9.0,
+                    "range_ratio": 0.1875,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "SET",
+                "hands_by_action": [
+                  {
+                    "action": "X",
+                    "hands": [
+                      {
+                        "ev": 0.11110358238220215,
+                        "ev_diff": 0.11117255587596446,
+                        "frequency": 1.0,
+                        "hand": "KsKhJsJh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.11110358238220215,
+                        "ev_diff": 0.11117255587596446,
+                        "frequency": 1.0,
+                        "hand": "KsKcJsJc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.11110358238220215,
+                        "ev_diff": 0.11117255587596446,
+                        "frequency": 1.0,
+                        "hand": "KhKcJhJc",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 3
+                  },
+                  {
+                    "action": "R0.5",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "set",
+                "num_combos": 3.0,
+                "range_ratio": 0.0625,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "X",
+                        "frequency": 1.0
+                      },
+                      {
+                        "action": "R0.5",
+                        "frequency": 0.0
+                      }
+                    ],
+                    "filter_syntax": "SETM",
+                    "hands_by_action": [
+                      {
+                        "action": "X",
+                        "hands": [
+                          {
+                            "ev": 0.11110358238220215,
+                            "ev_diff": 0.11117255587596446,
+                            "frequency": 1.0,
+                            "hand": "KsKhJsJh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.11110358238220215,
+                            "ev_diff": 0.11117255587596446,
+                            "frequency": 1.0,
+                            "hand": "KsKcJsJc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.11110358238220215,
+                            "ev_diff": 0.11117255587596446,
+                            "frequency": 1.0,
+                            "hand": "KhKcJhJc",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 3
+                      },
+                      {
+                        "action": "R0.5",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/middle_set",
+                    "num_combos": 3.0,
+                    "range_ratio": 0.0625,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "X",
+                    "frequency": 0.9450980424880981
+                  },
+                  {
+                    "action": "R0.5",
+                    "frequency": 0.054901961237192154
+                  }
+                ],
+                "filter_syntax": "AIR",
+                "hands_by_action": [
+                  {
+                    "action": "X",
+                    "hands": [
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJsTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJsTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJsTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJhTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJhTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJdTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJdTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJcTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QsJcTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJsTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJsTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJhTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJhTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJhTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJdTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJdTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJcTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QhJcTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJsTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJsTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJhTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJhTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJdTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJdTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJdTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJcTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QdJcTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJsTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJsTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJhTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJhTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJdTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJdTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJcTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJcTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 6.415804848074912e-05,
+                        "frequency": 0.9450980424880981,
+                        "hand": "QcJcTd9d",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 36
+                  },
+                  {
+                    "action": "R0.5",
+                    "hands": [
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJsTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJsTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJsTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJhTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJhTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJdTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJdTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJcTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QsJcTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJsTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJsTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJhTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJhTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJhTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJdTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJdTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJcTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QhJcTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJsTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJsTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJhTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJhTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJdTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJdTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJdTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJcTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QdJcTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJsTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJsTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJhTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJhTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJdTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJdTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJcTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJcTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -6.415804848074912e-05,
+                        "ev_diff": -6.415804848074912e-05,
+                        "frequency": 0.054901961237192154,
+                        "hand": "QcJcTd9d",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 36
+                  }
+                ],
+                "has_subcategories": false,
+                "name": "high_card",
+                "num_combos": 36.0,
+                "range_ratio": 0.75,
+                "subcategories": []
+              }
+            ],
             "num_combos": 48.0,
             "player": {
               "chips_on_table": "0.000",
@@ -3878,6 +5247,797 @@
               "total_max": 1.1676390075683594,
               "total_min": 0.001647251695394516
             },
+            "hand_categories": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "STR",
+                "hands_by_action": [
+                  {
+                    "action": "F",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  },
+                  {
+                    "action": "C",
+                    "hands": [
+                      {
+                        "ev": 1.1676390075683594,
+                        "ev_diff": 1.1676390075683594,
+                        "frequency": 1.0,
+                        "hand": "5s5d3s3d",
+                        "weight": 0.9999968409538269
+                      },
+                      {
+                        "ev": 1.1676390075683594,
+                        "ev_diff": 1.1676390075683594,
+                        "frequency": 1.0,
+                        "hand": "5s5c3s3c",
+                        "weight": 0.9999968409538269
+                      },
+                      {
+                        "ev": 1.1676390075683594,
+                        "ev_diff": 1.1676390075683594,
+                        "frequency": 1.0,
+                        "hand": "5d5c3d3c",
+                        "weight": 0.9999968409538269
+                      },
+                      {
+                        "ev": 1.001094741821289,
+                        "ev_diff": 1.001094741821289,
+                        "frequency": 1.0,
+                        "hand": "5s5h3s3h",
+                        "weight": 0.9999969005584717
+                      },
+                      {
+                        "ev": 1.001094741821289,
+                        "ev_diff": 1.001094741821289,
+                        "frequency": 1.0,
+                        "hand": "5h5d3h3d",
+                        "weight": 0.9999969005584717
+                      },
+                      {
+                        "ev": 1.001094741821289,
+                        "ev_diff": 1.001094741821289,
+                        "frequency": 1.0,
+                        "hand": "5h5c3h3c",
+                        "weight": 0.9999969005584717
+                      }
+                    ],
+                    "total_hands_rows_count": 6
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "straight",
+                "num_combos": 5.999981224536896,
+                "range_ratio": 0.22223366620327925,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "F",
+                        "frequency": 0.0
+                      },
+                      {
+                        "action": "C",
+                        "frequency": 1.0
+                      }
+                    ],
+                    "filter_syntax": "STRN",
+                    "hands_by_action": [
+                      {
+                        "action": "F",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      },
+                      {
+                        "action": "C",
+                        "hands": [
+                          {
+                            "ev": 1.1676390075683594,
+                            "ev_diff": 1.1676390075683594,
+                            "frequency": 1.0,
+                            "hand": "5s5d3s3d",
+                            "weight": 0.9999968409538269
+                          },
+                          {
+                            "ev": 1.1676390075683594,
+                            "ev_diff": 1.1676390075683594,
+                            "frequency": 1.0,
+                            "hand": "5s5c3s3c",
+                            "weight": 0.9999968409538269
+                          },
+                          {
+                            "ev": 1.1676390075683594,
+                            "ev_diff": 1.1676390075683594,
+                            "frequency": 1.0,
+                            "hand": "5d5c3d3c",
+                            "weight": 0.9999968409538269
+                          },
+                          {
+                            "ev": 1.001094741821289,
+                            "ev_diff": 1.001094741821289,
+                            "frequency": 1.0,
+                            "hand": "5s5h3s3h",
+                            "weight": 0.9999969005584717
+                          },
+                          {
+                            "ev": 1.001094741821289,
+                            "ev_diff": 1.001094741821289,
+                            "frequency": 1.0,
+                            "hand": "5h5d3h3d",
+                            "weight": 0.9999969005584717
+                          },
+                          {
+                            "ev": 1.001094741821289,
+                            "ev_diff": 1.001094741821289,
+                            "frequency": 1.0,
+                            "hand": "5h5c3h3c",
+                            "weight": 0.9999969005584717
+                          }
+                        ],
+                        "total_hands_rows_count": 6
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "straight/nut_straight",
+                    "num_combos": 5.999981224536896,
+                    "range_ratio": 0.22223366620327925,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.4285663861549068
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.5714336393901668
+                  }
+                ],
+                "filter_syntax": "SET",
+                "hands_by_action": [
+                  {
+                    "action": "F",
+                    "hands": [
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAdQdQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AsAcQdQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": -0.001647251695394516,
+                        "frequency": 0.3333333432674408,
+                        "hand": "AdAcQdQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.135062313079834,
+                        "frequency": 1.0,
+                        "hand": "7s7h6s6h",
+                        "weight": 0.9998776316642761
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.135062313079834,
+                        "frequency": 1.0,
+                        "hand": "7s7d6s6d",
+                        "weight": 0.9998776316642761
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.135062313079834,
+                        "frequency": 1.0,
+                        "hand": "7h7d6h6d",
+                        "weight": 0.9998776316642761
+                      }
+                    ],
+                    "total_hands_rows_count": 21
+                  },
+                  {
+                    "action": "C",
+                    "hands": [
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAdQdQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AsAcQdQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQsQh",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQsQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQsQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQhQd",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQhQc",
+                        "weight": 0.999939501285553
+                      },
+                      {
+                        "ev": 0.001647251695394516,
+                        "ev_diff": 0.001647251695394516,
+                        "frequency": 0.6666666865348816,
+                        "hand": "AdAcQdQc",
+                        "weight": 0.999939501285553
+                      }
+                    ],
+                    "total_hands_rows_count": 18
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "set",
+                "num_combos": 20.998543918132782,
+                "range_ratio": 0.7777663337967208,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "F",
+                        "frequency": 0.3333333432674408
+                      },
+                      {
+                        "action": "C",
+                        "frequency": 0.6666666865348816
+                      }
+                    ],
+                    "filter_syntax": "SETT",
+                    "hands_by_action": [
+                      {
+                        "action": "F",
+                        "hands": [
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAdQdQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AsAcQdQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": -0.001647251695394516,
+                            "frequency": 0.3333333432674408,
+                            "hand": "AdAcQdQc",
+                            "weight": 0.999939501285553
+                          }
+                        ],
+                        "total_hands_rows_count": 18
+                      },
+                      {
+                        "action": "C",
+                        "hands": [
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAdQdQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AsAcQdQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQsQh",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQsQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQsQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQhQd",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQhQc",
+                            "weight": 0.999939501285553
+                          },
+                          {
+                            "ev": 0.001647251695394516,
+                            "ev_diff": 0.001647251695394516,
+                            "frequency": 0.6666666865348816,
+                            "hand": "AdAcQdQc",
+                            "weight": 0.999939501285553
+                          }
+                        ],
+                        "total_hands_rows_count": 18
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/top_set",
+                    "num_combos": 17.998911023139954,
+                    "range_ratio": 0.6666627502068129,
+                    "subcategories": []
+                  },
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "F",
+                        "frequency": 1.0
+                      },
+                      {
+                        "action": "C",
+                        "frequency": 0.0
+                      }
+                    ],
+                    "filter_syntax": "SETM",
+                    "hands_by_action": [
+                      {
+                        "action": "F",
+                        "hands": [
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.135062313079834,
+                            "frequency": 1.0,
+                            "hand": "7s7h6s6h",
+                            "weight": 0.9998776316642761
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.135062313079834,
+                            "frequency": 1.0,
+                            "hand": "7s7d6s6d",
+                            "weight": 0.9998776316642761
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.135062313079834,
+                            "frequency": 1.0,
+                            "hand": "7h7d6h6d",
+                            "weight": 0.9998776316642761
+                          }
+                        ],
+                        "total_hands_rows_count": 3
+                      },
+                      {
+                        "action": "C",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/middle_set",
+                    "num_combos": 2.9996328949928284,
+                    "range_ratio": 0.11110358358990781,
+                    "subcategories": []
+                  }
+                ]
+              }
+            ],
             "num_combos": 26.998525142669678,
             "player": {
               "chips_on_table": "0.000",
@@ -5250,6 +7410,629 @@
               "total_max": 1.4957363891601563,
               "total_min": 0.002040373980998993
             },
+            "hand_categories": [
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 1.0
+                  }
+                ],
+                "filter_syntax": "STR",
+                "hands_by_action": [
+                  {
+                    "action": "F",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  },
+                  {
+                    "action": "C",
+                    "hands": [
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "As5s5d3d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "As5s5c3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "Ad5s5d3s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "Ad5d5c3c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "Ac5s5c3s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4957363891601563,
+                        "ev_diff": 1.4957363891601563,
+                        "frequency": 1.0,
+                        "hand": "Ac5d5c3d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4956793212890624,
+                        "ev_diff": 1.4956793212890624,
+                        "frequency": 1.0,
+                        "hand": "As5s5h3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4956793212890624,
+                        "ev_diff": 1.4956793212890624,
+                        "frequency": 1.0,
+                        "hand": "Ad5h5d3h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 1.4956793212890624,
+                        "ev_diff": 1.4956793212890624,
+                        "frequency": 1.0,
+                        "hand": "Ac5h5c3h",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 9
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "straight",
+                "num_combos": 9.0,
+                "range_ratio": 0.1875,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "F",
+                        "frequency": 0.0
+                      },
+                      {
+                        "action": "C",
+                        "frequency": 1.0
+                      }
+                    ],
+                    "filter_syntax": "STRN",
+                    "hands_by_action": [
+                      {
+                        "action": "F",
+                        "hands": [],
+                        "total_hands_rows_count": 0
+                      },
+                      {
+                        "action": "C",
+                        "hands": [
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "As5s5d3d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "As5s5c3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "Ad5s5d3s",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "Ad5d5c3c",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "Ac5s5c3s",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4957363891601563,
+                            "ev_diff": 1.4957363891601563,
+                            "frequency": 1.0,
+                            "hand": "Ac5d5c3d",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4956793212890624,
+                            "ev_diff": 1.4956793212890624,
+                            "frequency": 1.0,
+                            "hand": "As5s5h3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4956793212890624,
+                            "ev_diff": 1.4956793212890624,
+                            "frequency": 1.0,
+                            "hand": "Ad5h5d3h",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 1.4956793212890624,
+                            "ev_diff": 1.4956793212890624,
+                            "frequency": 1.0,
+                            "hand": "Ac5h5c3h",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 9
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "straight/nut_straight",
+                    "num_combos": 9.0,
+                    "range_ratio": 0.1875,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 0.6823529601097107
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.3176470696926117
+                  }
+                ],
+                "filter_syntax": "SET",
+                "hands_by_action": [
+                  {
+                    "action": "F",
+                    "hands": [
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.002040373980998993,
+                        "frequency": 0.6823529601097107,
+                        "hand": "KsKhJsJh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.002040373980998993,
+                        "frequency": 0.6823529601097107,
+                        "hand": "KsKcJsJc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.002040373980998993,
+                        "frequency": 0.6823529601097107,
+                        "hand": "KhKcJhJc",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 3
+                  },
+                  {
+                    "action": "C",
+                    "hands": [
+                      {
+                        "ev": -0.002040373980998993,
+                        "ev_diff": -0.002040373980998993,
+                        "frequency": 0.3176470696926117,
+                        "hand": "KsKhJsJh",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -0.002040373980998993,
+                        "ev_diff": -0.002040373980998993,
+                        "frequency": 0.3176470696926117,
+                        "hand": "KsKcJsJc",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": -0.002040373980998993,
+                        "ev_diff": -0.002040373980998993,
+                        "frequency": 0.3176470696926117,
+                        "hand": "KhKcJhJc",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 3
+                  }
+                ],
+                "has_subcategories": true,
+                "name": "set",
+                "num_combos": 3.0,
+                "range_ratio": 0.0625,
+                "subcategories": [
+                  {
+                    "actions_frequencies": [
+                      {
+                        "action": "F",
+                        "frequency": 0.6823529601097107
+                      },
+                      {
+                        "action": "C",
+                        "frequency": 0.3176470696926117
+                      }
+                    ],
+                    "filter_syntax": "SETM",
+                    "hands_by_action": [
+                      {
+                        "action": "F",
+                        "hands": [
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.002040373980998993,
+                            "frequency": 0.6823529601097107,
+                            "hand": "KsKhJsJh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.002040373980998993,
+                            "frequency": 0.6823529601097107,
+                            "hand": "KsKcJsJc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": 0.0,
+                            "ev_diff": 0.002040373980998993,
+                            "frequency": 0.6823529601097107,
+                            "hand": "KhKcJhJc",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 3
+                      },
+                      {
+                        "action": "C",
+                        "hands": [
+                          {
+                            "ev": -0.002040373980998993,
+                            "ev_diff": -0.002040373980998993,
+                            "frequency": 0.3176470696926117,
+                            "hand": "KsKhJsJh",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": -0.002040373980998993,
+                            "ev_diff": -0.002040373980998993,
+                            "frequency": 0.3176470696926117,
+                            "hand": "KsKcJsJc",
+                            "weight": 1.0
+                          },
+                          {
+                            "ev": -0.002040373980998993,
+                            "ev_diff": -0.002040373980998993,
+                            "frequency": 0.3176470696926117,
+                            "hand": "KhKcJhJc",
+                            "weight": 1.0
+                          }
+                        ],
+                        "total_hands_rows_count": 3
+                      }
+                    ],
+                    "has_subcategories": false,
+                    "name": "set/middle_set",
+                    "num_combos": 3.0,
+                    "range_ratio": 0.0625,
+                    "subcategories": []
+                  }
+                ]
+              },
+              {
+                "actions_frequencies": [
+                  {
+                    "action": "F",
+                    "frequency": 1.0
+                  },
+                  {
+                    "action": "C",
+                    "frequency": 0.0
+                  }
+                ],
+                "filter_syntax": "AIR",
+                "hands_by_action": [
+                  {
+                    "action": "F",
+                    "hands": [
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJsTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJsTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJsTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJhTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJhTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJdTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJdTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJcTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QsJcTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJsTs9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJsTh9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJhTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJhTd9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJhTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJdTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJdTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJcTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QhJcTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJsTs9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJsTd9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJhTh9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJhTd9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJdTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJdTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJdTc9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJcTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QdJcTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJsTs9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJsTc9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJhTh9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJhTc9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJdTd9c",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJdTc9d",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJcTs9s",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJcTh9h",
+                        "weight": 1.0
+                      },
+                      {
+                        "ev": 0.0,
+                        "ev_diff": 0.5,
+                        "frequency": 1.0,
+                        "hand": "QcJcTd9d",
+                        "weight": 1.0
+                      }
+                    ],
+                    "total_hands_rows_count": 36
+                  },
+                  {
+                    "action": "C",
+                    "hands": [],
+                    "total_hands_rows_count": 0
+                  }
+                ],
+                "has_subcategories": false,
+                "name": "high_card",
+                "num_combos": 36.0,
+                "range_ratio": 0.75,
+                "subcategories": []
+              }
+            ],
             "num_combos": 48.0,
             "player": {
               "chips_on_table": "0.000",
