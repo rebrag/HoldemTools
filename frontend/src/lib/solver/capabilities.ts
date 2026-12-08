@@ -315,10 +315,12 @@ export function solveSettingsText(
 ): string | null {
   const sampled = streetSolveSettings(caps, gameId, streetId);
   if (sampled && sampled.targetExploitablePct == null && sampled.deals != null) {
-    const parts = [`${countText(sampled.deals)} sampled deals`];
+    // `deals` is the most a solve is given: the worker asks for fewer on a
+    // smaller tree, and a worker from before that rule runs exactly this many.
+    const parts = [`as many sampled deals as its tree calls for, at most ${countText(sampled.deals)}`];
     if (sampled.maxSeconds != null) parts.push(`${Math.max(1, Math.round(sampled.maxSeconds / 60))} min`);
     return (
-      `A solve runs ${parts.join(" or ")}, whichever comes first, ` +
+      `A solve runs ${parts.join(", or ")}, whichever comes first, ` +
       "with similar hands grouped. Its accuracy is not measured on each solve."
     );
   }

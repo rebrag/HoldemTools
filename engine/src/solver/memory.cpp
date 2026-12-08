@@ -109,45 +109,58 @@ std::size_t lane_bound(const PublicTree& tree, const InfosetIndexer& ix, NodeId 
 // hero's, the average strategy at the others'), with every child descended
 // at hero nodes and at opponent nodes under chance sampling, one child under
 // external sampling.
-std::size_t hero_path_cells(const PublicTree& tree, NodeId id, int hero, bool external) {
+//
+// `own_only` counts the hero's own NODES alone, one each: the row-EV log's
+// entries (a row's value and weight, not a cell per action).
+std::size_t hero_path_cells(const PublicTree& tree, NodeId id, int hero, bool external,
+                            bool own_only = false) {
   const Node& node = tree[id];
   if (node.kind == NodeKind::Terminal) return 0;
   if (node.kind == NodeKind::Chance) {
     std::size_t best = 0;
     for (std::uint16_t c = 0; c < node.num_children; ++c) {
-      best = std::max(best, hero_path_cells(tree, node.first_child + c, hero, external));
+      best = std::max(best, hero_path_cells(tree, node.first_child + c, hero, external, own_only));
     }
     return best;
   }
   if (node.actor == hero) {
-    std::size_t total = node.num_children;
+    std::size_t total = own_only ? 1 : node.num_children;
     for (std::uint16_t c = 0; c < node.num_children; ++c) {
-      total += hero_path_cells(tree, node.first_child + c, hero, external);
+      total += hero_path_cells(tree, node.first_child + c, hero, external, own_only);
     }
     return total;
   }
-  std::size_t total = node.num_children;
+  std::size_t total = own_only ? 0 : node.num_children;
   std::size_t below_max = 0;
   std::size_t below_sum = 0;
   for (std::uint16_t c = 0; c < node.num_children; ++c) {
-    const std::size_t below = hero_path_cells(tree, node.first_child + c, hero, external);
+    const std::size_t below =
+        hero_path_cells(tree, node.first_child + c, hero, external, own_only);
     below_max = std::max(below_max, below);
     below_sum += below;
   }
   return total + (external ? below_max : below_sum);
 }
 
-}  // namespace
-
-std::size_t pinned_log_entries_per_lane(const Game& game, const SampledConfig& sampled) {
+std::size_t pinned_entries(const Game& game, const SampledConfig& sampled, bool own_only) {
   const std::size_t deals_per_lane =
       (static_cast<std::size_t>(sampled.batch) + sampled.lanes - 1) / std::max<std::uint32_t>(1, sampled.lanes);
   std::size_t per_deal = 0;
   for (int s = 0; s < game.num_seats(); ++s) {
     per_deal += hero_path_cells(game.tree(), game.tree().root(), s,
-                                sampled.update == UpdateScheme::External);
+                                sampled.update == UpdateScheme::External, own_only);
   }
   return deals_per_lane * per_deal;
+}
+
+}  // namespace
+
+std::size_t pinned_log_entries_per_lane(const Game& game, const SampledConfig& sampled) {
+  return pinned_entries(game, sampled, false);
+}
+
+std::size_t pinned_ev_log_entries_per_lane(const Game& game, const SampledConfig& sampled) {
+  return pinned_entries(game, sampled, true);
 }
 
 MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
@@ -204,12 +217,18 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
       fit_bytes = ix.fit_workspace_bytes(*deal_game, *sampled, threads);
       // The bucketed export streams one group's blob at a time and every
       // other section through a bounded buffer.
-      if (export_bucketed) est.export_bytes = bucketed_export_bytes(game, ix);
+      if (export_bucketed) {
+        est.export_bytes = bucketed_export_bytes(
+            game, ix, sampled->row_ev && sampled->hero == HeroMode::Pinned);
+      }
     }
     // Master plus per-lane sparse blocks: regrets/strategy always; a team
     // adds the conditioned-EV numerator/denominator pair (same size, same
     // lanes).
-    const std::size_t arrays_per_tier = sampled->partition_team.empty() ? 2 : 4;
+    // Row EVs (pinned hero) are that same second pair for the master, and a
+    // second log per lane below.
+    const bool row_ev = sampled->row_ev && sampled->hero == HeroMode::Pinned;
+    const std::size_t arrays_per_tier = sampled->partition_team.empty() && !row_ev ? 2 : 4;
     std::size_t lane_bytes =
         static_cast<std::size_t>(sampled->lanes) *
         (arrays_per_tier * lane_cells * sizeof(float) + lane_index_bytes);
@@ -217,12 +236,15 @@ MemoryEstimate estimate_memory(const Game& game, int threads, bool recalc,
       // No blocks and no block index: a log of 12-byte entries plus its
       // partitioned copy, per lane, bounded by the tree walk above, and the
       // lane's shard offsets.
-      const std::size_t entries = pinned_log_entries_per_lane(game, *sampled);
+      const std::size_t entries =
+          pinned_log_entries_per_lane(game, *sampled) +
+          (row_ev ? pinned_ev_log_entries_per_lane(game, *sampled) : 0);
       const std::size_t shards =
           sampled->fold_shards > 0 ? sampled->fold_shards
                                    : static_cast<std::size_t>(resolve_thread_count(threads)) * 4;
       lane_bytes = static_cast<std::size_t>(sampled->lanes) *
-                   (2 * entries * 12 + (shards + 1) * sizeof(std::size_t) + kHeapBlockOverhead);
+                   (2 * entries * 12 + (row_ev ? 2 : 1) * (shards + 1) * sizeof(std::size_t) +
+                    kHeapBlockOverhead);
     }
     est.regret_strategy_bytes = arrays_per_tier * total * sizeof(float) + lane_bytes;
     est.recalc_bytes = 0;

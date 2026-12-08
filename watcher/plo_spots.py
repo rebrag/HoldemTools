@@ -109,6 +109,7 @@ _CODE_RE = re.compile(r"^[A-Za-z0-9.]{1,12}$")
 _LINE_RE = re.compile(r"^([A-Za-z0-9.]{1,12}(-[A-Za-z0-9.]{1,12}){0,15})?$")
 _CARD_RE = re.compile(r"^[2-9TJQKA][shdc]$")
 _DRY_RUN_TREE_RE = re.compile(r"tree:\s*\d+\s*nodes\s*\((\d+)\s*decision")
+_DRY_RUN_CELLS_RE = re.compile(r"abstraction:\s*(\d+)\s*storage cells")
 #: Every card, in the order a turn tree's rivers are walked and listed.
 DECK: Tuple[str, ...] = tuple(r + s for r in "23456789TJQKA" for s in "cdhs")
 
@@ -222,6 +223,16 @@ def decisions_in_dry_run(text: str) -> Optional[int]:
     """The decision count `engine dry-run` prints ("tree: 27 nodes (10
     decision, 17 terminal)"), or None when the line is not there."""
     m = _DRY_RUN_TREE_RE.search(text or "")
+    return int(m.group(1)) if m else None
+
+
+def cells_in_dry_run(text: str) -> Optional[int]:
+    """The storage cells of a bucketed solve, as `engine dry-run` prints them
+    ("abstraction: 27345120 storage cells in 393676 groups ..."): one per
+    bucket and action at every decision, which is what a sampled solve has to
+    fill. None when the line is not there (an engine that does not print it,
+    or a solve with no abstraction)."""
+    m = _DRY_RUN_CELLS_RE.search(text or "")
     return int(m.group(1)) if m else None
 
 

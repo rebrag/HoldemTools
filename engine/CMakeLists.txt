@@ -187,6 +187,7 @@ add_executable(engine_tests
   tests/test_abstraction.cpp
   tests/test_sampled_store.cpp
   tests/test_sampled_pinned.cpp
+  tests/test_row_ev.cpp
   tests/test_pio_parity.cpp
   tests/test_dump_streets.cpp
   tests/test_capabilities.cpp

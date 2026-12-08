@@ -178,11 +178,19 @@ Layout additions, all located through `metadata.sections`:
   `row_of[map][hand]` is the storage row hand `hand` (a position in the seat dictionary) reads at any node using that map; a suit-relabeled runout has its own map, already composed, so no permutation travels.
 - `sections.root_reach` `{offset, length, seats, hands}`: `u32 seats; u32 hands; f32 reach[seats x hands]`, each seat's starting range over its dictionary. The root has no per-hand blob in this mode, and this is what reach derivation starts from.
 - Blobs: one per GROUP, 64-byte aligned, keyed in the index by GROUP id (the `node_id` field), `u16 num_seats  u16 num_actions  u16 actor_seat  u16 1;  u32 rows;  STRAT strategy[rows x num_actions]` (row-major by row, `u8` or `f32` per flag bit 0, renormalized on read).
-  No reach, no EV, no rollup block: `per_hand_ev` is `false` and the rollup is derived data.
+  No reach, no per-hand EV, no rollup block: `per_hand_ev` is `false` and the rollup is derived data.
+- **Row EVs** (engines from 2026-12-08, a solve with `algorithm.sampled.row_ev`): the fourth `u16` of the blob header is the blob's kind, `1` for the layout above and `2` when the strategy is followed by `zero padding to a multiple of 4 bytes from the blob's start;  f32 ev[rows x num_actions];  f32 weight[rows]` (the EVs row-major like the strategy, always `f32` whatever flag bit 1 says).
+  `ev[row][a]` is the mean, over the sampled deals that reached the row, of the actor's value for taking action `a` there and then playing as the solve was playing, in chips and in the per-hand EVs' convention (the seat's share of the final pot minus what it puts in after the root).
+  `weight[row]` is the row's share of all the dealt weight: times `metadata.row_ev.deals` it is about the number of deals behind the row's EVs, which is what a reader judges their noise by; a row no deal reached has weight 0 and EVs of 0, which are not values.
+  They are the ACTOR's rows only: the other seat has no EV at the node.
+  `metadata.row_ev` says they are there: `{kind: "sampled_row_mean", deals, units: "chips", convention}`. Without it every blob is kind 1.
+  A reader from before them reads a kind-2 blob as it read kind 1: it never looked at the kind, and it takes the strategy by its length and stops.
 
 Reading a decision node: `group` and `map` come from the bucket map entry at the node's decision index; the blob's row `row_of[map][h]` is hand `h`'s strategy row.
 Reach at a node is the root reach times, at every decision ancestor, the actor's expanded row entry for the action taken, and zeroed at every chance ancestor for hands holding the dealt card (the dictionary names the cards).
 That is exactly what the per-hand export pass computes, so a per-hand and a bucketed export of the same solve agree hand for hand (`tests/test_abstraction.cpp` asserts it).
+With row EVs, `ArtifactReader` gives each of the actor's hands its row's action EVs, and as the hand's EV their mean under the row's strategy; a hand whose row no deal reached reads NaN, and so does every hand of the other seat (`tests/test_row_ev.cpp`).
+The C# reader does not read them.
 The 169 rollup is recomputed by the rule above with class EV 0.
 
 ## Index (at EOF)

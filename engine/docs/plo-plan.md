@@ -7,6 +7,7 @@ An exact turn followed the same day, in the engine only, and reached the browser
 On 2026-12-05 a flop solved on the sampled core, the exact turn got faster, and the worker's read of a turn went to one process a batch ("A flop on the sampled core", "A faster exact turn", "Reading a turn back in one process").
 On 2026-12-06 and 2026-12-07 a flop was solved to its floor and timed, and the time to it measured against two ways of shortening it ("A flop solved to its floor, timed", "Time to the floor").
 On 2026-12-07 the flop reached the browser, solved to a number of deals and labelled with it rather than with an accuracy ("A flop's way to a browser").
+On 2026-12-08 a sampled flop got EVs, its deals began to follow the tree's size, and one tree was laid out for a MonkerSolver comparison ("EVs for a sampled flop, and deals that follow the tree", `docs/plo-flop-vs-monker.md`).
 "What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
@@ -17,9 +18,10 @@ The tools that go with it are in `engine/tools/`:
 
 - `monker_ser.py` decodes the hold'em tables and the PLO flop tables (`plo`, `plo-verify`, `summary`, `board`).
 - `plo_streets.py` decodes the PLO turn and river tables (`board`, `verify`, `rules`, `turn-index`, `turn-board`).
+- `plo_flop_report.py` tabulates a solved flop through `engine spot` for a side-by-side with another solver (flop decisions, a few turns, named hands).
 - `fetch_monker_tables.py` copies the tables into `engine/reference/monker/` and checks each one's sha256 against `monker-tables.json`, the manifest beside it (names, sizes, hashes and where the files are kept; no table data).
 
-Each has a `--self-test` that needs no tables.
+Each of the three table tools has a `--self-test` that needs no tables.
 
 ## What landed (2026-12-04)
 
@@ -771,6 +773,103 @@ Ruled out: the freed nodes of `plan()`'s group registry (an `unordered_map`, a h
 Not counted yet: about 30 to 40 MB of the solve's plateau (12 MB of it the game's, on the proxy spot, against what `auxiliary_bytes` reports; the rest the solver's).
 Today that sits inside the margin, which is mostly the fit term: that scratch is gone before the solve starts, so the margin is not a property of the estimate.
 It is under 2% of either total, but it grows with the tree, and a larger flop could put the estimate under its peak again.
+
+## EVs for a sampled flop, and deals that follow the tree (2026-12-08)
+
+A flop solved on the sampled core now carries an EV for every bucket and action, `/plo` shows them, and the worker asks for deals in proportion to the tree instead of a billion for every flop.
+The page's default flop was rated exactly for the first time on the way, and a second tree (pot or check at SPR 4, the one set up for a MonkerSolver comparison) beside it.
+
+### What the EV is
+
+`algorithm.sampled.row_ev` (pinned hero only) keeps, for every storage row the hero walks, the sum of the node's value and the sum of the weight it arrived with.
+The actions' values are not stored: a regret entry is `value(action) - value(node)` folded at the same weight, and a regret sum is never floored or rescaled on this core, so `EV(row, action) = (value sum + regret sum(action)) / weight sum`.
+It observes and does not steer - regrets and strategy sums are bitwise what they are without it, at any thread count and across a checkpoint.
+
+The number is the value of taking the action and then playing as the solve was playing, averaged over the solve's iterations and over the hands that share the row.
+Two things follow, and the page says the first:
+
+- **Hands in one bucket print one EV.** Aces with no draw and top pair with a weak kicker share a row on `Kh 9h 4c` and read the same 7.19bb.
+- **It is not the per-hand export's EV.** That pass values the final average strategy. The two agree where the actor's own strategy goes (within 0.6% of the pot on average and 2% at worst, on the cells both seats reach at least 5% of the time; `tests/test_row_ev.cpp`), and differ off that path, where the exact pass plays an average strategy nothing has trained. The seat EVs differ a little for the same reason: the SPR 4 tree's root reads 9.13 / 10.87 from the rows and 9.16 / 10.84 valued exactly.
+
+The first form logged an entry per action and cost 15% of the deal rate (766k to 650k deals a second on the default flop). One entry per hero node visited, with the identity above, costs 8%:
+
+| default flop, twenty threads on one socket, nothing else running | off | on |
+|---|---|---|
+| Deals a second (two runs each, 20.48M deals) | 778k, 783k | 717k, 719k |
+| Estimate | 1.89 GB | 2.10 GB |
+| Peak resident | 1.86 GB | 2.07 GB |
+| Artifact | 670 MB | 820 MB |
+
+A billion deals is 21.4 minutes of solving without and 23.2 with.
+
+### What `engine spot` prints
+
+A bucketed blob of kind 2 holds the row EVs and each row's share of the solve's weight (`artifact-format.md`); readers from before it see a bucketed blob and no EVs.
+
+- **A hand's EV is printed once its row has 100 deals behind it**, and is null before: the mean of a handful of all-in pots is not a number to print to two decimals.
+- **A seat's EV is the mean over every row a deal reached**, thin ones included, and needs 1,000 deals at the decision. Averaging only the rows thick enough to print is biased toward the hands that get there most: a river caller read 0.83bb that way at a decision worth about 7.
+- **The seat not to act gets the pot minus the actor's EV**, since row EVs are the actor's alone.
+
+How much of a range has an EV (share of the actor's range weight whose row cleared the floor):
+
+| | flop and turn decisions | a river's first two decisions | deeper on a river |
+|---|---|---|---|
+| Default flop, 983M deals, checked to the river | 100% | 100% | 100% facing a bet and facing a raise |
+| Default flop, 123M deals | 100% | 100% | 37% to 64% facing a bet |
+| SPR 4 pot or check, 137M deals | 100% | 100%, and 90% after the flop bet is called | 98% facing a bet on a checked flop; none, and no seat EV, facing a river bet after bet-call, check-check (477 deals reached it) |
+
+So EVs are everywhere a user will look first, and thin out on rivers behind unlikely lines, where the page falls back to listing hands by how often they take the action.
+
+### The default flop, rated exactly
+
+`Kh 9h 4c`, every hand, pot 2000 and 8000 behind, the page's default sizes: 393,676 decisions, 27,345,120 storage cells. Solved once in four segments from a checkpoint; each mark rated afterwards by the exact best response (22 to 37 minutes a mark on twenty threads).
+
+| deals | deals a cell | exploitable, % of the pot | flop frequencies against the last mark: mean, worst | root: check / bet 33% / bet 75% |
+|---|---|---|---|---|
+| 122.88M | 4.5 | 4.67 | 1.49, 7.27 points | 57.0 / 29.9 / 13.1 |
+| 245.76M | 9.0 | 3.55 | 0.85, 5.02 | 59.0 / 27.7 / 13.4 |
+| 491.52M | 18.0 | 2.95 | 0.38, 2.54 | 60.7 / 25.2 / 14.1 |
+| 983.04M | 36.0 | 2.63 | | 62.6 / 22.7 / 14.7 |
+
+Two readings. The default flop sits lower than the proxy spot ever got (6.4% at a billion deals, a floor near 6%): the floor is the spot's as well as the layout's. And a billion deals is not excess here: the root's check frequency is still moving two points a doubling at the last mark, so the published flop is a strategy 2.6% of the pot from unexploitable whose frequencies have not finished settling. Root EVs are settled long before (9.10 / 10.90 at the first mark, 9.04 / 10.96 at the last).
+
+### The SPR 4 tree, and deals per cell
+
+`configs/plo_flop_spr4_pot.json`: 52,436 decisions, 3,423,840 cells, an eighth of the default flop.
+
+| deals | deals a cell | exploitable, % of the pot |
+|---|---|---|
+| 16.4M | 4.8 | 5.64 |
+| 32.8M | 9.6 | 3.97 |
+| 65.5M | 19.1 | 2.98 |
+| 131.1M | 38.3 | 2.43 |
+| 262.1M | 76.6 | 2.11 |
+
+Put beside the default flop's column of deals per cell, the two curves are within a point of each other at every mark and within a fifth of a point from 18 a cell on. A storage cell is a bucket's action at a decision, which is what the deals have to fill, and it is the measure on which trees eight times apart in size agree.
+
+**So the worker asks for forty deals a cell** (`PLO_FLOP_DEALS_PER_CELL`, `Settings.plo_flop_deals_for`), which is what the default flop gets from a billion: never fewer than 20 million, never more than `HT_PLO_FLOP_DEALS`. The cell count is the engine's own, read off the dry run the worker already makes.
+
+- The default flop, and anything larger, runs as before: a billion deals.
+- The SPR 4 tree runs 136,953,856 deals: 71 s of solving and 85 s for the whole `engine solve` on a quiet socket, at 1.93M deals a second, where a billion would be 8.6 minutes. Its flop is within 0.6 points of the 262M solve's at every decision.
+- What it costs is the last table of "What `engine spot` prints": fewer deals reach the rare rivers, so fewer of them have EVs.
+
+That is the whole gain in time to a result from this pass, and it is for trees smaller than the default one. Nothing here made the default flop itself faster.
+
+### Ruled out by a measurement
+
+- **Weighting the average strategy by the square of the deal count** (DCFR's gamma of 2, regrets kept linear): on the SPR 4 tree, from the same seed, 5.64% / 4.14% / 3.20% at 16M / 33M / 66M deals against linear's 5.64% / 3.97% / 2.98%. Worse at every mark past the first; the option was taken back out.
+
+### A config rule that cost a first run
+
+A street's sizing block that has an `oop` or an `ip` key reads only those blocks. The first SPR 4 config put `donks` under `oop` beside street-level `bets`, which made turns and rivers nobody could bet: 28,925 nodes, "converged" in seconds, and every number from it was thrown away. The config now spells both seats on every street and says why.
+
+### What this did not do
+
+- **MonkerSolver's half of the comparison.** `plo-flop-vs-monker.md` has the tree, the settings to build it there and this solver's tables; nothing here can drive MonkerSolver's window.
+- **A faster default flop.** Forty lanes across both sockets deal 1.35 times what one socket does ("A flop solved to its floor, timed"); the worker runs twenty lanes in one slot, and that is a deployment choice left alone.
+- **An accuracy on each solve.** The exact best response is still 22 minutes and more for the default flop. The two curves above are what a flop's deals can be expected to buy, not a number a solve reports.
+- **EVs for the seat not to act, per hand**, and EVs on a bucketed export from the vectorized hero.
+- **A re-publish of flops solved before this.** They have no row EVs and `/plo` shows them as it did.
 
 ## A faster exact turn (2026-12-05)
 

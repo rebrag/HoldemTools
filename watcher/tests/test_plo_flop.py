@@ -150,6 +150,45 @@ def test_a_flop_with_too_many_decisions_fails_before_it_is_solved(tmp_path):
     assert "solve" not in engine.calls
 
 
+def test_a_flops_deals_follow_its_size_between_the_floor_and_the_cap(tmp_path):
+    settings = _settings(tmp_path, plo_flop_deals=1_000_000_000, plo_flop_deals_per_cell=10.0,
+                         plo_flop_min_deals=20_000_000)
+    batch = PLO_FLOP_SAMPLED["batch"]
+    # In proportion to the storage cells, in whole batches.
+    assert settings.plo_flop_deals_for(27_345_120) == -(-273_451_200 // batch) * batch
+    assert settings.plo_flop_deals_for(27_345_120) % batch == 0
+    # A small tree gets the floor, a large one the cap.
+    assert settings.plo_flop_deals_for(100_000) == -(-20_000_000 // batch) * batch
+    assert settings.plo_flop_deals_for(500_000_000) == 1_000_000_000
+    # A size that is not known, or the rule switched off: the cap, as before it.
+    assert settings.plo_flop_deals_for(None) == 1_000_000_000
+    off = _settings(tmp_path, plo_flop_deals=7_000_000, plo_flop_deals_per_cell=0.0)
+    assert off.plo_flop_deals_for(100_000) == 7_000_000
+    # The cap is a cap even under the floor.
+    low = _settings(tmp_path, plo_flop_deals=5_000_000, plo_flop_deals_per_cell=10.0,
+                    plo_flop_min_deals=20_000_000)
+    assert low.plo_flop_deals_for(100_000) == 5_000_000
+
+
+def test_the_dry_runs_size_sets_the_deals_the_solve_is_asked_for(tmp_path):
+    engine = flop_engine()
+    engine.dry_text = ("tree: 140498 nodes (52436 decision, 87420 terminal)\n"
+                       "abstraction: 3423840 storage cells in 52436 groups over 52436 decision nodes "
+                       "(1226 canonical boards, 0 symmetric images)\n")
+    assert plo_spots.cells_in_dry_run(engine.dry_text) == 3_423_840
+    assert plo_spots.cells_in_dry_run("tree: 15 nodes (6 decision, 9 terminal)\n") is None
+    worker, _ = _solved(tmp_path, engine=engine, plo_flop_deals=1_000_000_000,
+                        plo_flop_deals_per_cell=10.0, plo_flop_min_deals=1_000_000)
+    assert [c["budget"]["iterations"] for c in engine.solve_configs] == [
+        worker.settings.plo_flop_deals_for(3_423_840)]
+    assert engine.solve_configs[0]["budget"]["iterations"] < 1_000_000_000
+
+    # An engine that prints no cell count is solved to the cap, as before.
+    plain = flop_engine()
+    _solved(tmp_path / "plain", engine=plain, plo_flop_deals=123_000_000)
+    assert [c["budget"]["iterations"] for c in plain.solve_configs] == [123_000_000]
+
+
 def test_a_flop_that_stopped_short_of_its_deals_is_published(tmp_path):
     engine = flop_engine()
     engine.plo_metadata["iterations"] = 400_000
@@ -362,6 +401,13 @@ def test_a_real_engine_accepts_the_flop_the_page_sends(tmp_path):
     assert ok, message
     decisions = plo_spots.decisions_in_dry_run(printed)
     assert decisions is not None and decisions <= MAX_PLO_FLOP_DECISIONS, printed
+    # ... and says how large the tree is, which is what its deals are set
+    # from: the page's default flop is the tree the per-cell figure was taken
+    # on, and gets about what it was measured at.
+    cells = plo_spots.cells_in_dry_run(printed)
+    assert cells == 27_345_120, printed
+    settings = _settings(tmp_path)
+    assert 0.95 * settings.plo_flop_deals <= settings.plo_flop_deals_for(cells) <= settings.plo_flop_deals
 
 
 # A small real flop: narrow ranges and one size a street keep the tree, the

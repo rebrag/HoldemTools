@@ -120,7 +120,10 @@ std::size_t export_pass_bytes(const Game& game);
 // decision -> node table, one storage group's rows and blob, and the buffer
 // every other section is streamed through. No per-node export records - the
 // reason that export exists - so on a PLO flop it is tens of megabytes.
-std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer);
+// `row_ev`: the blobs also carry each row's action EVs and weight (a solve
+// with algorithm.sampled.row_ev), an f32 a cell and one a row more.
+std::size_t bucketed_export_bytes(const Game& game, const InfosetIndexer& indexer,
+                                  bool row_ev = false);
 
 // Write a version-1 .hta artifact for a solved 2-seat game. Layout per
 // engine/docs/artifact-format.md: header, metadata JSON, node table, hand

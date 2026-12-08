@@ -123,9 +123,17 @@ class SampledCfrSolver final : public StrategySource {
   const QreConfig& qre() const override { return qre_; }
   const InfosetIndexer* bucket_indexer() const override { return &indexer_; }
   void bucket_strategy(std::uint32_t group, std::vector<float>& out) const override;
+  bool bucket_action_ev(std::uint32_t group, std::vector<float>& ev,
+                        std::vector<float>& weight) const override;
+  // Whether this solve keeps row EVs (SampledConfig::row_ev, pinned hero).
+  bool row_ev() const { return row_ev_; }
 
   const InfosetLayout& layout() const { return layout_; }
   std::size_t max_log_entries() const { return max_log_entries_; }
+  std::size_t max_ev_log_entries() const { return max_ev_log_entries_; }
+  // The weight of every deal a seat was dealt, in the row EVs' own units (the
+  // root group's summed row weights); 0 without row EVs.
+  double row_ev_total() const;
   // What this core holds beside its store and its lanes, from the counts the
   // constructor sizes it with: the fitted indexer, the per-decision arrays
   // and the layout, the frozen-row slots, the fold shards' map, the pinned
@@ -229,6 +237,13 @@ class SampledCfrSolver final : public StrategySource {
     std::vector<LogEntry> log;
     std::vector<LogEntry> sorted;           // the log partitioned by shard
     std::vector<std::size_t> shard_begin;   // S + 1 offsets into `sorted`
+    // Row EVs (SampledConfig::row_ev): a second log of the same shape, one
+    // entry per visit to one of the hero's own nodes - {the row's first cell,
+    // the node's sampled value, the visit's weight} - folded into ev_store_
+    // exactly as `log` is folded into the master.
+    std::vector<LogEntry> ev_log;
+    std::vector<LogEntry> ev_sorted;
+    std::vector<std::size_t> ev_shard_begin;
     std::vector<std::uint32_t> block_of;  // per storage group: arena offset, kNoBlock if untouched
     std::vector<std::uint32_t> touched;   // groups touched this batch, in first-touch order
     // `touched` split by fold shard after the join, so shard s can walk this
@@ -270,8 +285,14 @@ class SampledCfrSolver final : public StrategySource {
   double traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t, double opp_w,
                          int chance_depth);
   // Fold the lanes' logs into the master, parallel over cell-range shards,
-  // lanes in lane order and entries in append order inside each.
+  // lanes in lane order and entries in append order inside each; with row
+  // EVs on, the EV logs into ev_store_ the same way.
   void fold_logs(float weight);
+  // One kind of log into one store: `weight` multiplies both of an entry's
+  // values (a regret and a strategy weight, or a row's value and its weight).
+  void fold_one(float weight, std::vector<LogEntry> Lane::*log,
+                std::vector<LogEntry> Lane::*sorted, std::vector<std::size_t> Lane::*begin,
+                std::vector<float>& target);
   // The lane's delta block for decision node d, allocating (zeroed, in every
   // arena) on the batch's first touch. Take pointers from it only AFTER a
   // node's descent into its children: a child's first touch can grow the
@@ -340,6 +361,21 @@ class SampledCfrSolver final : public StrategySource {
   // reach mass, both under the same linear discount as the strategy sums.
   // Their ratio is the reach-weighted average team EV of taking that action
   // from that (own, partner) infoset - what team_rollup ships.
+  //
+  // ROW EVs (SampledConfig::row_ev, pinned hero; never with a team, which the
+  // pinned hero refuses) use the same array in the same layout, on each
+  // row's FIRST cell only: ev_store_[2*cell(row, 0) + kRegret] accumulates,
+  // over the hero's own visits to the row, the node's sampled value times
+  // the visit's weight, and ev_store_[2*cell(row, 0) + kStrat] the weight.
+  // An action's summed value is that value sum plus the action's regret sum
+  // in store_ (a visit folds vals[a] - v there at the same weight, and a
+  // regret sum is never floored or rescaled), so
+  //   EV(row, a) = (ev_store_ value sum + store_ regret of (row, a)) / weight
+  // in the utility convention (share of the final pot minus the seat's
+  // post-root commitment), averaged over the iterates and over the hands
+  // sharing the row. The other cells of the array stay zero: it is sized
+  // like the master so the checkpoint, the canonical accessors and the fold
+  // are the team accumulators' own, at the price of the memory.
   static constexpr std::size_t kRegret = 0;
   static constexpr std::size_t kStrat = 1;
   std::vector<float> store_;
@@ -386,9 +422,11 @@ class SampledCfrSolver final : public StrategySource {
   std::size_t shard_cells_ = 1;  // pinned mode: cells per fold shard
   bool pinned_ = false;
   bool external_ = false;
+  bool row_ev_ = false;
   // The largest log one lane held at a fold, over the run: what the memory
   // estimator's pinned-lane term must bound (tests/test_sampled_pinned.cpp).
   std::size_t max_log_entries_ = 0;
+  std::size_t max_ev_log_entries_ = 0;
   std::unique_ptr<ThreadPool> pool_;
   QreConfig qre_{};  // never enabled here; StrategySource contract only
   std::uint64_t t_ = 0;

@@ -484,7 +484,7 @@ test.describe("a solved turn", () => {
 });
 
 test.describe("a solved flop", () => {
-  test("opens on the flop, says it was sampled, and prints no EV it does not have", async ({ page }) => {
+  test("opens on the flop, says it was sampled, and prints its groups' EVs as such", async ({ page }) => {
     const { api } = await open(page, { flop: true });
 
     await expect(page).toHaveURL(new RegExp(`/plo\\?solve=${FLOP_SOLVE}$`));
@@ -498,15 +498,23 @@ test.describe("a solved flop", () => {
 
     // Sampled deals over groups of hands: said once, and no accuracy claimed.
     await expect(page.getByTestId("plo-sampled")).toContainText("2 million sampled deals");
-    await expect(page.getByTestId("plo-sampled")).toContainText("no hand EVs");
+    await expect(page.getByTestId("plo-sampled")).toContainText("accuracy is not measured");
     await expect(page.getByTestId("plo-accuracy")).toHaveCount(0);
     await expect(page.getByTestId("plo-stopped-early")).toHaveCount(0);
-    // The hands are listed by how often they take the action, with no EV column.
+    // The hands are listed by EV, and the page says whose EV that is: the
+    // hand's group's, averaged over the sampled deals.
     const hands = page.getByTestId("plo-hands");
-    await expect(hands).toContainText("hands that take it most");
-    await expect(hands.locator("th")).toHaveText(["Hand", "Weight", "Freq"]);
-    await expect(page.getByTestId("plo-report-seat")).toHaveCount(2);
-    await expect(page.getByTestId("plo-report-ev")).toHaveCount(0);
+    await expect(hands).toContainText("hands by EV");
+    await expect(hands.locator("th")).toHaveText(["Hand", "Weight", "Freq", "EV", "vs next best"]);
+    await expect(page.getByTestId("plo-ev-grouped")).toContainText("average of the hand's group");
+    // Both seats have an EV, and they share the 7.5bb pot.
+    const seats = page.getByTestId("plo-report-seat");
+    await expect(seats).toHaveCount(2);
+    // By position: "bb EV" is in every seat's text, and a text filter ignores case.
+    await expect(page.locator('[data-testid="plo-report-seat"][data-position="BB"]').getByTestId("plo-report-ev"))
+      .toContainText("3.86");
+    await expect(page.locator('[data-testid="plo-report-seat"][data-position="BTN"]').getByTestId("plo-report-ev"))
+      .toContainText("3.64");
     expect(api.unhandled).toEqual([]);
   });
 
@@ -561,6 +569,13 @@ test.describe("a solved flop", () => {
     await expect(page.getByTestId("plo-active")).toHaveText("BB");
     expect(param(page, "board")).toBe(`${FLOP_BOARD}2s7d`);
     await expect(frequency(page, "X")).toHaveText("70.7%");
+    // Too few of this small solve's deals reached the river for an EV: the
+    // page lists the hands by how often they act and prints no number.
+    const hands = page.getByTestId("plo-hands");
+    await expect(hands).toContainText("hands that take it most");
+    await expect(hands.locator("th")).toHaveText(["Hand", "Weight", "Freq"]);
+    await expect(page.getByTestId("plo-ev-grouped")).toHaveCount(0);
+    await expect(page.getByTestId("plo-report-ev")).toHaveCount(0);
     await play(page, "X").click();
     await expect(page.getByTestId("plo-active")).toHaveText("BTN");
     await expect(frequency(page, "R5.63")).toHaveText("91.4%");

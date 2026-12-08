@@ -428,10 +428,11 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
           data-testid="plo-flop-note"
           className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
         >
-          A flop is solved another way: on sampled deals, with similar hands grouped, for a fixed
-          time rather than to an accuracy. Two sizes a street with leads, a pot raise and 96.5bb
-          behind a 7.5bb pot takes about half an hour. The flop is ready when the solve is; each
-          turn and river is worked out the first time you deal its card, in about ten seconds.
+          A flop is solved another way: on sampled deals, with similar hands grouped, to a number
+          of deals set by the tree&apos;s size rather than to an accuracy. Two sizes a street with
+          leads, a pot raise and 96.5bb behind a 7.5bb pot takes about half an hour; a smaller tree
+          takes less, and one size a street is a few minutes. The flop is ready when the solve is;
+          each turn and river is worked out the first time you deal its card, in about ten seconds.
         </p>
       )}
     </div>
