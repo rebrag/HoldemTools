@@ -114,16 +114,20 @@ export interface PloTreeFormProps {
   value: PloDraft;
   onChange: (next: PloDraft) => void;
   disabled?: boolean;
+  /** The board is given, not chosen: a recorded hand's flop. It is drawn and
+   *  nothing about it can be changed, since a solve of another board would not
+   *  be a solve of that hand. */
+  lockBoard?: boolean;
 }
 
-const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) => {
+const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled, lockBoard }) => {
   const board = useMemo(() => ploBoardCards(value.board), [value.board]);
   const used = useMemo(() => new Set(board), [board]);
   const boardCount = ploBoardCount(value.street);
   const streets = ploStreetsFrom(value.street);
   // The default sizes of this tree, as each box's placeholder.
   const defaults = useMemo(() => ({ ...defaultPloDraft(), street: value.street }), [value.street]);
-  const [pickerOpen, setPickerOpen] = useState(() => board.length < boardCount);
+  const [pickerOpen, setPickerOpen] = useState(() => !lockBoard && board.length < boardCount);
 
   const set = <K extends keyof PloDraft>(key: K, next: PloDraft[K]) =>
     onChange({ ...value, [key]: next });
@@ -257,6 +261,11 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
             <div className="flex items-center gap-1.5">
               {Array.from({ length: boardCount }).map((_, idx) => {
                 const code = board[idx];
+                if (code && lockBoard) {
+                  return (
+                    <PlayingCard key={`slot-${idx}-${code}`} code={code} width="clamp(32px, 6vw, 48px)" />
+                  );
+                }
                 if (code) {
                   return (
                     <button
@@ -289,32 +298,40 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={() => setBoard(randomBoard(boardCount))}
-              className={buttonCls}
-              disabled={disabled}
-            >
-              Random
-            </button>
-            <input
-              type="text"
-              value={value.board}
-              onChange={(e) => set("board", e.target.value)}
-              placeholder={["Ah", "Kd", "7c", "4s", "2d"].slice(0, boardCount).join(" ")}
-              aria-label="Board"
-              disabled={disabled}
-              data-testid="plo-board-text"
-              className={`${inputCls} min-w-[8rem] flex-1`}
-            />
-            <button
-              type="button"
-              onClick={() => setPickerOpen((o) => !o)}
-              className={buttonCls}
-              aria-expanded={pickerOpen}
-            >
-              {pickerOpen ? "Hide picker" : "Select"}
-            </button>
+            {lockBoard ? (
+              <span className="text-[11px] text-slate-400" data-testid="plo-board-locked">
+                The flop this hand was played on.
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setBoard(randomBoard(boardCount))}
+                  className={buttonCls}
+                  disabled={disabled}
+                >
+                  Random
+                </button>
+                <input
+                  type="text"
+                  value={value.board}
+                  onChange={(e) => set("board", e.target.value)}
+                  placeholder={["Ah", "Kd", "7c", "4s", "2d"].slice(0, boardCount).join(" ")}
+                  aria-label="Board"
+                  disabled={disabled}
+                  data-testid="plo-board-text"
+                  className={`${inputCls} min-w-[8rem] flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen((o) => !o)}
+                  className={buttonCls}
+                  aria-expanded={pickerOpen}
+                >
+                  {pickerOpen ? "Hide picker" : "Select"}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -346,7 +363,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled }) 
         </div>
       </div>
 
-      {pickerOpen && (
+      {pickerOpen && !lockBoard && (
         <div className="max-h-[160px] overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/40 p-1.5 animate-in fade-in duration-150">
           <CardPicker
             used={used}

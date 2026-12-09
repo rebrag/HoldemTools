@@ -44,11 +44,15 @@ namespace PokerRangeAPI2.Controllers
         // library is then derived here from the validated engine tree, not
         // taken from the body.
         //
-        // A Pot-Limit Omaha tree (engineTree.game "plo") is standalone-only
-        // and has no Pio text: PioSOLVER has no Omaha, so there is no second
-        // serialization for the tree to agree with, and it is solved by
-        // htsolver or not at all (PloSolves says when). Its job is read on
-        // /plo, not in the /solutions library.
+        // A Pot-Limit Omaha tree (engineTree.game "plo") has no Pio text:
+        // PioSOLVER has no Omaha, so there is no second serialization for the
+        // tree to agree with, and it is solved by htsolver or not at all
+        // (PloSolves says when). Its job is read on /solutions/plo, not in
+        // the /solutions library. It comes from /solver (kind "standalone")
+        // or from a recorded hand (kind "handHistory"), and has to say which:
+        // a kind left to be inferred would fall to "sim", the one kind that
+        // is shared between users. Either way the board's identity is derived
+        // from the validated tree, as a standalone upload's is.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -70,20 +74,31 @@ namespace PokerRangeAPI2.Controllers
             var board = plo ? null : ParseBoard(req.Text);
             var chipScale = SanitizeChipScale(req.ChipScale);
             var isAdmin = this.IsAdmin(_config);
-            var standalone = SolveJobKind.Normalize(req.Kind) == SolveJobKind.Standalone;
+            var askedKind = SolveJobKind.Normalize(req.Kind);
+            var standalone = askedKind == SolveJobKind.Standalone;
+            // A recorded Pot-Limit Omaha hand: a hand's solve with no Pio text
+            // and no library entry, so nothing in the body places it.
+            var ploHand = plo && askedKind == SolveJobKind.HandHistory;
+            // Folder, line and seats come from the validated tree, not the body.
+            var fromTree = standalone || ploHand;
 
             if (plo)
             {
-                if (!standalone)
-                    return BadRequest("A Pot-Limit Omaha tree is solved from /solver only (kind \"standalone\").");
-                if (PloSolves.Refusal(_config, isAdmin) is { } closed)
+                if (!fromTree)
+                    return BadRequest(
+                        "A Pot-Limit Omaha tree is solved from /solver (kind \"standalone\") " +
+                        "or from a recorded hand (kind \"handHistory\").");
+                var asKind = ploHand ? SolveJobKind.HandHistory : SolveJobKind.Standalone;
+                if (PloSolves.Refusal(_config, isAdmin, asKind) is { } closed)
                     return StatusCode(StatusCodes.Status403Forbidden,
                         new { error = closed.Reason, code = closed.Code });
             }
 
             // Checked before anything is written or validated at length: a
-            // caller over a limit gets the limit, not a tree error.
-            if (standalone)
+            // caller over a limit gets the limit, not a tree error. A recorded
+            // PLO hand is the same long, unshared solve a /solver tree is, so
+            // it draws on the same budget (StandaloneLimits says which jobs).
+            if (fromTree)
             {
                 var usage = await StandaloneLimits.ForUserAsync(_db, _config, uid, isAdmin, now);
                 if (usage.Refusal is { } refusal)
@@ -112,25 +127,33 @@ namespace PokerRangeAPI2.Controllers
             object[]? seats;
             string? label = null;
             string nameSuffix = "";
-            if (standalone)
+            if (fromTree)
             {
+                var what = standalone ? "A standalone solve" : "A recorded hand's Pot-Limit Omaha solve";
                 if (req.IsICM)
-                    return BadRequest("A standalone solve cannot use ICM.");
+                    return BadRequest($"{what} cannot use ICM.");
                 if (engineTree == null)
                     return BadRequest(engineTreeError == null
-                        ? "A standalone solve needs an engineTree."
+                        ? $"{what} needs an engineTree."
                         : $"Invalid engineTree: {engineTreeError}");
                 if (!StandaloneUpload.TryDescribe(engineTree, out var spot, out var spotError))
                     return BadRequest($"Invalid engineTree: {spotError}");
 
-                kind = SolveJobKind.Standalone;
-                label = StandaloneUpload.CleanLabel(req.Label);
+                kind = standalone ? SolveJobKind.Standalone : SolveJobKind.HandHistory;
+                // A hand has no name of its own: it is listed by its seats,
+                // and the page links it back to the hand (HandHistoryId below).
+                label = standalone
+                    ? StandaloneUpload.CleanLabel(req.Label)
+                    : $"{spot.IpSeat} vs {spot.OopSeat}";
                 folder = spot.Folder;
                 line = new[] { "Root" };
                 actingPos = spot.IpSeat;
                 alivePositions = new[] { spot.OopSeat, spot.IpSeat };
                 // Two seats, as the viewer draws a table from: no names (the
                 // seat is the name), no hole cards, exact stacks at the flop.
+                // That holds for a recorded hand too: its players' names and
+                // cards stay with the hand, which only its owner can read, and
+                // never travel to the solver's storage.
                 seats = new object[]
                 {
                     new { Pos = spot.OopSeat, Name = spot.OopSeat, StackChips = spot.OopStackChips, Folded = false, Hero = false, Cards = (string[]?)null },
@@ -488,7 +511,9 @@ namespace PokerRangeAPI2.Controllers
         // ActingPos, AlivePositions, Seats and HandHistoryId are then ignored
         // and derived from EngineTree, which becomes required. Anything else
         // (or absent) is a sim or hand-history upload, told apart by Seats as
-        // before.
+        // before - except a Pot-Limit Omaha tree, which must say "standalone"
+        // or "handHistory": a recorded PLO hand is placed from its tree as a
+        // standalone one is, and keeps only HandHistoryId from the body.
         public string? Kind { get; set; }
 
         // The name a standalone solve is listed under. Free text, shown only

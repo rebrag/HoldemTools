@@ -36,6 +36,10 @@ FIXTURE = os.path.join(_HERE, "fixtures", "plo_flop_published.json")
 # The upload /solver emits for its default PLO flop (a frontend spec holds it
 # to the page's builder; the backend suite posts it).
 PAGE_FLOP_UPLOAD = os.path.join(_HERE, "..", "..", "frontend", "e2e", "fixtures", "solver-plo-flop-upload.json")
+# The upload the hand recorder emits for a Pot-Limit Omaha hand that was
+# heads-up to the flop (frontend/e2e/hand-history-plo-solve.spec.ts plays the
+# hand and writes it; the backend suite posts it).
+HAND_FLOP_UPLOAD = os.path.join(_HERE, "..", "..", "frontend", "e2e", "fixtures", "handhistory-plo-upload.json")
 DOCUMENTS = ("next-actions", "solutions-200", "solutions-1000", "players")
 
 
@@ -432,6 +436,45 @@ def test_a_real_engine_accepts_the_flop_the_page_sends(tmp_path):
     assert cells == 27_345_120, printed
     settings = _settings(tmp_path)
     assert 0.95 * settings.plo_flop_deals <= settings.plo_flop_deals_for(cells) <= settings.plo_flop_deals
+
+
+def _hand_flop_tree():
+    with open(HAND_FLOP_UPLOAD, "r", encoding="utf-8") as f:
+        return json.load(f)["engineTree"]
+
+
+@pytest.mark.skipif(not os.path.exists(HAND_FLOP_UPLOAD), reason="no recorder fixture yet")
+def test_the_flop_a_recorded_hand_sends_is_one_this_pipeline_carries(tmp_path):
+    # A recorded hand's flop is a job like any other to the worker: nothing in
+    # the tree says where it came from, and nothing here reads the job's kind.
+    tree = _hand_flop_tree()
+    assert pipeline_refusal(tree) is None
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=_settings(tmp_path))
+    assert config["algorithm"]["family"] == "sampled"
+    # In big blinds at 100 chips each, both seats on the shorter stack.
+    assert tree["chip_scale"] == 100
+    assert len({p["stack"] for p in tree["players"]}) == 1
+
+
+@pytest.mark.skipif(not (os.environ.get("HT_ENGINE_EXE") and os.path.exists(HAND_FLOP_UPLOAD)),
+                    reason="needs an engine build (HT_ENGINE_EXE) and the recorder's fixture")
+def test_a_real_engine_accepts_the_flop_a_recorded_hand_sends(tmp_path):
+    # The ranges are the recorder's stand-ins, typed by nobody: this is the
+    # check that the engine parses them, and that a hand's tree - a pot of a
+    # few big blinds with eighty behind - is one the worker will walk.
+    tree = _hand_flop_tree()
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=_settings(tmp_path),
+                                  threads=2)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    ok, message, printed = EngineCli(os.environ["HT_ENGINE_EXE"]).dry_run_report(str(path))
+    assert ok, message
+    decisions = plo_spots.decisions_in_dry_run(printed)
+    assert decisions is not None and decisions <= MAX_PLO_FLOP_DECISIONS, printed
+    cells = plo_spots.cells_in_dry_run(printed)
+    assert cells is not None and cells > 0, printed
+    settings = _settings(tmp_path)
+    assert 20_000_000 <= settings.plo_flop_deals_for(cells) <= settings.plo_flop_deals
 
 
 # A small real flop: narrow ranges and one size a street keep the tree, the

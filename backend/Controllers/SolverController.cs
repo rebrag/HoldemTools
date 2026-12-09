@@ -124,11 +124,14 @@ namespace PokerRangeAPI2.Controllers
 
             // The one part of the answer that depends on who asks: Pot-Limit
             // Omaha is open to admins before it is open to everyone.
-            var ploRefusal = PloSolves.Refusal(_config, this.IsAdmin(_config))?.Reason;
+            var isAdmin = this.IsAdmin(_config);
+            var ploRefusal = PloSolves.Refusal(_config, isAdmin)?.Reason;
+            // A recorded hand's PLO solve has a switch of its own besides.
+            var ploHandRefusal = PloSolves.Refusal(_config, isAdmin, SolveJobKind.HandHistory)?.Reason;
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(SolverCapabilities.Build(
-                rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver, ploRefusal));
+                rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver, ploRefusal, ploHandRefusal));
         }
 
         private int StaleSeconds() =>

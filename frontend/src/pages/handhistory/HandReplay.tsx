@@ -25,7 +25,6 @@ import LoadingIndicator from "@/components/LoadingIndicator";
 import { authedFetch } from "@/lib/api";
 import { cacheHandText, readCachedHandText } from "@/lib/handTextCache";
 import { isCoarsePointer } from "@/lib/pointer";
-import { solutionOpenUrl } from "@/lib/solver/postflopLibrary";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import useHandSolutions from "@/hooks/useHandSolutions";
 import { usePlayers } from "@/hooks/usePlayers";
@@ -176,7 +175,7 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
   // share link it's the id the fetch reported. Anyone else's map simply
   // doesn't contain this hand. Device-local / test hands have a non-numeric
   // key and never match.
-  const solutionByHandId = useHandSolutions(Boolean(user));
+  const solutionHrefByHandId = useHandSolutions(Boolean(user));
 
   // Player roster for seat avatars. Owner-only by construction: the anonymous
   // shared route has no roster (and photo reads are [Authorize] anyway), so a
@@ -189,8 +188,7 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
     : key
     ? Number(key)
     : NaN;
-  const solution = Number.isInteger(handId) ? solutionByHandId[handId] : undefined;
-  const solutionHref = solution ? solutionOpenUrl(solution) : null;
+  const solutionHref = Number.isInteger(handId) ? solutionHrefByHandId[handId] ?? null : null;
 
   // The frame on which the hand locks into an all-in (the action that closed
   // betting with the players committed). From here on the run-out is decided, so

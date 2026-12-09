@@ -144,6 +144,60 @@ namespace PokerRangeAPI2.Controllers
             return Ok(new StandaloneJobsResponse { Jobs = dtos, Limits = limits });
         }
 
+        // --------------------------------------------------------------------
+        // GET api/solvejobs/hands
+        // Which of the caller's recorded hands have a solve that is NOT a
+        // board in the /solutions library - a Pot-Limit Omaha hand, read on
+        // /solutions/plo under its job's id. A hold'em hand's solve is found
+        // through the library index (source "handHistory"); these have no
+        // index entry, so this is how a hand's "View solution" link finds one.
+        // One row per hand: its finished solve if it has one, else its newest.
+        // DB only.
+        // --------------------------------------------------------------------
+        [HttpGet("hands")]
+        public async Task<IActionResult> GetMyHandSolves()
+        {
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid))
+                return Unauthorized();
+
+            var jobs = await _db.SolveJobs.AsNoTracking()
+                .Where(j => j.UserId == uid &&
+                            j.Kind == SolveJobKind.HandHistory &&
+                            j.Game != SolveJobGame.Nlhe &&
+                            j.HandHistoryId != null)
+                .OrderByDescending(j => j.CreatedAtUtc)
+                .Take(MaxHandSolves)
+                .Select(j => new { j.Id, j.HandHistoryId, j.Game, j.Status })
+                .ToListAsync();
+
+            var rows = jobs
+                .GroupBy(j => j.HandHistoryId!.Value)
+                .Select(g => g.FirstOrDefault(j => j.Status == SolveJobStatus.Done) ?? g.First())
+                .Select(j => new HandSolveRow
+                {
+                    HandHistoryId = j.HandHistoryId!.Value,
+                    JobId = j.Id,
+                    Game = j.Game,
+                    Status = j.Status,
+                })
+                .ToList();
+
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(rows);
+        }
+
+        /// <summary>The most recent hand solves one request reads.</summary>
+        public const int MaxHandSolves = 500;
+
+        public class HandSolveRow
+        {
+            public int HandHistoryId { get; set; }
+            public Guid JobId { get; set; }
+            public string Game { get; set; } = SolveJobGame.Plo;
+            public string Status { get; set; } = "";
+        }
+
         public class StandaloneJobsResponse
         {
             public System.Collections.Generic.List<SolveJobStatusResponse> Jobs { get; set; } = new();
@@ -157,8 +211,10 @@ namespace PokerRangeAPI2.Controllers
         // a backlog follows the switch (or is pulled back on rollback). A job
         // moves to htsolver only when its upload carried a valid engine tree
         // and it is not ICM - the same eligibility the upload route applies -
-        // and the rest are reported as skipped. Claimed and later jobs are
-        // never touched: their watcher already owns them.
+        // and a job moves to pio only when it is hold'em: PioSOLVER has no
+        // Omaha, and a Pot-Limit Omaha job carries no Pio text to solve. The
+        // rest are reported as skipped. Claimed and later jobs are never
+        // touched: their watcher already owns them.
         // --------------------------------------------------------------------
         [HttpPost("reroute")]
         public async Task<IActionResult> Reroute([FromBody] RerouteRequest req)
@@ -179,7 +235,9 @@ namespace PokerRangeAPI2.Controllers
             var toHt = to == SolveJobSolver.HtSolver;
             var candidates = _db.SolveJobs
                 .Where(j => j.Solver == from && j.Status == SolveJobStatus.Queued);
-            var eligible = candidates.Where(j => !toHt || (j.HasEngineTree && !j.IsIcm));
+            var eligible = toHt
+                ? candidates.Where(j => j.HasEngineTree && !j.IsIcm)
+                : candidates.Where(j => j.Game == SolveJobGame.Nlhe);
 
             int moved;
             if (_db.Database.IsRelational())

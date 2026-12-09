@@ -318,5 +318,27 @@
       "reasons": [],
       "reason": null
     }
-  ]
+  ],
+  "handHistory": {
+    "games": [
+      {
+        "players": [
+          {
+            "id": "2",
+            "label": "Heads-up",
+            "enabled": true,
+            "restrictedBy": [],
+            "reasons": [],
+            "reason": null
+          }
+        ],
+        "id": "plo",
+        "label": "Pot-Limit Omaha",
+        "enabled": true,
+        "restrictedBy": [],
+        "reasons": [],
+        "reason": null
+      }
+    ]
+  }
 }

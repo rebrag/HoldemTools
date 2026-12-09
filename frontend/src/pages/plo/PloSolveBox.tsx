@@ -12,9 +12,11 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import SolutionBox, { DRAWER_HEADING } from "@/pages/solver/SolutionBox";
+import { replayOpenUrl } from "@/lib/handHistoryLinks";
 import {
   boardCards,
   dealCount,
+  isHandSolve,
   sampledText,
   solveName,
   stoppedEarlyText,
@@ -55,6 +57,26 @@ const Details: React.FC<{ solve: PloSolve }> = ({ solve }) => {
           </div>
         )}
       </dl>
+      {isHandSolve(solve) && (
+        <p className="text-sm text-slate-300" data-testid="plo-from-hand">
+          Queued from a hand you recorded, with the pot and the shorter stack from the hand and
+          the ranges chosen when it was queued.
+          {solve.hand_history_id != null && (
+            <>
+              {" "}
+              <a
+                href={replayOpenUrl(String(solve.hand_history_id))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-emerald-300 underline-offset-2 hover:underline"
+                data-testid="plo-hand-replay"
+              >
+                Replay the hand
+              </a>
+            </>
+          )}
+        </p>
+      )}
       {stoppedEarly && (
         <p className="text-sm text-amber-200/90" data-testid="plo-stopped-early-text">
           {stoppedEarly} This is the strategy it had reached.
@@ -97,6 +119,8 @@ const PloSolveBox: React.FC<{
   const stack = solve.players.find((p) => p.stack != null)?.stack;
   const name = solve.label || solveName(solve);
 
+  const fromHand = isHandSolve(solve);
+
   const facts = [
     `PLO ${street.toLowerCase()}`,
     `pot ${trimAmount(solve.pot)} bb`,
@@ -114,8 +138,17 @@ const PloSolveBox: React.FC<{
   ) : undefined;
 
   const badges =
-    solve.exploitable_pct_pot != null || stoppedEarly || (sampled && solve.sampled) ? (
+    fromHand || solve.exploitable_pct_pot != null || stoppedEarly || (sampled && solve.sampled) ? (
       <>
+        {fromHand && (
+          <span
+            className={`${badge} border-white/15 bg-white/5 text-slate-200`}
+            title="Queued from a hand you recorded"
+            data-testid="plo-from-hand-badge"
+          >
+            From a hand
+          </span>
+        )}
         {solve.exploitable_pct_pot != null && (
           <span
             className={`${badge} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}

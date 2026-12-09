@@ -46,6 +46,12 @@ namespace PokerRangeAPI2.Services
         /// and takes minutes where a river takes seconds. Pass the job's
         /// <paramref name="board"/> and only solves with as many cards count;
         /// a hold'em job's is always a flop, so it is not asked there.
+        ///
+        /// A Pot-Limit Omaha solve is NOT its own population by kind. A flop
+        /// from /solver and a flop from a recorded hand are the same tree
+        /// shape on the same core for the same number of deals, so their times
+        /// are one history; splitting it would leave a recorded hand with no
+        /// figure until three of them had been solved.
         /// </summary>
         public static async Task<int?> TypicalSecondsAsync(
             AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe, string? board = null)
@@ -56,13 +62,15 @@ namespace PokerRangeAPI2.Services
             // whatever it was; seat metadata is what told a recorded hand from
             // a sim then, so it still decides between those two.
             var wantsSeatMeta = kind != SolveJobKind.Sim;
+            var anyKind = game != SolveJobGame.Nlhe;
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
                             j.Game == game &&
                             (boardChars == 0 || (j.Board != null && j.Board.Length == boardChars)) &&
-                            (j.Kind == kind ||
-                             (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&
-                            j.HasSeatMeta == wantsSeatMeta &&
+                            (anyKind ||
+                             ((j.Kind == kind ||
+                               (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&
+                              j.HasSeatMeta == wantsSeatMeta)) &&
                             j.Status == SolveJobStatus.Done &&
                             j.ClaimedAtUtc != null &&
                             j.CompletedAtUtc != null)

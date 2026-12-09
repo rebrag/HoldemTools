@@ -63,6 +63,10 @@
     <!-- And for its default Pot-Limit Omaha flop (PloFlopSolveTests). -->
     <None Include="..\..\frontend\e2e\fixtures\solver-plo-flop-upload.json"
           Link="Fixtures\frontend\solver-plo-flop-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The upload the recorder emits for a Pot-Limit Omaha hand, written by
+         frontend/e2e/hand-history-plo-solve.spec.ts. PloHandSolveTests posts it. -->
+    <None Include="..\..\frontend\e2e\fixtures\handhistory-plo-upload.json"
+          Link="Fixtures\frontend\handhistory-plo-upload.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

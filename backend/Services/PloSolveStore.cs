@@ -34,13 +34,21 @@ namespace PokerRangeAPI2.Services
     /// One function, read by the upload (which refuses) and by the
     /// capabilities response (which says why the option is off), so the page
     /// and the endpoint cannot disagree.
+    ///
+    /// A recorded hand's solve (kind handHistory) answers to both of those
+    /// and to one more switch of its own, Solve:Plo:HandHistory: on unless
+    /// set to false, and off for everyone when it is, admins included. It is
+    /// the way to stop the recorder offering these without a deploy while
+    /// /solver keeps its own.
     /// </summary>
     public static class PloSolves
     {
         public const string EnabledKey = "Solve:Plo:Enabled";
+        public const string HandHistoryKey = "Solve:Plo:HandHistory";
 
         public const string CodeOff = "plo_off";
         public const string CodeSolver = "plo_solver";
+        public const string CodeHandsOff = "plo_hands_off";
 
         public const string SolverReason =
             "Pot-Limit Omaha is solved by htsolver only, and solves from this page are " +
@@ -50,12 +58,31 @@ namespace PokerRangeAPI2.Services
         public static bool Enabled(IConfiguration config) =>
             bool.TryParse(config[EnabledKey], out var on) && on;
 
-        /// <summary>Why this caller cannot queue one now, or null.</summary>
-        public static (string Reason, string Code)? Refusal(IConfiguration config, bool isAdmin)
+        public const string HandSolverReason =
+            "Pot-Limit Omaha is solved by htsolver only, and it is switched off right now.";
+        public const string HandsOffReason =
+            "Solving a recorded Pot-Limit Omaha hand is switched off right now.";
+
+        /// <summary>False only when the hand-history switch is set to false.</summary>
+        public static bool HandHistoryEnabled(IConfiguration config) =>
+            !bool.TryParse(config[HandHistoryKey], out var on) || on;
+
+        /// <summary>
+        /// Why this caller cannot queue one now, or null. <paramref name="kind"/>
+        /// is SolveJobKind.Standalone (a tree from /solver) or
+        /// SolveJobKind.HandHistory (a recorded hand).
+        /// </summary>
+        public static (string Reason, string Code)? Refusal(
+            IConfiguration config, bool isAdmin, string kind = SolveJobKind.Standalone)
         {
+            var hand = kind == SolveJobKind.HandHistory;
+            // Solve:Solver:Standalone = pio is the rollback of htsolver, and a
+            // hand's PLO solve has no other solver to fall back to either.
             var solver = SolveJobSolver.Normalize(config[SolverCapabilities.StandaloneSolverKey])
                          ?? SolveJobSolver.HtSolver;
-            if (solver != SolveJobSolver.HtSolver) return (SolverReason, CodeSolver);
+            if (solver != SolveJobSolver.HtSolver)
+                return (hand ? HandSolverReason : SolverReason, CodeSolver);
+            if (hand && !HandHistoryEnabled(config)) return (HandsOffReason, CodeHandsOff);
             if (!isAdmin && !Enabled(config)) return (OffReason, CodeOff);
             return null;
         }
@@ -547,7 +574,12 @@ namespace PokerRangeAPI2.Services
 
             var row = (JsonObject)summary.DeepClone();
             row["label"] = job.Label;
-            row["source"] = "solver";
+            // Where it was queued from, and for a recorded hand which one, so
+            // the page can link back to it. The id is the caller's own hand:
+            // it was checked against them when the job was queued.
+            var fromHand = job.Kind == SolveJobKind.HandHistory;
+            row["source"] = fromHand ? "handHistory" : "solver";
+            if (fromHand && job.HandHistoryId is int handId) row["hand_history_id"] = handId;
             return row;
         }
     }

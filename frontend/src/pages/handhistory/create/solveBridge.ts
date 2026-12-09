@@ -6,11 +6,20 @@
 // canonical names), per-street bet sizes from the actual bets, seeded ranges
 // from canned charts, and the seat metadata shown in the solutions viewer.
 //
-// Units: the solve runs in the hand's OWN money. The engine already works in
-// raw chips, so nothing is converted to big blinds here - the amounts are
-// multiplied by a per-hand `chipScale` only because Pio needs whole numbers
+// A hand is solved in its own game. extractHandSolve is the hold'em hand (a
+// board in the Solution Library); extractPloHandSolve is the Pot-Limit Omaha
+// hand (a flop solve read on /solutions/plo, see lib/solver/ploHandSolve.ts).
+// Both read the same flop spot (flopSpotOf) and the same observed bet sizes,
+// so they cannot disagree about who was in the hand or what was bet. A game
+// with no solver (five-card Omaha, "Other") is offered nothing: handSolveGame
+// is where that is decided.
+//
+// Units: the hold'em solve runs in the hand's OWN money. The engine already
+// works in raw chips, so nothing is converted to big blinds here - the amounts
+// are multiplied by a per-hand `chipScale` only because Pio needs whole numbers
 // (see pickChipScale). engine.bb survives just as the big-blind size, which
-// the viewer uses for its optional bb display.
+// the viewer uses for its optional bb display. The Omaha solve is in big
+// blinds, as every PLO solve is.
 import type { Engine, EngineAction } from "./engine";
 import {
   DEFAULT_TREE_SIZES,
@@ -22,6 +31,9 @@ import {
 } from "@/lib/solver/treeConfig";
 import { getDefaultRange, type PreflopRole } from "@/lib/solver/defaultRanges";
 import type { SeatMeta } from "@/lib/solver/uploadGameTree";
+import { ploDraftFromHand, type ObservedSize } from "@/lib/solver/ploHandSolve";
+import type { PloDraft } from "@/lib/solver/ploStandalone";
+import type { Position } from "@/lib/solver/standaloneSolve";
 
 export interface FlopPlayerInfo {
   engineIndex: number;
@@ -33,10 +45,22 @@ export interface FlopPlayerInfo {
   flopStack: number;
 }
 
+/** Why a hand is offered no solve. */
+export type HandSolveIneligible = "no-flop" | "not-hu" | "allin-preflop" | "no-flop-snapshot";
+
+/**
+ * The solver game a recorded hand's game is, or null when there is none to
+ * offer: the recorder's own names ("Holdem", "PLO", "PLO5", "Other" - see
+ * AdvancedHandState.game) against what can be solved. Five-card Omaha is next
+ * in the pipeline and is not here until it is.
+ */
+export const handSolveGame = (game: string): "nlhe" | "plo" | null =>
+  game === "Holdem" ? "nlhe" : game === "PLO" ? "plo" : null;
+
 export type HandSolveExtract =
   | {
       eligible: false;
-      reason: "no-flop" | "not-hu" | "allin-preflop" | "no-flop-snapshot";
+      reason: HandSolveIneligible;
     }
   | {
       eligible: true;
@@ -114,16 +138,12 @@ const preflopRoleOf = (
   return solverPos === "BB" ? "bbDefend" : "flatCall";
 };
 
-/** Walk the recorded postflop actions and turn the first bet/raise per seat
- *  per street into Pio size percentages; everything else keeps the solver's
- *  standard defaults. */
-const deriveSizes = (
-  engine: Engine,
-  oopIdx: number,
-  ipIdx: number
-): { oop: TreeSizes; ip: TreeSizes } => {
-  const oop = cloneTreeSizes(DEFAULT_TREE_SIZES.oop);
-  const ip = cloneTreeSizes(DEFAULT_TREE_SIZES.ip);
+/** Walk the recorded postflop actions and report the first bet and the first
+ *  raise each of the two seats made on each street, as a percent of the pot in
+ *  the solver's convention. What a tree does with them is its own business:
+ *  deriveSizes below for the hold'em panel, ploSizesFromHand for Omaha. */
+const observeSizes = (engine: Engine, oopIdx: number, ipIdx: number): ObservedSize[] => {
+  const observed: ObservedSize[] = [];
 
   // Aggressor of the previous street decides whether an OOP turn/river lead
   // is a donk bet (into the aggressor) or a regular bet.
@@ -139,7 +159,7 @@ const deriveSizes = (
     const firstBetDone: Record<string, boolean> = {};
     const firstRaiseDone: Record<string, boolean> = {};
     let streetAggressor: number | null = null;
-    const key = streetKey(s);
+    const street = streetKey(s);
 
     for (const a of acts) {
       const role = a.player === oopIdx ? "oop" : a.player === ipIdx ? "ip" : null;
@@ -148,13 +168,14 @@ const deriveSizes = (
       if (a.kind === "bet") {
         if (role && !firstBetDone[role]) {
           firstBetDone[role] = true;
-          const pct = clamp(Math.round((100 * a.amount) / Math.max(pot, 1)), 5, 250);
-          const target = role === "oop" ? oop : ip;
-          if (role === "oop" && s >= 2 && prevStreetAggressor === ipIdx) {
-            target[key].donkBetSize = String(pct);
-          } else {
-            target[key].betSize = String(pct);
-          }
+          const donk = role === "oop" && s >= 2 && prevStreetAggressor === ipIdx;
+          observed.push({
+            street,
+            role,
+            kind: donk ? "donk" : "bet",
+            pct: (100 * a.amount) / Math.max(pot, 1),
+            allIn: !!a.allIn,
+          });
         }
         streetAggressor = a.player;
         pot += a.amount - prev;
@@ -164,19 +185,15 @@ const deriveSizes = (
         const facing = Object.values(commit).reduce((m, v) => Math.max(m, v), 0);
         if (role && !firstRaiseDone[role]) {
           firstRaiseDone[role] = true;
-          const target = role === "oop" ? oop : ip;
-          if (a.allIn) {
-            target[key].raiseSize = "a";
-          } else {
+          observed.push({
+            street,
+            role,
+            kind: "raise",
             // Inverse of the solver's raise convention:
             // raiseTo = facing + pct/100 * (pot + facing)
-            const pct = clamp(
-              Math.round((100 * (a.amount - facing)) / Math.max(pot + facing, 1)),
-              5,
-              400
-            );
-            target[key].raiseSize = String(pct);
-          }
+            pct: (100 * (a.amount - facing)) / Math.max(pot + facing, 1),
+            allIn: !!a.allIn,
+          });
         }
         streetAggressor = a.player;
         pot += a.amount - prev;
@@ -192,10 +209,28 @@ const deriveSizes = (
     if (streetAggressor !== null) prevStreetAggressor = streetAggressor;
   }
 
+  return observed;
+};
+
+/** The hold'em panel's sizes: the observed bets and raises as Pio size
+ *  percentages, everything else the solver's standard defaults. */
+const deriveSizes = (observed: ObservedSize[]): { oop: TreeSizes; ip: TreeSizes } => {
+  const oop = cloneTreeSizes(DEFAULT_TREE_SIZES.oop);
+  const ip = cloneTreeSizes(DEFAULT_TREE_SIZES.ip);
+  for (const size of observed) {
+    const target = (size.role === "oop" ? oop : ip)[size.street];
+    if (size.kind === "raise") {
+      target.raiseSize = size.allIn ? "a" : String(clamp(Math.round(size.pct), 5, 400));
+    } else {
+      const pct = String(clamp(Math.round(size.pct), 5, 250));
+      if (size.kind === "donk") target.donkBetSize = pct;
+      else target.betSize = pct;
+    }
+  }
   return { oop, ip };
 };
 
-export function extractHandSolve(args: {
+interface HandSolveArgs {
   /** Final engine of the completed hand. */
   engine: Engine;
   /** Pre-action snapshots kept by the recorder (used for exact flop-time stacks). */
@@ -203,9 +238,26 @@ export function extractHandSolve(args: {
   /** state.board - flop cards may or may not have been entered. */
   board: (string | null)[];
   buttonSeat: number;
-}): HandSolveExtract {
+}
+
+type FlopSpot =
+  | { eligible: false; reason: HandSolveIneligible }
+  | {
+      eligible: true;
+      /** The players as they stood when the flop was dealt. */
+      players: Engine["players"];
+      oopIdx: number;
+      ipIdx: number;
+      /** Solver positions, OOP sorting before IP in POSTFLOP_ORDER. */
+      oopPos: string;
+      ipPos: string;
+      flopCards: string[];
+    };
+
+/** Who saw the flop, where they sat and what was on it: the part of a hand's
+ *  solve that is the same whatever the game. */
+function flopSpotOf(args: HandSolveArgs): FlopSpot {
   const { engine, history, board, buttonSeat } = args;
-  const bb = engine.bb || 1;
 
   // A preflop all-in has zero postflop decision points - solving the flop
   // would produce a trivial tree, so it's deliberately not offered.
@@ -255,16 +307,37 @@ export function extractHandSolve(args: {
     [oopPos, ipPos] = [ipPos, oopPos];
   }
 
-  const info = (idx: number, solverPos: string): FlopPlayerInfo => ({
-    engineIndex: idx,
-    name: players[idx].name,
-    hhPos: players[idx].pos,
-    solverPos,
-    startStack: players[idx].startingStack,
-    flopStack: players[idx].stack,
-  });
-  const oop = info(oopIdx, oopPos);
-  const ip = info(ipIdx, ipPos);
+  const flopFromBoard = board.slice(0, 3);
+  const flopCards = flopFromBoard.every((c): c is string => !!c)
+    ? [...flopFromBoard] as string[]
+    : [];
+
+  return { eligible: true, players, oopIdx, ipIdx, oopPos, ipPos, flopCards };
+}
+
+const flopPlayerInfo = (
+  players: Engine["players"],
+  idx: number,
+  solverPos: string
+): FlopPlayerInfo => ({
+  engineIndex: idx,
+  name: players[idx].name,
+  hhPos: players[idx].pos,
+  solverPos,
+  startStack: players[idx].startingStack,
+  flopStack: players[idx].stack,
+});
+
+export function extractHandSolve(args: HandSolveArgs): HandSolveExtract {
+  const { engine } = args;
+  const bb = engine.bb || 1;
+
+  const spot = flopSpotOf(args);
+  if (!spot.eligible) return spot;
+  const { players, oopIdx, ipIdx, oopPos, ipPos, flopCards } = spot;
+
+  const oop = flopPlayerInfo(players, oopIdx, oopPos);
+  const ip = flopPlayerInfo(players, ipIdx, ipPos);
 
   /* The solve runs in the hand's own money, not big blinds. Every amount that
    * becomes an integer in the config or the manifest has to survive the
@@ -277,11 +350,6 @@ export function extractHandSolve(args: {
   );
   const potChips = Math.round(potMoney * chipScale);
   const effectiveStackChips = Math.round(effectiveStackMoney * chipScale);
-
-  const flopFromBoard = board.slice(0, 3);
-  const flopCards = flopFromBoard.every((c): c is string => !!c)
-    ? [...flopFromBoard] as string[]
-    : [];
 
   /* Folder tokens use HAND-START stacks in the hand's money, so the library
    * reads "750SB_2000UTG" rather than the same hand's bb count. The viewer
@@ -312,7 +380,7 @@ export function extractHandSolve(args: {
     else if (a.player === ipIdx) actingPos = ipPos;
   }
 
-  const sizes = deriveSizes(engine, oopIdx, ipIdx);
+  const sizes = deriveSizes(observeSizes(engine, oopIdx, ipIdx));
 
   const roleOOP = preflopRoleOf(engine.streetActions[0], oopIdx, oopPos);
   const roleIP = preflopRoleOf(engine.streetActions[0], ipIdx, ipPos);
@@ -363,5 +431,57 @@ export function extractHandSolve(args: {
     seats,
     bigBlind: bb,
     chipScale,
+  };
+}
+
+export type PloHandSolveExtract =
+  | { eligible: false; reason: HandSolveIneligible }
+  | {
+      eligible: true;
+      oop: FlopPlayerInfo;
+      ip: FlopPlayerInfo;
+      /** The flop solve the offer opens on (lib/solver/ploHandSolve.ts): the
+       *  hand's flop, pot and effective stack in big blinds, its own bet sizes
+       *  written into the default tree, and a proxy range per player. */
+      draft: PloDraft;
+      /** Whether the hand's flop was entered. When it was, it is the board the
+       *  solve is of and the form does not offer to change it. */
+      boardKnown: boolean;
+      /** The hand's big blind in its own money. */
+      bigBlind: number;
+    };
+
+/**
+ * A recorded Pot-Limit Omaha hand as a flop solve. The same spot as
+ * extractHandSolve reads - heads-up to the flop, not all-in before it - in the
+ * shape a PLO solve takes: big blinds, one effective stack, typed ranges.
+ * No seat metadata: a PLO solve is published without names or hole cards.
+ */
+export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
+  const { engine } = args;
+  const bb = engine.bb || 1;
+
+  const spot = flopSpotOf(args);
+  if (!spot.eligible) return spot;
+  const { players, oopIdx, ipIdx, oopPos, ipPos, flopCards } = spot;
+
+  const draft = ploDraftFromHand({
+    seats: { oop: oopPos as Position, ip: ipPos as Position },
+    flopCards,
+    potMoney: engine.streetMeta[1].potStart,
+    effectiveStackMoney: Math.min(players[oopIdx].stack, players[ipIdx].stack),
+    bigBlind: bb,
+    oopRole: preflopRoleOf(engine.streetActions[0], oopIdx, oopPos),
+    ipRole: preflopRoleOf(engine.streetActions[0], ipIdx, ipPos),
+    observed: observeSizes(engine, oopIdx, ipIdx),
+  });
+
+  return {
+    eligible: true,
+    oop: flopPlayerInfo(players, oopIdx, oopPos),
+    ip: flopPlayerInfo(players, ipIdx, ipPos),
+    draft,
+    boardKnown: flopCards.length === 3,
+    bigBlind: bb,
   };
 }

@@ -255,12 +255,21 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public async Task ItIsQueuedFromTheSolverPageOnly()
+        public async Task ATreeThatDoesNotSayWhereItIsFrom_IsRefused()
         {
+            // Left to be inferred, its kind would be the shared one (a sim's):
+            // a PLO tree is a /solver tree or a recorded hand's, and says which
+            // (PloHandSolveTests.cs has the recorded hand).
             using var db = NewDb();
-            var (result, _, blobs) = await Post(db, Upload(kind: ""));
-            Assert.Contains("standalone", Assert.IsType<BadRequestObjectResult>(result).Value as string);
-            Assert.Empty(blobs.Uploads);
+            foreach (var kind in new[] { "", "sim", "something-else" })
+            {
+                var (result, _, blobs) = await Post(db, Upload(kind: kind));
+                var said = Assert.IsType<BadRequestObjectResult>(result).Value as string;
+                Assert.Contains("standalone", said);
+                Assert.Contains("handHistory", said);
+                Assert.Empty(blobs.Uploads);
+            }
+            Assert.Empty(db.SolveJobs);
         }
 
         [Fact]

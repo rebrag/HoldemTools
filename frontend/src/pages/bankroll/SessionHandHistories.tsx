@@ -16,7 +16,6 @@ import { authedFetch } from "@/lib/api";
 import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import useHandSolutions from "@/hooks/useHandSolutions";
 import { bestReplayUrl } from "@/lib/handHistoryLinks";
-import { solutionOpenUrl } from "@/lib/solver/postflopLibrary";
 import { summaryFromRawText } from "@/pages/handhistory/create/replay";
 import type { HandHistory } from "@/pages/handhistory/types";
 
@@ -70,7 +69,7 @@ const SessionHandHistories: React.FC<Props> = ({
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   // Which of this session's hands have a solved board on /solutions.
-  const solutionByHandId = useHandSolutions(mode === "session" && Boolean(user));
+  const solutionHrefByHandId = useHandSolutions(mode === "session" && Boolean(user));
 
   const itemsRef = useRef<HandHistory[]>([]);
   itemsRef.current = items;
@@ -113,12 +112,11 @@ const SessionHandHistories: React.FC<Props> = ({
     () =>
       mode === "session"
         ? items.map((h) => {
-            const solution = solutionByHandId[h.id];
             return {
               key: String(h.id),
               rawText: h.rawText,
               replayable: summaryFromRawText(h.rawText) != null,
-              solutionHref: solution ? solutionOpenUrl(solution) : null,
+              solutionHref: solutionHrefByHandId[h.id] ?? null,
               serverId: h.id,
               shareToken: h.shareToken ?? null,
             };
@@ -131,7 +129,7 @@ const SessionHandHistories: React.FC<Props> = ({
             serverId: null,
             shareToken: null,
           })),
-    [mode, items, draftHands, solutionByHandId]
+    [mode, items, draftHands, solutionHrefByHandId]
   );
 
   // Seed the cross-tab cache for the replay tabs these rows open.
