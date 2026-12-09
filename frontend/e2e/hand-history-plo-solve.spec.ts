@@ -86,11 +86,12 @@ const playTheHand = async (page: Page) => {
 
 const offer = (page: Page) => page.getByTestId("solve-offer");
 
-type Caps = typeof capabilitiesFixture;
+/** The response as something to edit: an older API's has no `handHistory`. */
+type Caps = Omit<typeof capabilitiesFixture, "handHistory"> & { handHistory?: unknown };
 
 /** The capabilities response with the recorded-hand answer for PLO replaced. */
-const capsWithHand = (edit: (caps: Caps & { handHistory?: unknown }) => void) => {
-  const caps = structuredClone(capabilitiesFixture) as Caps & { handHistory?: unknown };
+const capsWithHand = (edit: (caps: Caps) => void) => {
+  const caps: Caps = structuredClone(capabilitiesFixture);
   edit(caps);
   return caps;
 };
