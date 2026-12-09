@@ -45,6 +45,7 @@ import {
   PAGE_BUILDS,
   PAGE_GAMES,
   forPage,
+  handSolveOffer,
   layerList,
   pageBuilds,
   readCapabilities,
@@ -199,6 +200,39 @@ test.describe("reading the API's capabilities response", () => {
     // One layer, so nothing is "still to change": the sentence stands alone.
     expect(whyDisabled(plo)).toBe(reason);
     expect(readCapabilities(closed).games.find((g) => g.id === "nlhe")!.enabled).toBe(true);
+  });
+
+  test("a recorded hand is offered what the API says a hand can be solved as", () => {
+    // Today: a Pot-Limit Omaha hand that was heads-up to the flop. Hold'em is
+    // not asked here - its offer predates capabilities.
+    expect(caps.handHistory.map((g) => [g.id, g.enabled, g.players.map((p) => p.id)])).toEqual([
+      ["plo", true, ["2"]],
+    ]);
+    expect(handSolveOffer(caps, "plo", 2)).toMatchObject({ id: "2", enabled: true });
+    // Anything the API did not name is no offer: more players, another game,
+    // a name borrowed from Object.
+    expect(handSolveOffer(caps, "plo", 3)).toBeNull();
+    expect(handSolveOffer(caps, "plo5", 2)).toBeNull();
+    expect(handSolveOffer(caps, "nlhe", 2)).toBeNull();
+    expect(handSolveOffer(caps, "constructor", 2)).toBeNull();
+
+    // An API from before the key, and junk in it, name nothing.
+    const older = structuredClone(capabilitiesFixture) as Record<string, unknown>;
+    delete older.handHistory;
+    expect(readCapabilities(older).handHistory).toEqual([]);
+    expect(handSolveOffer(readCapabilities(older), "plo", 2)).toBeNull();
+    older.handHistory = { games: [null, 7, { label: "no id" }, { id: "plo", enabled: "yes", players: "two" }] };
+    expect(readCapabilities(older).handHistory).toMatchObject([{ id: "plo", enabled: false, players: [] }]);
+
+    // A verdict that is off is returned as it is, with its reason, so the
+    // caller can tell "no" from "never heard of it"; the recorder offers on
+    // neither. And with no solver there is no offer at all.
+    const closed = structuredClone(capabilitiesFixture) as unknown as {
+      handHistory: { games: { players: Record<string, unknown>[] }[] };
+    };
+    Object.assign(closed.handHistory.games[0].players[0], { enabled: false, restrictedBy: ["api"] });
+    expect(handSolveOffer(readCapabilities(closed), "plo", 2)).toMatchObject({ enabled: false, restrictedBy: ["api"] });
+    expect(handSolveOffer({ ...caps, available: false }, "plo", 2)).toBeNull();
   });
 
   test("the worker's own settings are printed, never invented", () => {

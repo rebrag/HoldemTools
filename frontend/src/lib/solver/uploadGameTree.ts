@@ -46,9 +46,15 @@ export type UploadGameTreeBody = {
   /** "standalone": a tree built by hand on /solver. The API then ignores
    *  `folder`, `line`, `actingPos`, `alivePositions`, `seats` and
    *  `handHistoryId` and derives the board's place in the library from
-   *  `engineTree`, which becomes required. Absent for sim and hand-history
-   *  uploads. */
-  kind?: "standalone";
+   *  `engineTree`, which becomes required. Absent for sim uploads and for a
+   *  recorded hold'em hand, which the API tells apart by `seats`.
+   *
+   *  "handHistory": a recorded hand whose solve has no Pio text and no
+   *  library board - a Pot-Limit Omaha hand (lib/solver/ploHandSolve.ts). It
+   *  has to say so: left out, the API would have no kind to give it but the
+   *  shared one. Placed from `engineTree` as a standalone upload is; only
+   *  `handHistoryId` is still read from the body. */
+  kind?: "standalone" | "handHistory";
   /** The name a standalone solve is listed under. */
   label?: string;
 };

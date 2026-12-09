@@ -229,6 +229,87 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "worker" }, Game(mixed, "plo").RestrictedBy);
         }
 
+        // --------------------------------------- what a recorded hand is offered
+
+        private static SolverCapabilities.Option HandSeats(SolverCapabilities.Response r, string game, int n) =>
+            r.HandHistory.Games.Single(g => g.Id == game).Players.Single(p => p.Id == n.ToString());
+
+        [Fact]
+        public void ARecordedPloHand_IsOfferedAFlopSolve_HeadsUp()
+        {
+            var r = Build(Row(Report()));
+
+            // The games whose hands are solved as documents: Omaha today. A
+            // hold'em hand is a board in the library and is not asked here.
+            var plo = Assert.Single(r.HandHistory.Games);
+            Assert.Equal("plo", plo.Id);
+            Assert.Equal("Pot-Limit Omaha", plo.Label);
+            Assert.True(plo.Enabled);
+            Assert.Empty(plo.RestrictedBy);
+            // One verdict per number of players at the flop, the game's and
+            // the flop's already folded into it.
+            Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
+            Assert.True(HandSeats(r, "plo", 2).Enabled);
+        }
+
+        [Fact]
+        public void AHandsOffer_IsOff_WhenTheFlopIs_AndNamesWhoRulesItOut()
+        {
+            // A worker from before the PLO flop: a turn or a river only. /solver
+            // still offers those; a recorded hand's solve starts on the flop.
+            var report = Report();
+            report["pipeline"]!["per_game"]!["plo"]!["starting_streets"]!["allowed"] = new JsonArray("turn", "river");
+            var r = Build(Row(report));
+
+            Assert.True(Game(r, "plo").Enabled);
+            Assert.True(Street(r, "plo", "river").Enabled);
+            var flop = Street(r, "plo", "flop");
+            Assert.False(flop.Enabled);
+
+            var hand = r.HandHistory.Games.Single();
+            Assert.False(hand.Enabled);
+            var two = HandSeats(r, "plo", 2);
+            Assert.False(two.Enabled);
+            Assert.Equal(flop.RestrictedBy, two.RestrictedBy);
+            Assert.Equal(flop.Reason, two.Reason);
+            Assert.Equal(flop.Reason, hand.Reason);
+        }
+
+        [Fact]
+        public void AHandsOffer_HasItsOwnRefusal_ApartFromTheSolverPages()
+        {
+            // Recorded hands switched off, /solver's trees left alone...
+            var handsOff = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver,
+                ploRefusal: null, ploHandRefusal: PloSolves.HandsOffReason);
+            Assert.True(Game(handsOff, "plo").Enabled);
+            var two = HandSeats(handsOff, "plo", 2);
+            Assert.False(two.Enabled);
+            Assert.Equal(new[] { "api" }, two.RestrictedBy);
+            Assert.Equal(PloSolves.HandsOffReason, two.Reason);
+
+            // ...and the other way round the hand's answer is its own too.
+            var solverOff = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver,
+                ploRefusal: PloSolves.OffReason, ploHandRefusal: null);
+            Assert.False(Game(solverOff, "plo").Enabled);
+            Assert.True(HandSeats(solverOff, "plo", 2).Enabled);
+        }
+
+        [Fact]
+        public void WithNoWorker_OrHtsolverRolledBack_AHandIsOfferedNothing()
+        {
+            var none = Build();
+            Assert.False(none.Available);
+            Assert.All(none.HandHistory.Games, g => Assert.False(g.Enabled));
+
+            var rolledBack = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.Pio);
+            var plo = rolledBack.HandHistory.Games.Single(g => g.Id == "plo");
+            Assert.False(plo.Enabled);
+            Assert.Equal(PloSolves.HandSolverReason, plo.Reason);
+        }
+
         // ----------------------------------------- the response, as the page gets it
 
         /// <summary>
@@ -683,6 +764,34 @@ namespace HoldemToolsAPI.Tests
             }, admin: true)));
             Assert.False(pio.Enabled);
             Assert.Equal(PloSolves.SolverReason, pio.Reason);
+        }
+
+        [Fact]
+        public async Task ARecordedPloHand_IsOfferedToWhoeverTheUploadWouldTake()
+        {
+            using var db = NewDb();
+            await Controller(db).Report(Body(Report()));
+            static SolverCapabilities.Option Hand(SolverCapabilities.Response r) =>
+                r.HandHistory.Games.Single(g => g.Id == "plo").Players.Single(p => p.Id == "2");
+
+            // The same gate as the upload (PloSolves.Refusal for a hand), so
+            // the recorder never offers what the API would then refuse.
+            var closed = Hand(await Get(Controller(db)));
+            Assert.False(closed.Enabled);
+            Assert.Equal(PloSolves.OffReason, closed.Reason);
+            Assert.True(Hand(await Get(Controller(db, admin: true))).Enabled);
+            Assert.True(Hand(await Get(Controller(db, new() { [PloSolves.EnabledKey] = "true" }))).Enabled);
+
+            // The hand-history switch closes it to everyone, admins included,
+            // and /solver's Omaha stays open.
+            var handsOff = await Get(Controller(db, new()
+            {
+                [PloSolves.EnabledKey] = "true",
+                [PloSolves.HandHistoryKey] = "false",
+            }, admin: true));
+            Assert.False(Hand(handsOff).Enabled);
+            Assert.Equal(PloSolves.HandsOffReason, Hand(handsOff).Reason);
+            Assert.True(handsOff.Games.Single(g => g.Id == "plo").Enabled);
         }
 
         [Fact]

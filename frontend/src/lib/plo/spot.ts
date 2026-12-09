@@ -166,8 +166,12 @@ export interface PloSolve {
   size_bytes?: number;
   /** Solves from /solver only: the name its author gave it. */
   label?: string | null;
-  /** "solver" for a solve queued from /solver; absent for a local artifact. */
+  /** "solver" for a solve queued from /solver, "handHistory" for one queued
+   *  from a recorded hand; absent for a local artifact. */
   source?: string;
+  /** A recorded hand's solve: the hand it is of, when the hand was saved
+   *  before the solve was queued. Only its owner is ever sent this row. */
+  hand_history_id?: number | null;
   /** The accuracy the solve was aiming for, percent of the pot. */
   target_exploitable_pct?: number | null;
   /** False when the solve ran out of time before reaching that target. The
@@ -204,10 +208,15 @@ export function sampledText(solve: PloSolve): string | null {
   return `${ran}, with similar hands grouped. Its accuracy is not measured.`;
 }
 
-/** What a solve is called in a list: its author's name for it, else its id
- *  (a file stem says something; a queued solve's id is a GUID and does not). */
+/** What a solve is called in a list: its author's name for it (for a recorded
+ *  hand, the two seats, which the API writes), else its id (a file stem says
+ *  something; a queued solve's id is a GUID and does not). */
 export const solveName = (solve: PloSolve): string =>
-  solve.label?.trim() || (solve.source === "solver" ? "Custom solve" : solve.id);
+  solve.label?.trim() ||
+  (solve.source === "solver" ? "Custom solve" : solve.source === "handHistory" ? "Recorded hand" : solve.id);
+
+/** Whether a solve was queued from a recorded hand. */
+export const isHandSolve = (solve: PloSolve): boolean => solve.source === "handHistory";
 
 /** A solve that stopped short of its target, as a sentence; null otherwise. */
 export function stoppedEarlyText(solve: PloSolve): string | null {

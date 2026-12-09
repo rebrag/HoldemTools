@@ -54,9 +54,25 @@ import TreeBuildingModal, {
 } from "@/pages/solver/TreeBuildingModal";
 import { POSTFLOP_ENABLED } from "@/lib/solver/constants";
 import { buildTreeConfigText } from "@/lib/solver/treeConfig";
-import { solverOverride, uploadGameTree } from "@/lib/solver/uploadGameTree";
-import { fetchSolveJob, solveTimeHint } from "@/lib/solver/solveJobs";
-import { extractHandSolve, type HandSolveExtract } from "./solveBridge";
+import { UploadGameTreeError, solverOverride, uploadGameTree } from "@/lib/solver/uploadGameTree";
+import { fetchSolveJob, gameSolveTimeHint, solveTimeHint } from "@/lib/solver/solveJobs";
+import {
+  handSolveOffer,
+  solveSettingsText,
+  streetSolveSettings,
+  type SolverCapabilities,
+} from "@/lib/solver/capabilities";
+import { fetchSolverCapabilities } from "@/lib/solver/solverApi";
+import { buildPloHandUpload } from "@/lib/solver/ploHandSolve";
+import type { PloDraft } from "@/lib/solver/ploStandalone";
+import {
+  extractHandSolve,
+  extractPloHandSolve,
+  handSolveGame,
+  type HandSolveExtract,
+  type PloHandSolveExtract,
+} from "./solveBridge";
+import PloSolveModal from "./PloSolveModal";
 import { parseGameString } from "./parseGameString";
 import {
   defaultsFromResult,
@@ -343,6 +359,25 @@ const CreateHandHistory: React.FC<Props> = ({
     HandSolveExtract,
     { eligible: true }
   > | null>(null);
+  // The same two steps for a Pot-Limit Omaha hand, whose solve is another
+  // form and another upload (PloSolveModal). A hand is offered one or the
+  // other by its game, never both, so the busy / notice / error state and the
+  // save handshake below are shared.
+  const [ploPrompt, setPloPrompt] = useState<Extract<
+    PloHandSolveExtract,
+    { eligible: true }
+  > | null>(null);
+  const [ploOffer, setPloOffer] = useState<Extract<
+    PloHandSolveExtract,
+    { eligible: true }
+  > | null>(null);
+  // What the running solver can take, asked once a PLO hand is under way.
+  // Null until it answers, and a hand that finishes first is offered nothing.
+  const [ploCaps, setPloCaps] = useState<SolverCapabilities | null>(null);
+  // Whether the auto-save was told to leave navigation to the solve flow. An
+  // offer that only becomes possible after a save that was not told so (the
+  // capabilities answer arriving late) is not made: that save navigates away.
+  const navDeferredRef = useRef(false);
   const [solveBusy, setSolveBusy] = useState(false);
   const [solveNotice, setSolveNotice] = useState<string | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
@@ -1030,10 +1065,16 @@ const CreateHandHistory: React.FC<Props> = ({
   // When the completed hand saw a heads-up flop (with real postflop play),
   // offer to upload a game tree for solving. Computed synchronously so the
   // auto-save effect below can defer navigation in the same commit.
+  //
+  // A hand is solved in its own game (handSolveGame): a hold'em hand gets the
+  // tree-building panel, a Pot-Limit Omaha hand the PLO flop form, and a game
+  // with no solver yet (five-card Omaha, "Other") is offered nothing.
+  const handGame = handSolveGame(state.game);
+  // Edit mode never re-offers a solve: the hand starts complete, and the
+  // offer belongs to freshly recorded hands.
+  const solveOffered = !embedded && !editing && !!user && POSTFLOP_ENABLED;
   const solveExtract = useMemo(() => {
-    // Edit mode never re-offers a solve: the hand starts complete, and the
-    // offer belongs to freshly recorded hands.
-    if (embedded || editing || !user || !POSTFLOP_ENABLED) return null;
+    if (!solveOffered || handGame !== "nlhe") return null;
     if (!engine || !engine.done) return null;
     const ex = extractHandSolve({
       engine,
@@ -1042,7 +1083,36 @@ const CreateHandHistory: React.FC<Props> = ({
       buttonSeat: state.buttonSeat,
     });
     return ex.eligible ? ex : null;
-  }, [embedded, user, engine, history, state.board, state.buttonSeat]);
+  }, [solveOffered, handGame, engine, history, state.board, state.buttonSeat]);
+
+  // Whether a PLO hand can be solved is the running system's to say, not this
+  // build's (see lib/solver/capabilities.ts): the API answers for a recorded
+  // hand of each game by the number of players at the flop. Asked once the
+  // hand is under way, so the answer is fresh and is there when the hand ends.
+  const handStarted = !!engine;
+  useEffect(() => {
+    if (!solveOffered || handGame !== "plo" || !handStarted) return;
+    let live = true;
+    void fetchSolverCapabilities().then((c) => {
+      if (live) setPloCaps(c);
+    });
+    return () => {
+      live = false;
+    };
+  }, [solveOffered, handGame, handStarted]);
+
+  const ploExtract = useMemo(() => {
+    if (!solveOffered || handGame !== "plo") return null;
+    if (!ploCaps || !handSolveOffer(ploCaps, "plo", 2)?.enabled) return null;
+    if (!engine || !engine.done) return null;
+    const ex = extractPloHandSolve({
+      engine,
+      history,
+      board: state.board,
+      buttonSeat: state.buttonSeat,
+    });
+    return ex.eligible ? ex : null;
+  }, [solveOffered, handGame, ploCaps, engine, history, state.board, state.buttonSeat]);
 
   // Once the hand is fully resolved (winners on every board) and any all-in
   // equity has been computed, save it automatically. The ref guards re-firing.
@@ -1059,7 +1129,8 @@ const CreateHandHistory: React.FC<Props> = ({
     const equityReady = !equityReq || preEq != null;
     if (isComplete && equityReady && serialized && !autoSavedRef.current && !saving) {
       autoSavedRef.current = true;
-      void saveHand({ deferNavigate: !!solveExtract });
+      navDeferredRef.current = !!(solveExtract || ploExtract);
+      void saveHand({ deferNavigate: navDeferredRef.current });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, serialized, equityReq, preEq]);
@@ -1068,23 +1139,27 @@ const CreateHandHistory: React.FC<Props> = ({
   // prompt first, so the full tree-building panel isn't thrown at the user
   // uninvited.
   useEffect(() => {
-    if (!solveExtract || solveOfferedRef.current) return;
+    if (!(solveExtract || ploExtract) || solveOfferedRef.current) return;
     const isComplete =
       !!engine &&
       engine.done &&
       !!engine.winners &&
       (engine.numBoards === 1 || !!engine.winners2);
     if (!isComplete) return;
+    // The save already left without waiting for a solve flow: it navigates.
+    if (autoSavedRef.current && !navDeferredRef.current) return;
     solveOfferedRef.current = true;
     // Arm the hand-id link before the prompt shows: the auto-save may still
     // be waiting on equity, and it resolves this same promise when it lands.
     armSavedHandId();
-    setSolvePrompt(solveExtract);
-  }, [solveExtract, engine]);
+    if (solveExtract) setSolvePrompt(solveExtract);
+    else setPloPrompt(ploExtract);
+  }, [solveExtract, ploExtract, engine]);
 
   /** Close the solve modal and perform (or queue) the deferred navigation. */
   const finishSolveFlow = () => {
     setSolveOffer(null);
+    setPloOffer(null);
     setSolveNotice(null);
     setSolveError(null);
     setSolveBusy(false);
@@ -1100,14 +1175,64 @@ const CreateHandHistory: React.FC<Props> = ({
 
   const acceptSolve = () => {
     const p = solvePrompt;
+    const plo = ploPrompt;
     setSolvePrompt(null);
+    setPloPrompt(null);
     if (p) setSolveOffer(p);
+    else if (plo) setPloOffer(plo);
   };
 
   // Dismissing the prompt (No / Escape / backdrop) declines the solve.
   const declineSolve = () => {
     setSolvePrompt(null);
+    setPloPrompt(null);
     finishSolveFlow();
+  };
+
+  /** The saved hand's id, for linking a solve back to it. The concurrent save
+   *  may still be running - or not even started, when the showdown-equity
+   *  worker is what the auto-save is waiting on - so wait for it. Null (save
+   *  failed, or a save that never lands within the timeout) means unlinked. */
+  const awaitSavedHandId = (): Promise<number | null> =>
+    Promise.race([
+      savedHandIdRef.current.catch(() => null),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 20_000)),
+    ]);
+
+  // How the worker solves a PLO flop (deals and a time budget, no accuracy),
+  // and the longest one can take: what the prompt and the modal say about time
+  // before there is a job to measure.
+  const ploSettingsText = ploCaps ? solveSettingsText(ploCaps, "plo", "flop") : null;
+  const ploMaxMinutes = (() => {
+    const secs = ploCaps ? streetSolveSettings(ploCaps, "plo", "flop")?.maxSeconds : null;
+    return secs != null ? Math.max(1, Math.round(secs / 60)) : null;
+  })();
+
+  const confirmPloUpload = async (draft: PloDraft) => {
+    if (!ploOffer) return;
+    setSolveBusy(true);
+    setSolveError(null);
+    try {
+      const handHistoryId = await awaitSavedHandId();
+      const { body } = buildPloHandUpload(draft, { handHistoryId, bigBlind: ploOffer.bigBlind });
+      const result = await uploadGameTree(body);
+      // Measured over recent PLO flops when the API has any; otherwise the
+      // worker's own time budget, which is a ceiling and is said as one.
+      const hint =
+        gameSolveTimeHint("plo", result.solver, result.typicalSeconds) ??
+        (ploMaxMinutes != null ? `it can take up to ${ploMaxMinutes} min` : null);
+      setSolveNotice(
+        `Solve queued${hint ? ` (${hint})` : ""}. When it is done this hand links to it from your hand list, and it is listed on the PLO Solutions page.`
+      );
+      window.setTimeout(finishSolveFlow, 3200);
+    } catch (e: unknown) {
+      // The API's own words when it gave any: a limit, a game that is not open
+      // to this account, or what is wrong with the tree.
+      const said = e instanceof UploadGameTreeError ? e.detail : null;
+      setSolveError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
+    } finally {
+      setSolveBusy(false);
+    }
   };
 
   const confirmSolveUpload = async ({ params, flopCards, engineTree }: TreeBuildingResult) => {
@@ -1130,15 +1255,8 @@ const CreateHandHistory: React.FC<Props> = ({
       }
       const text = buildTreeConfigText(params, flopCards);
       const solver = solverOverride();
-      // The concurrent save may still be running — or not even started, when
-      // the showdown-equity worker is what the auto-save is waiting on — so
-      // wait for it, letting the library link the solved board back to this
-      // hand. Null (save failed, signed-out flow, or a save that never lands
-      // within the timeout) just means unlinked.
-      const handHistoryId = await Promise.race([
-        savedHandIdRef.current.catch(() => null),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 20_000)),
-      ]);
+      // Letting the library link the solved board back to this hand.
+      const handHistoryId = await awaitSavedHandId();
       const result = await uploadGameTree({
         handHistoryId,
         folder: solveOffer.folder,
@@ -1301,19 +1419,30 @@ const CreateHandHistory: React.FC<Props> = ({
           that saw a heads-up flop completes, while the auto-save runs behind
           it. Stays mounted so the drawer's exit animation plays. */}
       <ResponsiveDrawer
-        open={!!solvePrompt}
+        open={!!solvePrompt || !!ploPrompt}
         onClose={declineSolve}
         desktopMaxWidthClassName="sm:max-w-sm"
         ariaLabelledBy="solve-offer-title"
       >
-        <div className="text-center">
+        <div className="text-center" data-testid="solve-offer" data-game={handGame ?? ""}>
           <h2 id="solve-offer-title" className="text-xl font-bold tracking-tight text-white">
             Solve this spot?
           </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            This hand was heads-up to the flop — want to build a game tree and
-            solve it?
-          </p>
+          {/* By the hand's game rather than by which prompt is set, so the copy
+              does not change under the drawer's exit animation. */}
+          {handGame === "plo" ? (
+            <p className="mt-2 text-sm text-slate-400">
+              This Pot-Limit Omaha hand was heads-up to the flop — want to solve the flop? A PLO
+              flop is a long solve
+              {ploMaxMinutes != null ? `: up to ${ploMaxMinutes} minutes` : ""}, and it runs while
+              you keep playing.
+            </p>
+          ) : (
+            <p className="mt-2 text-sm text-slate-400">
+              This hand was heads-up to the flop — want to build a game tree and
+              solve it?
+            </p>
+          )}
           <div className="mt-5 flex gap-2">
             <button
               type="button"
@@ -1342,6 +1471,18 @@ const CreateHandHistory: React.FC<Props> = ({
           error={solveError}
           onClose={finishSolveFlow}
           onConfirm={(r) => void confirmSolveUpload(r)}
+        />
+      )}
+      {/* Step 2 for a Pot-Limit Omaha hand: the PLO flop form on the hand's spot. */}
+      {ploOffer && (
+        <PloSolveModal
+          offer={ploOffer}
+          settingsText={ploSettingsText}
+          busy={solveBusy}
+          notice={solveNotice}
+          error={solveError}
+          onClose={finishSolveFlow}
+          onConfirm={(d) => void confirmPloUpload(d)}
         />
       )}
       {embedded && (

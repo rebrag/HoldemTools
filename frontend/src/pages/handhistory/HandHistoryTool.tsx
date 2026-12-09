@@ -9,7 +9,6 @@ import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import useHandSolutions from "@/hooks/useHandSolutions";
 import useNoOverscroll from "@/hooks/useNoOverscroll";
-import { solutionOpenUrl } from "@/lib/solver/postflopLibrary";
 import HandHistorySecondaryNav from "./HandHistorySecondaryNav";
 import HandRow from "./HandRow";
 import FlyingCards from "./FlyingCards";
@@ -129,7 +128,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
   }, [playersSignedIn, playersLoading, knownPlayers, filters.playerIds, setFilters]);
 
   // Which saved hands have a solved board, for the "view solution" button.
-  const solutionByHandId = useHandSolutions(Boolean(user));
+  const solutionHrefByHandId = useHandSolutions(Boolean(user));
 
   // Local (signed-out) store. When signed in these are migrated to the server
   // and cleared (see the migration effect below).
@@ -572,12 +571,12 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
                   ]
                 : []),
               ...block.rows.map((row) => {
-                const solution = row.server ? solutionByHandId[row.server.id] : undefined;
+                const solutionHref = row.server ? solutionHrefByHandId[row.server.id] : undefined;
                 return (
                   <HandRow
                     key={row.key}
                     row={row}
-                    solutionHref={solution ? solutionOpenUrl(solution) : null}
+                    solutionHref={solutionHref ?? null}
                     expanded={expandedKey === row.key}
                     onToggleExpand={toggleExpand}
                     onDelete={handleDelete}

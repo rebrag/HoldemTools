@@ -70,6 +70,8 @@ export type ApiStub = {
   players: PlayerRow[];
   /** Bodies POSTed to /api/gametrees (a solve being queued). */
   gameTrees: unknown[];
+  /** Bodies POSTed to /api/handhistory, when the spec gave a `savedHandId`. */
+  savedHands: unknown[];
 };
 
 /**
@@ -159,9 +161,15 @@ export async function stubSolverApi(
      *  switch; the default is an account with none, which is what a current
      *  API answers almost everyone. */
     ploSolves?: unknown[];
+    /** GET /api/solvejobs/hands: the caller's hands with a PLO solve, as
+     *  `{handHistoryId, jobId, game, status}` rows. */
+    handSolves?: unknown[];
+    /** The id POST /api/handhistory answers a saved hand with. */
+    savedHandId?: number;
   } = {}
 ): Promise<ApiStub> {
   const unhandled: string[] = [];
+  const savedHands: unknown[] = [];
   const hidden: SolutionRefFixture[] = [];
   const nodeRequests: unknown[] = [];
   const gameTrees: unknown[] = [];
@@ -187,7 +195,21 @@ export async function stubSolverApi(
        library. Empty by default - a spec that has not opted in should see the
        list request answered rather than escaping to the deployed API. */
     if (pathname.endsWith("/api/handhistory")) {
+      /* Saving a hand. The API echoes the created row; its id is what a solve
+         queued from the hand is linked back by. Only a spec that names an id
+         gets one - without it the save answers as it always has here. */
+      if (route.request().method() === "POST" && opts.savedHandId != null) {
+        savedHands.push(route.request().postDataJSON());
+        return json({ id: opts.savedHandId });
+      }
       return json(opts.handHistories ?? []);
+    }
+
+    /* Which of the caller's hands have a solve that is not a library board (a
+       Pot-Limit Omaha hand's). Every page that lists hands asks; an account
+       with none is the default, as it is for almost everyone. */
+    if (pathname.endsWith("/api/solvejobs/hands")) {
+      return json(opts.handSolves ?? []);
     }
 
     /* Bankroll sessions, which /hand-history fetches for its per-row
@@ -324,5 +346,5 @@ export async function stubSolverApi(
     return route.fulfill({ status: 404, json: { error: "unstubbed" } });
   });
 
-  return { unhandled, hidden, nodeRequests, players, gameTrees };
+  return { unhandled, hidden, nodeRequests, players, gameTrees, savedHands };
 }

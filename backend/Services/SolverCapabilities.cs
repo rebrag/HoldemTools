@@ -97,6 +97,39 @@ namespace PokerRangeAPI2.Services
             public SolveSettings? Solve { get; set; }
 
             public List<GameOption> Games { get; set; } = new();
+
+            /// <summary>
+            /// What a RECORDED HAND can be solved as, for the games whose hand
+            /// solves go down the document path this describes (see
+            /// <see cref="HandHistoryOffers"/>). Additive: a client from before
+            /// it ignores it, and an API from before it sends none, which the
+            /// hand recorder reads as "offer nothing".
+            /// </summary>
+            public HandHistoryOffers HandHistory { get; set; } = new();
+        }
+
+        /// <summary>
+        /// The recorder's question, answered whole: "may a hand of this game
+        /// that reached the flop with this many players be offered a solve?".
+        /// A hand's solve starts on the flop, so each seat count here is
+        /// already the game's verdict AND the flop's AND the seat count's -
+        /// the page has nothing left to combine. The API's part of the answer
+        /// is the hand's own (PloSolves.Refusal for kind handHistory), which
+        /// can differ from /solver's.
+        ///
+        /// A hold'em hand heads-up to the flop is not here: it is a board in
+        /// the library, may be solved by PioSOLVER, and was offered before
+        /// there were capabilities to ask.
+        /// </summary>
+        public sealed class HandHistoryOffers
+        {
+            public List<HandGameOption> Games { get; set; } = new();
+        }
+
+        public sealed class HandGameOption : Option
+        {
+            /// <summary>Players at the flop; Id is the count as text.</summary>
+            public List<Option> Players { get; set; } = new();
         }
 
         public sealed class EngineIdentity
@@ -229,9 +262,11 @@ namespace PokerRangeAPI2.Services
         /// <param name="ploRefusal">Why the upload would refuse a Pot-Limit
         /// Omaha tree from this caller (PloSolves.Refusal), or null when it
         /// would not. The only part of the answer that depends on who asks.</param>
+        /// <param name="ploHandRefusal">The same for a recorded hand's
+        /// Pot-Limit Omaha solve (PloSolves.Refusal for kind handHistory).</param>
         public static Response Build(
             IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
-            string? ploRefusal = null)
+            string? ploRefusal = null, string? ploHandRefusal = null)
         {
             var response = new Response
             {
@@ -249,6 +284,9 @@ namespace PokerRangeAPI2.Services
                 response.Available = true;
                 response.Games = BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason);
+                response.HandHistory = BuildHandHistory(BuildGames(
+                    new List<Worker>(), applyWorkerLayers: false, null,
+                    ploHandRefusal ?? PloSolves.HandSolverReason));
                 return response;
             }
 
@@ -290,7 +328,70 @@ namespace PokerRangeAPI2.Services
             }
 
             response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal);
+            response.HandHistory = BuildHandHistory(
+                BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploHandRefusal));
             return response;
+        }
+
+        /// <summary>The games whose recorded hands are solved as documents.</summary>
+        private static readonly string[] HandDocumentGames = { SolveJobGame.Plo };
+
+        /// <summary>The street a recorded hand's solve starts on.</summary>
+        private const string HandStartStreet = "flop";
+
+        /// <summary>
+        /// Fold the three verdicts a hand's solve depends on into one per seat
+        /// count. <paramref name="games"/> is BuildGames' answer with the
+        /// HAND's refusal as the API's reason for the game.
+        /// </summary>
+        private static HandHistoryOffers BuildHandHistory(List<GameOption> games)
+        {
+            static void Copy(Option from, Option to)
+            {
+                to.RestrictedBy = from.RestrictedBy.ToList();
+                to.Reasons = from.Reasons
+                    .Select(r => new LayerReason { Layer = r.Layer, Reason = r.Reason }).ToList();
+                to.Reason = from.Reason;
+            }
+
+            var offers = new HandHistoryOffers();
+            foreach (var game in games.Where(g => HandDocumentGames.Contains(g.Id)))
+            {
+                var flop = game.StartingStreets.FirstOrDefault(s => s.Id == HandStartStreet);
+                // What rules out every seat count of the game, if anything.
+                Option? above = !game.Enabled ? game : flop is { Enabled: false } ? flop : null;
+
+                var hand = new HandGameOption { Id = game.Id, Label = game.Label };
+                foreach (var seats in game.Players)
+                {
+                    var option = new Option { Id = seats.Id, Label = seats.Label };
+                    if (flop == null)
+                    {
+                        option.RestrictedBy.Add(LayerApi);
+                        option.Reasons.Add(new LayerReason
+                        {
+                            Layer = LayerApi,
+                            Reason = $"A {game.Label} tree cannot start on the flop.",
+                        });
+                        option.Reason = option.Reasons[0].Reason;
+                    }
+                    else
+                    {
+                        Copy(above ?? seats, option);
+                    }
+                    option.Enabled = option.RestrictedBy.Count == 0;
+                    hand.Players.Add(option);
+                }
+
+                hand.Enabled = hand.Players.Any(p => p.Enabled);
+                if (!hand.Enabled)
+                {
+                    var why = above ?? hand.Players.FirstOrDefault();
+                    if (why != null) Copy(why, hand);
+                }
+                offers.Games.Add(hand);
+            }
+            return offers;
         }
 
         /// <summary>

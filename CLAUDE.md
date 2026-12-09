@@ -111,6 +111,7 @@ A user-facing flop solve (the one `/hand-history/create` offers after a recorded
   `PostflopLibraryOverlay` shows a hand-history or standalone board only to its owner by matching the row's coordinates, so a job's `ResultStacks` / `ResultNodeName` are set when it is inserted, not at Done; a board published before its row had coordinates would list publicly (for a hand, with real names and hole cards).
 - The solve-time notice is measured, not promised: `SolveJobTimings` reports the median claim-to-Done time of recent solves of the same solver and kind (`typicalSeconds`), and the frontend prints that.
   Standalone solves are their own kind there: a typed-in tree is not the same population as a sim's or a recorded hand's.
+  That is hold'em's rule; a PLO job is measured with every PLO job of its street, whatever its kind.
 - **A running solve reports its accuracy, and that is also a measurement.**
   The engine prints one line per checkpoint (`iter N ... (X% of pot) ...`) and flushes it, because under a worker its stdout is a pipe and an unflushed line arrives at exit.
   The worker parses it (`engine_proc.parse_progress_line`) and sends `{iteration, exploitablePct, targetPct}` on a keepalive at most every five seconds; the API keeps the last one on the `SolveJobs` row (cleared when a stale claim is requeued) and `GET /api/solvejobs/{id}` returns it as `progress`, which the pending card on `/solutions` prints under the elapsed time.
@@ -134,7 +135,7 @@ Five things follow from the kind:
 1. **Routing**: `Solve:Solver:Standalone`, default `htsolver`. The client never picks.
 2. **No dedupe**: today's dedupe key is folder, line, position and board, on which two users' different trees agree. Only `sim` jobs are ever shared, and a standalone blob's name carries a random `_sa=` token, so two trees on one board can never publish to one path.
 3. **Owner-only**: the board lists only for its author (the overlay above), and `GET /api/solvejobs/{id}` answers 404 to anyone else.
-4. **Limits** (`StandaloneLimits`): admins unlimited; everyone else `Solve:Standalone:MaxOpenJobs` (1) open at a time and `Solve:Standalone:DailyCap` (10) in a rolling 24 hours. Over a limit is a 429 with the reason.
+4. **Limits** (`StandaloneLimits`): admins unlimited; everyone else `Solve:Standalone:MaxOpenJobs` (1) open at a time and `Solve:Standalone:DailyCap` (10) in a rolling 24 hours. Over a limit is a 429 with the reason. A recorded hand's PLO solve draws on the same budget ("A recorded hand is solved in its own game" below).
 5. **Timings**: their own kind (above).
 
 **Pro is a UI gate only.**
@@ -232,6 +233,27 @@ A PLO tree may also start on the flop (2026-12-07). It is solved on another core
 
 Two more files pin it: `watcher/tests/fixtures/plo_flop_published.json`, a small real flop through the worker's code with one turn and one river published off the queue (regenerate with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_flop.py` in `watcher/`), and `frontend/e2e/fixtures/plo-flop-spots.json`, what `api/plo` serves from it plus the 202 body (`backend/Tests/PloFlopSolveTests.cs` writes it with `UPDATE_FIXTURES=1`; it needs no engine, so CI holds it).
 
+#### A recorded hand is solved in its own game
+
+`/hand-history/create` offers a solve after a hand that was heads-up to the flop, and the offer follows the hand's game (`handSolveGame` in `pages/handhistory/create/solveBridge.ts`, 2026-12-09).
+A hold'em hand gets the tree panel it always did; a Pot-Limit Omaha hand gets the `/solver` PLO flop form in a drawer (`PloSolveModal.tsx` around `PloTreeForm`, the flop locked to the hand's); five-card Omaha and "Other" are offered nothing, because nothing solves them yet.
+It used to offer the hold'em panel whatever was dealt.
+
+- **Whether a PLO hand can be solved is the running system's answer.** The capabilities response carries `handHistory.games[]`, each game with a verdict per seat count at the flop (`SolverCapabilities.BuildHandHistory`: the game's verdict, its flop's and the seat count's, folded together, with the API's own refusal for a recorded hand). The recorder asks once a PLO hand has started and offers only on an enabled option (`handSolveOffer` in `lib/solver/capabilities.ts`); an API from before the key, a worker that is down, a 404 or an answer that arrives after the hand was saved all mean no offer, and the hand saves as it always did. Hold'em asks nothing: its offer predates capabilities and goes to whichever solver the switch names.
+- **The draft is the `/solver` flop tree with the hand's numbers in it** (`lib/solver/ploHandSolve.ts`): the pot at the flop and the SHORTER of the two stacks behind, in big blinds at `chip_scale: 100` (every PLO solve is in bb; `/solutions/plo` prints nothing else), and the form's default sizes with each size the hand actually used REPLACING the nearest default, so a recorded hand is never a bigger tree than the one the solve time was measured on.
+- **The ranges are stand-ins until there are presets**: about 46% of hands for the seat that raised, 42% for the one that called, every hand in a limped pot (`ploProxyRange`, the ranges of `engine/configs/plo_flop_srp.json`). The modal says they are rough and both are editable; they are not solved preflop ranges.
+- **The upload is kind `handHistory` with `engineTree.game: "plo"`** and, as for a standalone PLO tree, no Pio text. A PLO tree must state one of the two kinds: an upload that states none would be inferred as `sim`, the one kind that is shared, so it is refused by name. For a PLO hand the API takes the folder, line, seats and board from the validated tree exactly as it does for a standalone one (`StandaloneUpload.TryDescribe`), and from the body only `bigBlind` and `handHistoryId`, which is linked only if the hand is the caller's. **No names and no hole cards reach solver storage**: the seats in the gametree blob are the two positions, and the job's label is `"{IP} vs {OOP}"`.
+- **One long-solve budget.** `StandaloneLimits` counts a recorded hand's PLO job with the standalone ones (one open, ten in 24 hours, admins unlimited): it is the same 45-minute solve on the same worker. A recorded hold'em hand is not counted, as it never was.
+- **The switches.** `PloSolves.Refusal(config, isAdmin, kind)` answers the upload and the capabilities block alike: `Solve:Solver:Standalone = pio` closes it (`plo_solver`), `Solve:Plo:HandHistory = false` closes recorded hands for everyone, admins included, while `/solver` stays open (`plo_hands_off`; the key defaults to on), and otherwise it is `Solve:Plo:Enabled` or an admin, as on `/solver`.
+- **A PLO job never goes to PioSOLVER**: `POST /api/solvejobs/reroute` to `pio` moves hold'em jobs only.
+- **Solve times pool across kinds for PLO**: a hand's flop and a typed-in flop are the same solve, so `SolveJobTimings` measures a PLO job with every PLO job of the same board length, whatever its kind. Hold'em stays per kind.
+- **The way back to the hand.** `GET api/solvejobs/hands` lists the caller's hands that have a PLO solve (`{handHistoryId, jobId, game, status}`, one row a hand, a finished one preferred); `useHandSolutions` merges it with the library index, so "View solution" on a hand opens `/solutions/plo?solve=<jobId>` once the job is Done. The list row on `api/plo/solves` carries `source: "handHistory"` and `hand_history_id`, and the solve box shows "From a hand" with a link to the replay.
+- Nothing in the worker or the engine knows a job came from a hand.
+
+`frontend/e2e/fixtures/handhistory-plo-upload.json` is the upload the recorder emits for the hand `e2e/hand-history-plo-solve.spec.ts` plays (written with `WRITE_SOLVER_FIXTURE=1` on that spec): the backend suite posts it (`PloHandSolveTests`), and the worker's suite composes the sampled solve from its tree and runs the real engine's `dry-run` over it (`test_plo_flop.py`).
+
+Not done: a pending card for a hand's PLO solve (the hand list links only once it is Done, and `/solver`'s list shows standalone jobs), real preflop ranges in place of the stand-ins, a turn or river solve from a hand, more than two players at the flop, and five-card Omaha.
+
 The engine builds PioViewer's tree for the same panel settings through three opt-in tree options (`add_allin` per seat, `add_allin_max_pot_ratio`, `merge_similar_pct`), pinned line for line against PioViewer's own scripts in `watcher/fixtures/pio_trees/` (`engine/tests/test_pio_parity.cpp`).
 Known differences: one-chip rounding on exact half-chip ties (Pio rounds the total half-to-even, the engine rounds the increment half away from zero), and `merge_similar_pct`, whose rule no PioViewer output on disk exercises yet.
 
@@ -242,7 +264,7 @@ Still to do after the switch is trusted: delete the C# `EngineSolutionExporter`,
 
 `/solutions/plo` (`frontend/src/pages/plo/PloSolutions.tsx`) walks a solved Pot-Limit Omaha river, turn or flop: who is to act, each action's frequency and its top hands (by EV, or where a flop solve has none, by how often they take it), and a range report per seat.
 It is the PLO half of Solutions and its own page: there is no 13x13 grid for four-card hands, and a full-range node is 178,365 hands a seat, so the selecting and aggregating happen where the artifact is and the browser is sent three small documents per decision.
-What it lists is the signed-in user's own PLO solves from `/solver`, newest first, and its empty state points there.
+What it lists is the signed-in user's own PLO solves, from `/solver` and from recorded hands, newest first, and its empty state points at `/solver`.
 Its first address was `/plo`, which still redirects with its query, since a spot is a link (`PloRedirect` in `App.tsx`); the navbar lights Solutions on it.
 The two halves of Solutions are joined by one switch, Hold'em | PLO (`pages/solver/GameSwitch.tsx`): always in the PLO page's solve box, and in `/solutions`' sim panel **only for an account that has a solved PLO spot** (`lib/plo/useHasPloSolves.ts`, one request to `api/plo/solves`, a yes remembered in `localStorage`).
 PLO is not open to every account, and for one with nothing solved the PLO page is empty and points at a solver that refuses the game, so the switch is drawn when there is something on the other side; a solved job's "Open" on `/solver` is the other way in.
@@ -317,7 +339,7 @@ So a step of a line is an action or a deal (`lineSteps` in `lib/plo/spot.ts`), g
   What the API owns there, since everything it passes on becomes a process argument: a solve id that is a plain name inside the directory, action lines and boards matched against strict patterns before anything runs (a value can never start with a dash), `limit` capped at 1000, a concurrency cap and a timeout on the engine, and **the game** - `engine spot` reads any artifact, so `api/plo` answers "no such solve" for a hold'em one.
   Exit codes map to statuses: 1 (the engine refused the line) is a 400 carrying the engine's own sentence, 2 (an engine too old to have `spot`) is a 503.
 
-`GET api/plo/solves` lists both and never 404s: a published row carries the job's id, the name its author typed (`label`), `source: "solver"`, and `target_exploitable_pct` + `converged` (a flop instead carries `sampled`, and an `exploitable_pct_pot` of null); a local row carries `size_bytes` instead.
+`GET api/plo/solves` lists both and never 404s: a published row carries the job's id, the name its author typed (`label`), `source: "solver"` (or `"handHistory"` with `hand_history_id` for a recorded hand's, whose label is its two positions), and `target_exploitable_pct` + `converged` (a flop instead carries `sampled`, and an `exploitable_pct_pot` of null); a local row carries `size_bytes` instead.
 The page reads a 404 there as an API from before the feature and says "not switched on yet".
 The page cannot tell the two sources apart and does not need to.
 

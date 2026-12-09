@@ -48,6 +48,12 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   what the page's "Starts on" control sets for that game, and a flop keeps its own sizing
   block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
   Solution Library.
+- The hand recorder (`src/pages/handhistory/create/`) offers a solve in the hand's own game:
+  the hold'em tree panel for a hold'em hand, `PloSolveModal.tsx` (the same `PloTreeForm`, its
+  board locked with `lockBoard`) for a Pot-Limit Omaha hand, nothing for a game with no solver.
+  `solveBridge.ts` reads the hand; `src/lib/solver/ploHandSolve.ts` turns it into a draft and
+  an upload and stays free of the API client. Whether a PLO hand is offered at all comes from
+  the capabilities response's `handHistory` block (`handSolveOffer`), never from this build.
 - `src/pages/plo/` is the PLO half of Solutions (`/solutions/plo`; `/plo` redirects to it): a
   dashboard that never scrolls from 1024px wide (solve box and line strip, a column of hands
   per action, the table and range report beside them) and a stacked, scrolling page below

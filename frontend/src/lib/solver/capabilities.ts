@@ -57,6 +57,18 @@ export interface SolverCapabilities {
   solve: SolveSettings | null;
   lastSeenUtc: string | null;
   games: GameCapability[];
+  /** What a RECORDED HAND can be solved as, for the games whose hand solves
+   *  this response describes (handSolveOffer below). Empty from an API older
+   *  than the key, which the recorder reads as "offer nothing". */
+  handHistory: HandGameCapability[];
+}
+
+/** One game's answer for a recorded hand. Each seat count is already the whole
+ *  verdict - the game's, the flop's and the count's - so there is nothing left
+ *  to combine here. */
+export interface HandGameCapability extends CapabilityOption {
+  /** Players at the flop; `id` is the count as text ("2"). */
+  players: CapabilityOption[];
 }
 
 export interface SolveSettings {
@@ -172,6 +184,7 @@ export const unavailableCapabilities = (reason: string): SolverCapabilities => (
   solve: null,
   lastSeenUtc: null,
   games: [],
+  handHistory: [],
 });
 
 /**
@@ -201,6 +214,12 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
     });
   }
 
+  const handHistory: HandGameCapability[] = [];
+  for (const g of list(obj(o.handHistory)?.games)) {
+    const base = readOption(g);
+    if (base) handHistory.push({ ...base, players: readOptions(obj(g)?.players) });
+  }
+
   const available = o.available === true;
   const engine = obj(o.engine);
   const solve = obj(o.solve);
@@ -220,7 +239,30 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
       : null,
     lastSeenUtc: str(o.lastSeenUtc),
     games,
+    handHistory,
   };
+}
+
+/**
+ * Whether a recorded hand of this game that reached the flop with this many
+ * players can be offered a solve, as the API said it: the option, enabled or
+ * not, or null when the API named no such game or count (an older API names
+ * none). The recorder offers only on an enabled option, so everything it does
+ * not know is "no offer".
+ *
+ * This is the question for a hand whose solve is documents on the htsolver
+ * worker (a Pot-Limit Omaha hand). A hold'em hand heads-up to the flop is not
+ * asked here: it is a board in the library and predates capabilities.
+ */
+export function handSolveOffer(
+  caps: SolverCapabilities,
+  gameId: string,
+  players: number
+): CapabilityOption | null {
+  // No solver, no offer, whatever else the response says.
+  if (!caps.available) return null;
+  const game = caps.handHistory.find((g) => g.id === gameId);
+  return game?.players.find((p) => p.id === String(players)) ?? null;
 }
 
 /**

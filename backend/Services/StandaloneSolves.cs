@@ -27,6 +27,12 @@ namespace PokerRangeAPI2.Services
     /// upload, and what it gets is exactly this: one open job at a time and a
     /// daily cap, both from config. Admins (Admin:Emails / Admin:Uids, which
     /// the API can check) are unlimited.
+    ///
+    /// A recorded hand solved as documents rather than as a library board (a
+    /// Pot-Limit Omaha hand: a SolveJobGame other than hold'em) is the same
+    /// kind of job for this purpose - long, unshared, one machine - so it is
+    /// counted here too and draws on the same budget. A hold'em hand's flop
+    /// is not: it is the short solve the queue was built for.
     /// </summary>
     public static class StandaloneLimits
     {
@@ -80,7 +86,9 @@ namespace PokerRangeAPI2.Services
             };
 
             var mine = db.SolveJobs.AsNoTracking()
-                .Where(j => j.UserId == uid && j.Kind == SolveJobKind.Standalone);
+                .Where(j => j.UserId == uid &&
+                            (j.Kind == SolveJobKind.Standalone ||
+                             (j.Kind == SolveJobKind.HandHistory && j.Game != SolveJobGame.Nlhe)));
 
             var terminal = SolveJobStatus.Terminal.ToArray();
             usage.OpenJobs = await mine.CountAsync(j => !terminal.Contains(j.Status));
