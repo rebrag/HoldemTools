@@ -25,10 +25,12 @@ import {
 } from "./_lib/sharedHand.js";
 import { minimalFallbackHtml, previewVersion, sharePageHtml } from "./_lib/shareHtml.js";
 
-// The built index.html, bundled with the function (vercel.json includeFiles).
-// Read once per instance; asset hashes change only with a new deployment,
-// which is a new instance.
-const BUNDLED_INDEX = new URL("../dist/index.html", import.meta.url);
+// The built app shell, bundled with the function (vercel.json includeFiles):
+// index.html as the build writes it for a URL that is not a page of its own
+// (vite.config.ts seoPages), so it carries no other page's canonical URL and is
+// marked noindex. Read once per instance; asset hashes change only with a new
+// deployment, which is a new instance.
+const BUNDLED_INDEX = new URL("../dist/app.html", import.meta.url);
 let indexCache: string | null = null;
 
 async function loadIndexHtml(origin: string): Promise<string | null> {
@@ -38,11 +40,12 @@ async function loadIndexHtml(origin: string): Promise<string | null> {
     return indexCache;
   } catch {
     // Not bundled (vercel dev, where there is no dist/): ask this deployment
-    // for its own index.html. /index.html is a static file, so this never
-    // re-enters the function. Not cached: under `vercel dev` it is live.
+    // for its own app shell. /app.html is a static file (and the dev server's
+    // SPA fallback answers it with index.html), so this never re-enters the
+    // function. Not cached: under `vercel dev` it is live.
   }
   try {
-    const res = await fetch(`${origin}/index.html`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`${origin}/app.html`, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return null;
     return await res.text();
   } catch {

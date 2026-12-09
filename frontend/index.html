@@ -20,8 +20,37 @@
          loader that renders has it, instead of spinning an empty ring while the
          image is fetched. -->
     <link rel="preload" as="image" href="/logo-loader.png" />
+    <!-- The build rewrites the title and description below (and the
+         og:/twitter: ones) for every page in src/lib/seo/pages.ts, adds its
+         canonical URL inside the share-preview block, and writes app.html
+         and 404.html from this file marked noindex. The description here is
+         the home page's, DEFAULT_DESCRIPTION there. -->
     <title>HoldemTools</title>
-    <meta name="description" content="HoldemTools: free Texas Hold'em poker tools - GTO solver solutions, an equity calculator, a bankroll tracker, hand history replays and a poker course." />
+    <meta name="description" content="Free Texas Hold'em study tools: GTO preflop and flop solutions, an online poker solver, an equity calculator, a bankroll tracker and a hand replayer." />
+    <!-- Who the site is, for search engines: the name they show beside the
+         result (WebSite) and the logo (Organization). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://www.holdemtools.com/#website",
+            "name": "HoldemTools",
+            "alternateName": ["Holdem Tools", "Hold'em Tools"],
+            "url": "https://www.holdemtools.com/",
+            "publisher": { "@id": "https://www.holdemtools.com/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://www.holdemtools.com/#organization",
+            "name": "HoldemTools",
+            "url": "https://www.holdemtools.com/",
+            "logo": "https://www.holdemtools.com/holdemtools-logo.png"
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" content="#020617" />
     <!-- Link previews (Open Graph / Twitter cards) for every page. The share
          page function (api/share-page.ts) replaces everything between these

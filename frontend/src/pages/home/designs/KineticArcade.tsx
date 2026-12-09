@@ -16,6 +16,7 @@ import { TiltCard } from "../shared/TiltCard";
 import { ToolPreview } from "../previews/ToolPreview";
 import { HERO, STATS, MARQUEE_ITEMS, toolById, type ToolMeta } from "../content";
 import { useAuthGate } from "@/context/AuthGate";
+import { appLinkProps } from "@/components/layout/appLink";
 
 /**
  * Design B - "Kinetic Arcade". A cinematic, game-forward take: a table-glow
@@ -89,11 +90,13 @@ export default function KineticArcade(): JSX.Element {
               transition={{ delay: 0.65, duration: 0.5 }}
               className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center"
             >
-              <MagneticButton onClick={go(solutions.route)} primary>
+              <MagneticButton to={solutions.route} onNavigate={go(solutions.route)} primary>
                 {HERO.primaryCta}
                 <ArrowRight className="h-4 w-4" />
               </MagneticButton>
-              <MagneticButton onClick={go(equity.route)}>{HERO.secondaryCta}</MagneticButton>
+              <MagneticButton to={equity.route} onNavigate={go(equity.route)}>
+                {HERO.secondaryCta}
+              </MagneticButton>
             </motion.div>
 
             <motion.div
@@ -128,13 +131,12 @@ export default function KineticArcade(): JSX.Element {
               <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl">
                 <div className="mb-4 flex items-center justify-between">
                   <span className="text-sm font-semibold text-white">Solutions · live</span>
-                  <button
-                    type="button"
-                    onClick={go(solutions.route)}
+                  <a
+                    {...appLinkProps(solutions.route, go(solutions.route))}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 transition-colors hover:text-emerald-200"
                   >
                     Open <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                  </a>
                 </div>
                 <ToolPreview id="range" />
               </div>
@@ -193,7 +195,7 @@ export default function KineticArcade(): JSX.Element {
             Jump into the standard grid and start studying like a professional.
           </p>
           <div className="relative mt-8 flex justify-center">
-            <MagneticButton onClick={go(solutions.route)} primary>
+            <MagneticButton to={solutions.route} onNavigate={go(solutions.route)} primary>
               {HERO.primaryCta}
               <ArrowRight className="h-4 w-4" />
             </MagneticButton>
@@ -283,7 +285,7 @@ function KineticStage({
         </div>
 
         <div className="mt-7">
-          <MagneticButton onClick={onOpen}>
+          <MagneticButton to={tool.route} onNavigate={onOpen}>
             {tool.cta}
             <ArrowRight className="h-4 w-4" />
           </MagneticButton>
@@ -312,13 +314,17 @@ function KineticStage({
 
 /* ----------------------------------------------------------- MagneticButton */
 
+/** A call to action that is a real link to `to` (see appLinkProps): a plain
+ *  click runs `onNavigate`, which may open the sign-in gate first. */
 function MagneticButton({
   children,
-  onClick,
+  to,
+  onNavigate,
   primary = false,
 }: {
   children: ReactNode;
-  onClick: () => void;
+  to: string;
+  onNavigate: () => void;
   primary?: boolean;
 }): JSX.Element {
   const reduce = useReducedMotion();
@@ -327,7 +333,7 @@ function MagneticButton({
   const sx = useSpring(x, { stiffness: 200, damping: 12 });
   const sy = useSpring(y, { stiffness: 200, damping: 12 });
 
-  const handleMove = (e: MouseEvent<HTMLButtonElement>) => {
+  const handleMove = (e: MouseEvent<HTMLAnchorElement>) => {
     if (reduce) return;
     const r = e.currentTarget.getBoundingClientRect();
     x.set((e.clientX - r.left - r.width / 2) * 0.3);
@@ -339,9 +345,8 @@ function MagneticButton({
   };
 
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
+    <motion.a
+      {...appLinkProps(to, onNavigate)}
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
       whileTap={reduce ? undefined : { scale: 0.96 }}
@@ -354,6 +359,6 @@ function MagneticButton({
       )}
     >
       {children}
-    </motion.button>
+    </motion.a>
   );
 }

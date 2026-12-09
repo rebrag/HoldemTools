@@ -13,6 +13,8 @@ import AppShell from "@/components/layout/AppShell";
 // The importers come from routeImports so NavBar can warm the same chunk on
 // hover — a preload and the lazy render then share one module-registry entry.
 import { routeImports } from "@/lib/routePreload";
+// Eager: tiny, and every unknown URL on the deployed site lands on it.
+import NotFound from "@/pages/notFound/NotFound";
 
 const Homepage = lazy(routeImports["/"]);
 const Solver = lazy(routeImports["/solutions"]);
@@ -184,6 +186,10 @@ function App() {
             <Route path="/compare" element={<SolverCompare />} />
             <Route path="/multiway" element={<MultiwaySolver />} />
             <Route path="/plo" element={<PloRedirect />} />
+            {/* Any other URL. A new route above also needs its entry in
+                lib/seo/pages.ts and vercel.json, or the deployed site answers
+                it with a 404 (e2e/seo-pages.spec.ts checks all three). */}
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
       </div>

@@ -28,7 +28,7 @@ export const HERO = {
   kicker: "Hold'em study, streamlined",
   titleLead: "Study solutions.",
   titleAccent: "Train equity. Track everything.",
-  sub: "A focused suite for serious players: solver-grade preflop ranges in an interactive grid, fast equity drills, an honest bankroll tracker, and a course that builds your poker-math foundation - all in one place.",
+  sub: "A focused suite for serious players: solver-grade preflop ranges in an interactive grid, fast equity drills, an honest bankroll tracker, and a course that takes you from the rules to Hold'em and beyond - all in one place.",
   primaryCta: "Open Solutions",
   secondaryCta: "Run an equity drill",
 } as const;
@@ -37,7 +37,7 @@ export const STATS: { label: string; value: string }[] = [
   { label: "Preflop combos", value: "169" },
   { label: "Solver spots", value: "Deep" },
   { label: "ICM final tables", value: "Rare data" },
-  { label: "Course sections", value: "9" },
+  { label: "Course sections", value: "3" },
 ];
 
 export const MARQUEE_ITEMS: string[] = [
@@ -105,8 +105,8 @@ export const TOOLS: ToolMeta[] = [
     name: "Master the fundamentals",
     tagline: "Learn the why behind every decision.",
     description:
-      "A 9-section guided course covering poker math, pot odds, equity, and GTO thinking - with quizzes that lock the concepts in.",
-    bullets: ["9 sections", "Poker math", "Quizzes"],
+      "A 3-section guided course from the rules of poker through Texas Hold'em and the other variants - with quizzes that lock the concepts in.",
+    bullets: ["3 sections", "Rules & variants", "Quizzes"],
     cta: "Start the Course",
     accentRgb: "251,191,36",
     accentHex: "#fbbf24",

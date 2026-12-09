@@ -24,12 +24,9 @@ import { test, expect, type Page } from "@playwright/test";
 const htmlClass = (page: Page) =>
   page.evaluate(() => document.documentElement.className);
 
-/** Tools sit inline on the desktop navbar and behind a "Tools" dropdown on
- *  mobile, so reveal them only when they are not already on screen. */
+/** The navbar's tools are one row of links at every width. */
 const gotoTool = async (page: Page, name: string) => {
-  const tool = page.getByRole("button", { name }).first();
-  if (!(await tool.isVisible())) await page.getByRole("button", { name: "Tools" }).click();
-  await tool.click();
+  await page.getByRole("group", { name: "Tools" }).getByRole("link", { name }).click();
 };
 
 test("hand-history routes suppress overscroll, and release it on leave", async ({

@@ -418,7 +418,7 @@ test.describe("api/share-page", () => {
     process.env.VITE_API_BASE_URL = "https://api.example.test";
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.endsWith("/index.html")) return new Response(INDEX, { status: 200 });
+      if (url.endsWith("/app.html")) return new Response(INDEX, { status: 200 });
       if (url.startsWith("https://api.example.test/")) {
         // Honour the abort signal the way a real fetch would.
         return await Promise.race([
@@ -443,9 +443,10 @@ test.describe("api/share-page", () => {
       })
     );
   };
-  // The bundled dist/index.html wins over the self-fetch when a build exists,
-  // so compare against whichever one the function will actually serve.
-  const distIndex = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/index.html");
+  // The bundled dist/app.html (the build's app shell) wins over the self-fetch
+  // when a build exists, so compare against whichever one the function will
+  // actually serve.
+  const distIndex = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/app.html");
   const servedIndex = () => (existsSync(distIndex) ? readFileSync(distIndex, "utf8") : INDEX);
 
   test("a shared hand gets its own tags, absolute URLs and the 10-minute cache", async () => {
@@ -463,9 +464,11 @@ test.describe("api/share-page", () => {
     );
     expect(html.match(/property="og:title"/g)).toHaveLength(1);
     expect(html).toContain('<div id="root">');
+    // The shell claims no page's URL as its own.
+    expect(html).not.toContain('rel="canonical"');
   });
 
-  test("an unknown or revoked token serves index.html with the defaults", async () => {
+  test("an unknown or revoked token serves the app shell with the defaults", async () => {
     api = async () => new Response("", { status: 404 });
     const res = await call();
     expect(res.status).toBe(200);
