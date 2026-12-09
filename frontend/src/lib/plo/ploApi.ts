@@ -1,5 +1,5 @@
 // src/lib/plo/ploApi.ts
-// The four requests /plo makes. Kept apart from spot.ts, which is pure, so that
+// The requests /solutions/plo makes. Kept apart from spot.ts, which is pure, so that
 // file loads in a spec without the API client (and Firebase) behind this one.
 //
 // The three spot requests are GTO Wizard's, field for field
@@ -13,6 +13,7 @@ import type {
   SolutionResponse,
   SpotAddress,
 } from "./spot";
+import type { RangeResponse } from "./range";
 
 /** A refusal from api/plo, carrying the API's own sentence when it sent one. */
 export class PloApiError extends Error {
@@ -145,4 +146,24 @@ export async function fetchPlayers(address: SpotAddress, signal?: AbortSignal): 
   if (res.status === 202) return pending(res);
   if (!res.ok) return fail(res, "This spot's range report");
   return (await res.json()) as PlayersResponse;
+}
+
+/**
+ * POST api/plo/solutions/range: the acting seat's whole range, which a typed
+ * search is evaluated over (lib/plo/range.ts). Ours, not theirs.
+ *
+ * Resolves with null where the decision has no such document, which is not a
+ * failure: a solve published before the hand search has none, nor has a river
+ * of a solve that starts on the turn, and an API from before the route answers
+ * 404 as well. The page then filters by the hand types the range report lists.
+ */
+export async function fetchRange(address: SpotAddress, signal?: AbortSignal): Promise<RangeResponse | null> {
+  const res = await authedFetch("/api/plo/solutions/range", {
+    method: "POST",
+    body: JSON.stringify(address),
+    signal,
+  });
+  if (res.status === 404 || res.status === 202) return null;
+  if (!res.ok) return fail(res, "This spot's range");
+  return (await res.json()) as RangeResponse;
 }

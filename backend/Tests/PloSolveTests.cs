@@ -503,6 +503,9 @@ namespace HoldemToolsAPI.Tests
                     ("solutions-200", () => controller.Solutions(Request(jobId, line), CancellationToken.None)),
                     ("solutions-1000", () => controller.Solutions(Request(jobId, line, limit: 1000), CancellationToken.None)),
                     ("players", () => controller.Players(Request(jobId, line, weightFrom: null), CancellationToken.None)),
+                    // The whole range, which the page's hand search runs over.
+                    // What the page sends with its other requests is ignored.
+                    ("range", () => controller.Range(Request(jobId, line, limit: 1000), CancellationToken.None)),
                 };
                 foreach (var (document, ask) in asked)
                 {
@@ -756,6 +759,7 @@ namespace HoldemToolsAPI.Tests
                     new EngineSpotQuery(jobId.ToString(), "plo", RiverActions: line, WeightFrom: 0.01),
                     new EngineSpotQuery(jobId.ToString(), "plo", RiverActions: line, Limit: 1000, WeightFrom: 0.01),
                     new EngineSpotQuery(jobId.ToString(), "players", RiverActions: line),
+                    new EngineSpotQuery(jobId.ToString(), "range", RiverActions: line),
                 };
                 foreach (var query in queries)
                 {
@@ -767,7 +771,10 @@ namespace HoldemToolsAPI.Tests
                 }
             }
             // And the worker published nothing the reader has no path for.
-            Assert.Equal(1 + 4 * documents["lines"]!.AsArray().Count, files.Count);
+            // Four documents a decision, and the whole range of each one the
+            // record lists under "ranges" (here, every decision).
+            Assert.Equal(documents["lines"]!.AsArray().Count, documents["ranges"]!.AsArray().Count);
+            Assert.Equal(1 + 5 * documents["lines"]!.AsArray().Count, files.Count);
         }
 
         // ================================================================
@@ -926,6 +933,54 @@ namespace HoldemToolsAPI.Tests
             Assert.True(solve["decision_node_count"]!.GetValue<double>() > 48);
         }
 
+        [Fact]
+        public async Task AWholeRange_IsAnExtra_ADecisionWithoutOneIs404WithACode()
+        {
+            var (jobId, store, files) = PublishedTurn();
+            using var db = NewDb();
+            db.SolveJobs.Add(TurnJob(jobId));
+            await db.SaveChangesAsync();
+            var controller = Controller(db, store);
+
+            // A turn decision has its whole range: every hand, in columns,
+            // with what each is on the board and the words that read it.
+            var served = Assert.IsType<FileContentResult>(
+                await controller.Range(TurnRequest(jobId, "X", weightFrom: null), CancellationToken.None));
+            Assert.Same(store.Blobs[$"plosolutions/{jobId}/spots/_turn/X/range.json.gz"], served.FileContents);
+            var range = Gunzip(served.FileContents)["range"]!;
+            Assert.Equal(new[] { "X", "R10" }, range["actions"]!.AsArray().Select(a => a!.GetValue<string>()));
+            var hands = range["num_hands"]!.GetValue<int>();
+            Assert.True(hands > 0);
+            Assert.Equal(hands * 8, range["hands"]!.GetValue<string>().Length);
+            Assert.Equal(hands, range["classes"]!["values"]!.AsArray().Count);
+            Assert.NotNull(range["classes"]!["macros"]!["SETT"]);
+            Assert.NotNull(range["classes"]!["macros"]!["FD"]);
+
+            // A river of a turn solve has none (there are a thousand of them),
+            // and neither has a line that is no decision: a 404 with a code,
+            // which the page reads as "filter by the listed hand types here".
+            foreach (var request in new[]
+                     {
+                         TurnRequest(jobId, "X-X", "2h", weightFrom: null),
+                         TurnRequest(jobId, "X-X", "2h", "X", weightFrom: null),
+                         TurnRequest(jobId, "X-C", weightFrom: null),
+                     })
+            {
+                var content = Assert.IsType<ContentResult>(await controller.Range(request, CancellationToken.None));
+                Assert.Equal(404, content.StatusCode);
+                var body = JsonNode.Parse(content.Content!)!;
+                Assert.Equal(PloPublished.NoRangeCode, body["code"]!.GetValue<string>());
+                Assert.Equal(PloPublished.NoRange, body["error"]!.GetValue<string>());
+            }
+            Assert.DoesNotContain(files.Select(f => f.Key), key => key.Contains("/2h/") && key.EndsWith("/range.json.gz"));
+
+            // Somebody else's solve is no such solve here too.
+            var stranger = Controller(db, store, uid: "someone-else");
+            var (status, error) = Error(await stranger.Range(TurnRequest(jobId, "X", weightFrom: null), CancellationToken.None));
+            Assert.Equal(404, status);
+            Assert.Equal("no such solve", error);
+        }
+
         /// <summary>The decisions the frontend's turn fixture holds: turn,
         /// river card, river line. Enough to walk from the root across a deal
         /// and down a river, and to deal a second card after the same line.</summary>
@@ -974,6 +1029,12 @@ namespace HoldemToolsAPI.Tests
                     ["players"] = await Served(controller.Players(
                         TurnRequest(jobId, turn, card, river, weightFrom: null), CancellationToken.None)),
                 };
+                // The whole range, where the solve has one: its turn decisions.
+                // A river's request is a 404, which the spec's mock repeats
+                // for a spot with no "range".
+                var whole = await controller.Range(TurnRequest(jobId, turn, card, river, weightFrom: null), CancellationToken.None);
+                if (card == null) fixture["spots"]![$"{turn}|{card}|{river}"]!["range"] = await Served(Task.FromResult(whole));
+                else Assert.Equal(404, Assert.IsType<ContentResult>(whole).StatusCode);
             }
 
             var path = SourcePath("frontend", "e2e", "fixtures", "plo-turn-spots.json");
@@ -1028,7 +1089,7 @@ namespace HoldemToolsAPI.Tests
             }
             // The fixture keeps the rivers of two cards; every file in it is
             // one the reader has a path for.
-            var readable = keys.SelectMany(k => new[] { "next-actions", "solutions-200", "solutions-1000", "players" }
+            var readable = keys.SelectMany(k => new[] { "next-actions", "solutions-200", "solutions-1000", "players", "range" }
                 .Select(d => $"plosolutions/{jobId}/spots/{k}/{d}.json.gz")).ToHashSet();
             Assert.All(files.Select(f => f.Key).Where(p => p.EndsWith(".gz", StringComparison.Ordinal)),
                 path => Assert.Contains(path, readable));

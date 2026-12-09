@@ -183,6 +183,10 @@ namespace PokerRangeAPI2.Services
             {
                 return "a published solve's range report covers the whole range; weight_from must be absent";
             }
+            else if (q.Response == "range" && (q.WeightFrom != null || q.Limit != null || q.ShowZeroActionCombos))
+            {
+                return "a published range is the whole range; limit, weight_from and show_zero_action_combos must be absent";
+            }
             return null;
         }
 
@@ -346,10 +350,20 @@ namespace PokerRangeAPI2.Services
             {
                 "plo" => "solutions-" + (q.Limit ?? EngineSpotLibrary.DefaultLimit).ToString(CultureInfo.InvariantCulture),
                 "players" => "players",
+                "range" => "range",
                 _ => "next-actions",
             };
             return $"{Prefix}/{jobId:D}/spots/{key}/{document}.json.gz";
         }
+
+        /// <summary>Said, with a 404, of a decision that has no whole-range
+        /// document: the worker writes one where it is affordable (not for a
+        /// turn solve's rivers, of which there are thousands), and a solve
+        /// from before the hand search has none. The page then offers the
+        /// hand types the range report lists instead of a typed search.</summary>
+        public const string NoRange =
+            "this decision was published without its whole range, so a typed search cannot be run on it";
+        public const string NoRangeCode = "range_unpublished";
 
         /// <summary>What to say when a decision's document is not there:
         /// every decision of the tree was published, so the line names none.</summary>

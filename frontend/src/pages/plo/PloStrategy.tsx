@@ -10,10 +10,11 @@
 // holds the top `limit` hands of every action already - no column asks for
 // anything the page has not been sent.
 //
-// A filter (one kind of hand: sets, top pair, a flush draw) changes what the
-// columns show, not their shape: the page hands this component the actions
-// already narrowed (`filterSolutions`), and it prints their `filtered_*`
-// numbers where it would print the whole range's.
+// A search (`AKT`, `AA:$ds`, `>SET`, or one kind of hand from the list)
+// changes what the columns show, not their shape: the page hands this
+// component the actions already narrowed (`searchSolutions`, or
+// `filterSolutions` where a solve has no whole range to search), and it prints
+// their `filtered_*` numbers where it would print the whole range's.
 import React from "react";
 import { ChevronRight, Play } from "lucide-react";
 import {
@@ -26,11 +27,10 @@ import {
   signed,
   whyNotFollow,
   type ActionSolution,
-  type FlatCategory,
   type SolutionHand,
   type SpotAction,
 } from "@/lib/plo/spot";
-import PloFilterBox, { type ActiveFilter } from "./PloFilterBox";
+import PloFilterBox, { type ActiveFilter, type PloFilterBoxProps } from "./PloFilterBox";
 import { HEADING, HandTiles, PANEL, SplitBar, SuitLegend } from "./ploParts";
 import { colorOf } from "./ploLayout";
 
@@ -102,7 +102,13 @@ const HandsList: React.FC<{
   if (hands.length === 0) {
     return (
       <p className={`px-2 py-3 text-xs text-slate-400 ${className}`} data-testid="plo-hands-none">
-        {filter ? `No ${filter.label} takes this action here.` : "No hand takes this action here."}
+        {!filter
+          ? "No hand takes this action here."
+          : filter.named
+          ? `No ${filter.label} takes this action here.`
+          : filter.present
+          ? "No hand of this search takes this action here."
+          : "No hand in this range matches the search."}
       </p>
     );
   }
@@ -183,7 +189,8 @@ const HandsList: React.FC<{
 const HandsFooter: React.FC<{
   solution: ActionSolution;
   limit: number;
-  /** A filter's list is the report's own, which has no longer form to ask for. */
+  /** A hand type's own listing (a search that is not `exact`) has no longer
+   *  form to ask for; a search over the whole range does. */
   filter: ActiveFilter | null;
   onMore: () => void;
 }> = ({ solution, limit, filter, onMore }) => {
@@ -193,7 +200,7 @@ const HandsFooter: React.FC<{
       <span className="tabular-nums" data-testid="plo-hands-count">
         {hands.length.toLocaleString()} of {total.toLocaleString()}
       </span>
-      {!filter && hands.length < total && limit < HAND_LIMIT_MORE && (
+      {(!filter || filter.exact) && hands.length < total && limit < HAND_LIMIT_MORE && (
         <button
           type="button"
           onClick={onMore}
@@ -289,18 +296,46 @@ export interface PloStrategyProps {
   nextStreet: string;
   onPlay: (action: SpotAction) => void;
   onMore: () => void;
-  /** The kinds of hand the range holds here, for the filter box. */
-  categories: FlatCategory[];
-  /** The kind the actions were narrowed to, when they were. */
+  /** The search the actions were narrowed to, when they were. */
   filter: ActiveFilter | null;
-  onFilter: (syntax: string | null) => void;
-  /** Why there is nothing to filter by, when `categories` is empty. */
-  filterUnavailable: string | null;
+  /** The search box: what is typed, what it offers and what it has to say. */
+  search: PloFilterBoxProps;
 }
+
+/** "Combos: 1.1% (2.8k / 270.7k)" under a search, as GTO Wizard writes it;
+ *  the range's combos without one. */
+const CombosReadout: React.FC<{ totalCombos: number; filter: ActiveFilter | null }> = ({ totalCombos, filter }) => {
+  const matched = filter?.combos ?? null;
+  return (
+    <span
+      className="flex-shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-100 2xl:text-sm"
+      title={
+        filter
+          ? "Combos of the search in the range of the seat to act, of all its combos"
+          : "Combos in the range of the seat to act"
+      }
+      data-testid="plo-combos"
+    >
+      Combos:{" "}
+      {filter && matched != null ? (
+        <>
+          <span className="text-emerald-300">{totalCombos > 0 ? ((matched / totalCombos) * 100).toFixed(1) : "0.0"}%</span>{" "}
+          <span className="font-normal text-slate-300">
+            ({shortCount(matched)} / {shortCount(totalCombos)})
+          </span>
+        </>
+      ) : (
+        shortCount(totalCombos)
+      )}
+    </span>
+  );
+};
 
 /** One line under the strategy: what the numbers are. */
 const StrategyNotes: React.FC<{ actions: ActionSolution[]; grouped: boolean }> = ({ actions, grouped }) => {
   const hasEv = actions.some((a) => a.hands.some((h) => h.ev != null));
+  // Nothing listed (a search the range holds none of): nothing to say of it.
+  if (!actions.some((a) => a.hands.length > 0)) return null;
   return (
     <>
       <span className="hidden flex-shrink-0 whitespace-nowrap text-[11px] text-slate-400 2xl:inline">
@@ -328,43 +363,24 @@ export const StrategyColumns: React.FC<PloStrategyProps> = ({
   nextStreet,
   onPlay,
   onMore,
-  categories,
   filter,
-  onFilter,
-  filterUnavailable,
+  search,
 }) => (
   <section className={`${PANEL} flex min-h-0 min-w-0 flex-1 flex-col`} data-testid="plo-strategy" aria-label="Strategy">
     <header className="flex flex-shrink-0 items-center gap-3 px-3 pb-1 pt-2">
       <h2 className="sr-only">Strategy</h2>
-      {totalCombos != null && (
-        <span
-          className="flex-shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-slate-100 2xl:text-sm"
-          title={
-            filter
-              ? `Combos of ${filter.label} in the range of the seat to act, of all its combos`
-              : "Combos in the range of the seat to act"
-          }
-          data-testid="plo-combos"
-        >
-          Combos:{" "}
-          {filter
-            ? `${shortCount(actions.reduce((sum, a) => sum + a.filtered_combos, 0))} of ${shortCount(totalCombos)}`
-            : shortCount(totalCombos)}
-        </span>
-      )}
-      <PloFilterBox
-        categories={categories}
-        filter={filter}
-        onFilter={onFilter}
-        unavailable={filterUnavailable}
-        className="w-[clamp(11rem,22vw,19rem)] flex-shrink-0"
-      />
+      {totalCombos != null && <CombosReadout totalCombos={totalCombos} filter={filter} />}
+      <PloFilterBox {...search} className="w-[clamp(13rem,24vw,21rem)] flex-shrink-0" />
       <StrategyNotes actions={actions} grouped={grouped} />
       <span className="ml-auto flex-shrink-0">
         <SuitLegend />
       </span>
     </header>
-    <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto p-2">
+    {/* While a search is on its way the columns are the last ones, dimmed. */}
+    <div
+      className={`flex min-h-0 flex-1 gap-2 overflow-x-auto p-2 transition-opacity duration-150 ${search.busy ? "opacity-50" : ""}`}
+      aria-busy={search.busy || undefined}
+    >
       {actions.map((a) => (
         <ActionColumn
           key={a.action.code}
@@ -395,10 +411,9 @@ export const StrategyTiles: React.FC<
   onMore,
   selected,
   onSelect,
-  categories,
+  totalCombos,
   filter,
-  onFilter,
-  filterUnavailable,
+  search,
 }) => {
   const selectedSolution = actions.find((a) => a.action.code === selected) ?? null;
   return (
@@ -407,7 +422,8 @@ export const StrategyTiles: React.FC<
         <h2 className={HEADING}>Strategy</h2>
         <SuitLegend />
       </div>
-      <PloFilterBox categories={categories} filter={filter} onFilter={onFilter} unavailable={filterUnavailable} />
+      <PloFilterBox {...search} />
+      {totalCombos != null && <CombosReadout totalCombos={totalCombos} filter={filter} />}
       <SplitBar
         className="h-2.5"
         parts={actions.map((a) => ({

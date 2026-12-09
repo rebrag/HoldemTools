@@ -56,10 +56,13 @@ import {
   fetchNextActions,
   fetchPlayers,
   fetchPloSolves,
+  fetchRange,
   fetchSolution,
   PloPendingError,
   type SolvesResult,
 } from "@/lib/plo/ploApi";
+import { HandSearchError, compileSearch, searchSyntaxError } from "@/lib/plo/handSearch";
+import { decodeRange, searchSolutions, type DecodedRange } from "@/lib/plo/range";
 import {
   RIVER_BOARD_CARDS,
   actionLabel,
@@ -82,6 +85,7 @@ import {
   type NextActionsResponse,
   type PlayersResponse,
   type PloSolve,
+  type ActionSolution,
   type SolutionResponse,
   type SpotAction,
   type SpotAddress,
@@ -90,7 +94,7 @@ import {
 import PloLine from "./PloLine";
 import PloSolveBox from "./PloSolveBox";
 import { RangeReport, ReportPanel, SeatTable, SpotTable, ToAct } from "./PloSidebar";
-import type { ActiveFilter } from "./PloFilterBox";
+import type { ActiveFilter, SearchProblem } from "./PloFilterBox";
 import { HAND_LIMIT, HAND_LIMIT_MORE, StrategyColumns, StrategyTiles } from "./PloStrategy";
 import { HEADING, PANEL } from "./ploParts";
 import { colorOf, tableWidthFor } from "./ploLayout";
@@ -100,9 +104,19 @@ import { colorOf, tableWidthFor } from "./ploLayout";
  *  opens on hands that are barely there. */
 const WEIGHT_FROM = 0.01;
 
-/** Said by the filter box of a solve that has no hand types to filter by. */
-const NO_CATEGORIES =
-  "This spot was solved by an engine from before it grouped hands by kind, so there is nothing to filter by. A new solve of the spot has them.";
+/** Said by the search box where a decision has no whole range to search: a
+ *  solve published before the search, or a river of a solve that starts on the
+ *  turn, whose rivers are too many to publish a range each. */
+const NO_RANGE =
+  "The whole range was not published for this decision, so only the hand types in the list can be searched here.";
+/** And where it has no hand types either: a solve from before both. */
+const NO_SEARCH =
+  "This spot was solved by an engine from before the search, so there is nothing to search by here. A new solve of the spot has it.";
+/** Said of a hand-type word in a range that carries no classes. */
+const NO_CLASSES = "This solve does not say what each hand is on the board, so only cards and $ shapes can be searched.";
+
+/** Decoded ranges kept: the decision on screen and the ones just left. */
+const RANGES_KEPT = 4;
 
 /** From this width the page is the dashboard; under it, the stacked phone
  *  layout. The same line /solutions draws between its study view and its
@@ -230,9 +244,10 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   const address = useMemo(() => readAddress(searchParams), [searchParams]);
   const key = addressKey(address);
-  /* The filter: one kind of hand (a category's `filter_syntax`), kept in the
-     URL beside the spot so a filtered decision is a link too. It stays on as
-     the line is walked - studying how sets play means following them down. */
+  /* The search: an expression of the hand search (`AKT`, `AA:$ds`, `>SET`; a
+     category's `filter_syntax` is one), kept in the URL beside the spot so a
+     searched decision is a link too. It stays on as the line is walked -
+     studying how sets play means following them down. */
   const filter = useMemo(() => readFilter(searchParams), [searchParams]);
   const go = useCallback(
     (next: SpotAddress, replace = false) => {
@@ -399,10 +414,59 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const report = players?.key === key ? players : null;
   const actions = strategy?.data?.action_solutions ?? null;
 
+  /* The whole range of the seat to act, which a typed search runs over here in
+     the page: a published solve has no artifact left to ask, so the selecting
+     cannot happen where it does for the three documents above. It is half a
+     megabyte for a full range, so it is asked for only once a search is on or
+     the box has been focused at this decision, and only after the strategy -
+     which says the decision is there, so this request never waits on a street
+     or asks the solver for one. No range (a 404) is an answer, not a failure:
+     the search then falls back to the hand types the range report lists. */
+  type WholeRange = { key: string; range: DecodedRange | null; error?: string };
+  const rangeCache = useRef(new Map<string, DecodedRange | null>());
+  const [rangeState, setRangeState] = useState<WholeRange | null>(null);
+  const [touched, setTouched] = useState<string | null>(null);
+  const wantRange = !!filter || touched === key;
+  const haveActions = !!actions;
+  useEffect(() => {
+    if (!signedIn || !solve || waiting !== "no" || !wantRange || !haveActions) return;
+    const cache = rangeCache.current;
+    const kept = cache.get(key);
+    if (kept !== undefined) {
+      setRangeState({ key, range: kept });
+      return;
+    }
+    const controller = new AbortController();
+    fetchRange(address, controller.signal)
+      .then((doc) => {
+        const range = doc ? decodeRange(doc) : null;
+        cache.set(key, range);
+        while (cache.size > RANGES_KEPT) cache.delete(cache.keys().next().value as string);
+        setRangeState({ key, range });
+      })
+      .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
+        setRangeState({ key, range: null, error: e instanceof Error ? e.message : "The range could not be loaded." });
+      });
+    return () => controller.abort();
+  }, [signedIn, solve, key, waiting, wantRange, haveActions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const whole = rangeState?.key === key ? rangeState : null;
+
+  /* The search itself: every hand of the range against the query, exactly. */
+  const searched = useMemo(() => {
+    if (!filter || !actions || !whole?.range) return null;
+    try {
+      const matches = compileSearch(filter, { layout: whole.range.layout, noClasses: NO_CLASSES });
+      return { result: searchSolutions(whole.range, matches, actions, { limit, weightFrom: WEIGHT_FROM }) };
+    } catch (e) {
+      if (e instanceof HandSearchError) return { error: e.message };
+      throw e;
+    }
+  }, [filter, actions, whole, limit]);
+
   /* The kinds of hand the acting seat's range holds here, from the range
-     report, and the one the strategy is narrowed to. A filter needs the
-     report: until it is in, the strategy waits rather than show the whole
-     range under a filter's name. */
+     report: what the search box offers by name, and - where a decision has no
+     whole range - the only searches there are, each with its own listing. */
   const actingReport = report?.data?.players_report.find(
     (p) => p.player.position === report.data?.game.active_position
   );
@@ -558,26 +622,84 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   /* The whole range's strategy here, for the bar that heads the range report. */
   const overall = actions?.map((a) => ({ action: a.action.code, frequency: a.overall_frequency }));
 
-  const filterable = categories.length > 0;
-  const activeFilter: ActiveFilter | null =
-    filter && filterable
-      ? { syntax: filter, label: filtered?.label ?? filterNames[filter] ?? filter, present: !!filtered }
-      : null;
+  /* What the columns show under the search that is on. Four ways it can go:
+     the whole range is here and the search ran over it; it is still on its way
+     (the last columns stay, dimmed); the search cannot be read or names a word
+     this solve does not have (the box says so, and the whole range is shown);
+     or the decision has no whole range, and the search is one of the hand
+     types the report lists - then that type's own numbers and listing - or it
+     is not, and the box says what can be searched here. */
   const reportSettled = !!report?.data || !!report?.error;
+  const totalCombos = strategy?.data?.combo_stats?.total_combos ?? null;
+  const knownName = filter ? filtered?.label ?? filterNames[filter] ?? null : null;
+  let shown: ActionSolution[] | null = actions;
+  let activeFilter: ActiveFilter | null = null;
+  let problem: SearchProblem | null = null;
+  let searching = false;
+  if (filter && actions) {
+    if (searched?.result) {
+      const { stats } = searched.result;
+      shown = searched.result.actions;
+      activeFilter = {
+        syntax: filter,
+        label: knownName ?? filter,
+        named: !!knownName,
+        present: stats.filtered_combos > 0,
+        exact: true,
+        combos: stats.filtered_combos,
+        total: stats.total_combos,
+      };
+    } else if (searched?.error) {
+      problem = { tone: "error", text: searched.error };
+    } else if (!whole || !reportSettled) {
+      searching = true;
+    } else if (knownName) {
+      shown = filterSolutions(actions, filtered?.row ?? null);
+      activeFilter = {
+        syntax: filter,
+        label: knownName,
+        named: true,
+        present: !!filtered,
+        exact: false,
+        combos: filtered?.row.num_combos ?? 0,
+        total: totalCombos,
+      };
+    } else {
+      const wrong = searchSyntaxError(filter);
+      problem = wrong
+        ? { tone: "error", text: wrong }
+        : { tone: "note", text: whole.error ?? (categories.length > 0 ? NO_RANGE : NO_SEARCH) };
+    }
+  }
+  /* The hand-type words the reference offers here: the range's own table, or
+     without a range the listed types that are a single word. */
+  const words = whole?.range
+    ? Object.keys(whole.range.layout?.macros ?? {})
+    : whole
+    ? categories.map((c) => c.row.filter_syntax).filter((syntax) => /^[A-Z0-9]+$/.test(syntax))
+    : null;
   const strategyProps =
-    actions && (!filter || reportSettled)
+    actions && shown
       ? {
-          actions: activeFilter ? filterSolutions(actions, filtered?.row ?? null) : actions,
-          totalCombos: strategy?.data?.combo_stats?.total_combos ?? null,
+          actions: shown,
+          totalCombos,
           limit,
           grouped: !!solve.sampled,
           nextStreet,
           onPlay: play,
           onMore: () => setLimit(HAND_LIMIT_MORE),
-          categories,
           filter: activeFilter,
-          onFilter: setFilter,
-          filterUnavailable: reportSettled && !filterable ? NO_CATEGORIES : null,
+          search: {
+            query: filter,
+            onFilter: setFilter,
+            categories,
+            name: activeFilter?.named ? activeFilter.label : null,
+            problem,
+            busy: searching,
+            words,
+            wordsUnavailable: whole?.range ? "Not in this solve: it was solved before the word was added." : NO_RANGE,
+            onTouch: () => setTouched(key),
+          },
         }
       : null;
 
@@ -671,7 +793,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                       colors={colors}
                       labels={labels}
                       overall={overall}
-                      filter={activeFilter?.syntax ?? null}
+                      filter={filter}
                       onFilter={setFilter}
                       tabbed
                     />
@@ -717,7 +839,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                   colors={colors}
                   labels={labels}
                   overall={overall}
-                  filter={activeFilter?.syntax ?? null}
+                  filter={filter}
                   onFilter={setFilter}
                 />
               ) : (

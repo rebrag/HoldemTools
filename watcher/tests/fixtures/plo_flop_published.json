@@ -231,7 +231,7 @@
      "schema": 1,
      "threads": 4
     },
-    "config_hash": "7d7bf111c8c97d777d162432307db8d6d4830c314aec5a0dfe9fcfdeb9904388",
+    "config_hash": "f40b31106ed26772b76071474b5a34e869272ad2a0b183377d68bc9ac971d01f",
     "decision_node_count": 45231,
     "effective_stack": 2000,
     "engine_build": "fixture",
@@ -482,7 +482,7 @@
          "frequency": 0.9994171648113815
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "F",
@@ -1213,7 +1213,7 @@
            "frequency": 0.9999268705194647
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -1623,7 +1623,7 @@
            "frequency": 0.9986161986986796
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -2357,7 +2357,7 @@
          "frequency": 0.901443655212999
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -3088,7 +3088,7 @@
            "frequency": 1.0
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "F",
@@ -3469,7 +3469,7 @@
            "frequency": 0.8942200646515255
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "F",
@@ -4203,7 +4203,7 @@
          "frequency": 0.999086758045301
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -4781,7 +4781,7 @@
          "frequency": 0.5601193935770642
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "F",
@@ -29962,7 +29962,7 @@
          "frequency": 0.9996392788216865
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "F",
@@ -30693,7 +30693,7 @@
            "frequency": 1.0
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -31074,7 +31074,7 @@
            "frequency": 0.9994415855063041
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -31808,7 +31808,7 @@
          "frequency": 0.7473389494605545
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -32539,7 +32539,7 @@
            "frequency": 1.0
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "F",
@@ -32920,7 +32920,7 @@
            "frequency": 0.9964192878449621
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "F",
@@ -33414,7 +33414,7 @@
            "frequency": 0.7356331698836893
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "F",
@@ -34148,7 +34148,7 @@
          "frequency": 1.0
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -34529,7 +34529,7 @@
          "frequency": 0.2280549779611536
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "F",
@@ -59670,7 +59670,7 @@
          "frequency": 0.7124639979688997
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "X",
@@ -60401,7 +60401,7 @@
            "frequency": 0.6282837856001176
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -61133,7 +61133,7 @@
            "frequency": 0.7584018562338329
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -61867,7 +61867,7 @@
          "frequency": 0.5526534914210804
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -62598,7 +62598,7 @@
            "frequency": 0.9133782095489085
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "X",
@@ -63330,7 +63330,7 @@
            "frequency": 0.8794486724286625
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "X",
@@ -64062,7 +64062,7 @@
            "frequency": 0.5281519829579203
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "X",
@@ -64796,7 +64796,7 @@
          "frequency": 0.8156508087359605
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -65528,7 +65528,7 @@
          "frequency": 0.2464548197044576
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "X",
@@ -92627,7 +92627,7 @@
          "frequency": 0.9387026191678336
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "F",
@@ -93358,7 +93358,7 @@
            "frequency": 0.9430350392630572
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -94090,7 +94090,7 @@
            "frequency": 0.9328628526137105
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -94824,7 +94824,7 @@
          "frequency": 0.8640469377719491
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -95555,7 +95555,7 @@
            "frequency": 0.84794335189862
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "F",
@@ -96287,7 +96287,7 @@
            "frequency": 1.0
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "F",
@@ -96612,7 +96612,7 @@
            "frequency": 0.8639974895322009
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "F",
@@ -97346,7 +97346,7 @@
          "frequency": 0.970445353169341
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -98078,7 +98078,7 @@
          "frequency": 0.5544866640993255
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "F",
@@ -124606,7 +124606,7 @@
          "frequency": 0.8593716340244437
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "F",
@@ -125337,7 +125337,7 @@
            "frequency": 0.9771391128078076
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -126069,7 +126069,7 @@
            "frequency": 0.760492644624782
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "F",
@@ -126803,7 +126803,7 @@
          "frequency": 0.3787476345926809
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -127534,7 +127534,7 @@
            "frequency": 0.8205374161718942
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "F",
@@ -128266,7 +128266,7 @@
            "frequency": 0.17970106120025037
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "F",
@@ -128998,7 +128998,7 @@
            "frequency": 0.3778571154217139
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "F",
@@ -129732,7 +129732,7 @@
          "frequency": 0.9869053042295988
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "F",
@@ -130464,7 +130464,7 @@
          "frequency": 0.18086046856964205
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "F",
@@ -256447,7 +256447,7 @@
          "frequency": 0.697601465223737
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "X",
@@ -257178,7 +257178,7 @@
            "frequency": 0.66726338530877
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -257910,7 +257910,7 @@
            "frequency": 0.7384948459461544
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -258644,7 +258644,7 @@
          "frequency": 0.8823145881305725
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -259375,7 +259375,7 @@
            "frequency": 0.8532462507530266
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "X",
@@ -260107,7 +260107,7 @@
            "frequency": 0.7560692264619718
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "X",
@@ -260727,7 +260727,7 @@
            "frequency": 0.8848672270507398
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "X",
@@ -261461,7 +261461,7 @@
          "frequency": 0.7669367243248435
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -262193,7 +262193,7 @@
          "frequency": 0.7006804336248174
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "X",
@@ -289108,7 +289108,7 @@
          "frequency": 0.5898944284724459
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "X",
@@ -289839,7 +289839,7 @@
            "frequency": 0.6138001527570669
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -290571,7 +290571,7 @@
            "frequency": 0.5523282903108987
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -291305,7 +291305,7 @@
          "frequency": 0.761450739527703
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -292036,7 +292036,7 @@
            "frequency": 0.793847195964692
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "X",
@@ -292768,7 +292768,7 @@
            "frequency": 0.7590762730491706
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "X",
@@ -293502,7 +293502,7 @@
          "frequency": 0.4611245512698679
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -294234,7 +294234,7 @@
          "frequency": 0.6683405747047303
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "X",
@@ -321133,7 +321133,7 @@
          "frequency": 0.5732082189905525
         }
        ],
-       "filter_syntax": ">FD",
+       "filter_syntax": "FD",
        "hands_by_action": [
         {
          "action": "X",
@@ -321864,7 +321864,7 @@
            "frequency": 0.6642678597081555
           }
          ],
-         "filter_syntax": "=NFD",
+         "filter_syntax": "NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -322596,7 +322596,7 @@
            "frequency": 0.49869055452787736
           }
          ],
-         "filter_syntax": "=FD",
+         "filter_syntax": "FD!NFD1",
          "hands_by_action": [
           {
            "action": "X",
@@ -323330,7 +323330,7 @@
          "frequency": 0.6268030576294403
         }
        ],
-       "filter_syntax": ">SD",
+       "filter_syntax": "SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -324061,7 +324061,7 @@
            "frequency": 0.7794681145467035
           }
          ],
-         "filter_syntax": "=WRAP",
+         "filter_syntax": "WRAP",
          "hands_by_action": [
           {
            "action": "X",
@@ -324793,7 +324793,7 @@
            "frequency": 0.6809523904230446
           }
          ],
-         "filter_syntax": "=OESD",
+         "filter_syntax": "OESD",
          "hands_by_action": [
           {
            "action": "X",
@@ -325525,7 +325525,7 @@
            "frequency": 0.6183117192401754
           }
          ],
-         "filter_syntax": "=GS",
+         "filter_syntax": "GS",
          "hands_by_action": [
           {
            "action": "X",
@@ -326259,7 +326259,7 @@
          "frequency": 0.4346405296087531
         }
        ],
-       "filter_syntax": ">FD:>SD",
+       "filter_syntax": "FD:SD",
        "hands_by_action": [
         {
          "action": "X",
@@ -326991,7 +326991,7 @@
          "frequency": 0.26343388530324824
         }
        ],
-       "filter_syntax": "ND",
+       "filter_syntax": "!(FD,SD)",
        "hands_by_action": [
         {
          "action": "X",

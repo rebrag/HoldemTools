@@ -26,13 +26,15 @@ const char* usage() {
          "                                  below it before the next deal) plus streets.json; seeds are\n"
          "                                  Pio colon ids (r:0:c:b30:c:Th); --equity adds per-hand\n"
          "                                  equity and matchups for both seats at every decision\n"
-         "  engine spot <file.hta> --response next-actions|plo|players\n"
+         "  engine spot <file.hta> --response next-actions|plo|players|range\n"
          "                   [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]\n"
          "                   [--limit N] [--weight-from W] [--show-zero-action-combos]\n"
          "                   [--compact] [--out <path>]\n"
          "                                  one decision of a heads-up artifact in GTO Wizard's response\n"
          "                                  shapes: next-actions = the tree there, plo = strategy and the\n"
-         "                                  top --limit hands per action, players = the range report. A\n"
+         "                                  top --limit hands per action, players = the range report;\n"
+         "                                  range (ours) = the acting seat's whole range in columns, with\n"
+         "                                  what each hand is on the board, for a page's hand search. A\n"
          "                                  line is dash-joined codes per street: F fold, X check, C call,\n"
          "                                  R<size> bet or raise to that street total (X-R0.5-C); --board\n"
          "                                  names the cards when the line crosses a deal\n"
@@ -101,8 +103,9 @@ CliArgs parse_args(int argc, const char* const* argv) {
       if (value == "next-actions") args.spot.response = SpotResponse::NextActions;
       else if (value == "plo") args.spot.response = SpotResponse::Solution;
       else if (value == "players") args.spot.response = SpotResponse::Players;
+      else if (value == "range") args.spot.response = SpotResponse::Range;
       else {
-        args.error = "--response must be next-actions, plo, or players (got '" + value + "')";
+        args.error = "--response must be next-actions, plo, players, or range (got '" + value + "')";
         return args;
       }
       args.spot_response_given = true;
@@ -169,7 +172,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
     args.error = "spot --out-dir goes with --batch; one request writes to --out";
     return args;
   } else if (spot && !args.spot_response_given) {
-    args.error = "spot needs --response next-actions, plo, or players";
+    args.error = "spot needs --response next-actions, plo, players, or range";
     return args;
   }
   if (args.subcommand == "dump-streets") {

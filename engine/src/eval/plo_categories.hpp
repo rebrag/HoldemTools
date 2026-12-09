@@ -55,11 +55,15 @@ enum class PloMadeKind : std::uint8_t {
   TopSet,
   MiddleSet,
   BottomSet,
-  // Straight: the highest straight any two cards make on this board, or not.
+  // Straight: the highest straight any two cards make on this board, the
+  // second highest, or a lower one.
   NutStraight,
+  SecondNutStraight,
   OtherStraight,
-  // Flush: holding the highest card of the suit that is not on the board.
+  // Flush: holding the highest card of the suit that is not on the board, the
+  // second highest (and not the highest), or neither.
   NutFlush,
+  SecondNutFlush,
   OtherFlush,
 };
 
@@ -67,7 +71,9 @@ enum class PloMadeKind : std::uint8_t {
 // four-card hands have one), five to eight is open-ended (a double gutshot
 // counts here, it is the same eight cards), one to four a gutshot.
 enum class PloStraightDraw : std::uint8_t { None, Gutshot, OpenEnded, Wrap };
-enum class PloFlushDraw : std::uint8_t { None, FlushDraw, NutFlushDraw };
+// A flush draw is named like a flush: by the best card of the suit the hand
+// holds, among the cards of it that are not on the board.
+enum class PloFlushDraw : std::uint8_t { None, FlushDraw, SecondNutFlushDraw, NutFlushDraw };
 
 struct PloHandClass {
   PloMade made = PloMade::HighCard;
@@ -78,6 +84,23 @@ struct PloHandClass {
   PloStraightDraw straight_draw = PloStraightDraw::None;
   PloFlushDraw flush_draw = PloFlushDraw::None;
   int straight_outs = 0;  // the unseen cards behind `straight_draw`
+
+  // The finer words the hand search (`engine spot --response range`) knows.
+  bool royal = false;  // a straight flush to the ace
+  // Every card that completes the straight draw makes the best straight
+  // there is on the board it lands on.
+  bool nut_straight_draw = false;
+  // Two flush draws at once (a turn with two suits of two).
+  bool double_flush_draw = false;
+  // A flush draw with a card to come that makes it a straight flush.
+  bool straight_flush_draw = false;
+  // Flop only: two of a suit the board has exactly one of, counted by suit,
+  // and whether one of them holds the best card of its suit.
+  int backdoor_flush_draws = 0;
+  bool backdoor_nut_flush_draw = false;
+  // Exactly one card of a suit the board has two of: it blocks the flush
+  // draw without holding it.
+  bool flush_draw_blocker = false;
 };
 
 // One board's classifier: what the board is, worked out once, then a hand at
@@ -100,10 +123,8 @@ class PloBoardClassifier {
       bottom_ = r;
       if (rank_count_[r] >= 2) paired_ = true;
     }
-    nut_straight_ = -1;
-    for (int top = 12; top >= 3 && nut_straight_ < 0; --top) {
-      if (std::popcount(window(top) & ~rank_mask_) <= 2) nut_straight_ = top;
-    }
+    nut_straight_ = best_straight(rank_mask_, 0);
+    second_straight_ = best_straight(rank_mask_, 1);
   }
 
   PloHandClass classify(std::uint64_t hand) const {
@@ -149,6 +170,26 @@ class PloBoardClassifier {
 
   static int highest(std::uint32_t mask) { return mask ? 31 - std::countl_zero(mask) : -1; }
 
+  // The top rank of the best straight two cards can make on a board of these
+  // ranks (`skip` 0), or of the next best (`skip` 1), or -1.
+  static int best_straight(std::uint32_t board, int skip) {
+    for (int top = 12; top >= 3; --top) {
+      if (std::popcount(window(top) & ~board) > 2) continue;
+      if (skip-- == 0) return top;
+    }
+    return -1;
+  }
+
+  // Where the hand's best card of a suit stands among the cards of that suit
+  // not on the board: 0 the highest, 1 the second highest, 2 anything lower.
+  int suit_standing(std::uint32_t hole_ranks, int suit) const {
+    const std::uint32_t unseen = 0x1FFFu & ~suit_ranks_[suit];
+    const int best = highest(hole_ranks);
+    const int nut = highest(unseen);
+    if (best == nut) return 0;
+    return best == highest(unseen & ~(1u << nut)) ? 1 : 2;
+  }
+
   PloMadeKind pair_kind(int rank) const {
     if (rank > top_) return PloMadeKind::OverPair;
     if (rank == top_) return PloMadeKind::TopPair;
@@ -164,9 +205,13 @@ class PloBoardClassifier {
     for (int s = 0; s < 4; ++s) {
       if (hole_suits[s] >= 2 && suit_count_[s] >= 3) flush_suit = s;
     }
-    if (flush_suit >= 0 && straight_top(hole_suit_ranks[flush_suit], suit_ranks_[flush_suit]) >= 0) {
-      out.made = PloMade::StraightFlush;
-      return;
+    if (flush_suit >= 0) {
+      const int top = straight_top(hole_suit_ranks[flush_suit], suit_ranks_[flush_suit]);
+      if (top >= 0) {
+        out.made = PloMade::StraightFlush;
+        out.royal = top == 12;
+        return;
+      }
     }
 
     if (paired_) {
@@ -196,17 +241,20 @@ class PloBoardClassifier {
     }
 
     if (flush_suit >= 0) {
-      const std::uint32_t unseen = 0x1FFFu & ~suit_ranks_[flush_suit];
+      const int standing = suit_standing(hole_suit_ranks[flush_suit], flush_suit);
       out.made = PloMade::Flush;
-      out.kind = highest(hole_suit_ranks[flush_suit]) == highest(unseen) ? PloMadeKind::NutFlush
-                                                                         : PloMadeKind::OtherFlush;
+      out.kind = standing == 0 ? PloMadeKind::NutFlush
+                 : standing == 1 ? PloMadeKind::SecondNutFlush
+                                 : PloMadeKind::OtherFlush;
       return;
     }
 
     const int straight = straight_top(hole_mask, rank_mask_);
     if (straight >= 0) {
       out.made = PloMade::Straight;
-      out.kind = straight == nut_straight_ ? PloMadeKind::NutStraight : PloMadeKind::OtherStraight;
+      out.kind = straight == nut_straight_ ? PloMadeKind::NutStraight
+                 : straight == second_straight_ ? PloMadeKind::SecondNutStraight
+                                                : PloMadeKind::OtherStraight;
       return;
     }
 
@@ -268,22 +316,46 @@ class PloBoardClassifier {
 
   void draws(const int hole_count[13], const int hole_suits[4], std::uint32_t hole_mask,
              const std::uint32_t hole_suit_ranks[4], PloHandClass& out) const {
+    int flush_draws = 0;
     if (out.made < PloMade::Flush) {
       for (int s = 0; s < 4; ++s) {
         if (hole_suits[s] < 2 || suit_count_[s] != 2) continue;
-        const std::uint32_t unseen = 0x1FFFu & ~suit_ranks_[s];
-        const bool nut = highest(hole_suit_ranks[s]) == highest(unseen);
-        out.flush_draw = nut ? PloFlushDraw::NutFlushDraw
-                             : std::max(out.flush_draw, PloFlushDraw::FlushDraw);
+        ++flush_draws;
+        const int standing = suit_standing(hole_suit_ranks[s], s);
+        out.flush_draw = std::max(out.flush_draw, standing == 0   ? PloFlushDraw::NutFlushDraw
+                                                  : standing == 1 ? PloFlushDraw::SecondNutFlushDraw
+                                                                  : PloFlushDraw::FlushDraw);
+        // A card of the suit that is nowhere yet and makes two of the hand's
+        // and three of the board's a straight flush.
+        const std::uint32_t open = 0x1FFFu & ~suit_ranks_[s] & ~hole_suit_ranks[s];
+        for (int r = 0; r < 13 && !out.straight_flush_draw; ++r) {
+          if ((open & (1u << r)) && straight_top(hole_suit_ranks[s], suit_ranks_[s] | (1u << r)) >= 0) {
+            out.straight_flush_draw = true;
+          }
+        }
+      }
+    }
+    out.double_flush_draw = flush_draws >= 2;
+    for (int s = 0; s < 4; ++s) {
+      if (suit_count_[s] == 2 && hole_suits[s] == 1) out.flush_draw_blocker = true;
+      if (cards_ == 3 && suit_count_[s] == 1 && hole_suits[s] >= 2) {
+        ++out.backdoor_flush_draws;
+        if (suit_standing(hole_suit_ranks[s], s) == 0) out.backdoor_nut_flush_draw = true;
       }
     }
     if (out.made < PloMade::Straight) {
       int outs = 0;
+      bool all_nut = true;
       for (int r = 0; r < 13; ++r) {
         const int unseen = 4 - hole_count[r] - rank_count_[r];
         if (unseen <= 0 || (rank_mask_ & (1u << r))) continue;  // a rank already there changes nothing
-        if (straight_top(hole_mask, rank_mask_ | (1u << r)) >= 0) outs += unseen;
+        const std::uint32_t then = rank_mask_ | (1u << r);
+        const int top = straight_top(hole_mask, then);
+        if (top < 0) continue;
+        outs += unseen;
+        all_nut = all_nut && top == best_straight(then, 0);
       }
+      out.nut_straight_draw = outs > 0 && all_nut;
       out.straight_outs = outs;
       out.straight_draw = outs >= 9   ? PloStraightDraw::Wrap
                           : outs >= 5 ? PloStraightDraw::OpenEnded
@@ -300,6 +372,7 @@ class PloBoardClassifier {
   int top_ = -1, second_ = -1, bottom_ = -1;  // the board's highest, second and lowest ranks
   bool paired_ = false;
   int nut_straight_ = -1;
+  int second_straight_ = -1;
 };
 
 }  // namespace engine

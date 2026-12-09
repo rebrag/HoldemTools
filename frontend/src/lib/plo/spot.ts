@@ -481,10 +481,13 @@ export function flatCategories(report: PlayerReport | undefined | null): FlatCat
   return out;
 }
 
-/** A filter as a URL may carry it: a category's `filter_syntax`, or nothing. */
+/** A search as a URL may carry it: an expression of the hand search
+ *  (lib/plo/handSearch.ts), of which a category's `filter_syntax` is one, or
+ *  nothing. Only its alphabet and length are held here; whether it reads is
+ *  the search's to say, on the page. */
 export const readFilter = (params: URLSearchParams): string | null => {
-  const value = params.get("filter") ?? "";
-  return /^[A-Z0-9=>:!]{1,24}$/.test(value) ? value : null;
+  const value = (params.get("filter") ?? "").trim();
+  return /^[A-Za-z0-9=<>:!,()[\]$* ]{1,120}$/.test(value) ? value : null;
 };
 
 /**

@@ -58,14 +58,19 @@ TEST_CASE("plo categories: straights and flushes take exactly two cards of the h
   // One card of the hand to four of the board is not a straight in Omaha.
   CHECK(made("9h 8d 7c 6s 2d", "Ts Ad Kh Kc") == Made{PloMade::Pair, PloMadeKind::OverPair});
   CHECK(made("9h 8d 7c 6s 2d", "Ts Jd Kh Kc") == Made{PloMade::Straight, PloMadeKind::NutStraight});
-  CHECK(made("9h 8d 7c 6s 2d", "Ts 6d Kh Kc") == Made{PloMade::Straight, PloMadeKind::OtherStraight});
+  // The ten-high straight is the second best there is (jack-ten is the
+  // nuts), and the eight-high one is neither.
+  CHECK(made("9h 8d 7c 6s 2d", "Ts 6d Kh Kc") == Made{PloMade::Straight, PloMadeKind::SecondNutStraight});
+  CHECK(made("9h 8d 7c 6s 2d", "5s 4d Kh Kc") == Made{PloMade::Straight, PloMadeKind::OtherStraight});
   CHECK(made("9h 8d 7c 6s 2d", "Ts 5d Kh Kc") == Made{PloMade::Pair, PloMadeKind::OverPair});
   CHECK(made("9h 8d 7c 2s 2d", "6s 5d Kh Kc") == Made{PloMade::Straight, PloMadeKind::OtherStraight});
   // The wheel, and the nut straight being the only straight there is.
   CHECK(made("Ah Kd 7c 4s 2d", "5s 5d 3h 3c") == Made{PloMade::Straight, PloMadeKind::NutStraight});
   // Four of a suit in the hand is still two cards of it.
   CHECK(made("Kh 9h 4h", "Ah 2h 7s 6d") == Made{PloMade::Flush, PloMadeKind::NutFlush});
-  CHECK(made("Kh 9h 4h", "Qh 2h 7s 6d") == Made{PloMade::Flush, PloMadeKind::OtherFlush});
+  // With the king on the board the queen is the second best heart to hold.
+  CHECK(made("Kh 9h 4h", "Qh 2h 7s 6d") == Made{PloMade::Flush, PloMadeKind::SecondNutFlush});
+  CHECK(made("Kh 9h 4h", "Jh 2h 7s 6d") == Made{PloMade::Flush, PloMadeKind::OtherFlush});
   CHECK(made("Ah 9h 4h", "Kh 2h 7s 6d") == Made{PloMade::Flush, PloMadeKind::NutFlush});
   // One heart in the hand is no flush, whatever the board holds.
   CHECK(made("Kh 9h 4h 3h 2c", "Ah As 7s 6d") == Made{PloMade::Pair, PloMadeKind::OverPair});
@@ -112,7 +117,8 @@ TEST_CASE("plo categories: draws are counted in the cards that complete them") {
   CHECK(c.straight_draw == PloStraightDraw::None);
 
   CHECK(classify("Kh 9h 4c", "Ah 2h 7s 6d").flush_draw == PloFlushDraw::NutFlushDraw);
-  CHECK(classify("Kh 9h 4c", "Qh 2h 7s 6d").flush_draw == PloFlushDraw::FlushDraw);
+  CHECK(classify("Kh 9h 4c", "Qh 2h 7s 6d").flush_draw == PloFlushDraw::SecondNutFlushDraw);
+  CHECK(classify("Kh 9h 4c", "Jh 2h 7s 6d").flush_draw == PloFlushDraw::FlushDraw);
   CHECK(classify("Ah 9h 4c", "Kh 2h 7s 6d").flush_draw == PloFlushDraw::NutFlushDraw);
   // One heart is no draw; three on the board is a flush or nothing.
   CHECK(classify("Kh 9h 4c", "Ah 2s 7s 6d").flush_draw == PloFlushDraw::None);
@@ -124,4 +130,51 @@ TEST_CASE("plo categories: draws are counted in the cards that complete them") {
   c = classify("Kh 9h 4c 3s 2d", "Ks Kd Ah 2h");
   CHECK(c.flush_draw == PloFlushDraw::None);
   CHECK(c.straight_draw == PloStraightDraw::None);
+}
+
+TEST_CASE("plo categories: the finer words of the hand search") {
+  // A royal flush is the straight flush to the ace.
+  CHECK(classify("Kh Qh Jh 4c 2d", "Ah Th 7s 6d").made == PloMade::StraightFlush);
+  CHECK(classify("Kh Qh Jh 4c 2d", "Ah Th 7s 6d").royal);
+  CHECK(classify("Kh Qh Jh 4c 2d", "Th 9h 7s 6d").made == PloMade::StraightFlush);
+  CHECK_FALSE(classify("Kh Qh Jh 4c 2d", "Th 9h 7s 6d").royal);
+
+  // A straight draw is to the nuts when every card that completes it makes
+  // the best straight there is on the board it lands on. Ten-nine on 8-7-2:
+  // a jack and a six both do. Seven-six on 9-8-2: the five does, the ten
+  // leaves queen-jack ahead.
+  PloHandClass c = classify("8h 7d 2c", "Ts 9d Ah Ks");
+  CHECK(c.straight_draw == PloStraightDraw::OpenEnded);
+  CHECK(c.nut_straight_draw);
+  c = classify("9h 8d 2c", "7s 6d Ah Ks");
+  CHECK(c.straight_draw == PloStraightDraw::OpenEnded);
+  CHECK_FALSE(c.nut_straight_draw);
+  CHECK_FALSE(classify("8h 7d 2c", "As Kd Qh 3s").nut_straight_draw);
+
+  // Two flush draws at once, which only a turn can hold.
+  c = classify("Kh 9h 4c 2c", "Ah 3h Ac 5c");
+  CHECK(c.flush_draw == PloFlushDraw::NutFlushDraw);
+  CHECK(c.double_flush_draw);
+  CHECK_FALSE(classify("Kh 9h 4c 2c", "Ah 3h As 5c").double_flush_draw);
+
+  // A flush draw one card of which would make a straight flush.
+  CHECK(classify("9h 8h 2c", "7h 6h As Kd").straight_flush_draw);
+  CHECK_FALSE(classify("9h 8h 2c", "Ah 3h As Kd").straight_flush_draw);
+
+  // A backdoor flush draw: two of a suit the flop has one of. Two of a suit
+  // the flop has none of needs three more cards and is nothing.
+  c = classify("Kh 9d 4c", "Ah 2h 7s 6s");
+  CHECK(c.backdoor_flush_draws == 1);
+  CHECK(c.backdoor_nut_flush_draw);
+  c = classify("Kh 9s 4c", "Qh 2h 7s 6s");
+  CHECK(c.backdoor_flush_draws == 2);
+  CHECK_FALSE(c.backdoor_nut_flush_draw);
+  CHECK(classify("Kh 9d 4c 2s", "Ah 2h 7s 6s").backdoor_flush_draws == 0);
+
+  // One card of the flush draw's suit blocks it without holding it.
+  c = classify("Kh 9h 4c", "Ah 7s 6d 2c");
+  CHECK(c.flush_draw == PloFlushDraw::None);
+  CHECK(c.flush_draw_blocker);
+  CHECK_FALSE(classify("Kh 9h 4c", "Ah 7h 6d 2c").flush_draw_blocker);
+  CHECK_FALSE(classify("Kh 9h 4c 3s 2d", "Ah 7s 6d Qc").flush_draw_blocker);
 }

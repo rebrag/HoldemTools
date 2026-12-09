@@ -52,10 +52,15 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   dashboard that never scrolls from 1024px wide (solve box and line strip, a column of hands
   per action, the table and range report beside them) and a stacked, scrolling page below
   that. The dashboard is sized in CSS (`position: fixed` under the navbar, `min-h-0` columns
-  whose lists scroll), never from measured pixels; keep it that way. The range report's
-  Categories and Draws tabs and the filter box (`PloFilterBox.tsx`) are drawn from the range
-  report alone: a filter swaps in lists the report already carries (`filterSolutions`), so it
-  never adds a request, and it lives in the URL as `filter=<filter_syntax>`. The Hold'em | PLO switch
+  whose lists scroll), never from measured pixels; keep it that way. The search box
+  (`PloFilterBox.tsx`) takes GTO Wizard's hand search (`AKT`, `AA:$ds`, `>SET`): the grammar is
+  `src/lib/plo/handSearch.ts`, held to their counts by `e2e/plo-hand-search.spec.ts`, and it
+  runs in the page over the acting seat's whole range (`src/lib/plo/range.ts`, one request a
+  decision, made only once a search is on or the box is focused). What a hand IS on the board
+  is never worked out here: the range document carries the engine's class per hand. A
+  decision with no range (a 404) falls back to the range report's own category listings
+  (`filterSolutions`). The search lives in the URL as `filter=<query>`; a category row's
+  `filter_syntax` is one. The Hold'em | PLO switch
   (`src/pages/solver/GameSwitch.tsx`) is on both pages; `/solutions` draws it only for an
   account with a solved PLO spot (`useHasPloSolves`), and specs that sign in on `/solutions`
   get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are

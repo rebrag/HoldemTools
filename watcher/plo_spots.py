@@ -27,6 +27,7 @@ Layout, under one prefix per job (the job id is the solve's id on /plo):
   plosolutions/{job_id}/spots/{key}/solutions-200.json.gz
   plosolutions/{job_id}/spots/{key}/solutions-1000.json.gz
   plosolutions/{job_id}/spots/{key}/players.json.gz
+  plosolutions/{job_id}/spots/{key}/range.json.gz      (some decisions; RANGE_REQUEST)
 
 `{key}` names the decision:
 
@@ -119,6 +120,59 @@ REQUESTS: Tuple[Tuple[str, str, Optional[int], Optional[float]], ...] = (
     *((f"solutions-{n}", "plo", n, WEIGHT_FROM) for n in HAND_LIMITS),
     ("players", "players", None, None),
 )
+
+#: The whole range of the seat to act, in columns (`engine spot --response
+#: range`): what /solutions/plo evaluates a typed hand search over, since a
+#: published solve has no artifact left to ask. It is megabytes where the
+#: other documents are kilobytes, so it is an extra with a budget: a walk
+#: writes it for its first `MAX_RANGE_DECISIONS` decisions, breadth first (the
+#: ones nearest the root, which are opened most), and never for a turn tree's
+#: rivers, of which there are a thousand and more. A decision without one
+#: still has everything else; the page then offers the hand types the range
+#: report lists instead of a typed search.
+RANGE_DOCUMENT = "range"
+RANGE_REQUEST: Tuple[str, str, Optional[int], Optional[float]] = (RANGE_DOCUMENT, "range", None, None)
+MAX_RANGE_DECISIONS = 60
+
+
+def requests_for(with_range: bool) -> Tuple[Tuple[str, str, Optional[int], Optional[float]], ...]:
+    """The documents one decision is asked for."""
+    return REQUESTS + (RANGE_REQUEST,) if with_range else REQUESTS
+
+
+class _RangeBudget:
+    """Which decisions of a walk get the whole-range document: eligible ones,
+    in the order the walk reaches them, until the budget is spent. Asked from
+    the walk's own thread, a level at a time."""
+
+    def __init__(self, ranges: int) -> None:
+        self.left = max(0, int(ranges))
+
+    def take(self, level: List["Spot"], eligible: Callable[["Spot"], bool]) -> frozenset:
+        chosen = []
+        for where in level:
+            if self.left <= 0:
+                break
+            if eligible(where):
+                chosen.append(where)
+                self.left -= 1
+        return frozenset(chosen)
+
+
+def _read_group(batch: "BatchFn", spots: List["Spot"], ranged: frozenset) -> List[Dict[str, bytes]]:
+    """One batch: every document of `spots`, {document name: bytes} a spot."""
+    plan = [(where, requests_for(where in ranged)) for where in spots]
+    asks: List[SpotAsk] = [(response, where, limit, weight)
+                           for where, requests in plan for _, response, limit, weight in requests]
+    printed = batch(asks)
+    if len(printed) != len(asks):
+        raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
+    out: List[Dict[str, bytes]] = []
+    at = 0
+    for _, requests in plan:
+        out.append({name: printed[at + k] for k, (name, _, _, _) in enumerate(requests)})
+        at += len(requests)
+    return out
 
 
 @dataclass(frozen=True)
@@ -300,6 +354,11 @@ def _river_cards(root: Dict[str, Any]) -> Optional[List[str]]:
     return [card for card in DECK if card not in board]
 
 
+def ranged_keys(spots: Dict[str, Dict[str, bytes]]) -> List[str]:
+    """The keys of a walk's decisions that got the whole-range document."""
+    return [key for key, docs in spots.items() if RANGE_DOCUMENT in docs]
+
+
 def pack(document: bytes) -> bytes:
     """Gzipped with no timestamp, so the same document is the same blob."""
     return gzip.compress(document, mtime=0)
@@ -307,7 +366,7 @@ def pack(document: bytes) -> bytes:
 
 def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
          max_decisions: Optional[int] = None, workers: int = 4,
-         packed: bool = False) -> Dict[str, Dict[str, bytes]]:
+         packed: bool = False, ranges: int = 0) -> Dict[str, Dict[str, bytes]]:
     """Every decision's documents, {key: {document name: bytes}}, breadth
     first from the root ("" is the root's key). `max_decisions` is the most
     decisions to publish and defaults to what the street the tree starts on
@@ -319,9 +378,15 @@ def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
     threads: one engine process a document. `batch` asks for a whole
     breadth-first level at once, split into up to `workers` batches that run
     side by side: one engine process a batch, which reads the artifact once
-    rather than once a document. Given both, `batch` is used."""
+    rather than once a document. Given both, `batch` is used.
+
+    `ranges` is how many decisions also get the whole-range document
+    (RANGE_REQUEST): the first that many, a turn tree's rivers never. It is 0
+    unless the caller knows its engine has the response."""
     if spot is None and batch is None:
         raise ValueError("walk needs spot or batch")
+    budget = _RangeBudget(ranges)
+    ranged: frozenset = frozenset()
 
     def finish(where: Spot, docs: Dict[str, bytes]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
         try:
@@ -335,18 +400,11 @@ def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
     def one(where: Spot) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
         assert spot is not None
         return finish(where, {name: spot(response, where, limit, weight)
-                              for name, response, limit, weight in REQUESTS})
+                              for name, response, limit, weight in requests_for(where in ranged)})
 
     def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
         assert batch is not None
-        asks: List[SpotAsk] = [(response, where, limit, weight)
-                               for where in spots for _, response, limit, weight in REQUESTS]
-        printed = batch(asks)
-        if len(printed) != len(asks):
-            raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
-        per = len(REQUESTS)
-        return [finish(where, {name: printed[i * per + k] for k, (name, _, _, _) in enumerate(REQUESTS)})
-                for i, where in enumerate(spots)]
+        return [finish(where, docs) for where, docs in zip(spots, _read_group(batch, spots, ranged))]
 
     def level_documents(pool: ThreadPoolExecutor, level: List[Spot]):
         if batch is None:
@@ -372,6 +430,8 @@ def walk(spot: Optional[SpotFn] = None, *, batch: Optional[BatchFn] = None,
                     f"the tree has more than {cap} decisions, which is more than this "
                     "worker publishes for one Pot-Limit Omaha solve; use fewer bet sizes or raises")
             nxt: List[Spot] = []
+            # A decision past a dealt river card is one of a thousand like it.
+            ranged = budget.take(level, lambda where: not where.card)
             for where, (docs, tree) in zip(level, level_documents(pool, level)):
                 if not out:
                     rivers = _river_cards(tree)
@@ -401,14 +461,17 @@ def street_child(where: Spot, code: str) -> Spot:
 
 
 def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
-                workers: int = 4, packed: bool = False) -> Dict[str, Dict[str, bytes]]:
+                workers: int = 4, packed: bool = False, ranges: int = 0) -> Dict[str, Dict[str, bytes]]:
     """Every decision of ONE street of a flop tree, {key: {document name:
     bytes}}, breadth first from `start`, the street's first decision (the
     root for the flop; the decision after a dealt card for a turn or a
     river). An action that ends the street or the hand is not followed: what
     lies past a deal is published when its card is dealt. Each breadth-first
-    level is read as `walk` reads one, a slice a process."""
+    level is read as `walk` reads one, a slice a process. `ranges` is `walk`'s:
+    the first that many decisions of the street also get the whole range."""
     street = start.street()
+    budget = _RangeBudget(ranges)
+    ranged: frozenset = frozenset()
 
     def finish(where: Spot, docs: Dict[str, bytes]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
         try:
@@ -425,14 +488,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
         return docs, tree
 
     def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
-        asks: List[SpotAsk] = [(response, where, limit, weight)
-                               for where in spots for _, response, limit, weight in REQUESTS]
-        printed = batch(asks)
-        if len(printed) != len(asks):
-            raise SpotWalkError(f"the solver answered {len(printed)} of {len(asks)} requests")
-        per = len(REQUESTS)
-        return [finish(where, {name: printed[i * per + k] for k, (name, _, _, _) in enumerate(REQUESTS)})
-                for i, where in enumerate(spots)]
+        return [finish(where, docs) for where, docs in zip(spots, _read_group(batch, spots, ranged))]
 
     out: Dict[str, Dict[str, bytes]] = {}
     level = [start]
@@ -442,6 +498,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
                 raise SpotWalkError(
                     f"the {street} has more than {max_decisions} decisions, which is more than this "
                     "worker publishes at once for one Pot-Limit Omaha street; use fewer bet sizes or raises")
+            ranged = budget.take(level, lambda where: True)
             n = min(max(1, workers), len(level))
             bounds = [len(level) * i // n for i in range(n + 1)]
             slices = [level[bounds[i]:bounds[i + 1]] for i in range(n)]
@@ -483,13 +540,16 @@ def street_request(obj: Any) -> Optional[Spot]:
 
 def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str, Any],
                  watcher_id: str, solved_utc: str, street: Optional[str] = None,
-                 artifact: Optional[str] = None) -> Dict[str, Any]:
+                 artifact: Optional[str] = None,
+                 ranges: Optional[List[str]] = None) -> Dict[str, Any]:
     """solve.json: what the API lists the solve from (the artifact's own
     metadata, which is all that is left of the artifact once the documents are
     up) and what the documents beside it were asked with. `lines` are the
     decisions' keys. A flop solve also names its `street` and the `artifact`
     kept beside the documents: its `lines` are the flop's alone, and the
-    streets after it are published on demand (`walk_street`)."""
+    streets after it are published on demand (`walk_street`). `ranges` are
+    the keys of the decisions that also have the whole-range document; the
+    key is absent from a solve with none (an engine from before it)."""
     record: Dict[str, Any] = {
         "layout": LAYOUT,
         "game": metadata.get("game"),
@@ -505,6 +565,8 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
         "solved_utc": solved_utc,
         "watcher_id": watcher_id,
     }
+    if ranges:
+        record["documents"]["ranges"] = [key or ROOT_LINE for key in ranges]
     if street:
         record["street"] = street
     if artifact:

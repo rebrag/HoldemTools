@@ -277,6 +277,20 @@ public class PloSpotTests : IDisposable
         Assert.Equal(2, report.Count);
         Assert.Equal(1.0, report.Sum(p => p!["ev"]!.GetValue<double>()), 4);
 
+        // The whole range of the seat to act (ours): every hand in columns,
+        // the engine's bytes like the rest, whatever else the request carries.
+        var ranged = Request("tiny_plo_river");
+        ranged.Limit = 3;
+        ranged.WeightFrom = 0.5;
+        var whole = Body(await controller.Range(ranged, CancellationToken.None))["range"]!;
+        Assert.Equal(new[] { "X", "R0.5" }, whole["actions"]!.AsArray().Select(a => a!.GetValue<string>()));
+        var hands = whole["num_hands"]!.GetValue<int>();
+        Assert.True(hands > 3);
+        Assert.Equal(hands * 8, whole["hands"]!.GetValue<string>().Length);
+        Assert.Equal(hands, whole["weight"]!.AsArray().Count);
+        Assert.Equal(hands, whole["classes"]!["values"]!.AsArray().Count);
+        Assert.NotNull(whole["classes"]!["macros"]!["SETT"]);
+
         // A line walks the tree: after a check it is IP's turn.
         var afterCheck = Body(await controller.NextActions("tiny_plo_river", null, null, "X", null, CancellationToken.None));
         Assert.Equal("IP", afterCheck["next_actions"]!["game"]!["active_position"]!.GetValue<string>());
@@ -300,6 +314,7 @@ public class PloSpotTests : IDisposable
                 ["next_actions"] = Body(await controller.NextActions("tiny_plo_river", null, null, line, null, CancellationToken.None)),
                 ["solution"] = Body(await controller.Solutions(Request("tiny_plo_river", line), CancellationToken.None)),
                 ["players"] = Body(await controller.Players(Request("tiny_plo_river", line), CancellationToken.None)),
+                ["range"] = Body(await controller.Range(Request("tiny_plo_river", line), CancellationToken.None)),
             };
         }
         var path = SourcePath("frontend", "e2e", "fixtures", "plo-spots.json");

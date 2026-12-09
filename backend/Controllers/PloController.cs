@@ -17,6 +17,9 @@ namespace PokerRangeAPI2.Controllers
     //   GET  api/plo/next-actions        their GET  /v4/game-points/next-actions/
     //   POST api/plo/solutions           their POST /v4/solutions/plo/
     //   POST api/plo/solutions/players   their POST /v4/solutions/plo/players/
+    //   POST api/plo/solutions/range     ours: the acting seat's whole range, which the
+    //                                    page's hand search runs over (theirs searches on
+    //                                    the server, with `filter_query`)
     //   GET  api/plo/solves              ours: what there is to look at
     //
     // The one field that differs is how a solution is named. Theirs is
@@ -146,6 +149,20 @@ namespace PokerRangeAPI2.Controllers
         public Task<IActionResult> Players([FromBody] SpotRequestDto request, CancellationToken ct) =>
             Spot(Query(request, "players"), ct);
 
+        /// <summary>
+        /// OURS, with no counterpart of theirs: the whole range of the seat to
+        /// act, in columns, which the page's hand search is evaluated over
+        /// (their server evaluates `filter_query` per request; a published
+        /// solve of ours has no artifact left to ask). `engine spot --response
+        /// range`'s bytes, like the others. A decision without one - it was
+        /// not published, or the engine behind it predates the response - is a
+        /// 404 with a `code`, never a street put on the queue: the page falls
+        /// back to the hand types the range report lists.
+        /// </summary>
+        [HttpPost("solutions/range")]
+        public Task<IActionResult> Range([FromBody] SpotRequestDto request, CancellationToken ct) =>
+            Spot(Query(request, "range") with { Limit = null, WeightFrom = null, ShowZeroActionCombos = false }, ct);
+
         private static EngineSpotQuery Query(SpotRequestDto r, string response) =>
             new(r.Solve ?? "", response, r.FlopActions ?? "", r.TurnActions ?? "", r.RiverActions ?? "",
                 r.Board ?? "", r.Limit, r.WeightFrom, r.ShowZeroActionCombos, Game);
@@ -166,6 +183,7 @@ namespace PokerRangeAPI2.Controllers
                 EngineSpotOutcome.Disabled => Error(StatusCodes.Status404NotFound, "no such solve"),
                 EngineSpotOutcome.NotFound => Error(StatusCodes.Status404NotFound, result.Error),
                 EngineSpotOutcome.Refused => Error(StatusCodes.Status400BadRequest, result.Error),
+                EngineSpotOutcome.EngineUnavailable when query.Response == "range" => NoRange(),
                 EngineSpotOutcome.EngineUnavailable => Error(StatusCodes.Status503ServiceUnavailable, result.Error),
                 _ => Error(StatusCodes.Status502BadGateway, result.Error),
             };
@@ -200,6 +218,8 @@ namespace PokerRangeAPI2.Controllers
             var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, decision.Key, query), ct);
             if (bytes == null)
             {
+                // A whole range is an extra: its absence asks for nothing.
+                if (query.Response == "range") return NoRange();
                 // A street of a flop solve may simply not be up yet.
                 if (decision.OnDemand is { } street) return await OnDemand(job.Id, street, query, ct);
                 // Every other decision of the tree was published, so a line
@@ -279,6 +299,13 @@ namespace PokerRangeAPI2.Controllers
             });
             pending.StatusCode = StatusCodes.Status202Accepted;
             return pending;
+        }
+
+        private ContentResult NoRange()
+        {
+            var result = Json(new JsonObject { ["error"] = PloPublished.NoRange, ["code"] = PloPublished.NoRangeCode });
+            result.StatusCode = StatusCodes.Status404NotFound;
+            return result;
         }
 
         private ContentResult Json(JsonNode node) => Content(node.ToJsonString(), "application/json");

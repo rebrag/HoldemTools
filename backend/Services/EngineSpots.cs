@@ -286,7 +286,7 @@ namespace PokerRangeAPI2.Services
         /// arguments.</summary>
         public static string? Validate(EngineSpotQuery q)
         {
-            if (q.Response is not ("next-actions" or "plo" or "players")) return "unknown response";
+            if (q.Response is not ("next-actions" or "plo" or "players" or "range")) return "unknown response";
             if (!LinePattern.IsMatch(q.FlopActions ?? "")) return "flop_actions is not an action line";
             if (!LinePattern.IsMatch(q.TurnActions ?? "")) return "turn_actions is not an action line";
             if (!LinePattern.IsMatch(q.RiverActions ?? "")) return "river_actions is not an action line";
@@ -381,9 +381,12 @@ namespace PokerRangeAPI2.Services
                         // user's - it lists the actions that are available.
                         return EngineSpotResult.Fail(EngineSpotOutcome.Refused, EngineMessage(stderr, stdout));
                     case 2:
-                        // Usage: this binary has no `spot` (it predates it).
+                        // Usage: this binary has no `spot` (it predates it), or
+                        // has it without the response asked for.
                         return EngineSpotResult.Fail(EngineSpotOutcome.EngineUnavailable,
-                            "the solver on this instance cannot read a spot yet");
+                            q.Response == "range"
+                                ? "the solver on this instance cannot write a whole range yet"
+                                : "the solver on this instance cannot read a spot yet");
                     default:
                         return EngineSpotResult.Fail(EngineSpotOutcome.Failed, "the solver failed to read this spot");
                 }

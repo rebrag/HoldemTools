@@ -239,6 +239,30 @@ def test_a_turn_is_published_when_its_card_is_asked_for(tmp_path):
     assert {a["flop"] for a in turn_asks} == {"X-X"}
 
 
+def test_a_flop_and_each_street_dealt_get_their_whole_ranges(tmp_path):
+    engine = flop_engine()
+    engine.has_range = True
+    queue = FakeQueue([_message(flop_actions="X-X", turn_card="2h")])
+    worker, fs = _solved(tmp_path, engine=engine, queue=queue)
+    flop_keys = [plo_spots.key_of(Spot(flop=line)) for line in PLO_FLOP_LINES]
+    for key in flop_keys:
+        assert plo_spots.spot_path(JOB_ID, key, plo_spots.RANGE_DOCUMENT) in fs.files, key
+    assert fs.json(f"{_base()}/solve.json")["documents"]["ranges"] == [k or "_root" for k in flop_keys]
+
+    assert worker.drain_node_requests_once() is True
+    for line in PLO_TURN_LINES:
+        key = plo_spots.key_of(Spot(flop="X-X", turn_card="2h", turn=line))
+        assert plo_spots.spot_path(JOB_ID, key, plo_spots.RANGE_DOCUMENT) in fs.files, key
+    # The marker still goes up last, after the ranges.
+    assert fs.uploads[-1] == plo_spots.block_path(JOB_ID, Spot(flop="X-X", turn_card="2h"))
+
+
+def test_a_flop_from_an_engine_before_the_range_response_has_none(tmp_path):
+    worker, fs = _solved(tmp_path)
+    assert not [p for p in fs.files if p.endswith("/range.json.gz")]
+    assert "ranges" not in fs.json(f"{_base()}/solve.json")["documents"]
+
+
 def test_a_river_is_published_after_its_turn_line_and_card(tmp_path):
     queue = FakeQueue([_message(flop_actions="R10-C", turn_card="2h", turn_actions="X-R10-C", river_card="9s")])
     worker, fs = _solved(tmp_path, queue=queue)
@@ -436,8 +460,12 @@ def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_the
         _message(flop_actions=REAL_RIVER.flop, turn_card=REAL_RIVER.turn_card,
                  turn_actions=REAL_RIVER.turn, river_card=REAL_RIVER.card),
     ])
+    # No whole ranges in this fixture: a flop range is ten thousand hands a
+    # decision, and megabytes of a file that pins the layout, not the numbers.
+    # The river and turn fixtures hold real ones; the fakes above hold a
+    # flop's to the same walk.
     worker, fs = _worker(tmp_path, engine=EngineCli(exe), queue=queue, threads=4,
-                         plo_flop_deals=2_000_000, plo_flop_max_seconds=600)
+                         plo_flop_deals=2_000_000, plo_flop_max_seconds=600, plo_range_decisions=0)
     worker.process_job(_job(fs, tree=REAL_TREE))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
     assert worker.drain_node_requests_once() and worker.drain_node_requests_once()

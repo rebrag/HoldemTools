@@ -145,8 +145,13 @@ plosolutions/{job_id}/spots/{line}/next-actions.json.gz     the tree at that dec
 plosolutions/{job_id}/spots/{line}/solutions-200.json.gz    each action's top 200 hands (weight floor 0.01)
 plosolutions/{job_id}/spots/{line}/solutions-1000.json.gz   the same, top 1000
 plosolutions/{job_id}/spots/{line}/players.json.gz          the range report
+plosolutions/{job_id}/spots/{line}/range.json.gz            the acting seat's whole range (some decisions; below)
 plosolutions/{job_id}/solve.json                            the artifact's metadata; uploaded last
 ```
+
+`range.json.gz` is what `/solutions/plo`'s typed hand search runs over (`engine spot --response range`: every hand in columns, 0.6 MB gzipped for a full-range river).
+It is an extra, published for the first `HT_PLO_RANGE_DECISIONS` (60) decisions of a walk, breadth first, so for every decision of a river, for a turn tree's turn decisions and never its rivers, and for a flop's flop and then each street read off the queue; `solve.json` lists the keys that have one under `documents.ranges`.
+An engine from before the response is never asked: `EngineCli.spot_has_range` probes once (`spot` on a file that is not there with `--response range` exits 1 from an engine that knows the value, 2 from one that does not), and the page falls back to the hand types the range report lists.
 
 `{line}` is the river action line (`X-R10`), `_root` for the empty one.
 A tree that starts on the turn has its root at `_root` too, its other turn decisions at `_turn/{turn line}`, and the river after a turn line and a card at `_turn/{turn line}/{card}/_root` and `_turn/{turn line}/{card}/{river line}`.

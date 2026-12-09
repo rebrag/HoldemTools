@@ -1752,6 +1752,690 @@
             "single_cards": []
           }
         ]
+      },
+      "range": {
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        },
+        "range": {
+          "actions": [
+            "X",
+            "R0.5"
+          ],
+          "classes": {
+            "draw_bits": 4,
+            "draw_shift": 5,
+            "flag_shift": 9,
+            "macros": {
+              "2P": {
+                "leaves": [
+                  14,
+                  15,
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PB": {
+                "leaves": [
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PTB": {
+                "leaves": [
+                  15
+                ],
+                "on": "made",
+                "own": [
+                  15
+                ]
+              },
+              "2PTT": {
+                "leaves": [
+                  14
+                ],
+                "on": "made",
+                "own": [
+                  14
+                ]
+              },
+              "AIR": {
+                "leaves": [
+                  22
+                ],
+                "on": "made",
+                "own": [
+                  22
+                ]
+              },
+              "BDFD": {
+                "flag": 13,
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "BDFD1": {
+                "flag": 16,
+                "leaves": [
+                  12
+                ],
+                "on": "draw",
+                "own": [
+                  12
+                ]
+              },
+              "BDFD2": {
+                "flag": 15,
+                "leaves": [
+                  11
+                ],
+                "on": "draw",
+                "own": [
+                  11
+                ]
+              },
+              "BDNFD": {
+                "flag": 14,
+                "leaves": [
+                  10
+                ],
+                "on": "draw",
+                "own": [
+                  10
+                ]
+              },
+              "BP": {
+                "leaves": [
+                  20
+                ],
+                "on": "made",
+                "own": [
+                  20
+                ]
+              },
+              "DFD": {
+                "flag": 5,
+                "leaves": [],
+                "on": "draw",
+                "own": []
+              },
+              "FD": {
+                "flag": 1,
+                "leaves": [
+                  1,
+                  2,
+                  3
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "FDB": {
+                "flag": 17,
+                "leaves": [
+                  13
+                ],
+                "on": "draw",
+                "own": [
+                  13
+                ]
+              },
+              "FDNN": {
+                "flag": 4,
+                "leaves": [
+                  3
+                ],
+                "on": "draw",
+                "own": [
+                  3
+                ]
+              },
+              "FH": {
+                "leaves": [
+                  3
+                ],
+                "on": "made",
+                "own": [
+                  3
+                ]
+              },
+              "FL": {
+                "leaves": [
+                  4,
+                  5,
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "FLN": {
+                "leaves": [
+                  4
+                ],
+                "on": "made",
+                "own": [
+                  4
+                ]
+              },
+              "FLN2": {
+                "leaves": [
+                  5
+                ],
+                "on": "made",
+                "own": [
+                  5
+                ]
+              },
+              "FLNN": {
+                "leaves": [
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "GS": {
+                "flag": 11,
+                "leaves": [
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": [
+                  9
+                ]
+              },
+              "MP": {
+                "leaves": [
+                  19
+                ],
+                "on": "made",
+                "own": [
+                  19
+                ]
+              },
+              "NFD1": {
+                "flag": 2,
+                "leaves": [
+                  1
+                ],
+                "on": "draw",
+                "own": [
+                  1
+                ]
+              },
+              "NFD2": {
+                "flag": 3,
+                "leaves": [
+                  2
+                ],
+                "on": "draw",
+                "own": [
+                  2
+                ]
+              },
+              "NGS": {
+                "flag": 12,
+                "leaves": [
+                  8
+                ],
+                "on": "draw",
+                "own": [
+                  8
+                ]
+              },
+              "NOESD": {
+                "flag": 10,
+                "leaves": [
+                  6
+                ],
+                "on": "draw",
+                "own": [
+                  6
+                ]
+              },
+              "NWRAP": {
+                "flag": 8,
+                "leaves": [
+                  4
+                ],
+                "on": "draw",
+                "own": [
+                  4
+                ]
+              },
+              "OESD": {
+                "flag": 9,
+                "leaves": [
+                  6,
+                  7
+                ],
+                "on": "draw",
+                "own": [
+                  7
+                ]
+              },
+              "OP": {
+                "leaves": [
+                  17
+                ],
+                "on": "made",
+                "own": [
+                  17
+                ]
+              },
+              "PAIR": {
+                "leaves": [
+                  17,
+                  18,
+                  19,
+                  20,
+                  21
+                ],
+                "on": "made",
+                "own": []
+              },
+              "QS": {
+                "leaves": [
+                  2
+                ],
+                "on": "made",
+                "own": [
+                  2
+                ]
+              },
+              "RF": {
+                "leaves": [
+                  0
+                ],
+                "on": "made",
+                "own": [
+                  0
+                ]
+              },
+              "SD": {
+                "flag": 6,
+                "leaves": [
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "SET": {
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "made",
+                "own": []
+              },
+              "SETB": {
+                "leaves": [
+                  12
+                ],
+                "on": "made",
+                "own": [
+                  12
+                ]
+              },
+              "SETM": {
+                "leaves": [
+                  11
+                ],
+                "on": "made",
+                "own": [
+                  11
+                ]
+              },
+              "SETT": {
+                "leaves": [
+                  10
+                ],
+                "on": "made",
+                "own": [
+                  10
+                ]
+              },
+              "SF": {
+                "leaves": [
+                  0,
+                  1
+                ],
+                "on": "made",
+                "own": [
+                  1
+                ]
+              },
+              "SFD": {
+                "flag": 0,
+                "leaves": [
+                  0
+                ],
+                "on": "draw",
+                "own": [
+                  0
+                ]
+              },
+              "STR": {
+                "leaves": [
+                  7,
+                  8,
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "STR2": {
+                "leaves": [
+                  8
+                ],
+                "on": "made",
+                "own": [
+                  8
+                ]
+              },
+              "STRN": {
+                "leaves": [
+                  7
+                ],
+                "on": "made",
+                "own": [
+                  7
+                ]
+              },
+              "STRNN": {
+                "leaves": [
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "TP": {
+                "leaves": [
+                  18
+                ],
+                "on": "made",
+                "own": [
+                  18
+                ]
+              },
+              "TRIPS": {
+                "leaves": [
+                  13
+                ],
+                "on": "made",
+                "own": [
+                  13
+                ]
+              },
+              "UP": {
+                "leaves": [
+                  21
+                ],
+                "on": "made",
+                "own": [
+                  21
+                ]
+              },
+              "WRAP": {
+                "flag": 7,
+                "leaves": [
+                  4,
+                  5
+                ],
+                "on": "draw",
+                "own": [
+                  5
+                ]
+              }
+            },
+            "made_bits": 5,
+            "no_draw": 15,
+            "values": [
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              491,
+              491,
+              491,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487
+            ]
+          },
+          "ev": [
+            [
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.833,
+              0.708,
+              0.708,
+              0.708,
+              1.0,
+              1.013,
+              1.013,
+              1.0,
+              1.0,
+              1.013
+            ],
+            [
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.832,
+              0.689,
+              0.689,
+              0.689,
+              0.987,
+              0.999,
+              0.999,
+              0.987,
+              0.987,
+              0.999
+            ]
+          ],
+          "frequency": [
+            [
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "frequency_unit": 0.0001,
+          "hand_chars": 8,
+          "hands": "AsAdQsQhAsAdQsQdAsAdQsQcAsAdQhQdAsAdQhQcAsAdQdQcAsAcQsQhAsAcQsQdAsAcQsQcAsAcQhQdAsAcQhQcAsAcQdQcAdAcQsQhAdAcQsQdAdAcQsQcAdAcQhQdAdAcQhQcAdAcQdQc7s7h6s6h7s7d6s6d7h7d6h6d5s5h3s3h5s5d3s3d5s5c3s3c5h5d3h3d5h5c3h3c5d5c3d3c",
+          "num_hands": 27,
+          "player": {
+            "chips_on_table": "0.000",
+            "current_stack": "3.000",
+            "is_active": true,
+            "is_folded": false,
+            "position": "OOP",
+            "relative_postflop_position": "OOP",
+            "stack": "3.000"
+          },
+          "weight": [
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000
+          ],
+          "weight_unit": 1e-06
+        }
       }
     },
     "X": {
@@ -4171,6 +4855,816 @@
             ]
           }
         ]
+      },
+      "range": {
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "BET",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.000",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.000",
+          "pot_odds": "0.000"
+        },
+        "range": {
+          "actions": [
+            "X",
+            "R0.5"
+          ],
+          "classes": {
+            "draw_bits": 4,
+            "draw_shift": 5,
+            "flag_shift": 9,
+            "macros": {
+              "2P": {
+                "leaves": [
+                  14,
+                  15,
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PB": {
+                "leaves": [
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PTB": {
+                "leaves": [
+                  15
+                ],
+                "on": "made",
+                "own": [
+                  15
+                ]
+              },
+              "2PTT": {
+                "leaves": [
+                  14
+                ],
+                "on": "made",
+                "own": [
+                  14
+                ]
+              },
+              "AIR": {
+                "leaves": [
+                  22
+                ],
+                "on": "made",
+                "own": [
+                  22
+                ]
+              },
+              "BDFD": {
+                "flag": 13,
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "BDFD1": {
+                "flag": 16,
+                "leaves": [
+                  12
+                ],
+                "on": "draw",
+                "own": [
+                  12
+                ]
+              },
+              "BDFD2": {
+                "flag": 15,
+                "leaves": [
+                  11
+                ],
+                "on": "draw",
+                "own": [
+                  11
+                ]
+              },
+              "BDNFD": {
+                "flag": 14,
+                "leaves": [
+                  10
+                ],
+                "on": "draw",
+                "own": [
+                  10
+                ]
+              },
+              "BP": {
+                "leaves": [
+                  20
+                ],
+                "on": "made",
+                "own": [
+                  20
+                ]
+              },
+              "DFD": {
+                "flag": 5,
+                "leaves": [],
+                "on": "draw",
+                "own": []
+              },
+              "FD": {
+                "flag": 1,
+                "leaves": [
+                  1,
+                  2,
+                  3
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "FDB": {
+                "flag": 17,
+                "leaves": [
+                  13
+                ],
+                "on": "draw",
+                "own": [
+                  13
+                ]
+              },
+              "FDNN": {
+                "flag": 4,
+                "leaves": [
+                  3
+                ],
+                "on": "draw",
+                "own": [
+                  3
+                ]
+              },
+              "FH": {
+                "leaves": [
+                  3
+                ],
+                "on": "made",
+                "own": [
+                  3
+                ]
+              },
+              "FL": {
+                "leaves": [
+                  4,
+                  5,
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "FLN": {
+                "leaves": [
+                  4
+                ],
+                "on": "made",
+                "own": [
+                  4
+                ]
+              },
+              "FLN2": {
+                "leaves": [
+                  5
+                ],
+                "on": "made",
+                "own": [
+                  5
+                ]
+              },
+              "FLNN": {
+                "leaves": [
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "GS": {
+                "flag": 11,
+                "leaves": [
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": [
+                  9
+                ]
+              },
+              "MP": {
+                "leaves": [
+                  19
+                ],
+                "on": "made",
+                "own": [
+                  19
+                ]
+              },
+              "NFD1": {
+                "flag": 2,
+                "leaves": [
+                  1
+                ],
+                "on": "draw",
+                "own": [
+                  1
+                ]
+              },
+              "NFD2": {
+                "flag": 3,
+                "leaves": [
+                  2
+                ],
+                "on": "draw",
+                "own": [
+                  2
+                ]
+              },
+              "NGS": {
+                "flag": 12,
+                "leaves": [
+                  8
+                ],
+                "on": "draw",
+                "own": [
+                  8
+                ]
+              },
+              "NOESD": {
+                "flag": 10,
+                "leaves": [
+                  6
+                ],
+                "on": "draw",
+                "own": [
+                  6
+                ]
+              },
+              "NWRAP": {
+                "flag": 8,
+                "leaves": [
+                  4
+                ],
+                "on": "draw",
+                "own": [
+                  4
+                ]
+              },
+              "OESD": {
+                "flag": 9,
+                "leaves": [
+                  6,
+                  7
+                ],
+                "on": "draw",
+                "own": [
+                  7
+                ]
+              },
+              "OP": {
+                "leaves": [
+                  17
+                ],
+                "on": "made",
+                "own": [
+                  17
+                ]
+              },
+              "PAIR": {
+                "leaves": [
+                  17,
+                  18,
+                  19,
+                  20,
+                  21
+                ],
+                "on": "made",
+                "own": []
+              },
+              "QS": {
+                "leaves": [
+                  2
+                ],
+                "on": "made",
+                "own": [
+                  2
+                ]
+              },
+              "RF": {
+                "leaves": [
+                  0
+                ],
+                "on": "made",
+                "own": [
+                  0
+                ]
+              },
+              "SD": {
+                "flag": 6,
+                "leaves": [
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "SET": {
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "made",
+                "own": []
+              },
+              "SETB": {
+                "leaves": [
+                  12
+                ],
+                "on": "made",
+                "own": [
+                  12
+                ]
+              },
+              "SETM": {
+                "leaves": [
+                  11
+                ],
+                "on": "made",
+                "own": [
+                  11
+                ]
+              },
+              "SETT": {
+                "leaves": [
+                  10
+                ],
+                "on": "made",
+                "own": [
+                  10
+                ]
+              },
+              "SF": {
+                "leaves": [
+                  0,
+                  1
+                ],
+                "on": "made",
+                "own": [
+                  1
+                ]
+              },
+              "SFD": {
+                "flag": 0,
+                "leaves": [
+                  0
+                ],
+                "on": "draw",
+                "own": [
+                  0
+                ]
+              },
+              "STR": {
+                "leaves": [
+                  7,
+                  8,
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "STR2": {
+                "leaves": [
+                  8
+                ],
+                "on": "made",
+                "own": [
+                  8
+                ]
+              },
+              "STRN": {
+                "leaves": [
+                  7
+                ],
+                "on": "made",
+                "own": [
+                  7
+                ]
+              },
+              "STRNN": {
+                "leaves": [
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "TP": {
+                "leaves": [
+                  18
+                ],
+                "on": "made",
+                "own": [
+                  18
+                ]
+              },
+              "TRIPS": {
+                "leaves": [
+                  13
+                ],
+                "on": "made",
+                "own": [
+                  13
+                ]
+              },
+              "UP": {
+                "leaves": [
+                  21
+                ],
+                "on": "made",
+                "own": [
+                  21
+                ]
+              },
+              "WRAP": {
+                "flag": 7,
+                "leaves": [
+                  4,
+                  5
+                ],
+                "on": "draw",
+                "own": [
+                  5
+                ]
+              }
+            },
+            "made_bits": 5,
+            "no_draw": 15,
+            "values": [
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              491,
+              491,
+              491,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502
+            ]
+          },
+          "ev": [
+            [
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.95,
+              0.111,
+              0.111,
+              0.111,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              1.15,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0,
+              -0.0
+            ]
+          ],
+          "frequency": [
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              10000,
+              10000,
+              10000,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451,
+              9451
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              0,
+              0,
+              0,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549,
+              549
+            ]
+          ],
+          "frequency_unit": 0.0001,
+          "hand_chars": 8,
+          "hands": "As5s5h3hAs5s5d3dAs5s5c3cAd5s5d3sAd5h5d3hAd5d5c3cAc5s5c3sAc5h5c3hAc5d5c3dKsKhJsJhKsKcJsJcKhKcJhJcQsJsTh9hQsJsTd9dQsJsTc9cQsJhTs9hQsJhTh9sQsJdTs9dQsJdTd9sQsJcTs9cQsJcTc9sQhJsTs9hQhJsTh9sQhJhTs9sQhJhTd9dQhJhTc9cQhJdTh9dQhJdTd9hQhJcTh9cQhJcTc9hQdJsTs9dQdJsTd9sQdJhTh9dQdJhTd9hQdJdTs9sQdJdTh9hQdJdTc9cQdJcTd9cQdJcTc9dQcJsTs9cQcJsTc9sQcJhTh9cQcJhTc9hQcJdTd9cQcJdTc9dQcJcTs9sQcJcTh9hQcJcTd9d",
+          "num_hands": 48,
+          "player": {
+            "chips_on_table": "0.000",
+            "current_stack": "3.000",
+            "is_active": true,
+            "is_folded": false,
+            "position": "IP",
+            "relative_postflop_position": "IP",
+            "stack": "3.000"
+          },
+          "weight": [
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000
+          ],
+          "weight_unit": 1e-06
+        }
       }
     },
     "X-R0.5": {
@@ -6276,6 +7770,690 @@
             "single_cards": []
           }
         ]
+      },
+      "range": {
+        "game": {
+          "active_position": "OOP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        },
+        "range": {
+          "actions": [
+            "F",
+            "C"
+          ],
+          "classes": {
+            "draw_bits": 4,
+            "draw_shift": 5,
+            "flag_shift": 9,
+            "macros": {
+              "2P": {
+                "leaves": [
+                  14,
+                  15,
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PB": {
+                "leaves": [
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PTB": {
+                "leaves": [
+                  15
+                ],
+                "on": "made",
+                "own": [
+                  15
+                ]
+              },
+              "2PTT": {
+                "leaves": [
+                  14
+                ],
+                "on": "made",
+                "own": [
+                  14
+                ]
+              },
+              "AIR": {
+                "leaves": [
+                  22
+                ],
+                "on": "made",
+                "own": [
+                  22
+                ]
+              },
+              "BDFD": {
+                "flag": 13,
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "BDFD1": {
+                "flag": 16,
+                "leaves": [
+                  12
+                ],
+                "on": "draw",
+                "own": [
+                  12
+                ]
+              },
+              "BDFD2": {
+                "flag": 15,
+                "leaves": [
+                  11
+                ],
+                "on": "draw",
+                "own": [
+                  11
+                ]
+              },
+              "BDNFD": {
+                "flag": 14,
+                "leaves": [
+                  10
+                ],
+                "on": "draw",
+                "own": [
+                  10
+                ]
+              },
+              "BP": {
+                "leaves": [
+                  20
+                ],
+                "on": "made",
+                "own": [
+                  20
+                ]
+              },
+              "DFD": {
+                "flag": 5,
+                "leaves": [],
+                "on": "draw",
+                "own": []
+              },
+              "FD": {
+                "flag": 1,
+                "leaves": [
+                  1,
+                  2,
+                  3
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "FDB": {
+                "flag": 17,
+                "leaves": [
+                  13
+                ],
+                "on": "draw",
+                "own": [
+                  13
+                ]
+              },
+              "FDNN": {
+                "flag": 4,
+                "leaves": [
+                  3
+                ],
+                "on": "draw",
+                "own": [
+                  3
+                ]
+              },
+              "FH": {
+                "leaves": [
+                  3
+                ],
+                "on": "made",
+                "own": [
+                  3
+                ]
+              },
+              "FL": {
+                "leaves": [
+                  4,
+                  5,
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "FLN": {
+                "leaves": [
+                  4
+                ],
+                "on": "made",
+                "own": [
+                  4
+                ]
+              },
+              "FLN2": {
+                "leaves": [
+                  5
+                ],
+                "on": "made",
+                "own": [
+                  5
+                ]
+              },
+              "FLNN": {
+                "leaves": [
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "GS": {
+                "flag": 11,
+                "leaves": [
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": [
+                  9
+                ]
+              },
+              "MP": {
+                "leaves": [
+                  19
+                ],
+                "on": "made",
+                "own": [
+                  19
+                ]
+              },
+              "NFD1": {
+                "flag": 2,
+                "leaves": [
+                  1
+                ],
+                "on": "draw",
+                "own": [
+                  1
+                ]
+              },
+              "NFD2": {
+                "flag": 3,
+                "leaves": [
+                  2
+                ],
+                "on": "draw",
+                "own": [
+                  2
+                ]
+              },
+              "NGS": {
+                "flag": 12,
+                "leaves": [
+                  8
+                ],
+                "on": "draw",
+                "own": [
+                  8
+                ]
+              },
+              "NOESD": {
+                "flag": 10,
+                "leaves": [
+                  6
+                ],
+                "on": "draw",
+                "own": [
+                  6
+                ]
+              },
+              "NWRAP": {
+                "flag": 8,
+                "leaves": [
+                  4
+                ],
+                "on": "draw",
+                "own": [
+                  4
+                ]
+              },
+              "OESD": {
+                "flag": 9,
+                "leaves": [
+                  6,
+                  7
+                ],
+                "on": "draw",
+                "own": [
+                  7
+                ]
+              },
+              "OP": {
+                "leaves": [
+                  17
+                ],
+                "on": "made",
+                "own": [
+                  17
+                ]
+              },
+              "PAIR": {
+                "leaves": [
+                  17,
+                  18,
+                  19,
+                  20,
+                  21
+                ],
+                "on": "made",
+                "own": []
+              },
+              "QS": {
+                "leaves": [
+                  2
+                ],
+                "on": "made",
+                "own": [
+                  2
+                ]
+              },
+              "RF": {
+                "leaves": [
+                  0
+                ],
+                "on": "made",
+                "own": [
+                  0
+                ]
+              },
+              "SD": {
+                "flag": 6,
+                "leaves": [
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "SET": {
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "made",
+                "own": []
+              },
+              "SETB": {
+                "leaves": [
+                  12
+                ],
+                "on": "made",
+                "own": [
+                  12
+                ]
+              },
+              "SETM": {
+                "leaves": [
+                  11
+                ],
+                "on": "made",
+                "own": [
+                  11
+                ]
+              },
+              "SETT": {
+                "leaves": [
+                  10
+                ],
+                "on": "made",
+                "own": [
+                  10
+                ]
+              },
+              "SF": {
+                "leaves": [
+                  0,
+                  1
+                ],
+                "on": "made",
+                "own": [
+                  1
+                ]
+              },
+              "SFD": {
+                "flag": 0,
+                "leaves": [
+                  0
+                ],
+                "on": "draw",
+                "own": [
+                  0
+                ]
+              },
+              "STR": {
+                "leaves": [
+                  7,
+                  8,
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "STR2": {
+                "leaves": [
+                  8
+                ],
+                "on": "made",
+                "own": [
+                  8
+                ]
+              },
+              "STRN": {
+                "leaves": [
+                  7
+                ],
+                "on": "made",
+                "own": [
+                  7
+                ]
+              },
+              "STRNN": {
+                "leaves": [
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "TP": {
+                "leaves": [
+                  18
+                ],
+                "on": "made",
+                "own": [
+                  18
+                ]
+              },
+              "TRIPS": {
+                "leaves": [
+                  13
+                ],
+                "on": "made",
+                "own": [
+                  13
+                ]
+              },
+              "UP": {
+                "leaves": [
+                  21
+                ],
+                "on": "made",
+                "own": [
+                  21
+                ]
+              },
+              "WRAP": {
+                "flag": 7,
+                "leaves": [
+                  4,
+                  5
+                ],
+                "on": "draw",
+                "own": [
+                  5
+                ]
+              }
+            },
+            "made_bits": 5,
+            "no_draw": 15,
+            "values": [
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              490,
+              491,
+              491,
+              491,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487
+            ]
+          },
+          "ev": [
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              0.002,
+              -0.135,
+              -0.135,
+              -0.135,
+              1.001,
+              1.168,
+              1.168,
+              1.001,
+              1.001,
+              1.168
+            ]
+          ],
+          "frequency": [
+            [
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              3333,
+              10000,
+              10000,
+              10000,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              6667,
+              0,
+              0,
+              0,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ]
+          ],
+          "frequency_unit": 0.0001,
+          "hand_chars": 8,
+          "hands": "AsAdQsQhAsAdQsQdAsAdQsQcAsAdQhQdAsAdQhQcAsAdQdQcAsAcQsQhAsAcQsQdAsAcQsQcAsAcQhQdAsAcQhQcAsAcQdQcAdAcQsQhAdAcQsQdAdAcQsQcAdAcQhQdAdAcQhQcAdAcQdQc7s7h6s6h7s7d6s6d7h7d6h6d5s5h3s3h5s5d3s3d5s5c3s3c5h5d3h3d5h5c3h3c5d5c3d3c",
+          "num_hands": 27,
+          "player": {
+            "chips_on_table": "0.000",
+            "current_stack": "3.000",
+            "is_active": true,
+            "is_folded": false,
+            "position": "OOP",
+            "relative_postflop_position": "OOP",
+            "stack": "3.000"
+          },
+          "weight": [
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999940,
+            999878,
+            999878,
+            999878,
+            999997,
+            999997,
+            999997,
+            999997,
+            999997,
+            999997
+          ],
+          "weight_unit": 1e-06
+        }
       }
     },
     "R0.5": {
@@ -8255,6 +10433,816 @@
             ]
           }
         ]
+      },
+      "range": {
+        "game": {
+          "active_position": "IP",
+          "bet_display_name": "RAISE",
+          "board": "AhKd7c4s2d",
+          "current_street": {
+            "end_pot": "1.500",
+            "start_pot": "1.000",
+            "type": "RIVER"
+          },
+          "players": [
+            {
+              "chips_on_table": "0.500",
+              "current_stack": "2.500",
+              "is_active": false,
+              "is_folded": false,
+              "position": "OOP",
+              "relative_postflop_position": "OOP",
+              "stack": "3.000"
+            },
+            {
+              "chips_on_table": "0.000",
+              "current_stack": "3.000",
+              "is_active": true,
+              "is_folded": false,
+              "position": "IP",
+              "relative_postflop_position": "IP",
+              "stack": "3.000"
+            }
+          ],
+          "pot": "1.500",
+          "pot_odds": "0.250"
+        },
+        "range": {
+          "actions": [
+            "F",
+            "C"
+          ],
+          "classes": {
+            "draw_bits": 4,
+            "draw_shift": 5,
+            "flag_shift": 9,
+            "macros": {
+              "2P": {
+                "leaves": [
+                  14,
+                  15,
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PB": {
+                "leaves": [
+                  16
+                ],
+                "on": "made",
+                "own": [
+                  16
+                ]
+              },
+              "2PTB": {
+                "leaves": [
+                  15
+                ],
+                "on": "made",
+                "own": [
+                  15
+                ]
+              },
+              "2PTT": {
+                "leaves": [
+                  14
+                ],
+                "on": "made",
+                "own": [
+                  14
+                ]
+              },
+              "AIR": {
+                "leaves": [
+                  22
+                ],
+                "on": "made",
+                "own": [
+                  22
+                ]
+              },
+              "BDFD": {
+                "flag": 13,
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "BDFD1": {
+                "flag": 16,
+                "leaves": [
+                  12
+                ],
+                "on": "draw",
+                "own": [
+                  12
+                ]
+              },
+              "BDFD2": {
+                "flag": 15,
+                "leaves": [
+                  11
+                ],
+                "on": "draw",
+                "own": [
+                  11
+                ]
+              },
+              "BDNFD": {
+                "flag": 14,
+                "leaves": [
+                  10
+                ],
+                "on": "draw",
+                "own": [
+                  10
+                ]
+              },
+              "BP": {
+                "leaves": [
+                  20
+                ],
+                "on": "made",
+                "own": [
+                  20
+                ]
+              },
+              "DFD": {
+                "flag": 5,
+                "leaves": [],
+                "on": "draw",
+                "own": []
+              },
+              "FD": {
+                "flag": 1,
+                "leaves": [
+                  1,
+                  2,
+                  3
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "FDB": {
+                "flag": 17,
+                "leaves": [
+                  13
+                ],
+                "on": "draw",
+                "own": [
+                  13
+                ]
+              },
+              "FDNN": {
+                "flag": 4,
+                "leaves": [
+                  3
+                ],
+                "on": "draw",
+                "own": [
+                  3
+                ]
+              },
+              "FH": {
+                "leaves": [
+                  3
+                ],
+                "on": "made",
+                "own": [
+                  3
+                ]
+              },
+              "FL": {
+                "leaves": [
+                  4,
+                  5,
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "FLN": {
+                "leaves": [
+                  4
+                ],
+                "on": "made",
+                "own": [
+                  4
+                ]
+              },
+              "FLN2": {
+                "leaves": [
+                  5
+                ],
+                "on": "made",
+                "own": [
+                  5
+                ]
+              },
+              "FLNN": {
+                "leaves": [
+                  6
+                ],
+                "on": "made",
+                "own": [
+                  6
+                ]
+              },
+              "GS": {
+                "flag": 11,
+                "leaves": [
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": [
+                  9
+                ]
+              },
+              "MP": {
+                "leaves": [
+                  19
+                ],
+                "on": "made",
+                "own": [
+                  19
+                ]
+              },
+              "NFD1": {
+                "flag": 2,
+                "leaves": [
+                  1
+                ],
+                "on": "draw",
+                "own": [
+                  1
+                ]
+              },
+              "NFD2": {
+                "flag": 3,
+                "leaves": [
+                  2
+                ],
+                "on": "draw",
+                "own": [
+                  2
+                ]
+              },
+              "NGS": {
+                "flag": 12,
+                "leaves": [
+                  8
+                ],
+                "on": "draw",
+                "own": [
+                  8
+                ]
+              },
+              "NOESD": {
+                "flag": 10,
+                "leaves": [
+                  6
+                ],
+                "on": "draw",
+                "own": [
+                  6
+                ]
+              },
+              "NWRAP": {
+                "flag": 8,
+                "leaves": [
+                  4
+                ],
+                "on": "draw",
+                "own": [
+                  4
+                ]
+              },
+              "OESD": {
+                "flag": 9,
+                "leaves": [
+                  6,
+                  7
+                ],
+                "on": "draw",
+                "own": [
+                  7
+                ]
+              },
+              "OP": {
+                "leaves": [
+                  17
+                ],
+                "on": "made",
+                "own": [
+                  17
+                ]
+              },
+              "PAIR": {
+                "leaves": [
+                  17,
+                  18,
+                  19,
+                  20,
+                  21
+                ],
+                "on": "made",
+                "own": []
+              },
+              "QS": {
+                "leaves": [
+                  2
+                ],
+                "on": "made",
+                "own": [
+                  2
+                ]
+              },
+              "RF": {
+                "leaves": [
+                  0
+                ],
+                "on": "made",
+                "own": [
+                  0
+                ]
+              },
+              "SD": {
+                "flag": 6,
+                "leaves": [
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9
+                ],
+                "on": "draw",
+                "own": []
+              },
+              "SET": {
+                "leaves": [
+                  10,
+                  11,
+                  12
+                ],
+                "on": "made",
+                "own": []
+              },
+              "SETB": {
+                "leaves": [
+                  12
+                ],
+                "on": "made",
+                "own": [
+                  12
+                ]
+              },
+              "SETM": {
+                "leaves": [
+                  11
+                ],
+                "on": "made",
+                "own": [
+                  11
+                ]
+              },
+              "SETT": {
+                "leaves": [
+                  10
+                ],
+                "on": "made",
+                "own": [
+                  10
+                ]
+              },
+              "SF": {
+                "leaves": [
+                  0,
+                  1
+                ],
+                "on": "made",
+                "own": [
+                  1
+                ]
+              },
+              "SFD": {
+                "flag": 0,
+                "leaves": [
+                  0
+                ],
+                "on": "draw",
+                "own": [
+                  0
+                ]
+              },
+              "STR": {
+                "leaves": [
+                  7,
+                  8,
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "STR2": {
+                "leaves": [
+                  8
+                ],
+                "on": "made",
+                "own": [
+                  8
+                ]
+              },
+              "STRN": {
+                "leaves": [
+                  7
+                ],
+                "on": "made",
+                "own": [
+                  7
+                ]
+              },
+              "STRNN": {
+                "leaves": [
+                  9
+                ],
+                "on": "made",
+                "own": [
+                  9
+                ]
+              },
+              "TP": {
+                "leaves": [
+                  18
+                ],
+                "on": "made",
+                "own": [
+                  18
+                ]
+              },
+              "TRIPS": {
+                "leaves": [
+                  13
+                ],
+                "on": "made",
+                "own": [
+                  13
+                ]
+              },
+              "UP": {
+                "leaves": [
+                  21
+                ],
+                "on": "made",
+                "own": [
+                  21
+                ]
+              },
+              "WRAP": {
+                "flag": 7,
+                "leaves": [
+                  4,
+                  5
+                ],
+                "on": "draw",
+                "own": [
+                  5
+                ]
+              }
+            },
+            "made_bits": 5,
+            "no_draw": 15,
+            "values": [
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              487,
+              491,
+              491,
+              491,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502,
+              502
+            ]
+          },
+          "ev": [
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              1.496,
+              -0.002,
+              -0.002,
+              -0.002,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5,
+              -0.5
+            ]
+          ],
+          "frequency": [
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              6824,
+              6824,
+              6824,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000
+            ],
+            [
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              10000,
+              3176,
+              3176,
+              3176,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "frequency_unit": 0.0001,
+          "hand_chars": 8,
+          "hands": "As5s5h3hAs5s5d3dAs5s5c3cAd5s5d3sAd5h5d3hAd5d5c3cAc5s5c3sAc5h5c3hAc5d5c3dKsKhJsJhKsKcJsJcKhKcJhJcQsJsTh9hQsJsTd9dQsJsTc9cQsJhTs9hQsJhTh9sQsJdTs9dQsJdTd9sQsJcTs9cQsJcTc9sQhJsTs9hQhJsTh9sQhJhTs9sQhJhTd9dQhJhTc9cQhJdTh9dQhJdTd9hQhJcTh9cQhJcTc9hQdJsTs9dQdJsTd9sQdJhTh9dQdJhTd9hQdJdTs9sQdJdTh9hQdJdTc9cQdJcTd9cQdJcTc9dQcJsTs9cQcJsTc9sQcJhTh9cQcJhTc9hQcJdTd9cQcJdTc9dQcJcTs9sQcJcTh9hQcJcTd9d",
+          "num_hands": 48,
+          "player": {
+            "chips_on_table": "0.000",
+            "current_stack": "3.000",
+            "is_active": true,
+            "is_folded": false,
+            "position": "IP",
+            "relative_postflop_position": "IP",
+            "stack": "3.000"
+          },
+          "weight": [
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000,
+            1000000
+          ],
+          "weight_unit": 1e-06
+        }
       }
     }
   }
