@@ -59,6 +59,10 @@ type PloStub = {
   api: ApiStub;
   /** Every request the page made to api/plo, in order. */
   calls: { method: string; path: string; query: Record<string, string>; body: Record<string, unknown> | null }[];
+  /** With `held`: let the held strategy and range report go, and hold the
+   *  next decision's again. */
+  release: () => void;
+  hold: () => void;
 };
 
 async function open(
@@ -85,9 +89,11 @@ async function open(
     /** Serve the solve as the engine before the typed search published it: no
      *  whole range, and the draws named in that engine's codes (`>FD`, `ND`). */
     oldCodes?: boolean;
-    /** Hold a decision's strategy and range report back this long (ms), so
-     *  what the page draws while they are on the way can be looked at. */
-    slow?: number;
+    /** Hold a decision's strategy and range report back until the spec lets
+     *  them go (`release`), so what the page draws while they are on the way
+     *  can be looked at. Held, not delayed: a fixed delay is a race against
+     *  however long the page takes to boot on the machine running it. */
+    held?: boolean;
   } = {}
 ): Promise<PloStub> {
   const {
@@ -100,8 +106,14 @@ async function open(
     noCategories = false,
     noRange = false,
     oldCodes = false,
-    slow = 0,
+    held = false,
   } = opts;
+  let letGo = () => {};
+  let gate: Promise<void> | null = null;
+  const hold = () => {
+    gate = new Promise<void>((done) => (letGo = done));
+  };
+  if (held) hold();
   const streetAsks = new Map<string, number>();
   await page.addInitScript((isSignedIn) => {
     try {
@@ -173,7 +185,7 @@ async function open(
     }
     if (!spot) return route.fulfill({ status: 400, json: { error: REFUSAL } });
     if (pathname.endsWith("/api/plo/next-actions")) return route.fulfill({ json: spot.next_actions });
-    if (slow > 0) await new Promise((done) => setTimeout(done, slow));
+    if (gate) await gate;
     if (pathname.endsWith("/api/plo/solutions")) return route.fulfill({ json: spot.solution });
     if (pathname.endsWith("/api/plo/solutions/range")) {
       return spot.range && !noRange && !noCategories && !oldCodes
@@ -204,7 +216,7 @@ async function open(
   });
 
   await page.goto(url);
-  return { api, calls };
+  return { api, calls, release: () => letGo(), hold };
 }
 
 const action = (page: Page, code: string) => page.locator(`[data-testid="plo-action"][data-code="${code}"]`);
@@ -1018,7 +1030,7 @@ test.describe("the hands table's headings", () => {
 
 test.describe("between decisions", () => {
   test("each panel keeps its shape while its numbers are on the way", async ({ page }, testInfo) => {
-    await open(page, { slow: 1500 });
+    const stub = await open(page, { held: true });
     // The tree is in, so the strategy's placeholder already names the actions.
     const loading = page.getByTestId("plo-strategy-loading");
     await expect(loading).toBeVisible();
@@ -1032,14 +1044,19 @@ test.describe("between decisions", () => {
     }
     await expect(current(page)).toBeVisible();
 
+    stub.release();
     await expect(frequency(page, "X")).toHaveText("100.0%");
     await expect(loading).toHaveCount(0);
     await expect(page.getByTestId("plo-report-loading")).toHaveCount(0);
     await expect(page.getByTestId("plo-seats-loading")).toHaveCount(0);
 
-    // And again on the way to the next decision.
+    // And again on the way to the next decision, whose actions it names.
+    stub.hold();
     await play(page, "X").click();
     await expect(loading).toBeVisible();
+    await expect(loading).toContainText("Bet 0.5");
+    await expect(page.getByTestId("plo-report-loading")).toBeVisible();
+    stub.release();
     await expect(frequency(page, "X")).toHaveText("77.1%");
     await expect(loading).toHaveCount(0);
   });
