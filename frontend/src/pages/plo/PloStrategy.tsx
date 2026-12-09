@@ -15,6 +15,10 @@
 // component the actions already narrowed (`searchSolutions`, or
 // `filterSolutions` where a solve has no whole range to search), and it prints
 // their `filtered_*` numbers where it would print the whole range's.
+//
+// A heading of the hands table explains its column on hover and sorts by it on
+// a click (PloColumnHeading, lib/plo/handOrder.ts). The order is one for every
+// action's list, and the page hands the hands over already in it.
 import React from "react";
 import { ChevronRight, Play } from "lucide-react";
 import {
@@ -30,6 +34,8 @@ import {
   type SolutionHand,
   type SpotAction,
 } from "@/lib/plo/spot";
+import type { HandOrder, SortField } from "@/lib/plo/handOrder";
+import ColumnHeading from "./PloColumnHeading";
 import PloFilterBox, { type ActiveFilter, type PloFilterBoxProps } from "./PloFilterBox";
 import { HEADING, HandTiles, PANEL, SplitBar, SuitLegend } from "./ploParts";
 import { colorOf } from "./ploLayout";
@@ -71,8 +77,19 @@ const NUM = "min-w-[2.75rem] flex-1 basis-0 text-right tabular-nums";
 /* The narrower a column, the fewer numbers a row keeps: weight goes first
    (it is 1.00 for most of a full range), then the gap to the next best
    action. Sized off the list's own width, not the window's. */
-const WIDE = "hidden @[18rem]:block";
-const WIDER = "hidden @[22rem]:block";
+const WIDE = "hidden @[19rem]:flex";
+const WIDER = "hidden @[24rem]:flex";
+const WIDE_CELL = "hidden @[19rem]:block";
+const WIDER_CELL = "hidden @[24rem]:block";
+
+/** The order the hands are in, and the way to change it. */
+export interface HandSort {
+  order: HandOrder | null;
+  onSort: (field: SortField) => void;
+  /** The order was made over the whole range. False where the decision has
+   *  none to sort, and only the hands already listed were put in order. */
+  exact: boolean;
+}
 
 const evDiffText = (h: SolutionHand): string => (h.ev_diff == null ? "-" : signed(h.ev_diff));
 /** Green where the action is the best one, red where it gives EV up; a hand
@@ -93,8 +110,9 @@ const HandsList: React.FC<{
   /** A sampled solve: its EVs are each hand group's average, not the hand's own. */
   grouped: boolean;
   filter: ActiveFilter | null;
+  sort: HandSort;
   className?: string;
-}> = ({ solution, grouped, filter, className = "" }) => {
+}> = ({ solution, grouped, filter, sort, className = "" }) => {
   const { hands } = solution;
   // The documents decide: a solve that kept no EVs lists the hands that take
   // the action most often instead (engine/src/io/spot.cpp).
@@ -118,37 +136,47 @@ const HandsList: React.FC<{
         role="row"
         className="sticky top-0 z-10 flex items-center gap-1 border-b border-white/10 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 2xl:text-xs"
       >
-        <span role="columnheader" className={HAND}>
-          Hand
-        </span>
-        <span role="columnheader" className={NUM} title="How often the hand takes this action, in percent">
-          Freq %
-        </span>
+        <ColumnHeading field="hand" label="Hand" align="left" order={sort.order} onSort={sort.onSort} className={HAND} />
+        <ColumnHeading
+          field="frequency"
+          label="Freq %"
+          tip="How often the hand takes this action."
+          order={sort.order}
+          onSort={sort.onSort}
+          className={NUM}
+        />
         {hasEv && (
           <>
-            <span
-              role="columnheader"
-              className={NUM}
-              title={
+            <ColumnHeading
+              field="ev"
+              label="EV bb"
+              tip={
                 grouped
-                  ? "The average EV of the hand's group taking this action, in big blinds"
-                  : "The hand's EV taking this action, in big blinds"
+                  ? "Expected value: what the hand's group wins on average taking this action, in big blinds. Similar hands share one number."
+                  : "Expected value: what the hand wins on average taking this action, in big blinds, over everything that can follow."
               }
-            >
-              EV bb
-            </span>
-            <span
-              role="columnheader"
+              order={sort.order}
+              onSort={sort.onSort}
+              className={NUM}
+            />
+            <ColumnHeading
+              field="ev_diff"
+              label="EV Diff bb"
+              tip="How much better or worse this action is than the hand's next best one, in big blinds. Near zero, the hand can mix."
+              order={sort.order}
+              onSort={sort.onSort}
               className={`${NUM} ${WIDE}`}
-              title="This action's EV minus the best other action's, in big blinds"
-            >
-              EV Diff bb
-            </span>
+            />
           </>
         )}
-        <span role="columnheader" className={`${NUM} ${WIDER}`} title="How much of this hand is in the range here">
-          Weight
-        </span>
+        <ColumnHeading
+          field="weight"
+          label="Weight"
+          tip="How much of the hand is in the range here. 1.00 is all of it; less means it gets to this spot less often."
+          order={sort.order}
+          onSort={sort.onSort}
+          className={`${NUM} ${WIDER}`}
+        />
       </div>
       {hands.map((h) => (
         <div
@@ -156,6 +184,7 @@ const HandsList: React.FC<{
           role="row"
           className="flex h-[26px] items-center gap-1 border-b border-white/[0.04] px-2.5 text-[13px] [contain-intrinsic-size:auto_26px] [content-visibility:auto] odd:bg-white/[0.025] 2xl:h-[27px] 2xl:text-[15px]"
           data-testid="plo-hand-row"
+          data-hand={h.hand}
         >
           <span role="cell" className={HAND}>
             <HandTiles hand={h.hand} />
@@ -170,13 +199,13 @@ const HandsList: React.FC<{
               </span>
               <span
                 role="cell"
-                className={`${NUM} ${WIDE} ${evDiffTone(h)}`}
+                className={`${NUM} ${WIDE_CELL} ${evDiffTone(h)}`}
               >
                 {evDiffText(h)}
               </span>
             </>
           )}
-          <span role="cell" className={`${NUM} ${WIDER} text-slate-400`}>
+          <span role="cell" className={`${NUM} ${WIDER_CELL} text-slate-400`}>
             {h.weight.toFixed(2)}
           </span>
         </div>
@@ -221,10 +250,11 @@ const ActionColumn: React.FC<{
   limit: number;
   grouped: boolean;
   filter: ActiveFilter | null;
+  sort: HandSort;
   nextStreet: string;
   onPlay: (action: SpotAction) => void;
   onMore: () => void;
-}> = ({ solution, limit, grouped, filter, nextStreet, onPlay, onMore }) => {
+}> = ({ solution, limit, grouped, filter, sort, nextStreet, onPlay, onMore }) => {
   const { action } = solution;
   const color = colorOf(action);
   const follow = canFollow(action);
@@ -278,7 +308,7 @@ const ActionColumn: React.FC<{
         </span>
       </button>
       <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto" data-testid="plo-hands" data-code={action.code}>
-        <HandsList solution={solution} grouped={grouped} filter={filter} />
+        <HandsList solution={solution} grouped={grouped} filter={filter} sort={sort} />
       </div>
       <HandsFooter solution={solution} limit={limit} filter={filter} onMore={onMore} />
     </div>
@@ -300,6 +330,8 @@ export interface PloStrategyProps {
   filter: ActiveFilter | null;
   /** The search box: what is typed, what it offers and what it has to say. */
   search: PloFilterBoxProps;
+  /** The order of the hands, set from the table's headings. */
+  sort: HandSort;
 }
 
 /** "Combos: 1.1% (2.8k / 270.7k)" under a search, as GTO Wizard writes it;
@@ -332,15 +364,44 @@ const CombosReadout: React.FC<{ totalCombos: number; filter: ActiveFilter | null
 };
 
 /** One line under the strategy: what the numbers are. */
-const StrategyNotes: React.FC<{ actions: ActionSolution[]; grouped: boolean }> = ({ actions, grouped }) => {
+const SORT_NAME: Record<SortField, string> = {
+  hand: "hand",
+  frequency: "frequency",
+  ev: "EV",
+  ev_diff: "EV difference",
+  weight: "weight",
+};
+
+/** Said where a sort could only reorder what was listed. */
+const LISTED_ONLY =
+  "This decision's whole range is not in the page, so the sort is over the hands already listed, not over every hand of the range.";
+
+const StrategyNotes: React.FC<{ actions: ActionSolution[]; grouped: boolean; sort: HandSort }> = ({
+  actions,
+  grouped,
+  sort,
+}) => {
   const hasEv = actions.some((a) => a.hands.some((h) => h.ev != null));
   // Nothing listed (a search the range holds none of): nothing to say of it.
   if (!actions.some((a) => a.hands.length > 0)) return null;
   return (
     <>
-      <span className="hidden flex-shrink-0 whitespace-nowrap text-[11px] text-slate-400 2xl:inline">
-        {hasEv ? "Top hands by EV, in bb" : "The hands that take each action most"}
-      </span>
+      {sort.order ? (
+        <span
+          className={`flex-shrink-0 whitespace-nowrap text-[11px] ${sort.exact ? "hidden text-slate-400 2xl:inline" : "text-amber-200/90"}`}
+          title={sort.exact ? undefined : LISTED_ONLY}
+          data-testid="plo-sort-note"
+          data-exact={sort.exact ? "yes" : "no"}
+        >
+          {sort.exact
+            ? `By ${SORT_NAME[sort.order.field]}, ${sort.order.direction === "asc" ? "lowest" : "highest"} first`
+            : "Sorted within the hands listed"}
+        </span>
+      ) : (
+        <span className="hidden flex-shrink-0 whitespace-nowrap text-[11px] text-slate-400 2xl:inline">
+          {hasEv ? "Top hands by EV, in bb" : "The hands that take each action most"}
+        </span>
+      )}
       {grouped && hasEv && (
         <span
           className="min-w-0 truncate text-[11px] text-sky-200/80"
@@ -365,13 +426,14 @@ export const StrategyColumns: React.FC<PloStrategyProps> = ({
   onMore,
   filter,
   search,
+  sort,
 }) => (
   <section className={`${PANEL} flex min-h-0 min-w-0 flex-1 flex-col`} data-testid="plo-strategy" aria-label="Strategy">
     <header className="flex flex-shrink-0 items-center gap-3 px-3 pb-1 pt-2">
       <h2 className="sr-only">Strategy</h2>
       {totalCombos != null && <CombosReadout totalCombos={totalCombos} filter={filter} />}
       <PloFilterBox {...search} className="w-[clamp(13rem,24vw,21rem)] flex-shrink-0" />
-      <StrategyNotes actions={actions} grouped={grouped} />
+      <StrategyNotes actions={actions} grouped={grouped} sort={sort} />
       <span className="ml-auto flex-shrink-0">
         <SuitLegend />
       </span>
@@ -388,6 +450,7 @@ export const StrategyColumns: React.FC<PloStrategyProps> = ({
           limit={limit}
           grouped={grouped}
           filter={filter}
+          sort={sort}
           nextStreet={nextStreet}
           onPlay={onPlay}
           onMore={onMore}
@@ -414,6 +477,7 @@ export const StrategyTiles: React.FC<
   totalCombos,
   filter,
   search,
+  sort,
 }) => {
   const selectedSolution = actions.find((a) => a.action.code === selected) ?? null;
   return (
@@ -483,8 +547,17 @@ export const StrategyTiles: React.FC<
         <div>
           <h3 className={HEADING}>
             {actionLabel(selectedSolution.action)}:{" "}
-            {selectedSolution.hands.some((h) => h.ev != null) ? "hands by EV" : "hands that take it most"}
+            {sort.order
+              ? `hands by ${SORT_NAME[sort.order.field]}`
+              : selectedSolution.hands.some((h) => h.ev != null)
+              ? "hands by EV"
+              : "hands that take it most"}
           </h3>
+          {sort.order && !sort.exact && (
+            <p className="mt-1 text-xs text-amber-200/90" data-testid="plo-sort-note" data-exact="no">
+              {LISTED_ONLY}
+            </p>
+          )}
           {grouped && selectedSolution.hands.some((h) => h.ev != null) && (
             <p className="mt-1 text-xs text-sky-200/80" data-testid="plo-ev-grouped">
               Each EV is the average of the hand's group over the sampled deals, so similar hands share one.
@@ -496,7 +569,7 @@ export const StrategyTiles: React.FC<
               data-testid="plo-hands"
               data-code={selectedSolution.action.code}
             >
-              <HandsList solution={selectedSolution} grouped={grouped} filter={filter} />
+              <HandsList solution={selectedSolution} grouped={grouped} filter={filter} sort={sort} />
             </div>
             <HandsFooter solution={selectedSolution} limit={limit} filter={filter} onMore={onMore} />
           </div>

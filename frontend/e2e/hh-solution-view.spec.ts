@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionLibrary } from "./fixtures/solutionBox";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
@@ -84,7 +85,7 @@ test.afterEach(() => {
 });
 
 async function openBoard(page: Page) {
-  await page.getByRole("button", { name: /solution library/i }).click();
+  await openSolutionLibrary(page);
   await page.locator(`button[title="Open ${board}"]`).click();
   await expect(page.getByTestId("hand-cell").first()).toBeVisible();
 }
@@ -106,7 +107,7 @@ test("the hand's full table renders: names, folded seat, hole cards", async ({ p
   // The synthetic stacks id is not a sim folder: the open sim must not have
   // switched to it, and no fetch-error banner may appear.
   await expect(page.getByText("Error fetching files")).toHaveCount(0);
-  await expect(page.getByTestId("sim-select")).not.toHaveValue(HH_STACKS);
+  await expect(page.getByTestId("sim-box").getByTestId("solution-box-title")).not.toContainText(HH_STACKS);
 });
 
 /* The hand's own cards are the reason to open a hand-history solve, so the

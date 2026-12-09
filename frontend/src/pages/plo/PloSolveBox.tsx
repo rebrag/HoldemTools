@@ -1,14 +1,17 @@
 // src/pages/plo/PloSolveBox.tsx
 //
-// The box at the head of the strip, where /solutions has its sim panel: which
-// solved spot is open, what it is, how good it is, and the way to another one.
+// The PLO half of the solution box (pages/solver/SolutionBox) at the head of
+// the line strip: which solved spot is open, what it is, how good it is, and
+// the way to another one. The frame is the one /solutions' sim sits in, so the
+// two pages read as one tool.
+//
 // What qualifies every number on the page is said here, on the page - an
 // accuracy, "Stopped early", "Sampled" - and the sentences behind those, with
-// the two ranges, are one tap away in the details.
-import React from "react";
+// the two ranges, are behind the "i" (in the drawer, on a phone).
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import InfoButton from "@/components/InfoButton";
-import GameSwitch from "@/pages/solver/GameSwitch";
+import { Plus } from "lucide-react";
+import SolutionBox, { DRAWER_HEADING } from "@/pages/solver/SolutionBox";
 import {
   boardCards,
   dealCount,
@@ -87,28 +90,32 @@ const PloSolveBox: React.FC<{
   solve: PloSolve;
   onPick: (id: string) => void;
 }> = ({ solves, solve, onPick }) => {
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const stoppedEarly = stoppedEarlyText(solve);
   const sampled = sampledText(solve);
   const street = streetOfBoard(boardCards(solve.board).length);
   const stack = solve.players.find((p) => p.stack != null)?.stack;
-  return (
-    <div
-      className="relative flex h-full flex-col justify-between gap-1 rounded-xl border border-hairline bg-surface/85 p-2 shadow-md"
-      data-testid="plo-solve"
-    >
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xs font-semibold text-slate-100" title={solveName(solve)}>
-            {solve.label ? <span data-testid="plo-solve-name">{solve.label}</span> : solveName(solve)}
-          </h1>
-          <div className="mt-0.5 truncate text-[10px] tabular-nums text-slate-400">
-            PLO · {street} · pot {trimAmount(solve.pot)} bb{stack != null && ` · ${trimAmount(stack)} bb behind`}
-          </div>
-        </div>
-        <GameSwitch current="plo" />
-      </div>
+  const name = solve.label || solveName(solve);
 
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
+  const facts = [
+    `PLO ${street.toLowerCase()}`,
+    `pot ${trimAmount(solve.pot)} bb`,
+    ...(stack != null ? [`${trimAmount(stack)} bb behind`] : []),
+  ];
+
+  /* A phone's card has one line under the name, and what must not be missed
+     goes on it: that the solve stopped short, or that its numbers are sampled. */
+  const note = stoppedEarly ? (
+    <span className="font-semibold text-amber-200">Stopped early</span>
+  ) : sampled ? (
+    <span className="font-semibold text-sky-200">Sampled</span>
+  ) : solve.exploitable_pct_pot != null ? (
+    <span className="text-emerald-200">{accuracyText(solve.exploitable_pct_pot)}</span>
+  ) : undefined;
+
+  const badges =
+    solve.exploitable_pct_pot != null || stoppedEarly || (sampled && solve.sampled) ? (
+      <>
         {solve.exploitable_pct_pot != null && (
           <span
             className={`${badge} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}
@@ -129,44 +136,74 @@ const PloSolveBox: React.FC<{
           </span>
         )}
         {sampled && solve.sampled && (
-          <span
-            className={`${badge} border-sky-400/30 bg-sky-400/10 text-sky-200`}
-            title={sampled}
-            data-testid="plo-sampled"
-          >
+          <span className={`${badge} border-sky-400/30 bg-sky-400/10 text-sky-200`} title={sampled} data-testid="plo-sampled">
             {dealCount(solve.sampled.deals)} sampled deals
           </span>
         )}
-      </div>
+      </>
+    ) : undefined;
 
-      <div className="flex items-center gap-1.5">
-        {solves.length > 1 ? (
-          <select
-            value={solve.id}
-            onChange={(e) => onPick(e.target.value)}
-            aria-label="Solved spot"
-            data-testid="plo-solve-picker"
-            className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-xs text-slate-100 transition-colors hover:border-white/25 focus:border-emerald-400/60 focus:outline-none"
-          >
-            {solves.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.board} - {solveName(s)}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <Link
-            to="/solver"
-            className="inline-flex h-8 min-w-0 flex-1 items-center rounded-lg border border-white/10 bg-slate-950/60 px-2 text-xs font-medium text-slate-300 transition-colors hover:border-emerald-400/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            <span className="truncate">Solve another spot</span>
-          </Link>
-        )}
-        <InfoButton title="About this solve" description={solveName(solve)} size="md" className="flex-shrink-0">
-          <Details solve={solve} />
-        </InfoButton>
-      </div>
-    </div>
+  /* The way to another solved spot, and to solving one. `roomy` is the
+     drawer's: the same two controls at a size a thumb can hit. */
+  const picker = (roomy: boolean) => (
+    <>
+      {solves.length > 1 && (
+        <select
+          value={solve.id}
+          onChange={(e) => {
+            setDrawerOpen(false);
+            onPick(e.target.value);
+          }}
+          aria-label="Solved spot"
+          data-testid="plo-solve-picker"
+          className={`min-w-0 rounded-lg border border-hairline bg-white/5 px-2 text-slate-100 shadow-sm transition-colors hover:border-white/25 hover:bg-white/10 focus:border-accent/60 focus:outline-none focus:ring-1 focus:ring-accent/40 ${
+            roomy ? "h-11 w-full flex-none text-sm" : "h-9 flex-1 text-xs"
+          }`}
+        >
+          {solves.map((s) => (
+            <option key={s.id} value={s.id} className="bg-slate-900">
+              {s.board} - {solveName(s)}
+            </option>
+          ))}
+        </select>
+      )}
+      <Link
+        to="/solver"
+        title="Solve another spot"
+        aria-label="Solve another spot"
+        data-testid="plo-solve-another"
+        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-hairline bg-white/5 font-medium text-slate-300 shadow-sm transition-colors hover:border-emerald-400/50 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+          roomy ? "h-11 px-3 text-sm" : "h-9 text-xs"
+        } ${roomy ? "w-full flex-none" : solves.length > 1 ? "w-9 flex-shrink-0" : "min-w-0 flex-1 px-2"}`}
+      >
+        <Plus size={roomy ? 16 : 15} strokeWidth={2.2} className="flex-shrink-0 text-emerald-400" aria-hidden />
+        {(roomy || solves.length <= 1) && <span className="truncate">Solve another spot</span>}
+      </Link>
+    </>
+  );
+
+  return (
+    <SolutionBox
+      game="plo"
+      showSwitch
+      title={name}
+      facts={facts}
+      note={note}
+      badges={badges}
+      details={<Details solve={solve} />}
+      controls={picker(false)}
+      drawerControls={
+        <section>
+          <h3 className={DRAWER_HEADING}>Solved spot</h3>
+          <div className="flex flex-col gap-2">{picker(true)}</div>
+        </section>
+      }
+      drawerOpen={drawerOpen}
+      onDrawerOpenChange={setDrawerOpen}
+      resetKey={solve.id}
+      testId="plo-solve"
+      titleTestId={solve.label ? "plo-solve-name" : undefined}
+    />
   );
 };
 

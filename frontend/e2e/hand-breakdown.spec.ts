@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionLibrary } from "./fixtures/solutionBox";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
@@ -52,7 +53,7 @@ test.afterEach(() => {
 
 /** Open the solved-flops library and load the fixture board. */
 async function openBoard(page: Page) {
-  await page.getByRole("button", { name: /solution library/i }).click();
+  await openSolutionLibrary(page);
   // Boards render as PlayingCards, so the button's title is the only text.
   await page.locator(`button[title="Open ${board}"]`).click();
   // The matrix is populated once the flop bundle has been applied to the plate.

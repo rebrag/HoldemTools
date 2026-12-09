@@ -5,23 +5,27 @@
 // decision, listing what the seat could do with what it did picked out, a card
 // per street dealt, and the seat to act last, in emerald.
 //
-// Every card is a way back. A decision's card returns to that decision; one of
-// its other options takes that action instead, branching the line; the root
-// card returns to the start; a dealt card returns to the choice of that card.
+// Every card is a way back, so the strip has no Back button of its own. A
+// decision's card returns to that decision; one of its other options takes
+// that action instead, branching the line; the root card returns to the
+// start; a dealt card returns to the choice of that card.
 // The geometry is lineCard.ts, shared with the hold'em strips, so the header is
 // the same height on both pages and at every node.
 import React from "react";
-import { ArrowLeft } from "lucide-react";
 import PlayingCard from "@/components/PlayingCard";
 import {
+  LINE_AMOUNT_TEXT,
+  LINE_BOARD_CARD_W,
   LINE_CARD_H,
   LINE_CARD_PAD,
+  LINE_HEADER_TEXT,
   LINE_CARD_W_POSTFLOP,
   LINE_OPTION_PAD,
   LINE_OPTION_TEXT,
   LINE_OPTIONS_COL,
   LINE_PCT_TEXT,
 } from "@/pages/solver/lineCard";
+import { LineCardSkeleton } from "./PloSkeletons";
 import {
   actionLabel,
   appendAction,
@@ -49,10 +53,10 @@ const CardHeader: React.FC<{ label: string; active?: boolean; amount?: string | 
   amount,
 }) => (
   <div className="mb-0.5 flex items-baseline justify-between gap-1">
-    <span className={`text-[0.7rem] font-bold leading-none ${active ? "text-emerald-300" : "text-gray-100"}`}>
+    <span className={`${LINE_HEADER_TEXT} font-bold leading-none ${active ? "text-emerald-300" : "text-gray-100"}`}>
       {label}
     </span>
-    {amount != null && <span className="text-[0.6rem] leading-none tabular-nums text-gray-300">{amount}</span>}
+    {amount != null && <span className={`${LINE_AMOUNT_TEXT} leading-none tabular-nums text-gray-300`}>{amount}</span>}
   </div>
 );
 
@@ -115,10 +119,13 @@ export interface PloLineProps {
   trail: (NextActionsResponse | undefined)[];
   /** The line ended a street and its card has not been picked. */
   awaitingCard: boolean;
+  /** The decision the line ends on is on its way: its card is drawn as a
+   *  placeholder, so the strip is as long as it is about to be. */
+  loading?: boolean;
   onGo: (address: SpotAddress) => void;
 }
 
-const PloLine: React.FC<PloLineProps> = ({ address, ownBoard, rootPot, trail, awaitingCard, onGo }) => {
+const PloLine: React.FC<PloLineProps> = ({ address, ownBoard, rootPot, trail, awaitingCard, loading = false, onGo }) => {
   const ownCards = ownBoard.length;
   const steps = lineSteps(address, ownCards);
   const at = (count: number) => truncateAddress(address, count, ownCards);
@@ -126,26 +133,12 @@ const PloLine: React.FC<PloLineProps> = ({ address, ownBoard, rootPot, trail, aw
   const currentGame = current?.next_actions.game;
   const currentSeat = currentGame?.players.find((p) => p.position === currentGame.active_position);
   const rootLabel = streetOfBoard(ownCards).toUpperCase();
-  const cardWidth = "clamp(20px, 3.6vw, 30px)";
+  const cardWidth = LINE_BOARD_CARD_W;
 
   return (
     <nav className="mx-auto w-full select-none" aria-label="Line" data-testid="plo-line">
       <div className="no-scrollbar w-full overflow-x-auto">
         <div className="flex flex-nowrap items-stretch gap-1">
-          {steps.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onGo(at(steps.length - 1))}
-              className={`flex flex-shrink-0 flex-col items-center justify-center rounded-md border border-white/15 bg-white/5 px-1.5 text-gray-300 transition-colors hover:bg-white/10 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${LINE_CARD_H}`}
-              aria-label="Back one step"
-              title="Back one step"
-              data-testid="plo-back"
-            >
-              <ArrowLeft size={14} aria-hidden />
-              <span className="mt-0.5 text-[0.5rem] leading-none">Back</span>
-            </button>
-          )}
-
           {/* The root: the street the solve starts on, its pot and its board. */}
           <button
             type="button"
@@ -265,9 +258,10 @@ const PloLine: React.FC<PloLineProps> = ({ address, ownBoard, rootPot, trail, aw
                 ?
               </span>
             </div>
+          ) : !current ? (
+            loading && <LineCardSkeleton className={cardClass("", true)} />
           ) : (
-            currentGame &&
-            current && (
+            currentGame && (
               <div
                 className={`${cardClass(LINE_CARD_W_POSTFLOP, true)} animate-in fade-in duration-200`}
                 aria-current="step"

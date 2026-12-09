@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionLibrary } from "./fixtures/solutionBox";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
@@ -56,7 +57,7 @@ test.afterEach(() => {
 });
 
 const openLibrary = async (page: Page) => {
-  await page.getByRole("button", { name: /solution library/i }).click();
+  await openSolutionLibrary(page);
   await expect(page.getByRole("heading", { name: "Solution Library" })).toBeVisible();
 };
 

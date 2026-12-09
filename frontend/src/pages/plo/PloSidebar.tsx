@@ -416,12 +416,12 @@ const BreakdownTable: React.FC<{
   return (
     <div className={fill ? "flex min-h-full flex-col" : ""} data-testid={testId}>
       {overall && overall.length > 0 && (
-        <div className={`${cols} flex-shrink-0 pb-1.5`} data-testid="plo-range-bar">
+        <div className={`${cols} flex-shrink-0 px-1 pb-1.5`} data-testid="plo-range-bar">
           <span className="col-span-2 text-sm font-semibold text-white 2xl:text-[15px]">Range</span>
           <SplitBar className="h-3 rounded-[4px]" parts={parts(overall)} />
         </div>
       )}
-      <div className={`${cols} flex-shrink-0 pb-1 text-[11px] text-slate-400 2xl:text-xs`}>
+      <div className={`${cols} flex-shrink-0 px-1 pb-1 text-[11px] text-slate-400 2xl:text-xs`}>
         <span>{heading}</span>
         <span className="whitespace-nowrap text-right" title="Share of the range in this group">
           Weight %
@@ -453,7 +453,7 @@ const BreakdownTable: React.FC<{
           return (
             <div
               key={row.name}
-              className={`${cols} -mx-1 rounded-md px-1 text-[13px] 2xl:text-sm ${
+              className={`${cols} rounded-md px-1 text-[13px] 2xl:text-sm ${
                 fill ? "max-h-8 min-h-[1.375rem] flex-1" : "h-8"
               } ${
                 active ? "bg-emerald-400/10" : ""
@@ -651,7 +651,10 @@ export const RangeReport: React.FC<{
               {acting.player.position}'s range
             </span>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto pt-2.5 [scrollbar-width:thin]" role="tabpanel">
+          {/* Scrolls down only. A row used to reach past this box by its own
+              highlight (a negative margin), and a box that scrolls one way
+              scrolls the other as soon as anything overhangs it. */}
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-2.5 [scrollbar-width:thin]" role="tabpanel">
             {shown === "ev" ? (
               <div className="grid gap-4">
                 <EvCurve report={acting} />

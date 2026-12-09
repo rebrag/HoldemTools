@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi } from "./fixtures/api";
+import { openSolutionBox } from "./fixtures/solutionBox";
 import ploFixture from "./fixtures/plo-spots.json" with { type: "json" };
 
 /**
@@ -12,9 +13,10 @@ import ploFixture from "./fixtures/plo-spots.json" with { type: "json" };
  * with nothing solved the other side is an empty page. What decides it is one
  * request to api/plo/solves.
  *
- * It lives in the sim panel, which is measured: the desktop strip must still
- * fit the window exactly with the switch in it, and the phone's panel is
- * exactly four buttons wide, so there the way over is a link in the info card.
+ * It lives in the solution box at the head of the line strip, which is
+ * measured: the desktop strip must still fit the window exactly with the
+ * switch in it. On a phone the box is one narrow card, and the switch is at
+ * the head of the drawer the card opens.
  */
 
 const BOOT_TIMEOUT = 45_000;
@@ -68,8 +70,9 @@ test("an account with no PLO solve is not shown a way to an empty page", async (
   await booted(page);
   await expect.poll(() => asked.length).toBe(1);
   await expect(page.getByTestId("game-switch")).toHaveCount(0);
-  // Not on a phone either, where it would be in the info card.
-  await page.getByRole("button", { name: "Solution info" }).click();
+  // Not on a phone either, where it would be in the box's drawer.
+  await openSolutionBox(page);
+  await expect(page.getByTestId("game-switch")).toHaveCount(0);
   await expect(page.getByTestId("holdem-to-plo")).toHaveCount(0);
   expect(api.unhandled).toEqual([]);
 });
@@ -94,7 +97,8 @@ test.describe("an account with a solved PLO spot", () => {
     await expect(toPlo).toHaveAttribute("href", "/solutions/plo");
 
     // It took its room from the sim's name, not from the page: the panel is
-    // the size it was, the name is still there beside it, and nothing scrolls.
+    // the size it is without the switch, the name is still there beside it,
+    // and nothing scrolls.
     const info = panel.getByRole("button", { name: "Solution info" });
     await expect(info).toBeVisible();
     const [switchBox, infoBox, panelBox] = await Promise.all([
@@ -102,7 +106,7 @@ test.describe("an account with a solved PLO spot", () => {
       info.boundingBox(),
       panel.boundingBox(),
     ]);
-    expect(panelBox!.width).toBe(300);
+    expect(panelBox!.width).toBe(248);
     expect(infoBox!.x + infoBox!.width).toBeLessThanOrEqual(switchBox!.x);
     expect(switchBox!.x + switchBox!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width);
     const fit = await overflow(page);
@@ -123,10 +127,8 @@ test.describe("an account with a solved PLO spot", () => {
     await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
   });
 
-  test("phone: the panel keeps its four buttons, and the way over is in the info card", async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile", "the info-card link is the phone form");
+  test("phone: the box stays one narrow card, and the switch heads its drawer", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "the drawer is the phone form");
     await signIn(page);
     const api = await stubSolverApi(page, { ploSolves: PLO_SOLVES });
     await page.goto("/solutions");
@@ -134,17 +136,25 @@ test.describe("an account with a solved PLO spot", () => {
 
     const panel = page.locator('[data-intro-target="folder-selector"]');
     await expect(panel.getByTestId("game-switch")).toHaveCount(0);
-    expect((await panel.boundingBox())!.width).toBe(170);
-
-    await panel.getByRole("button", { name: "Solution info" }).click();
-    const toPlo = panel.getByTestId("holdem-to-plo");
-    await expect(toPlo).toBeVisible();
-    await expect(toPlo).toContainText("Pot-Limit Omaha");
-    await expect(toPlo).toHaveAttribute("href", "/solutions/plo");
+    expect((await panel.boundingBox())!.width).toBe(96);
     expect((await overflow(page)).x).toBe(0);
+
+    await openSolutionBox(page);
+    const gameSwitch = page.getByTestId("solution-drawer").getByTestId("game-switch");
+    await expect(gameSwitch.locator('[aria-current="page"]')).toHaveText("Hold'em");
+    const toPlo = gameSwitch.getByTestId("holdem-to-plo");
+    await expect(toPlo).toHaveText("PLO");
+    await expect(toPlo).toHaveAttribute("href", "/solutions/plo");
+    // A thing to tap, not a label: at least a thumb's height.
+    expect((await toPlo.boundingBox())!.height).toBeGreaterThanOrEqual(28);
     expect(api.unhandled).toEqual([]);
 
     await toPlo.click();
     await expect(page).toHaveURL(/\/solutions\/plo(\?|$)/);
+    // The drawer went with the page it belonged to, and the way back is in
+    // this page's.
+    await expect(page.getByTestId("solution-drawer")).toHaveCount(0);
+    await openSolutionBox(page);
+    await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
   });
 });

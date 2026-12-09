@@ -16,8 +16,11 @@ import type { PostflopSessionLineNode } from "@/hooks/usePostflopSession";
 import type { PreflopLineNode } from "./usePreflopLineNodes";
 import { fmtMoneyValue, type MoneyOpts } from "./boardDisplay";
 import {
+  LINE_AMOUNT_TEXT,
+  LINE_BOARD_CARD_W,
   LINE_CARD_H,
   LINE_CARD_PAD,
+  LINE_HEADER_TEXT,
   LINE_OPTION_PAD,
   LINE_CARD_W_POSTFLOP,
   LINE_CARD_W_PREFLOP,
@@ -126,14 +129,14 @@ const CardHeader: React.FC<{
 }> = ({ label, active, stack, money }) => (
   <div className="flex items-baseline justify-between gap-1 mb-0.5">
     <span
-      className={`text-[0.7rem] font-bold leading-none ${
+      className={`${LINE_HEADER_TEXT} font-bold leading-none ${
         active ? "text-emerald-300" : "text-gray-100"
       }`}
     >
       {label}
     </span>
     {stack != null && (
-      <span className="text-[0.6rem] text-gray-300 tabular-nums leading-none">
+      <span className={`${LINE_AMOUNT_TEXT} text-gray-300 tabular-nums leading-none`}>
         {fmtMoneyValue(stack, money)}
       </span>
     )}
@@ -327,7 +330,7 @@ const PostflopLine: React.FC<PostflopLineProps> = ({
             <CardHeader label={rootLabel} stack={potMoney ?? undefined} money={money} />
             <div className="flex items-center gap-0.5 mt-auto">
               {rootBoard.map((code) => (
-                <PlayingCard key={code} code={code} width="clamp(20px, 3.6vw, 30px)" />
+                <PlayingCard key={code} code={code} width={LINE_BOARD_CARD_W} />
               ))}
             </div>
           </div>
@@ -374,7 +377,7 @@ const PostflopLine: React.FC<PostflopLineProps> = ({
                     money={money}
                   />
                   <div className="mt-auto flex items-center justify-center gap-0.5">
-                    <PlayingCard code={node.label} width="clamp(20px, 3.6vw, 30px)" />
+                    <PlayingCard code={node.label} width={LINE_BOARD_CARD_W} />
                   </div>
                 </button>
               );

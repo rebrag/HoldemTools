@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionBox } from "./fixtures/solutionBox";
 
 /**
  * Controls are split by what they act on. The ones that change how the matrix
@@ -264,6 +265,11 @@ test("the tour anchors stay unique on mobile", async ({ page }, testInfo) => {
   await expect(page.getByTestId("hand-cell").first()).toBeVisible({
     timeout: BOOT_TIMEOUT,
   });
+  // The single-range toggle is in the solution box's drawer on a phone, so
+  // there is nothing for that step to point at until the drawer is open, and
+  // the tour leaves the step out rather than pointing at nothing.
+  expect(await tourTargets(page)).toEqual({ folder: 1, colorKey: 0 });
+  await openSolutionBox(page);
   expect(await tourTargets(page)).toEqual({ folder: 1, colorKey: 1 });
 });
 

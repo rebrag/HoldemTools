@@ -16,6 +16,7 @@ import {
   type ClassLayout,
 } from "../src/lib/plo/handSearch";
 import { decodeRange, searchSolutions, type RangeResponse } from "../src/lib/plo/range";
+import { handKey, nextOrder, sortListed, type HandOrder } from "../src/lib/plo/handOrder";
 import type { ActionSolution } from "../src/lib/plo/spot";
 
 /* These run once, not per browser project. */
@@ -327,4 +328,56 @@ test("a search's strategy is the engine's strategy response over the hands it ma
   const one = searchSolutions(range, null, base, { limit: 1, weightFrom: 0.01 });
   expect(one.actions[1].hands).toHaveLength(1);
   expect(one.actions[1].total_hands_rows_count).toBe(2);
+  // An order, from a heading of the hands table: every action's list is in
+  // it, made over the range and only then cut to the limit - so the first
+  // row of a short list is the range's lowest, not the lowest of the top few.
+  const first = (order: HandOrder, at: number, limit = 200) =>
+    searchSolutions(range, null, base, { limit, weightFrom: 0.01, order }).actions[at].hands.map((h) =>
+      h.hand.slice(0, 2)
+    );
+  expect(first({ field: "ev", direction: "asc" }, 0)).toEqual(["7h", "Kh"]);
+  expect(first({ field: "ev", direction: "asc" }, 1)).toEqual(["Kh", "Ah"]);
+  expect(first({ field: "ev", direction: "desc" }, 1)).toEqual(["Ah", "Kh"]);
+  expect(first({ field: "frequency", direction: "desc" }, 0)).toEqual(["7h", "Kh"]);
+  expect(first({ field: "weight", direction: "asc" }, 1)).toEqual(["Kh", "Ah"]);
+  expect(first({ field: "hand", direction: "asc" }, 1)).toEqual(["Kh", "Ah"]);
+  expect(first({ field: "hand", direction: "desc" }, 1)).toEqual(["Ah", "Kh"]);
+  expect(first({ field: "ev", direction: "asc" }, 1, 1)).toEqual(["Kh"]);
+  // The order changes which hands are listed first and nothing else.
+  const ordered = searchSolutions(range, null, base, { limit: 200, weightFrom: 0.01, order: { field: "ev", direction: "asc" } });
+  expect(ordered.actions[1].total_hands_rows_count).toBe(2);
+  expect(ordered.actions[0].filtered_combos).toBeCloseTo(all.actions[0].filtered_combos, 9);
+});
+
+test("a heading's clicks cycle the order, and listed hands sort with what is missing last", () => {
+  const up: HandOrder = { field: "ev", direction: "asc" };
+  const down: HandOrder = { field: "ev", direction: "desc" };
+  expect(nextOrder(null, "ev")).toEqual(up);
+  expect(nextOrder(up, "ev")).toEqual(down);
+  expect(nextOrder(down, "ev")).toBeNull();
+  // Another heading starts its own cycle, from lowest first.
+  expect(nextOrder(down, "weight")).toEqual({ field: "weight", direction: "asc" });
+
+  // A hand is its ranks, highest first, however its cards were written.
+  expect(handKey("2cAhKd7s")).toBe(handKey("AsKh7d2c"));
+  expect(handKey("AsAhKdKc")).toBeGreaterThan(handKey("AsKhKdQc"));
+  expect(handKey("3s3h2d2c")).toBeLessThan(handKey("4s3h2d2c"));
+
+  const hand = (name: string, ev: number | null, frequency: number) =>
+    ({ hand: name, ev, ev_diff: ev, frequency, weight: 1 }) as ActionSolution["hands"][number];
+  const listed = [
+    {
+      action: { code: "X" },
+      hands: [hand("AsAhKdKc", 1, 0.2), hand("QsQhJdJc", null, 0.9), hand("7s7h6d6c", 3, 0.2), hand("5s5h3d3c", 2, 0.5)],
+    } as ActionSolution,
+  ];
+  const names = (order: HandOrder) => sortListed(listed, order)[0].hands.map((h) => h.hand.slice(0, 2));
+  // The hand with no EV is last whichever way the column runs.
+  expect(names(up)).toEqual(["As", "5s", "7s", "Qs"]);
+  expect(names(down)).toEqual(["7s", "5s", "As", "Qs"]);
+  // Equal values keep the order they were listed in.
+  expect(names({ field: "frequency", direction: "asc" })).toEqual(["As", "7s", "5s", "Qs"]);
+  expect(names({ field: "hand", direction: "desc" })).toEqual(["As", "Qs", "7s", "5s"]);
+  // The lists handed in are left as they were.
+  expect(listed[0].hands[0].hand).toBe("AsAhKdKc");
 });

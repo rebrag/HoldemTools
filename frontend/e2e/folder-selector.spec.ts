@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionBox } from "./fixtures/solutionBox";
 
 /** Blanks the page behind the glass panel - see the file's own comment.
  *  The package is ESM, so there is no __dirname to resolve against. */
@@ -51,15 +52,20 @@ test.afterEach(() => {
 /** Opens the dropdown. The pointer stays on the search input (above the panel
  *  on desktop), so no row is hovered and the highlight stays on row 0. */
 async function openDropdown(page: Page) {
+  /* The sim's name only settles once metadata.json resolves. Waiting for it
+     means the header has reached its final size before anything measures the
+     anchor beneath it. */
+  await expect(page.getByTestId("sim-box").getByTestId("solution-box-title")).not.toBeEmpty({
+    timeout: BOOT_TIMEOUT,
+  });
+
+  // On a phone the sim control is in the box's drawer, which hands over to
+  // the sim sheet: only one of the two is ever open.
+  await openSolutionBox(page);
   const search = page.getByTestId("sim-select");
-  await expect(search).toBeVisible({ timeout: BOOT_TIMEOUT });
-
-  /* The sim panel's info row only settles once metadata.json resolves.
-     Waiting for it means the header has reached its final size before
-     anything measures the anchor beneath it. */
-  await expect(page.getByRole("button", { name: "Solution info" })).toBeVisible();
-
+  await expect(search).toBeVisible();
   await search.click();
+  await expect(page.getByTestId("solution-drawer")).toHaveCount(0);
 
   const dropdown = page.getByTestId("folder-dropdown");
   await expect(dropdown).toBeVisible();

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionLibrary } from "./fixtures/solutionBox";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
@@ -40,7 +41,7 @@ test.afterEach(() => {
 /** Open the solved-flops library, load the fixture board, and advance past
  *  the forced-check root, exactly like hand-breakdown.spec.ts. */
 async function openBoard(page: Page) {
-  await page.getByRole("button", { name: /solution library/i }).click();
+  await openSolutionLibrary(page);
   await page.locator(`button[title="Open ${board}"]`).click();
   await expect(page.getByTestId("hand-cell").first()).toBeVisible();
   await page.locator('button[title="Click to see reactions to Check"]').click();

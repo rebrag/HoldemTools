@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionLibrary } from "./fixtures/solutionBox";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
@@ -36,10 +37,13 @@ const activeSeat = (page: Page) =>
 const clickCard = (card: Locator, seat: string) =>
   card.getByText(seat, { exact: true }).click();
 
-/** LINE_CARD_H from pages/solver/lineCard.ts in px: 5.25rem below Tailwind's
+/** LINE_CARD_H from pages/solver/lineCard.ts in px: 5.5rem below Tailwind's
  *  sm breakpoint (640px), where a phone's strip gives its height back to the
- *  matrix, and 7rem from sm up. */
-const lineCardHeight = (page: Page) => ((page.viewportSize()?.width ?? 0) < 640 ? 84 : 112);
+ *  matrix, and 8.25rem from sm up. */
+const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
+const lineCardHeight = (page: Page) => (phone(page) ? 88 : 132);
+/** LINE_CARD_W_PREFLOP: 4.75rem on a phone, 6.75rem from sm. */
+const preflopCardWidth = (page: Page) => (phone(page) ? 76 : 108);
 
 test.describe("preflop line", () => {
   let api: ApiStub;
@@ -64,8 +68,8 @@ test.describe("preflop line", () => {
   });
 
   test("every seat card is the one fixed size", async ({ page }) => {
-    /* LINE_CARD_W_PREFLOP (5.5rem) x LINE_CARD_H (5.25rem on a phone, 7rem
-       from sm) from pages/solver/lineCard.ts, pinned as numbers rather than as
+    /* LINE_CARD_W_PREFLOP (4.75rem on a phone, 6.75rem from sm) x
+       LINE_CARD_H (5.5rem on a phone, 8.25rem from sm) from pages/solver/lineCard.ts, pinned as numbers rather than as
        "they all match": the row stretches its children to a common height
        whatever they hold, so equality alone never failed. What used to drift
        is the row's own size - with the seat count, the viewport, and the
@@ -81,7 +85,7 @@ test.describe("preflop line", () => {
 
     const atRoot = await sizes();
     expect(atRoot.length).toBeGreaterThan(1);
-    expect(new Set(atRoot)).toEqual(new Set([`88x${lineCardHeight(page)}`]));
+    expect(new Set(atRoot)).toEqual(new Set([`${preflopCardWidth(page)}x${lineCardHeight(page)}`]));
 
     // Walking the tree changes which seats are live and what their cards hold.
     await clickCard(seatCard(page, "BTN"), "BTN");
@@ -167,7 +171,7 @@ test.describe("postflop line", () => {
     });
     await page.goto("/solutions");
 
-    await page.getByRole("button", { name: /solution library/i }).click();
+    await openSolutionLibrary(page);
     // Boards render as PlayingCards, so the button's title is the only text.
     await page.locator(`button[title="Open ${board}"]`).click();
     await expect(page.getByTitle("Back to the flop decision")).toBeVisible();
@@ -213,7 +217,7 @@ test.describe("postflop line", () => {
       cards.map((c) => Math.round(c.getBoundingClientRect().width))
     );
     expect(preflopWidths.length).toBeGreaterThan(0);
-    expect(new Set(preflopWidths)).toEqual(new Set([88]));
+    expect(new Set(preflopWidths)).toEqual(new Set([preflopCardWidth(page)]));
   });
 
   test("clicking the first preflop card leaves the board at the root", async ({
