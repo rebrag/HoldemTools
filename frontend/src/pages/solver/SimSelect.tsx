@@ -1,26 +1,23 @@
-// Compact sim picker for the study strip. Desktop stacks the sim name (with
-// its info popover) over a "Select Sim" search input; the phone merges the two
-// into a single trigger that shows the loaded sim, and drops the controls onto
-// their own row beneath it. Both open the same dropdown (and keyboard nav /
-// tier gating) as the wide FolderSelector this replaced. The panel owns every
-// control that is about *which* solution is open - filter, solved-flops
-// library, single-range toggle - while the matrix's own controls (display
-// mode, cell height) sit above the matrix; see SingleRangeStudy.
-import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Info } from "lucide-react";
-import { Link } from "react-router-dom";
+// The sim half of the solution box (SolutionBox) at the head of /solutions'
+// line strip: which sim is open, and every control that is about *which*
+// solution is open - the sim search, its filter, the solved-flops library and
+// the single-range toggle. The matrix's own controls (display mode, cell
+// height) sit above the matrix; see SingleRangeStudy.
+//
+// The box decides where things go. From `sm` they are a row in its panel,
+// beside the "Select Sim" search; on a phone they are in its drawer, each with
+// its name, and the box itself is one narrow card. Both open the same sim
+// dropdown, with the same keyboard nav and tier gating.
+import React, { useEffect, useRef, useState } from "react";
+import { LayoutGrid, Library, Square } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import type { FolderMetadata } from "@/hooks/useFolders";
 import type { Tier } from "@/lib/stripe/stripeTiers";
 import useIsMobile from "@/hooks/useIsMobile";
 import FolderSelectorDropdown from "./FolderSelectorDropdown";
-import GameSwitch from "./GameSwitch";
+import SolutionBox, { DRAWER_HEADING } from "./SolutionBox";
 import { useFolderSearch, parseFolderSafe } from "./useFolderSearch";
-import {
-  FolderFilterPanel,
-  FilterIcon,
-  SingleRangeTogglePill,
-} from "./FolderSelector";
+import { FolderFilterPanel, FilterIcon, SingleRangeTogglePill } from "./FolderSelector";
 
 export interface SimSelectProps {
   folders: string[];
@@ -35,20 +32,21 @@ export interface SimSelectProps {
   ante?: number;
   icm?: number[];
 
-  /** Single-range toggle. This panel is the toggle's only mount point across
+  /** Single-range toggle. This box is the toggle's only mount point across
    *  all four layouts, so it also carries the intro tour's `color-key-btn`
-   *  target - which is why these are required rather than optional. */
+   *  target - which is why these are required rather than optional. (On a
+   *  phone the toggle is in the box's drawer, and the tour skips its step.) */
   singleRangeView: boolean;
   onToggleSingleRange: () => void;
 
-  /** Solved-flops library button. A slot because Solver owns the postflop
-   *  index and the modal; this panel only owns the row it sits in. */
-  libraryButton?: ReactNode;
+  /** The solved-flops library: how many boards it holds and the way to open
+   *  it. Solver owns the postflop index and the modal; this box owns the
+   *  button. Null where postflop is off. */
+  library?: { count: number; onOpen: () => void } | null;
 
-  /** The account has solved Pot-Limit Omaha spots, so the panel offers the
-   *  way to them (/solutions/plo): the Hold'em | PLO switch beside the sim's
-   *  name, or on a phone - whose panel is measured to its four buttons - a
-   *  link in the info card. */
+  /** The account has solved Pot-Limit Omaha spots, so the box offers the way
+   *  to them (/solutions/plo): the Hold'em | PLO switch, beside the sim's
+   *  name on the panel and at the head of the drawer on a phone. */
   showPlo?: boolean;
 }
 
@@ -77,7 +75,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
   icm,
   singleRangeView,
   onToggleSingleRange,
-  libraryButton,
+  library = null,
   showPlo = false,
 }) => {
   const reduceMotion = useReducedMotion();
@@ -106,12 +104,15 @@ const SimSelect: React.FC<SimSelectProps> = ({
   } = useFolderSearch({ folders, currentFolder, onFolderSelect, metaByFolder, userTier });
 
   const [showFilter, setShowFilter] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const inputWrapRef = useRef<HTMLDivElement | null>(null);
+  /* What the sim list hangs from: the search on the panel, and on a phone the
+     whole box, since the search is not on the page there. */
+  const boxRef = useRef<HTMLDivElement | null>(null);
 
-  /* A new sim replaces the popover's content; don't leave it hanging open. */
+  /* A sim picked from the drawer is the drawer's work done. */
   useEffect(() => {
-    setInfoOpen(false);
+    setDrawerOpen(false);
   }, [currentFolder]);
 
   const nav: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
@@ -124,61 +125,76 @@ const SimSelect: React.FC<SimSelectProps> = ({
 
   /* ---- Pieces shared by both layouts ------------------------------- */
 
-  const infoCard = (
-    <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-xl">
-      <div className="mb-2 break-words text-sm font-semibold text-gray-900">{label}</div>
+  const facts = [
+    `${playerCount} players`,
+    ...(avgStack != null ? [`${avgStack} bb avg`] : []),
+    ante > 0 ? `${ante} bb ante` : "no ante",
+    ...(isICM ? ["ICM"] : []),
+  ];
 
-      <div className="mb-2 flex flex-wrap gap-1.5">
-        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200">
-          {playerCount} players
-        </span>
-        {avgStack != null && (
-          <span className="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 ring-1 ring-sky-200">
-            {avgStack} bb avg
-          </span>
-        )}
-        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200">
-          {ante > 0 ? `${ante} bb ante` : "No ante"}
-        </span>
+  /* What the facts do not say: how the sim pays. */
+  const details = isICM ? (
+    <div data-testid="sim-details">
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">ICM payouts</div>
+      <div className="space-y-0.5">
+        {icm!.map((value, idx) => {
+          const rank = idx + 1;
+          const suffix = rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
+          return (
+            <div key={idx} className="flex justify-between gap-2 text-xs text-slate-200">
+              <span>
+                {rank}
+                <sup>{suffix}</sup> place
+              </span>
+              <span className="font-medium tabular-nums">${value.toLocaleString()}</span>
+            </div>
+          );
+        })}
       </div>
+    </div>
+  ) : (
+    <div className="text-xs text-slate-400" data-testid="sim-details">
+      Chip EV · no ICM
+    </div>
+  );
 
-      {isICM ? (
-        <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-            ICM payouts
-          </div>
-          <div className="space-y-0.5">
-            {icm!.map((value, idx) => {
-              const rank = idx + 1;
-              const suffix =
-                rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
-              return (
-                <div key={idx} className="flex justify-between gap-2 text-xs text-gray-700">
-                  <span>
-                    {rank}
-                    <sup>{suffix}</sup> place
-                  </span>
-                  <span className="font-medium tabular-nums">
-                    ${value.toLocaleString()}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="text-xs text-gray-500">Chip EV · no ICM</div>
-      )}
-      {showPlo && isMobile && (
-        <Link
-          to="/solutions/plo"
-          className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800 transition-colors active:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
-          data-testid="holdem-to-plo"
-        >
-          Your Pot-Limit Omaha solves
-          <ChevronRight size={14} strokeWidth={2.4} aria-hidden />
-        </Link>
-      )}
+  /* The sim search, on the panel: the dropdown is anchored to it. */
+  const trigger = (
+    <div ref={inputWrapRef} className="relative min-w-0 flex-1">
+      <input
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onFocus={() => setOpen(true)}
+        /* Re-open on a click when already focused (after Escape, say),
+           since onFocus won't fire again. */
+        onClick={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={nav}
+        placeholder="Select Sim"
+        aria-label="Select Sim"
+        data-testid="sim-select"
+        className="
+          h-9 w-full rounded-lg border border-hairline
+          bg-white/5 pl-2.5 pr-7 text-sm text-slate-100
+          placeholder:font-semibold placeholder:text-slate-300
+          shadow-sm transition-colors
+          hover:border-white/25 hover:bg-white/10
+          focus:outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/40
+        "
+      />
+      <svg
+        className={`pointer-events-none absolute inset-y-0 right-2 my-auto h-4 w-4 text-slate-400 transition-transform duration-200 ${
+          open ? "rotate-180" : ""
+        }`}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+      >
+        <path
+          fillRule="evenodd"
+          d="M5.23 7.21a.75.75 0 011.06.02L10 10.94l3.71-3.71a.75.75 0 111.06 1.06l-4.24 4.24a.75.75 0 01-1.06 0L5.23 8.27a.75.75 0 01.02-1.06z"
+          clipRule="evenodd"
+        />
+      </svg>
     </div>
   );
 
@@ -190,9 +206,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
         title="Filters"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setShowFilter((p) => !p)}
-        className={ICON_BTN(
-          showFilter || playersFilter !== null || ftFilter !== "any"
-        )}
+        className={ICON_BTN(showFilter || playersFilter !== null || ftFilter !== "any")}
       >
         <FilterIcon className="h-4 w-4" />
       </button>
@@ -223,143 +237,145 @@ const SimSelect: React.FC<SimSelectProps> = ({
     </div>
   );
 
-  const togglePill = (
-    <SingleRangeTogglePill
-      singleRangeView={singleRangeView}
-      onToggle={onToggleSingleRange}
-      compact
-    />
+  /* The `aria-label` is load-bearing - several e2e specs reach this button by
+     accessible name, since on the panel its only content is an icon. */
+  const libraryControl = library && (
+    <div className="relative flex-shrink-0">
+      <button
+        type="button"
+        onClick={library.onOpen}
+        aria-label="Solution library"
+        title="Browse your solution library"
+        className="
+          relative inline-flex h-9 w-9 items-center justify-center
+          rounded-lg border border-hairline bg-white/5 shadow-sm
+          text-slate-300 transition-colors
+          hover:border-white/25 hover:text-slate-100
+          focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60
+        "
+      >
+        <Library size={16} strokeWidth={2.2} className="text-emerald-400" />
+        {library.count > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[1rem] rounded-full bg-emerald-600 px-1 text-center text-[10px] font-bold leading-4 text-white shadow">
+            {library.count}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
+  /* The drawer's buttons say what they are: there is room, and an icon alone
+     is a guess on a phone, where nothing can be hovered. */
+  const DRAWER_BTN =
+    "flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold transition-colors active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
+  const drawerControls = (
+    <>
+      {/* Nothing is typed on a phone, so the sim control is a button that
+          names the loaded sim. The drawer hands over to the sim list rather
+          than sitting under it: one sheet at a time. */}
+      <section>
+        <h3 className={DRAWER_HEADING}>Sim</h3>
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen(false);
+            setOpen(true);
+          }}
+          aria-label="Select Sim"
+          aria-haspopup="dialog"
+          data-testid="sim-select"
+          className={`${DRAWER_BTN} w-full border-hairline bg-white/5 text-slate-100 hover:border-white/25`}
+        >
+          <span className="min-w-0 flex-1 truncate">{label || "Select Sim"}</span>
+          <span className="flex-shrink-0 text-xs font-medium text-accent">Change</span>
+        </button>
+      </section>
+
+      <section className="rounded-xl border border-hairline bg-white/[0.03] p-3" data-testid="sim-drawer-filters">
+        <FolderFilterPanel
+          playersFilter={playersFilter}
+          setPlayersFilter={setPlayersFilter}
+          ftFilter={ftFilter}
+          setFtFilter={setFtFilter}
+        />
+      </section>
+
+      <section className="grid grid-cols-2 gap-2">
+        {library && (
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerOpen(false);
+              library.onOpen();
+            }}
+            aria-label="Solution library"
+            className={`${DRAWER_BTN} border-hairline bg-white/5 text-slate-200 hover:border-white/25`}
+          >
+            <Library size={16} strokeWidth={2.2} className="flex-shrink-0 text-emerald-400" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">Library</span>
+            {library.count > 0 && (
+              <span className="min-w-[1.25rem] rounded-full bg-emerald-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white">
+                {library.count}
+              </span>
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen(false);
+            onToggleSingleRange();
+          }}
+          aria-pressed={singleRangeView}
+          title="Toggle Single Range View"
+          data-intro-target="color-key-btn"
+          className={`${DRAWER_BTN} ${
+            singleRangeView
+              ? "border-accent/50 bg-accent/15 text-accent"
+              : "border-hairline bg-white/5 text-slate-200 hover:border-white/25"
+          }`}
+        >
+          {singleRangeView ? (
+            <Square size={16} strokeWidth={2.2} className="flex-shrink-0" aria-hidden />
+          ) : (
+            <LayoutGrid size={16} strokeWidth={2.2} className="flex-shrink-0" aria-hidden />
+          )}
+          <span className="min-w-0 flex-1 truncate">Single range</span>
+        </button>
+      </section>
+    </>
   );
 
   return (
-    /* Phone padding is p-1 so the two h-9 rows plus their gap come to the
-       line strip's phone card height exactly (see lineCard.ts) and the panel
-       never stretches the strip taller than its cards. */
-    <div className="relative flex h-full flex-col justify-between gap-1 rounded-xl border border-hairline bg-surface/85 p-1 shadow-md backdrop-blur-md overflow-visible sm:gap-1.5 sm:p-2">
-      {/* Row 1 (desktop): sim identity + info popover. The phone shows the sim
-          in the trigger below instead, and reaches this card via its own info
-          button - two lines of chrome is more than a 170px panel can spare. */}
-      {!isMobile && (
-        <div className="flex min-w-0 items-start gap-1.5">
-          <div className="relative group min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => setInfoOpen((o) => !o)}
-              className="flex w-full min-w-0 items-center gap-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-md"
-              aria-label="Solution info"
-              title={label}
-            >
-              <Info size={14} strokeWidth={2.2} className="shrink-0 text-emerald-400" />
-              <span className="truncate text-xs font-semibold text-slate-100">{label}</span>
-            </button>
-            <div className="mt-0.5 truncate text-[10px] tabular-nums text-slate-400">
-              {playerCount} players
-              {avgStack != null && <> · {avgStack} bb avg</>}
-              {" · "}
-              {ante > 0 ? `${ante} bb ante` : "no ante"}
-              {isICM && " · ICM"}
-            </div>
-
-            {/* Info popover on hover / click (same pattern as the wide header chip) */}
-            <div
-              className={[
-                "transition-opacity duration-150 absolute left-0 top-full mt-1 z-50 w-64",
-                infoOpen
-                  ? "opacity-100 pointer-events-auto"
-                  : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto",
-              ].join(" ")}
-            >
-              {infoCard}
-            </div>
-          </div>
-          {showPlo && <GameSwitch current="holdem" />}
-        </div>
-      )}
-
-      {/* Trigger row. Desktop keeps the controls beside the search box; the
-          phone gives the trigger the full width and wraps the controls below. */}
-      <div className="flex items-stretch gap-1">
-        <div ref={inputWrapRef} className="relative min-w-0 flex-1">
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onFocus={() => setOpen(true)}
-            /* Re-open on tap when already focused (e.g. after the sheet's ✕),
-               since onFocus won't fire again. */
-            onClick={() => setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 150)}
-            onKeyDown={nav}
-            /* Nothing is typed on mobile, so the placeholder is free to name
-               the loaded sim - the panel has no room for a separate label.
-               The accessible name is pinned separately for that reason: the
-               placeholder is layout-dependent (and was never a real label). */
-            placeholder={isMobile ? label || "Select Sim" : "Select Sim"}
-            aria-label="Select Sim"
-            data-testid="sim-select"
-            readOnly={isMobile}
-            inputMode={isMobile ? "none" : undefined}
-            title={isMobile ? label : undefined}
-            className={`
-              h-9 w-full rounded-lg border border-hairline
-              bg-white/5 pl-2.5 pr-7 text-sm text-slate-100
-              placeholder:font-semibold placeholder:text-slate-300
-              shadow-sm transition-colors
-              hover:border-white/25 hover:bg-white/10
-              focus:outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/40
-              ${isMobile ? "caret-transparent cursor-pointer" : ""}
-            `}
-          />
-          <svg
-            className={`pointer-events-none absolute inset-y-0 right-2 my-auto h-4 w-4 text-slate-400 transition-transform duration-200 ${
-              open ? "rotate-180" : ""
-            }`}
-            viewBox="0 0 20 20"
-            fill="currentColor"
-          >
-            <path
-              fillRule="evenodd"
-              d="M5.23 7.21a.75.75 0 011.06.02L10 10.94l3.71-3.71a.75.75 0 111.06 1.06l-4.24 4.24a.75.75 0 01-1.06 0L5.23 8.27a.75.75 0 01.02-1.06z"
-              clipRule="evenodd"
-            />
-          </svg>
-        </div>
-
-        {!isMobile && (
-          <>
-            {filterControl}
-            {libraryButton}
-            {togglePill}
-          </>
-        )}
+    <>
+      <div ref={boxRef} className="h-full">
+        <SolutionBox
+          game="holdem"
+          showSwitch={showPlo}
+          title={label}
+          facts={facts}
+          note={`${playerCount} players${avgStack != null ? ` · ${avgStack} bb` : ""}`}
+          details={details}
+          controls={
+            <>
+              {trigger}
+              {filterControl}
+              {libraryControl}
+              <SingleRangeTogglePill singleRangeView={singleRangeView} onToggle={onToggleSingleRange} compact />
+            </>
+          }
+          drawerControls={drawerControls}
+          drawerOpen={drawerOpen}
+          onDrawerOpenChange={setDrawerOpen}
+          resetKey={currentFolder}
+          testId="sim-box"
+        />
       </div>
 
-      {/* Controls row (mobile only): info, filter, solution library, single range. */}
-      {isMobile && (
-        <div className="flex items-stretch gap-1">
-          <div className="relative flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setInfoOpen((o) => !o)}
-              aria-label="Solution info"
-              title="Solution info"
-              className={ICON_BTN(infoOpen)}
-            >
-              <Info size={16} strokeWidth={2.2} className="text-emerald-400" />
-            </button>
-            {infoOpen && (
-              <div className="absolute left-0 top-full mt-1 z-50 w-64">{infoCard}</div>
-            )}
-          </div>
-          {filterControl}
-          {libraryButton}
-          {togglePill}
-        </div>
-      )}
-
-      {/* Dropdown (portal, anchored to the trigger) */}
+      {/* Dropdown (portal: anchored to the trigger, or a sheet on a phone) */}
       <FolderSelectorDropdown
         open={open}
-        anchorRef={inputWrapRef}
+        anchorRef={isMobile ? boxRef : inputWrapRef}
         items={items}
         header={header}
         hi={hi}
@@ -370,7 +386,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
         parseFolderSafe={parseFolderSafe}
         lockedSet={lockedSet}
       />
-    </div>
+    </>
   );
 };
 

@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route, type TestInfo } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { closeSolutionBox, openSolutionBox } from "./fixtures/solutionBox";
 import fixture from "./fixtures/plo-spots.json" with { type: "json" };
 import turnFixture from "./fixtures/plo-turn-spots.json" with { type: "json" };
 import flopFixture from "./fixtures/plo-flop-spots.json" with { type: "json" };
@@ -58,6 +59,10 @@ type PloStub = {
   api: ApiStub;
   /** Every request the page made to api/plo, in order. */
   calls: { method: string; path: string; query: Record<string, string>; body: Record<string, unknown> | null }[];
+  /** With `held`: let the held strategy and range report go, and hold the
+   *  next decision's again. */
+  release: () => void;
+  hold: () => void;
 };
 
 async function open(
@@ -84,6 +89,11 @@ async function open(
     /** Serve the solve as the engine before the typed search published it: no
      *  whole range, and the draws named in that engine's codes (`>FD`, `ND`). */
     oldCodes?: boolean;
+    /** Hold a decision's strategy and range report back until the spec lets
+     *  them go (`release`), so what the page draws while they are on the way
+     *  can be looked at. Held, not delayed: a fixed delay is a race against
+     *  however long the page takes to boot on the machine running it. */
+    held?: boolean;
   } = {}
 ): Promise<PloStub> {
   const {
@@ -96,7 +106,14 @@ async function open(
     noCategories = false,
     noRange = false,
     oldCodes = false,
+    held = false,
   } = opts;
+  let letGo = () => {};
+  let gate: Promise<void> | null = null;
+  const hold = () => {
+    gate = new Promise<void>((done) => (letGo = done));
+  };
+  if (held) hold();
   const streetAsks = new Map<string, number>();
   await page.addInitScript((isSignedIn) => {
     try {
@@ -168,6 +185,7 @@ async function open(
     }
     if (!spot) return route.fulfill({ status: 400, json: { error: REFUSAL } });
     if (pathname.endsWith("/api/plo/next-actions")) return route.fulfill({ json: spot.next_actions });
+    if (gate) await gate;
     if (pathname.endsWith("/api/plo/solutions")) return route.fulfill({ json: spot.solution });
     if (pathname.endsWith("/api/plo/solutions/range")) {
       return spot.range && !noRange && !noCategories && !oldCodes
@@ -198,7 +216,7 @@ async function open(
   });
 
   await page.goto(url);
-  return { api, calls };
+  return { api, calls, release: () => letGo(), hold };
 }
 
 const action = (page: Page, code: string) => page.locator(`[data-testid="plo-action"][data-code="${code}"]`);
@@ -242,11 +260,15 @@ const handsFooter = (page: Page, code: string, testId: string) =>
     `[data-layout="dashboard"] [data-testid="plo-action"][data-code="${code}"] [data-testid="${testId}"], ` +
       `[data-layout="stacked"] [data-testid="${testId}"]`
   );
-/** The column headings of a hands list, narrow-column ones included. */
-const headings = (list: ReturnType<Page["locator"]>) => list.locator('[role="columnheader"]');
-/** The solve's details (ranges, how it was solved), behind the box's "i". */
+/** The column headings of a hands list, narrow-column ones included: each is
+ *  a button that sorts by its column, and its name is the column's. */
+const headings = (list: ReturnType<Page["locator"]>) => list.locator('[role="columnheader"] [data-testid="plo-sort"]');
+/** The solve's details (ranges, how it was solved): behind the box's "i" on
+ *  the panel, and in the drawer the box opens on a phone. */
 const openDetails = async (page: Page) => {
-  await page.getByRole("button", { name: "About this solve" }).click();
+  const box = page.getByTestId("plo-solve");
+  if ((await box.getAttribute("data-layout")) === "card") await openSolutionBox(page);
+  else await box.getByRole("button", { name: "Solution info" }).click();
   await expect(page.getByTestId("plo-details")).toBeVisible();
 };
 const riverLine = (page: Page) => new URL(page.url()).searchParams.get("river_actions");
@@ -292,7 +314,14 @@ test.describe("a solved river", () => {
     await expect(page.getByTestId("plo-board").locator("> *")).toHaveCount(5);
     await expect(page.getByTestId("plo-board")).toHaveAttribute("aria-label", "Board AhKd7c4s2d");
     await expect(step(page, 0)).toContainText("RIVER");
+    // How good the solve is, on the page: a badge on the panel, and on a
+    // phone the card's one line of fact, with the badge in its drawer.
+    if (isPhone(testInfo)) {
+      await expect(page.getByTestId("solution-box-note")).toContainText("% of pot");
+      await openSolutionBox(page);
+    }
     await expect(page.getByTestId("plo-accuracy")).toContainText("% of pot");
+    await closeSolutionBox(page);
 
     await expect(page.getByTestId("plo-active")).toHaveText("OOP");
     await expect(page.getByTestId("plo-pot")).toContainText("1 bb");
@@ -418,9 +447,11 @@ test.describe("a solved river", () => {
     await expect(page.getByTestId("plo-active")).toHaveText("IP");
     expect(riverLine(page)).toBe("R0.5");
     await expect(frequency(page, "F")).toHaveText("79.3%");
-    // And the option a card shows as taken is the decision that followed it.
-    await page.getByTestId("plo-back").click();
+    // And a card is the way back to its own decision: the strip has no Back.
+    await goTo(page, 1);
+    await expect(page.getByTestId("plo-active")).toHaveText("OOP");
     expect(riverLine(page)).toBeNull();
+    await expect(page.getByTestId("plo-back")).toHaveCount(0);
   });
 
   test("the line strip goes back, and so does the browser", async ({ page }) => {
@@ -434,11 +465,10 @@ test.describe("a solved river", () => {
     expect(riverLine(page)).toBe("X");
     await expect(frequency(page, "X")).toHaveText("77.1%");
 
-    await page.getByTestId("plo-back").click();
+    await goTo(page, 1);
     await expect(page.getByTestId("plo-active")).toHaveText("OOP");
     expect(riverLine(page)).toBeNull();
     await expect(frequency(page, "X")).toHaveText("100.0%");
-    await expect(page.getByTestId("plo-back")).toHaveCount(0);
 
     await page.goBack();
     await expect(page.getByTestId("plo-active")).toHaveText("IP");
@@ -872,6 +902,166 @@ test.describe("hand types and the search", () => {
   });
 });
 
+test.describe("the hands table's headings", () => {
+  /** A heading of the hands listed for an action. */
+  const heading = (list: ReturnType<Page["locator"]>, field: string) =>
+    list.locator(`[data-testid="plo-sort"][data-field="${field}"]`);
+  /** One column of a hands list, as numbers, top to bottom. */
+  const column = async (list: ReturnType<Page["locator"]>, nth: number) =>
+    (await list.locator(`[data-testid="plo-hand-row"] [role="cell"]:nth-child(${nth})`).allTextContents()).map(Number);
+  const handsListed = (list: ReturnType<Page["locator"]>) =>
+    list.getByTestId("plo-hand-row").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-hand")));
+  const rising = (xs: number[]) => xs.every((x, i) => i === 0 || xs[i - 1] <= x);
+  const falling = (xs: number[]) => xs.every((x, i) => i === 0 || xs[i - 1] >= x);
+  const rangeAsks = (calls: PloStub["calls"]) => calls.filter((c) => c.path.endsWith("/solutions/range")).length;
+
+  test("a click sorts every action's hands by that column: lowest first, highest first, then off", async ({
+    page,
+  }, testInfo) => {
+    const { calls } = await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X` });
+    await expect(frequency(page, "X")).toHaveText("77.1%");
+    const checks = await hands(page, "X");
+    await expect(checks.getByTestId("plo-hand-row").first()).toBeVisible();
+    const asListed = await handsListed(checks);
+    // Nothing is sorted, nothing was searched: the whole range was not asked for.
+    expect(rangeAsks(calls)).toBe(0);
+    await expect(heading(checks, "ev")).toHaveAttribute("data-direction", "none");
+
+    // Lowest EV first. The order is made over the whole range, which is asked
+    // for once, and the heading says which way it runs.
+    await heading(checks, "ev").click();
+    await expect(heading(checks, "ev")).toHaveAttribute("data-direction", "asc");
+    await expect(checks.locator('[role="columnheader"][aria-sort="ascending"]')).toHaveCount(1);
+    await expect.poll(async () => rising(await column(checks, 3))).toBe(true);
+    await expect.poll(() => rangeAsks(calls)).toBe(1);
+    // (The dashboard says what the order is; a phone's heading already does.)
+    if (!isPhone(testInfo)) await expect(page.getByTestId("plo-sort-note")).toHaveAttribute("data-exact", "yes");
+    expect(await handsListed(checks)).not.toEqual(asListed);
+
+    // The same heading again: highest first.
+    await heading(checks, "ev").click();
+    await expect(heading(checks, "ev")).toHaveAttribute("data-direction", "desc");
+    await expect.poll(async () => falling(await column(checks, 3))).toBe(true);
+
+    // One order for the page: the other action's list is in it too.
+    const bets = await hands(page, "R0.5");
+    await expect(heading(bets, "ev")).toHaveAttribute("data-direction", "desc");
+    await expect.poll(async () => falling(await column(bets, 3))).toBe(true);
+
+    // Another column takes the order over, from its own lowest.
+    await heading(bets, "frequency").click();
+    await expect(heading(bets, "frequency")).toHaveAttribute("data-direction", "asc");
+    await expect(heading(bets, "ev")).toHaveAttribute("data-direction", "none");
+    await expect.poll(async () => rising(await column(bets, 2))).toBe(true);
+
+    // A third click on a heading puts the list back as the solver ranked it,
+    // and none of it asked for the range again.
+    await heading(bets, "frequency").click();
+    await heading(bets, "frequency").click();
+    await expect(heading(bets, "frequency")).toHaveAttribute("data-direction", "none");
+    const back = await hands(page, "X");
+    await expect.poll(() => handsListed(back)).toEqual(asListed);
+    await expect(page.getByTestId("plo-sort-note")).toHaveCount(0);
+    expect(rangeAsks(calls)).toBe(1);
+  });
+
+  test("the order stays on as the line is walked, and the hand column sorts by rank", async ({ page }) => {
+    await open(page);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    const checks = await hands(page, "X");
+    await heading(checks, "hand").click();
+    await expect(heading(checks, "hand")).toHaveAttribute("data-direction", "asc");
+    // Lowest ranks first: the root's range is aces and kings with queens and
+    // jacks, so the list no longer opens on aces.
+    await expect.poll(async () => (await handsListed(checks))[0]?.[0]).not.toBe("A");
+    await heading(checks, "hand").click();
+    await expect.poll(async () => (await handsListed(checks))[0]?.[0]).toBe("A");
+
+    await play(page, "X").click();
+    await expect(frequency(page, "X")).toHaveText("77.1%");
+    const next = await hands(page, "X");
+    await expect(heading(next, "hand")).toHaveAttribute("data-direction", "desc");
+    const highCard = (hand: string | null) => Math.max(...[0, 2, 4, 6].map((i) => "23456789TJQKA".indexOf(hand![i])));
+    await expect.poll(async () => falling((await handsListed(next)).map(highCard))).toBe(true);
+    expect((await handsListed(next)).length).toBeGreaterThan(3);
+  });
+
+  test("where a decision has no whole range, the listed hands are sorted and the page says so", async ({ page }) => {
+    await open(page, { noRange: true });
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    const checks = await hands(page, "X");
+    await expect(checks.getByTestId("plo-hand-row")).toHaveCount(27);
+    await heading(checks, "frequency").click();
+    await expect(heading(checks, "frequency")).toHaveAttribute("data-direction", "asc");
+    const note = page.getByTestId("plo-sort-note").first();
+    await expect(note).toBeVisible();
+    await expect(note).toHaveAttribute("data-exact", "no");
+    // Still every hand that was listed, in the order asked for.
+    await expect(checks.getByTestId("plo-hand-row")).toHaveCount(27);
+    await expect(handsFooter(page, "X", "plo-hands-count")).toHaveText("27 of 27");
+  });
+
+  test("a heading explains its column on hover; the hand's needs no explaining", async ({ page }, testInfo) => {
+    test.skip(isPhone(testInfo), "a finger has no hover: a tap sorts");
+    await open(page);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    const checks = await hands(page, "X");
+    const tip = page.getByTestId("plo-column-tip");
+    await expect(tip).toHaveCount(0);
+
+    await heading(checks, "ev").hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText("Expected value");
+    // Over its heading, and inside the window.
+    const [tipBox, headBox] = await Promise.all([tip.boundingBox(), heading(checks, "ev").boundingBox()]);
+    expect(tipBox!.y + tipBox!.height).toBeLessThanOrEqual(headBox!.y);
+    expect(tipBox!.x).toBeGreaterThanOrEqual(0);
+
+    await heading(checks, "frequency").hover();
+    await expect(tip).toContainText("How often");
+    await heading(checks, "hand").hover();
+    await expect(tip).toHaveCount(0);
+
+    // Reachable without a mouse: focus shows it, and it is the button's description.
+    await heading(checks, "frequency").focus();
+    await expect(heading(checks, "frequency")).toHaveAccessibleDescription(/How often/);
+  });
+});
+
+test.describe("between decisions", () => {
+  test("each panel keeps its shape while its numbers are on the way", async ({ page }, testInfo) => {
+    const stub = await open(page, { held: true });
+    // The tree is in, so the strategy's placeholder already names the actions.
+    const loading = page.getByTestId("plo-strategy-loading");
+    await expect(loading).toBeVisible();
+    await expect(loading).toContainText("Check");
+    await expect(loading).toContainText("Bet 0.5");
+    await expect(page.getByTestId("plo-report-loading")).toBeVisible();
+    if (!isPhone(testInfo)) {
+      await expect(page.getByTestId("plo-seats-loading")).toBeVisible();
+      // The table and the line are drawn from the tree: they do not wait.
+      await expect(page.getByTestId("plo-table")).toBeVisible();
+    }
+    await expect(current(page)).toBeVisible();
+
+    stub.release();
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    await expect(loading).toHaveCount(0);
+    await expect(page.getByTestId("plo-report-loading")).toHaveCount(0);
+    await expect(page.getByTestId("plo-seats-loading")).toHaveCount(0);
+
+    // And again on the way to the next decision, whose actions it names.
+    stub.hold();
+    await play(page, "X").click();
+    await expect(loading).toBeVisible();
+    await expect(loading).toContainText("Bet 0.5");
+    await expect(page.getByTestId("plo-report-loading")).toBeVisible();
+    stub.release();
+    await expect(frequency(page, "X")).toHaveText("77.1%");
+    await expect(loading).toHaveCount(0);
+  });
+});
+
 test.describe("a solved turn", () => {
   test("opens on the turn, on its four cards", async ({ page }) => {
     const { api } = await open(page, { turn: true });
@@ -964,7 +1154,8 @@ test.describe("a solved turn", () => {
     await expect(page.getByTestId("plo-active")).toHaveText("BB");
     await expect(frequency(page, "X")).toHaveText("100.0%");
 
-    await page.getByTestId("plo-back").click();
+    // The dealt card is the way back to the choice of it.
+    await goTo(page, 3);
     await expect(page.getByTestId("plo-deal")).toBeVisible();
     expect(param(page, "board")).toBeNull();
     expect(param(page, "turn_actions")).toBe("X-X");
@@ -1028,7 +1219,7 @@ test.describe("a solved turn", () => {
 });
 
 test.describe("a solved flop", () => {
-  test("opens on the flop, says it was sampled, and prints its groups' EVs as such", async ({ page }) => {
+  test("opens on the flop, says it was sampled, and prints its groups' EVs as such", async ({ page }, testInfo) => {
     const { api } = await open(page, { flop: true });
 
     await expect(page).toHaveURL(new RegExp(`/solutions/plo\\?solve=${FLOP_SOLVE}$`));
@@ -1041,10 +1232,13 @@ test.describe("a solved flop", () => {
     await expect(frequency(page, "R5.63")).toHaveText("41.2%");
 
     // Sampled deals over groups of hands: said once, and no accuracy claimed.
+    if (isPhone(testInfo)) await expect(page.getByTestId("solution-box-note")).toHaveText("Sampled");
+    await openSolutionBox(page);
     await expect(page.getByTestId("plo-sampled")).toContainText("2 million sampled deals");
     await expect(page.getByTestId("plo-sampled")).toHaveAttribute("title", /accuracy is not measured/);
     await expect(page.getByTestId("plo-accuracy")).toHaveCount(0);
     await expect(page.getByTestId("plo-stopped-early")).toHaveCount(0);
+    await closeSolutionBox(page);
     // The hands are listed by EV, and the page says whose EV that is: the
     // hand's group's, averaged over the sampled deals.
     const checks = await hands(page, "X");
@@ -1172,17 +1366,23 @@ test.describe("a solve queued from the Solver", () => {
   test("several are told apart by name, never by a job id", async ({ page }) => {
     const other = "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f";
     await open(page, { solves: [published(), published({ id: other, label: null })] });
+    await openSolutionBox(page);
     const options = page.getByTestId("plo-solve-picker").locator("option");
     await expect(options).toHaveText(["AhKd7c4s2d - BTN vs BB, river", "AhKd7c4s2d - Custom solve"]);
     await page.getByTestId("plo-solve-picker").selectOption(other);
     await expect(page).toHaveURL(new RegExp(`/solutions/plo\\?solve=${other}$`));
     // No name was given, so it is headed the way the list names it.
     await expect(page.getByTestId("plo-solve-name")).toHaveCount(0);
-    await expect(page.getByTestId("plo-solve").getByRole("heading")).toHaveText("Custom solve");
+    await expect(page.getByTestId("plo-solve").getByTestId("solution-box-title")).toHaveText("Custom solve");
+    // Picking is the drawer's work done, on a phone.
+    await expect(page.getByTestId("solution-drawer")).toHaveCount(0);
   });
 
-  test("one that ran out of time is shown, and labelled with what it was aiming for", async ({ page }) => {
+  test("one that ran out of time is shown, and labelled with what it was aiming for", async ({ page }, testInfo) => {
     await open(page, { solves: [published({ converged: false, exploitable_pct_pot: 0.47 })] });
+    // A phone's card has one line for a fact, and this is the one it gets.
+    if (isPhone(testInfo)) await expect(page.getByTestId("solution-box-note")).toHaveText("Stopped early");
+    await openSolutionBox(page);
     await expect(page.getByTestId("plo-stopped-early")).toContainText("Stopped early");
     await expect(page.getByTestId("plo-stopped-early")).toContainText("target 0.2%");
     await expect(page.getByTestId("plo-stopped-early")).toHaveAttribute(
@@ -1190,6 +1390,7 @@ test.describe("a solve queued from the Solver", () => {
       /Stopped early: the target was 0\.2% of the pot\./
     );
     await expect(page.getByTestId("plo-accuracy")).toContainText("0.47% of pot");
+    await closeSolutionBox(page);
     // Still the solver's strategy, still readable.
     await expect(frequency(page, "X")).toHaveText("100.0%");
   });
@@ -1247,6 +1448,26 @@ test.describe("the dashboard", () => {
       const de = document.documentElement;
       return { x: de.scrollWidth - de.clientWidth, y: de.scrollHeight - de.clientHeight };
     });
+
+  test("the range report never scrolls sideways", async ({ page }) => {
+    await open(page);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    const report = page.getByTestId("plo-report");
+    await expect(report.getByRole("tabpanel")).toBeVisible();
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 1024, height: 700 },
+    ]) {
+      await page.setViewportSize(size);
+      const sideways = await report.evaluate((el) =>
+        [el, ...el.querySelectorAll("*")].filter((n) => {
+          const style = getComputedStyle(n);
+          return style.overflowX !== "visible" && style.overflowX !== "hidden" && n.scrollWidth > n.clientWidth;
+        }).length
+      );
+      expect(sideways, `at ${size.width}px`).toBe(0);
+    }
+  });
 
   test("fits the window at any size: the page never scrolls, the lists do", async ({ page }) => {
     await open(page, { flop: true });
@@ -1314,7 +1535,9 @@ test("the old address still opens a spot: /plo redirects, with the line it named
 test("Hold'em is one click away, and the navbar keeps Solutions lit", async ({ page }) => {
   await open(page);
   await expect(frequency(page, "X")).toHaveText("100.0%");
+  await openSolutionBox(page);
   await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
+  await closeSolutionBox(page);
   await expect(
     page.getByRole("group", { name: "Tools" }).getByRole("button", { name: "Solutions", exact: true })
   ).toHaveAttribute("aria-current", "page");

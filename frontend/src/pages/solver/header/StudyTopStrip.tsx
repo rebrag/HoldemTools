@@ -1,12 +1,13 @@
 // StudyTopStrip.tsx
 //
-// The solver's one top strip, every layout and viewport: compact SimSelect
-// box with the Line strip beside it. The line is passed in as a slot because
-// Solver builds it (it needs the postflop session); the solved-flops library
-// button rides inside SimSelect's own control row, forwarded through
+// The solver's one top strip, every layout and viewport: the solution box
+// (SimSelect, in SolutionBox's frame) with the Line strip beside it. The line
+// is passed in as a slot because Solver builds it (it needs the postflop
+// session); the solved-flops library rides inside the box, forwarded through
 // SimSelectProps.
 import type { ReactNode, Ref } from "react";
 import SimSelect, { type SimSelectProps } from "../SimSelect";
+import { SOLUTION_BOX_W } from "../SolutionBox";
 
 interface StudyTopStripProps extends SimSelectProps {
   line: ReactNode;
@@ -23,13 +24,9 @@ const StudyTopStrip = ({
         shares its side padding so the two stay flush. */}
     <div className="w-full">
       <div className="relative z-50 flex items-stretch gap-2 sm:gap-3">
-        {/* The phone width is the sim panel's control row measured exactly -
-            four 36px buttons, three 4px gaps, 6px padding each side - so every
-            pixel the strip does not need goes to the line cards beside it. */}
-        <div
-          data-intro-target="folder-selector"
-          className="w-[170px] flex-shrink-0 sm:w-[300px]"
-        >
+        {/* On a phone the box is one narrow card that opens a drawer, so
+            every pixel the strip does not need goes to the line cards. */}
+        <div data-intro-target="folder-selector" className={SOLUTION_BOX_W}>
           <SimSelect {...simSelectProps} />
         </div>
         <div

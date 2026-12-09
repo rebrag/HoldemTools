@@ -34,7 +34,9 @@ export const FolderFilterPanel: React.FC<{
   setPlayersFilter: React.Dispatch<React.SetStateAction<number | null>>;
   ftFilter: FTFilter;
   setFtFilter: React.Dispatch<React.SetStateAction<FTFilter>>;
-  onClose: () => void;
+  /** The popover's own way out. Left out where the panel is not a popover
+   *  (the phone's solutions drawer), which then has no Close of its own. */
+  onClose?: () => void;
 }> = ({ playersFilter, setPlayersFilter, ftFilter, setFtFilter, onClose }) => (
   <>
     {/* Number of players */}
@@ -88,9 +90,11 @@ export const FolderFilterPanel: React.FC<{
       >
         Reset filters
       </button>
-      <button className="text-xs text-slate-400 hover:text-slate-200" onClick={onClose}>
-        Close
-      </button>
+      {onClose && (
+        <button className="text-xs text-slate-400 hover:text-slate-200" onClick={onClose}>
+          Close
+        </button>
+      )}
     </div>
   </>
 );

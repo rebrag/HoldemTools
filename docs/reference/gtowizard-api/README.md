@@ -45,7 +45,7 @@ Every field and every nesting level is as the API sent it; only long arrays were
 `next-actions_*.json` are complete.
 The `players/` response for the limp spot was captured but not saved; it has the same shape as the raise spot.
 
-The "Search" box above the hands, its request (`filter_query`), its error (422 `FILTERS_ERROR`) and the grammar its answers showed are written up in `search.md` (captured 2026-12-09).
+The "Search" box above the hands, its request (`filter_query`), its error (422 `FILTERS_ERROR`) and the grammar its answers showed are written up in `search.md` (captured 2026-12-09), with what the table's column headings do on hover and on a click (the `order_field` / `order_direction` request).
 
 ## Endpoints
 

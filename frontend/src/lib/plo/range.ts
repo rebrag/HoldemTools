@@ -20,6 +20,7 @@
 // Pure, like spot.ts: a spec loads it without the API client.
 import type { ClassLayout, HandPredicate } from "./handSearch";
 import { writeCards } from "./handSearch";
+import { rankKey, type HandOrder } from "./handOrder";
 import type { ActionSolution, SolutionHand, SpotGame, SpotPlayer } from "./spot";
 
 /** POST api/plo/solutions/range, as `engine spot` wrote it. */
@@ -122,6 +123,9 @@ export interface SearchOptions {
   limit: number;
   /** A hand lighter than this is counted and not listed. */
   weightFrom: number;
+  /** The order the reader asked for (a column heading); without one, the
+   *  engine's: best EV first, or most often where the solve kept no EVs. */
+  order?: HandOrder | null;
 }
 
 /**
@@ -133,7 +137,7 @@ export function searchSolutions(
   range: DecodedRange,
   matches: HandPredicate | null,
   base: ActionSolution[],
-  { limit, weightFrom }: SearchOptions
+  { limit, weightFrom, order = null }: SearchOptions
 ): SearchResult {
   const n = range.hands;
   const hit = new Uint8Array(n);
@@ -163,13 +167,53 @@ export function searchSolutions(
       mass += range.weight[i] * frequency[i];
       if (range.weight[i] >= weightFrom && frequency[i] > 0) rows.push(i);
     }
+    /** This action's EV for a hand less the best other action's; NaN where
+     *  either is not known. */
+    const diffOf = (i: number): number => {
+      if (!evs || Number.isNaN(evs[k][i])) return NaN;
+      let other = -Infinity;
+      for (let j = 0; j < evs.length; j++) if (j !== k && evs[j][i] > other) other = evs[j][i];
+      return other > -Infinity ? evs[k][i] - other : NaN;
+    };
+    // The engine's order: best EV first, a hand with no EV last, equal ones in
+    // the range's order; most often first where the solve kept no EVs.
     if (evs) {
       const ev = evs[k];
-      // Best first; a hand with no EV last; equal ones in the range's order.
       const known = (i: number) => (Number.isNaN(ev[i]) ? -Infinity : ev[i]);
       rows.sort((x, y) => known(y) - known(x) || x - y);
     } else {
       rows.sort((x, y) => frequency[y] - frequency[x] || range.weight[y] - range.weight[x] || x - y);
+    }
+    if (order && !((order.field === "ev" || order.field === "ev_diff") && !evs)) {
+      // One number a hand, worked out once; then a stable sort over it, so
+      // equal hands stay in the engine's order and a hand with no value in
+      // the column is last whichever way the column runs.
+      const value = new Float64Array(n);
+      for (const i of rows) {
+        value[i] =
+          order.field === "hand"
+            ? rankKey(range.ranks[i * 4], range.ranks[i * 4 + 1], range.ranks[i * 4 + 2], range.ranks[i * 4 + 3])
+            : order.field === "frequency"
+            ? frequency[i]
+            : order.field === "weight"
+            ? range.weight[i]
+            : order.field === "ev"
+            ? evs![k][i]
+            : diffOf(i);
+      }
+      const sign = order.direction === "asc" ? 1 : -1;
+      const at = new Int32Array(n);
+      rows.forEach((i, r) => {
+        at[i] = r;
+      });
+      rows.sort((x, y) => {
+        const a = value[x];
+        const b = value[y];
+        const aNone = Number.isNaN(a);
+        const bNone = Number.isNaN(b);
+        if (aNone || bNone) return (aNone ? 1 : 0) - (bNone ? 1 : 0) || at[x] - at[y];
+        return sign * (a - b) || at[x] - at[y];
+      });
     }
     const listed: SolutionHand[] = [];
     for (let r = 0; r < rows.length && r < limit; r++) {
@@ -178,9 +222,8 @@ export function searchSolutions(
       let diff: number | null = null;
       if (evs && !Number.isNaN(evs[k][i])) {
         ev = evs[k][i];
-        let other = -Infinity;
-        for (let j = 0; j < evs.length; j++) if (j !== k && evs[j][i] > other) other = evs[j][i];
-        if (other > -Infinity) diff = ev - other;
+        const d = diffOf(i);
+        if (!Number.isNaN(d)) diff = d;
       }
       listed.push({
         hand: range.names.slice(i * HAND_CHARS, (i + 1) * HAND_CHARS),

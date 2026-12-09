@@ -61,11 +61,26 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   decision with no range (a 404) falls back to the range report's own category listings
   (`filterSolutions`). The search lives in the URL as `filter=<query>`; a category row's
   `filter_syntax` is one. The Hold'em | PLO switch
-  (`src/pages/solver/GameSwitch.tsx`) is on both pages; `/solutions` draws it only for an
+  (`src/pages/solver/GameSwitch.tsx`) is on both pages, in the solution box they share
+  (below); `/solutions` draws it only for an
   account with a solved PLO spot (`useHasPloSolves`), and specs that sign in on `/solutions`
   get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are
   published when first dealt, so the page treats a 202 (`PloPendingError`) as "being worked
   out" and asks again; see the monorepo `CLAUDE.md`.
+
+## The solution box and the line strip (both halves of Solutions)
+- `src/pages/solver/SolutionBox.tsx` is the frame at the head of the line strip on `/solutions`
+  (filled by `SimSelect`) and `/solutions/plo` (`PloSolveBox`). A panel from `sm`; on a phone
+  one narrow card that opens a `ResponsiveDrawer` holding every control with its name. A new
+  solution control goes in both places (`controls` and `drawerControls`), never on the phone's
+  card: the card's width is the line strip's room.
+- Specs open the drawer through `e2e/fixtures/solutionBox.ts`, so one spec runs on both
+  layouts. The Solution Library button keeps its accessible name in both.
+- Line cards (`Line.tsx`, `PostflopLine.tsx`, `plo/PloLine.tsx`) are sized only from
+  `src/pages/solver/lineCard.ts`; `e2e/line-navigation.spec.ts` holds the numbers.
+- On `/solutions/plo` a panel that is waiting for its document draws a skeleton of itself
+  (`pages/plo/PloSkeletons.tsx`), not a spinner in an empty box. The pulse is `motion-safe`
+  and exists only while loading, which is what "Battery discipline" below allows.
 
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.

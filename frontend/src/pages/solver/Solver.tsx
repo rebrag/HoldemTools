@@ -90,7 +90,6 @@ import PostflopLine from "./PostflopLine";
 import { preflopNodeFiles, usePreflopLineNodes } from "./usePreflopLineNodes";
 import PostflopLibrary from "./PostflopLibrary";
 import PostflopCardPicker from "@/components/PostflopCardPicker";
-import { Library } from "lucide-react";
 import { fmtMoney, type MoneyDisplay } from "./boardDisplay";
 import type { PokerTableSeatData } from "@/components/PokerTable";
 
@@ -102,45 +101,6 @@ const tourSteps = [
   { element: '[data-intro-target="folder-selector"]', intro: "Choose a pre-flop sim here.", position: "bottom" },
   { element: '[data-intro-target="color-key-btn"]', intro: "Toggle single-range view here.", position: "bottom" },
 ];
-
-/**
- * Solution Library button: a compact dark square in the sim panel's
- * control row, matching the filter and single-range buttons beside it. (It
- * used to have a light wide variant for the classic header, which is gone.)
- *
- * The `aria-label` is load-bearing - several e2e specs reach this button by
- * accessible name, since its only content is an icon.
- */
-const SolutionLibraryButton = ({
-  count,
-  onClick,
-}: {
-  count: number;
-  onClick: () => void;
-}) => (
-  <div className="relative flex-shrink-0">
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Solution library"
-      title="Browse your solution library"
-      className="
-        relative inline-flex h-9 w-9 items-center justify-center
-        rounded-lg border border-hairline bg-white/5 shadow-sm
-        text-slate-300 transition-colors
-        hover:border-white/25 hover:text-slate-100
-        focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60
-      "
-    >
-      <Library size={16} strokeWidth={2.2} className="text-emerald-400" />
-      {count > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-[1rem] rounded-full bg-emerald-600 px-1 text-center text-[10px] font-bold leading-4 text-white shadow">
-          {count}
-        </span>
-      )}
-    </button>
-  </div>
-);
 
 /** What the pending banner says for each queue stage. */
 const pendingStageLabel = (status?: SolveJobStatus, queuePosition?: number | null): string => {
@@ -307,6 +267,7 @@ const Solver = ({ user }: SolverProps) => {
 
   const [tourRun, setTourRun] = useState(false);
   const [tourReady, setTourReady] = useState(false);
+  const [tourStepsShown, setTourStepsShown] = useState(tourSteps);
   const [pendingFolder, setPendingFolder] = useState<string | null>(null);
   const [pendingTier, setPendingTier] = useState<Tier | null>(null);
   const [showLoginOverlay, setShowLoginOverlay] = useState(false);
@@ -502,9 +463,12 @@ const Solver = ({ user }: SolverProps) => {
   );
 
   useEffect(() => {
-    const folderNode = document.querySelector('[data-intro-target="folder-selector"]');
-    const btnKey = document.querySelector('[data-intro-target="color-key-btn"]');
-    setTourReady(Boolean(folderNode && btnKey));
+    /* The tour points at what is on the page. On a phone the single-range
+       toggle is inside the solution box's drawer, so its step is left out
+       rather than pointed at nothing. */
+    const present = tourSteps.filter((step) => document.querySelector(step.element));
+    setTourStepsShown((shown) => (shown.length === present.length ? shown : present));
+    setTourReady(present.some((step) => step.element.includes("folder-selector")));
   }, [displayPlates]);
 
   useEffect(() => {
@@ -1695,16 +1659,12 @@ const Solver = ({ user }: SolverProps) => {
     />
   );
 
-  const libraryButton = POSTFLOP_ENABLED ? (
-    <SolutionLibraryButton
-      count={pfIndex.entries.length}
-      onClick={() => setShowLibrary(true)}
-    />
-  ) : null;
+  const openLibrary = useCallback(() => setShowLibrary(true), []);
+  const library = POSTFLOP_ENABLED ? { count: pfIndex.entries.length, onOpen: openLibrary } : null;
 
   return (
     <>
-      <Steps enabled={tourRun} steps={tourSteps} initialStep={0} onExit={() => setTourRun(false)} />
+      <Steps enabled={tourRun} steps={tourStepsShown} initialStep={0} onExit={() => setTourRun(false)} />
 
       {/* TREE BUILDING MODAL */}
       {POSTFLOP_ENABLED && showFlopModal && treeInit && (
@@ -1780,7 +1740,7 @@ const Solver = ({ user }: SolverProps) => {
             ante={metadata.ante}
             icm={metadata.icm}
             line={lineNode}
-            libraryButton={libraryButton}
+            library={library}
             lineWrapperRef={lineWrapperRef}
             singleRangeView={singleRangeView}
             onToggleSingleRange={() => setSingleRangeView((v) => !v)}

@@ -63,6 +63,7 @@ import {
 } from "@/lib/plo/ploApi";
 import { HandSearchError, compileSearch, searchSyntaxError } from "@/lib/plo/handSearch";
 import { decodeRange, searchSolutions, type DecodedRange } from "@/lib/plo/range";
+import { nextOrder, sortListed, type HandOrder, type SortField } from "@/lib/plo/handOrder";
 import {
   RIVER_BOARD_CARDS,
   actionLabel,
@@ -93,9 +94,17 @@ import {
 } from "@/lib/plo/spot";
 import PloLine from "./PloLine";
 import PloSolveBox from "./PloSolveBox";
+import { SOLUTION_BOX_W } from "@/pages/solver/SolutionBox";
 import { RangeReport, ReportPanel, SeatTable, SpotTable, ToAct } from "./PloSidebar";
 import type { ActiveFilter, SearchProblem } from "./PloFilterBox";
 import { HAND_LIMIT, HAND_LIMIT_MORE, StrategyColumns, StrategyTiles } from "./PloStrategy";
+import {
+  FactsSkeleton,
+  ReportSkeleton,
+  SeatTableSkeleton,
+  StrategyColumnsSkeleton,
+  StrategyTilesSkeleton,
+} from "./PloSkeletons";
 import { HEADING, PANEL } from "./ploParts";
 import { colorOf, tableWidthFor } from "./ploLayout";
 
@@ -426,7 +435,13 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const rangeCache = useRef(new Map<string, DecodedRange | null>());
   const [rangeState, setRangeState] = useState<WholeRange | null>(null);
   const [touched, setTouched] = useState<string | null>(null);
-  const wantRange = !!filter || touched === key;
+  /* The order of the hands, from a heading of their table. It is the page's
+     rather than a decision's: a reader who is looking at the lightest hands
+     of a range goes on looking at them down the line. Like a search it is
+     answered from the whole range, so it asks for one. */
+  const [order, setOrder] = useState<HandOrder | null>(null);
+  const onSort = useCallback((field: SortField) => setOrder((current) => nextOrder(current, field)), []);
+  const wantRange = !!filter || !!order || touched === key;
   const haveActions = !!actions;
   useEffect(() => {
     if (!signedIn || !solve || waiting !== "no" || !wantRange || !haveActions) return;
@@ -452,17 +467,21 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   }, [signedIn, solve, key, waiting, wantRange, haveActions]); // eslint-disable-line react-hooks/exhaustive-deps
   const whole = rangeState?.key === key ? rangeState : null;
 
-  /* The search itself: every hand of the range against the query, exactly. */
+  /* The search itself: every hand of the range against the query, exactly,
+     and listed in the order asked for. A search that cannot be read leaves the
+     whole range, which is still put in order. */
   const searched = useMemo(() => {
-    if (!filter || !actions || !whole?.range) return null;
+    if ((!filter && !order) || !actions || !whole?.range) return null;
+    const run = (matches: ReturnType<typeof compileSearch> | null) =>
+      searchSolutions(whole.range!, matches, actions, { limit, weightFrom: WEIGHT_FROM, order });
     try {
-      const matches = compileSearch(filter, { layout: whole.range.layout, noClasses: NO_CLASSES });
-      return { result: searchSolutions(whole.range, matches, actions, { limit, weightFrom: WEIGHT_FROM }) };
+      const matches = filter ? compileSearch(filter, { layout: whole.range.layout, noClasses: NO_CLASSES }) : null;
+      return { result: run(matches) };
     } catch (e) {
-      if (e instanceof HandSearchError) return { error: e.message };
+      if (e instanceof HandSearchError) return { error: e.message, unfiltered: order ? run(null) : undefined };
       throw e;
     }
-  }, [filter, actions, whole, limit]);
+  }, [filter, order, actions, whole, limit]);
 
   /* The kinds of hand the acting seat's range holds here, from the range
      report: what the search box offers by name, and - where a decision has no
@@ -594,7 +613,6 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   }
 
   const failed = treeError?.key === key ? treeError.error : null;
-  const busy = <LoadingIndicator variant="ring" size={18} className="text-emerald-100/60" />;
   const ownBoard = boardCards(solve.board);
   const dealt = dealtCards(address, ownCards);
   const cardsOut = [...ownBoard, ...dealt];
@@ -636,6 +654,18 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   let activeFilter: ActiveFilter | null = null;
   let problem: SearchProblem | null = null;
   let searching = false;
+  // Was the order made over every hand of the range, or only over the listed?
+  let orderExact = true;
+  const listed = (from: ActionSolution[]): ActionSolution[] => {
+    if (!order) return from;
+    orderExact = false;
+    return sortListed(from, order);
+  };
+  if (!filter && order && actions) {
+    if (searched?.result) shown = searched.result.actions;
+    else if (!whole) searching = true;
+    else shown = listed(actions);
+  }
   if (filter && actions) {
     if (searched?.result) {
       const { stats } = searched.result;
@@ -651,10 +681,11 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       };
     } else if (searched?.error) {
       problem = { tone: "error", text: searched.error };
+      if (searched.unfiltered) shown = searched.unfiltered.actions;
     } else if (!whole || !reportSettled) {
       searching = true;
     } else if (knownName) {
-      shown = filterSolutions(actions, filtered?.row ?? null);
+      shown = listed(filterSolutions(actions, filtered?.row ?? null));
       activeFilter = {
         syntax: filter,
         label: knownName,
@@ -669,6 +700,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       problem = wrong
         ? { tone: "error", text: wrong }
         : { tone: "note", text: whole.error ?? (categories.length > 0 ? NO_RANGE : NO_SEARCH) };
+      shown = listed(actions);
     }
   }
   /* The hand-type words the reference offers here: the range's own table, or
@@ -700,6 +732,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
             wordsUnavailable: whole?.range ? "Not in this solve: it was solved before the word was added." : NO_RANGE,
             onTouch: () => setTouched(key),
           },
+          sort: { order, onSort, exact: orderExact },
         }
       : null;
 
@@ -741,9 +774,13 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       rootPot={solve.pot}
       trail={trail}
       awaitingCard={waiting === "yes"}
+      loading={atDecision && !tree}
       onGo={go}
     />
   );
+  /* What a panel draws while its document is on the way: its own shape, with
+     the decision's actions already named wherever the tree has arrived. */
+  const comingActions = tree?.next_actions.available_actions.map((a) => a.action);
 
   /* ---- the dashboard: one window, nothing scrolls but the lists ---- */
   if (dashboard) {
@@ -757,7 +794,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
         data-layout="dashboard"
       >
         <div className="mt-1 flex flex-shrink-0 items-stretch gap-3 px-2 sm:px-4">
-          <div className="w-[300px] flex-shrink-0">{box}</div>
+          <div className={SOLUTION_BOX_W}>{box}</div>
           <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
         </div>
 
@@ -769,7 +806,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           ) : strategyProps ? (
             <StrategyColumns key={key} {...strategyProps} />
           ) : (
-            <section className={`${PANEL} flex min-w-0 flex-1 items-center justify-center`}>{busy}</section>
+            <StrategyColumnsSkeleton actions={comingActions} />
           )}
 
           <aside
@@ -781,8 +818,13 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                 PLO player is used to finding them. */}
             <section className={`${PANEL} flex flex-shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1`} aria-label="Table">
               <SpotTable game={tableGame} board={cardsOut} width={tableWidthFor(side.width, side.height) || undefined} />
-              {atDecision && report?.data && <SeatTable players={report.data} />}
-              {atDecision && tree && <ToAct game={tree.next_actions.game} compact />}
+              {atDecision &&
+                (report?.data ? (
+                  <SeatTable players={report.data} />
+                ) : (
+                  !reportError && <SeatTableSkeleton seats={tableGame.players.length} />
+                ))}
+              {atDecision && (tree ? <ToAct game={tree.next_actions.game} compact /> : <FactsSkeleton className="h-4" />)}
             </section>
             {atDecision && (
               <ReportPanel className="flex-1">
@@ -798,7 +840,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                       tabbed
                     />
                   ) : (
-                    busy
+                    <ReportSkeleton />
                   ))}
               </ReportPanel>
             )}
@@ -815,10 +857,15 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       data-testid="plo-page"
       data-layout="stacked"
     >
-      {box}
-      {line}
+      {/* The strip /solutions has: the box, and the line beside it. */}
+      <div className="flex items-stretch gap-2 sm:gap-3">
+        <div className={SOLUTION_BOX_W}>{box}</div>
+        <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
+      </div>
 
-      <div className={`${PANEL} p-3`}>{interlude ?? (tree ? <ToAct game={tree.next_actions.game} stacks /> : busy)}</div>
+      <div className={`${PANEL} p-3`}>
+        {interlude ?? (tree ? <ToAct game={tree.next_actions.game} stacks /> : <FactsSkeleton className="h-10" />)}
+      </div>
 
       {atDecision && (
         <>
@@ -827,7 +874,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           ) : strategyProps ? (
             <StrategyTiles {...strategyProps} selected={selected} onSelect={(code) => setPicked({ key, code })} />
           ) : (
-            <div className={`${PANEL} p-3`}>{busy}</div>
+            <StrategyTilesSkeleton actions={comingActions} />
           )}
 
           <section className={`${PANEL} grid gap-3 p-3`} aria-label="Ranges">
@@ -843,7 +890,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                   onFilter={setFilter}
                 />
               ) : (
-                busy
+                <ReportSkeleton tabs={false} rows={5} />
               ))}
           </section>
         </>

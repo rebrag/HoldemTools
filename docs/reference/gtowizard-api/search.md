@@ -175,6 +175,25 @@ Their order, best first: `SFD`, then flush draws (`NFD1`, `NFD2`, `FDNN`), then 
 Not mirrored, because their definition could not be pinned from the answers: `SDB` (30,113.9 there), `SB`, `FDBN`, `FDBN2`, `FDBNN`.
 Ours names them and says they cannot be searched for yet, rather than reading the letters as cards.
 
+## Column headings: hover and sort (seen 2026-12-09)
+
+The headings of the hands table (`Hand`, `Freq %`, `EV bb`, `EV Diff bb`, `Weight`) are buttons.
+
+- **Hover** shows a tooltip above the heading, one sentence on what the column is, and a faint up arrow beside the label (before it on the right-aligned number columns, after it on `Hand`). `Hand` has no tooltip.
+- **Click** cycles ascending, descending, off. The arrow is lit and points the way the column runs. It is one sort for every action's column at once, and it is not in the page's URL.
+- **The sort is the server's.** The strategy request (`POST /v4/solutions/plo/`) gains two fields, beside the `limit: 200`, `weight_from: 0.01` and `show_zero_action_combos: false` it always carries:
+
+  | Field | Values seen |
+  |---|---|
+  | `order_field` | `hand`, `ev`, `ev_diff`, `weight` (the frequency column's name was not captured) |
+  | `order_direction` | `ASC`, `DESC` |
+
+  The third click (off) and a sort already asked for send nothing: the page keeps the answers.
+- **`hand` orders by rank**: ascending starts at `3322`, descending at `AAAK`.
+- **While a decision loads** the panel frames, the tab pills and the heading row stay, and the rows and numbers are grey bars.
+
+Ours (`frontend/src/pages/plo/PloColumnHeading.tsx`, `frontend/src/lib/plo/handOrder.ts`) has the same headings, cycle and arrows, with tooltips in our own words. The sort runs in the page over the acting seat's whole range, for the reason the search does; where a decision has no whole range it reorders the hands already listed and says so.
+
 ## What ours does differently, and why
 
 - **Evaluated in the page, not by the server.** A published solve of ours has no artifact left to ask, so the API serves the whole range of the seat to act once (`POST api/plo/solutions/range`, `engine spot --response range`: every hand with its weight, frequencies, EVs and what it is on the board, 0.6 MB gzipped for a full-range river) and the search runs over it in the browser, exactly, in 20 to 200 ms.

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
+import { openSolutionBox } from "./fixtures/solutionBox";
 
 /**
  * The mobile single-range layout is a "tabbed dock": the matrix stays large
@@ -144,8 +145,13 @@ test("the matrix and solution controls are both reachable on mobile", async ({
 }) => {
   await expect(page.getByTestId("display-mode-btn")).toBeVisible();
   await expect(page.getByTestId("height-mode-btn")).toBeVisible();
-  // Not part of the matrix row - it rides in the sim panel up top.
-  await expect(page.getByRole("button", { name: /single range/i })).toBeVisible();
+  // Not part of the matrix row - it is in the solution box up top, whose
+  // card opens a drawer with every solution control in it.
+  await openSolutionBox(page);
+  const drawer = page.getByTestId("solution-drawer");
+  await expect(drawer.getByRole("button", { name: /single range/i })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /solution library/i })).toBeVisible();
+  await expect(drawer.getByTestId("sim-select")).toBeVisible();
 });
 
 test("tapping a matrix cell pins it and the Hands tab shows that class", async ({

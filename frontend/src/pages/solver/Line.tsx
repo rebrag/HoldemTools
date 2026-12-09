@@ -5,8 +5,10 @@ import { plateActions } from "@/lib/solver/utils";
 import type { JsonData } from "@/lib/solver/utils";
 import { canPassAction, indexLineBySeat, resolveSeatNav } from "./seatNavigation";
 import {
+  LINE_AMOUNT_TEXT,
   LINE_CARD_H,
   LINE_CARD_PAD,
+  LINE_HEADER_TEXT,
   LINE_CARD_W_PREFLOP,
   LINE_OPTION_PAD,
   LINE_OPTION_TEXT,
@@ -198,14 +200,14 @@ const Line: React.FC<LineProps> = ({
             >
               <div className="flex items-baseline justify-between gap-1 mb-0.5">
                 <span
-                  className={`text-[0.7rem] font-bold leading-none ${
+                  className={`${LINE_HEADER_TEXT} font-bold leading-none ${
                     isActive ? "text-emerald-300" : "text-gray-100"
                   }`}
                 >
                   {pos}
                 </span>
                 {stack != null && (
-                  <span className="text-[0.6rem] text-gray-300 tabular-nums leading-none">
+                  <span className={`${LINE_AMOUNT_TEXT} text-gray-300 tabular-nums leading-none`}>
                     {fmt(stack)}
                   </span>
                 )}
