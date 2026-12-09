@@ -7,6 +7,7 @@ import { RouteProgressProvider } from "@/components/layout/RouteProgress";
 import { TierProvider } from "@/context/TierContext";
 import { AuthGateProvider } from "@/context/AuthGate";
 import { AuroraBackground } from "@/pages/home/shared/AuroraBackground";
+import { usePageHead } from "@/lib/seo/pageHead";
 
 /** Lightweight fallback shown in the content area while a lazy route chunk
  *  loads. Uses the ring variant deliberately: it pulls no image, so it never
@@ -27,6 +28,8 @@ interface AppShellProps {
 }
 
 const AppShell: React.FC<AppShellProps> = ({ user }) => {
+  // Title, description, canonical and robots for the URL on screen.
+  usePageHead();
   return (
     <TierProvider user={user}>
       {/* Outside AuthGateProvider so the gate's own navigations show the bar. */}

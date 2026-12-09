@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/share-page.ts": {
-      "includeFiles": "dist/index.html",
+      "includeFiles": "dist/app.html",
       "maxDuration": 10
     },
     "api/og-hand.ts": {
@@ -10,6 +10,13 @@
       "maxDuration": 15
     }
   },
+  "redirects": [
+    { "source": "/plo", "destination": "/solutions/plo", "permanent": true },
+    { "source": "/hand-history/advanced", "destination": "/hand-history/create", "permanent": true },
+    { "source": "/hand-history/players", "destination": "/players", "permanent": true },
+    { "source": "/success", "destination": "/", "permanent": false },
+    { "source": "/billing", "destination": "/", "permanent": false }
+  ],
   "rewrites": [
     {
       "source": "/__/auth/:path*",
@@ -27,6 +34,21 @@
       "source": "/api/og/hand/:token",
       "destination": "/api/og-hand?token=:token"
     },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/solutions", "destination": "/solutions.html" },
+    { "source": "/solver", "destination": "/solver.html" },
+    { "source": "/equity", "destination": "/equity.html" },
+    { "source": "/bankroll", "destination": "/bankroll.html" },
+    { "source": "/hand-history", "destination": "/hand-history.html" },
+    { "source": "/hand-history/create", "destination": "/hand-history/create.html" },
+    { "source": "/course", "destination": "/course.html" },
+    { "source": "/solutions/plo", "destination": "/app.html" },
+    { "source": "/players", "destination": "/app.html" },
+    { "source": "/players/:playerId", "destination": "/app.html" },
+    { "source": "/hand-history/edit/:key", "destination": "/app.html" },
+    { "source": "/hand-history/replay/:key", "destination": "/app.html" },
+    { "source": "/course/:sectionId", "destination": "/app.html" },
+    { "source": "/private", "destination": "/app.html" },
+    { "source": "/compare", "destination": "/app.html" },
+    { "source": "/multiway", "destination": "/app.html" }
   ]
 }

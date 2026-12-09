@@ -652,8 +652,10 @@ const Solver = ({ user }: SolverProps) => {
       await startSubscriptionCheckout({
         uid,
         priceId,
-        successUrl: `${window.location.origin}/success`,
-        cancelUrl: `${window.location.origin}/billing`,
+        // Back to this page either way: the app has no /success or /billing
+        // route, and the tier updates here on its own once Stripe reports.
+        successUrl: window.location.href,
+        cancelUrl: window.location.href,
         allowPromotionCodes: true,
       });
     } catch (err) {

@@ -2,9 +2,19 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react-swc'
 import tailwindcss from '@tailwindcss/vite'
 import path from "path"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import dotenv from "dotenv"
+import {
+  APP_SHELL_FILE,
+  INDEXED_PAGES,
+  NOT_FOUND_FILE,
+  NOT_FOUND_TITLE,
+  pageFile,
+  renderPageHtml,
+  renderShellHtml,
+  renderSitemap,
+} from "./src/lib/seo/pages"
 
 /**
  * Dev-only auto-sign-in as the developer's real account.
@@ -50,11 +60,49 @@ function devRealAuth(mode: string): Plugin {
   }
 }
 
+/**
+ * Build-only: one HTML document per indexed page, so a crawler's first fetch
+ * of /equity already says what the equity calculator is, plus the shell for
+ * every other route and the sitemap. The table is src/lib/seo/pages.ts.
+ *
+ * Written after the bundle, from the built index.html (so every document
+ * carries the same hashed asset links):
+ * - each page in INDEXED_PAGES: its title, description and canonical URL.
+ *   "/" overwrites index.html itself, which Vercel serves at "/";
+ * - app.html: the app shell marked noindex, for UNINDEXED_ROUTES, and the
+ *   template api/share-page.ts fills in per shared hand;
+ * - 404.html: the same, titled "Page not found", which Vercel serves with a
+ *   404 status for any URL vercel.json does not route;
+ * - sitemap.xml.
+ * vercel.json maps the URLs to these files; e2e/seo-pages.spec.ts holds the
+ * two to each other.
+ */
+function seoPages(): Plugin {
+  return {
+    name: "seo-pages",
+    apply: "build",
+    writeBundle(options) {
+      const dir = options.dir ?? path.resolve(__dirname, "dist")
+      const template = readFileSync(path.join(dir, "index.html"), "utf8")
+      const write = (file: string, body: string) => {
+        const target = path.join(dir, file)
+        mkdirSync(path.dirname(target), { recursive: true })
+        writeFileSync(target, body)
+      }
+      write(APP_SHELL_FILE, renderShellHtml(template))
+      write(NOT_FOUND_FILE, renderShellHtml(template, NOT_FOUND_TITLE))
+      for (const page of INDEXED_PAGES) write(pageFile(page), renderPageHtml(template, page))
+      write("sitemap.xml", renderSitemap())
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(),
     tailwindcss(),
     devRealAuth(mode),
+    seoPages(),
   ],
   server: {
     // Fixed dev port so parallel sessions/worktrees don't collide. strictPort

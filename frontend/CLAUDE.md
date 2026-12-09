@@ -92,12 +92,13 @@ to keep in step with the number of tools. `e2e/navbar.spec.ts` checks the result
 ## Shared-hand link previews (`/hand-history/shared/:token`)
 Link unfurlers (iMessage, WhatsApp, Slack, Discord...) do not run JS, so the SPA alone
 unfurls every link as the site-wide card. Two Vercel functions in `api/` fix that for
-shared replays; `vercel.json` rewrites to them above the SPA catch-all.
-- `api/share-page.ts` serves `/hand-history/shared/:token`: the built `dist/index.html`
-(bundled via `includeFiles`) with the block between `<!-- share-preview:start/end -->`
-in `index.html` swapped for this hand's og:/twitter: tags, and `<title>` to match.
+shared replays; `vercel.json` rewrites to them ahead of the app's own routes.
+- `api/share-page.ts` serves `/hand-history/shared/:token`: the built `dist/app.html`
+(the app shell, bundled via `includeFiles`; see "Search engines" below) with the block
+between `<!-- share-preview:start/end -->` in `index.html` swapped for this hand's
+og:/twitter: tags, and `<title>` to match.
 Same HTML for every client (no user-agent sniffing), so the SPA boots unchanged.
-Any failure (bad/revoked token, API down or >2s, unparseable hand) serves `index.html`
+Any failure (bad/revoked token, API down or >2s, unparseable hand) serves the shell
 with its defaults - never a broken page.
 - `api/og-hand.ts` serves `/api/og/hand/:token`: a 1200x630 PNG (`@vercel/og`, drawn in
 `api/_lib/ogImage.ts`); any failure is the generic "Hand replay" card, still 200.
@@ -124,6 +125,28 @@ e2e/share-preview-image.spec.ts --project=desktop` (`OG_PREVIEW_DIR=<dir>` write
 sample hand images too, for looking at a layout change).
 - `@vercel/og` is pinned to 0.11.1: 1.0.3 crashes on import under plain Node (its
 harfbuzz wasm is missing from the package). Check that before bumping it.
+
+## Search engines (titles, canonicals, sitemap, 404s)
+`src/lib/seo/pages.ts` is the one table of what each URL tells a search engine.
+`INDEXED_PAGES` are the public pages: each has its own title and description, its own
+HTML document written by the build (`seoPages` in `vite.config.ts`, from the built
+`index.html`), a canonical URL and a sitemap entry (`sitemap.xml` is generated; there
+is none in `public/`).
+`UNINDEXED_ROUTES` are every other route `App.tsx` declares; they get `dist/app.html`,
+the shell marked noindex.
+`usePageHead` (mounted in `AppShell`) sets the same title, description, canonical and
+robots tags on every client-side navigation.
+- **There is no SPA catch-all in `vercel.json`.**
+Each known URL is listed there (a page to its own `.html`, every other route to
+`app.html`), so any other URL gets Vercel's `404.html` with a real 404 status, and the
+app's `*` route draws `pages/notFound/NotFound.tsx`.
+A new route therefore needs an entry in `pages.ts` and a line in `vercel.json`;
+`e2e/seo-pages.spec.ts` fails until all three agree.
+- **Links between pages are `<a href>`, not buttons.** Crawlers only follow hrefs.
+`components/layout/appLink.ts` makes an anchor navigate in-app on a plain click (or on
+press, for the navbar) and leaves Ctrl/Cmd/middle-click to the browser.
+- The site-wide structured data (`WebSite` + `Organization`, the name Google shows by
+a result) is a JSON-LD block in `index.html`.
 
 ## Frontend tendencies
 - please include animations to make the web app feel like a game for end users;

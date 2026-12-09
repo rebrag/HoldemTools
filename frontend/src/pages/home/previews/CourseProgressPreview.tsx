@@ -6,20 +6,18 @@ import { NumberTicker } from "../shared/NumberTicker";
 
 /**
  * The Course tool's internals: an animated progress ring plus a checklist of
- * sections that tick in on scroll. Mirrors the real 9-section course.
+ * sections that tick in on scroll. Mirrors the real course (pages/course/).
  */
 
 const SECTIONS = [
-  { num: 1, title: "Why Math Matters", done: true },
-  { num: 2, title: "Measurements", done: true },
-  { num: 3, title: "Getting Started with Numbers", done: true },
-  { num: 4, title: "Hit the Deck", done: false },
-  { num: 5, title: "Putting it Together", done: false },
+  { num: 1, title: "The Rules of Poker", done: true },
+  { num: 2, title: "Texas Hold'em", done: false },
+  { num: 3, title: "Other Poker Variants", done: false },
 ];
 
 const R = 26;
 const CIRC = 2 * Math.PI * R;
-const PROGRESS = 3 / 9; // 3 of 9 sections complete
+const PROGRESS = 1 / 3; // 1 of 3 sections complete
 
 export function CourseProgressPreview({ className }: { className?: string }): JSX.Element {
   const reduce = useReducedMotion();
@@ -60,7 +58,7 @@ export function CourseProgressPreview({ className }: { className?: string }): JS
             Think Like a Professional
           </div>
           <div className="mt-0.5 text-sm text-slate-300">
-            3 of 9 sections · Poker math &amp; strategy
+            1 of 3 sections · Rules, Hold&apos;em &amp; variants
           </div>
         </div>
       </div>

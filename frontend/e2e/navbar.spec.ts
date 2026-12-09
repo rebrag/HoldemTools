@@ -65,7 +65,7 @@ for (const width of WIDTHS) {
     expect(nav.width - (menu.x + menu.width)).toBeLessThan(32);
 
     // All five tools, in order, each a real target that is on screen.
-    const buttons = page.getByRole("group", { name: "Tools" }).getByRole("button");
+    const buttons = page.getByRole("group", { name: "Tools" }).getByRole("link");
     await expect(buttons).toHaveCount(5);
     const xs: number[] = [];
     for (let i = 0; i < 5; i++) {
@@ -137,7 +137,7 @@ for (const width of [360, 1440] as const) {
 
 test("Players and Solver are their own sections, and Solver is no longer Solutions", async ({ page }) => {
   await openAt(page, 1440, "/solver");
-  const tool = (name: string) => page.getByRole("group", { name: "Tools" }).getByRole("button", { name });
+  const tool = (name: string) => page.getByRole("group", { name: "Tools" }).getByRole("link", { name });
 
   // /solver used to redirect to /solutions and light the Solutions pill.
   await expect(page).toHaveURL(/\/solver$/);
@@ -162,6 +162,6 @@ test("the old roster URL lands on /players", async ({ page }) => {
   await openAt(page, 1024, "/hand-history/players");
   await expect(page).toHaveURL(/\/players$/);
   await expect(
-    page.getByRole("group", { name: "Tools" }).getByRole("button", { name: "Players" })
+    page.getByRole("group", { name: "Tools" }).getByRole("link", { name: "Players" })
   ).toHaveAttribute("aria-current", "page");
 });

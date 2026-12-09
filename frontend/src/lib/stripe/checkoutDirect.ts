@@ -21,10 +21,9 @@ export async function startSubscriptionCheckoutDirect(params?: {
     throw new Error("Missing Stripe price id. Set VITE_STRIPE_PRICE_ID.");
   }
 
-  const successUrl =
-    params?.successUrl ?? `${window.location.origin}/success`;
-  const cancelUrl =
-    params?.cancelUrl ?? `${window.location.origin}/billing`;
+  // Back to this page by default: the app has no /success or /billing route.
+  const successUrl = params?.successUrl ?? window.location.href;
+  const cancelUrl = params?.cancelUrl ?? window.location.href;
 
   const fn = httpsCallable(getFunctions(), "createCheckoutSession");
   const res = await fn({ priceId, successUrl, cancelUrl });

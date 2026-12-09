@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { Cpu, Grid3x3, History, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { preloadRoute } from "@/lib/routePreload";
+import { appLinkProps } from "@/components/layout/appLink";
 import AccountMenu from "@/components/layout/AccountMenu";
 import { useCurrentTier } from "@/context/TierContext";
 import { openBillingPortal } from "@/lib/stripe/openBillingPortal";
@@ -188,7 +189,7 @@ const NavBar: React.FC<NavBarProps> = () => {
             scrolls, and there is no breakpoint to keep in step with the number
             of tools. */}
         <a
-          href="/"
+          {...appLinkProps("/", () => navigate("/"))}
           className="flex h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden select-none"
           aria-label="HoldemTools Home"
           data-testid="nav-brand"
@@ -225,17 +226,17 @@ const NavBar: React.FC<NavBarProps> = () => {
           {tools.map((t) => {
             const active = section === t.section;
             return (
-              <button
+              <a
                 key={t.path}
+                // A real link: crawlers follow it to the tool, and it opens in
+                // a new tab like any link. A plain press still navigates in-app,
+                // on pointerdown as before (see appLinkProps).
+                {...appLinkProps(t.path, () => go(t.path), { onPointerDown: true })}
                 // Warm the route's chunk on intent, so the click usually has
                 // nothing left to download. Navigation itself is on pointerdown,
                 // so hover/focus is the only window we get.
                 onPointerEnter={() => preloadRoute(t.path)}
                 onFocus={() => preloadRoute(t.path)}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  go(t.path);
-                }}
                 aria-label={t.label}
                 aria-current={active ? "page" : undefined}
                 className={`relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium transition-colors active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:px-3 ${
@@ -264,7 +265,7 @@ const NavBar: React.FC<NavBarProps> = () => {
                 <span className="relative z-10 hidden whitespace-nowrap lg:inline">
                   {t.label}
                 </span>
-              </button>
+              </a>
             );
           })}
         </div>
