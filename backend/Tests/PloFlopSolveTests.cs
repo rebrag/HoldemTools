@@ -273,6 +273,28 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
+        public async Task AWholeRangeThatIsNotThere_Is404_AndNeverPutsAStreetOnTheQueue()
+        {
+            var (jobId, _, _, controller, streets) = await FlopController();
+
+            // The flop is up without ranges (this fixture has none), a turn
+            // nobody dealt is not up at all, and a line is made up: each is
+            // the same 404, and none of them is work for the solver.
+            foreach (var request in new[]
+                     {
+                         FlopRequest(jobId, weightFrom: null),
+                         FlopRequest(jobId, "X-X", "3c", weightFrom: null),
+                         FlopRequest(jobId, "X-C", weightFrom: null),
+                     })
+            {
+                var content = Assert.IsType<ContentResult>(await controller.Range(request, CancellationToken.None));
+                Assert.Equal(404, content.StatusCode);
+                Assert.Equal(PloPublished.NoRangeCode, JsonNode.Parse(content.Content!)!["code"]!.GetValue<string>());
+            }
+            Assert.Empty(streets.Sent);
+        }
+
+        [Fact]
         public async Task AStreetNobodyHasDealt_IsAskedOfTheWorker_Once_AndIs202UntilItIsUp()
         {
             var (jobId, store, _, controller, streets) = await FlopController();

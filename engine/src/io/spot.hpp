@@ -37,6 +37,12 @@ enum class SpotResponse {
   NextActions,  // GET  /v4/game-points/next-actions/   - the tree, no strategy
   Solution,     // POST /v4/solutions/plo/              - strategy and the top hands per action
   Players,      // POST /v4/solutions/plo/players/      - the range report per seat
+  // OURS, no counterpart of theirs: the acting seat's whole range in columns
+  // (every hand, its weight, each action's frequency and EV, and what the hand
+  // is on the board), which is what a page evaluates a hand search over. Their
+  // server evaluates `filter_query` per request; a published solve of ours has
+  // no artifact left to ask, so the page is sent the range once and filters it.
+  Range,
 };
 
 struct SpotOptions {
@@ -84,7 +90,7 @@ struct SpotBatchRequest {
 };
 
 // Parse a batch file's JSON: {"requests": [{"response": "next-actions" |
-// "plo" | "players", "flop_actions", "turn_actions", "river_actions",
+// "plo" | "players" | "range", "flop_actions", "turn_actions", "river_actions",
 // "board", "limit", "weight_from", "show_zero_action_combos", "out"}]}, every
 // key but `response` and `out` optional with the CLI's defaults. `out` is a
 // plain file name - letters, digits, '.', '_' and '-', not starting with '.'

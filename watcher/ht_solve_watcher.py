@@ -323,6 +323,9 @@ class Settings:
     plo_memory_limit_gb: float = 0.0
     # `engine spot` processes run at once while a PLO solve is read.
     spot_workers: int = 8
+    # Decisions of one walk that also get the whole-range document the page's
+    # hand search runs over (plo_spots.RANGE_REQUEST). 0 publishes none.
+    plo_range_decisions: int = plo_spots.MAX_RANGE_DECISIONS
     # A PLO flop: the most deals it is solved to, and the wall-clock budget
     # that stops it sooner (a solve stopped by it is published, labelled with
     # the deals it reached). 1B deals is 34 minutes on one socket of M13001
@@ -381,6 +384,7 @@ class Settings:
                                  or auto_plo_memory_limit_gb(memory_limit_gb, solve_slots,
                                                              physical_memory_gb())),
             spot_workers=_env_int(env, "HT_SPOT_WORKERS", 8),
+            plo_range_decisions=max(0, _env_int(env, "HT_PLO_RANGE_DECISIONS", plo_spots.MAX_RANGE_DECISIONS)),
             plo_flop_deals=_env_int(env, "HT_PLO_FLOP_DEALS", 1_000_000_000),
             plo_flop_deals_per_cell=_env_float(env, "HT_PLO_FLOP_DEALS_PER_CELL", PLO_FLOP_DEALS_PER_CELL),
             plo_flop_min_deals=_env_int(env, "HT_PLO_FLOP_MIN_DEALS", PLO_FLOP_MIN_DEALS),
@@ -717,6 +721,8 @@ class EngineCli:
         # Set once an engine from before `spot --batch` has said so; every
         # later batch then goes one process a document, as before.
         self._no_spot_batch = False
+        # Whether `spot` has the range response; asked once (spot_has_range).
+        self._spot_range: Optional[bool] = None
 
     def dry_run(self, config_path: str) -> Tuple[bool, str]:
         ok, message, _ = self.dry_run_report(config_path)
@@ -797,6 +803,24 @@ class EngineCli:
             raise JobFailed(f"engine spot failed on {where or 'the root'} "
                             f"(exit {proc.returncode}): {engine_error_line(text) or 'no message'}")
         return proc.stdout
+
+    def spot_has_range(self) -> bool:
+        """Whether this engine's `spot` writes the whole-range document
+        (`--response range`). An engine from before it rejects the value as a
+        usage error (exit 2) before it opens anything, and a current one goes
+        on to fail on the file that is not there (exit 1), so asking about a
+        file that does not exist tells them apart without an artifact. Asked
+        once; an engine that cannot be run is taken not to have it."""
+        import subprocess
+
+        if self._spot_range is None:
+            try:
+                proc = subprocess.run([self.exe, "spot", "no-such-artifact.probe.hta", "--response", "range"],
+                                      capture_output=True, timeout=60)
+                self._spot_range = proc.returncode == 1
+            except (OSError, subprocess.TimeoutExpired):
+                self._spot_range = False
+        return self._spot_range
 
     def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
         """`engine spot --batch`: many decisions of one artifact in ONE
@@ -1286,7 +1310,7 @@ class Worker:
 
             try:
                 spots = plo_spots.walk(batch=read_level, workers=max(1, self.settings.spot_workers),
-                                       packed=True)
+                                       packed=True, ranges=self._range_budget())
             except plo_spots.SpotWalkError as e:
                 raise JobFailed(str(e))
             expected = metadata.get("decision_node_count")
@@ -1303,7 +1327,8 @@ class Worker:
             record = plo_spots.solve_record(
                 metadata=metadata, lines=list(spots), config=recorded_config(config),
                 watcher_id=self.settings.watcher_id,
-                solved_utc=datetime.now(timezone.utc).isoformat())
+                solved_utc=datetime.now(timezone.utc).isoformat(),
+                ranges=plo_spots.ranged_keys(spots))
             if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                 raise JobFailed("could not upload solve.json (the solve would not be listed)")
             # The time is what HT_UPLOAD_WORKERS is tuned against: each document
@@ -1313,6 +1338,13 @@ class Worker:
                 f"({self.settings.upload_workers} uploader(s))")
 
     # --- Pot-Limit Omaha helpers ------------------------------------------
+    def _range_budget(self) -> int:
+        """How many decisions of a walk get the whole-range document: the
+        setting, or none on an engine from before the response."""
+        if self.settings.plo_range_decisions <= 0 or not self.engine.spot_has_range():
+            return 0
+        return self.settings.plo_range_decisions
+
     def _spot_reader(self, artifact: str, own_board: List[str],
                      run_dir: str) -> Callable[[List[plo_spots.SpotAsk]], List[bytes]]:
         """What a walk reads a slice of a level through: one `engine spot
@@ -1435,7 +1467,8 @@ class Worker:
                 t0 = time.perf_counter()
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), plo_spots.Spot(),
-                                                  workers=max(1, self.settings.spot_workers), packed=True)
+                                                  workers=max(1, self.settings.spot_workers), packed=True,
+                                                  ranges=self._range_budget())
                 except plo_spots.SpotWalkError as e:
                     raise JobFailed(str(e))
                 log(f"  read the flop's {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
@@ -1447,7 +1480,8 @@ class Worker:
                 record = plo_spots.solve_record(
                     metadata=metadata, lines=list(spots), config=recorded_config(config),
                     watcher_id=self.settings.watcher_id,
-                    solved_utc=datetime.now(timezone.utc).isoformat(), street="flop", artifact=kept)
+                    solved_utc=datetime.now(timezone.utc).isoformat(), street="flop", artifact=kept,
+                    ranges=plo_spots.ranged_keys(spots))
                 if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                     raise JobFailed("could not upload solve.json (the solve would not be listed)")
                 log(f"  published {len(uploads)} flop document(s) under {plo_spots.solve_base(job_id)} "
@@ -1490,7 +1524,8 @@ class Worker:
                 t0 = time.perf_counter()
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), start,
-                                                  workers=max(1, self.settings.spot_workers), packed=True)
+                                                  workers=max(1, self.settings.spot_workers), packed=True,
+                                                  ranges=self._range_budget())
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     self._refuse_street(marker, str(e))
                     return

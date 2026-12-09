@@ -341,6 +341,9 @@ class FakeEngine:
         # each card and `plo_tree` the river.
         self.plo_flop_tree: Optional[Dict[str, List[Dict[str, Any]]]] = None
         self.spot_error: Optional[Exception] = None
+        # Whether `spot` has the whole-range response. False plays an engine
+        # from before it, which is never asked for one.
+        self.has_range = False
         self.spots: List[Dict[str, Any]] = []
         # The size of every `spot_batch` call, in the order they were made.
         self.batches: List[int] = []
@@ -435,6 +438,9 @@ class FakeEngine:
         if not closes(self.plo_turn_tree or {}, turn) or river not in self.plo_tree:
             raise JobFailed(f"engine spot failed on river {river} (exit 1): no such line")
         return self.plo_tree[river], street("RIVER")
+
+    def spot_has_range(self) -> bool:
+        return self.has_range
 
     def spot_batch(self, artifact: str, requests: List[Dict[str, Any]], *, work_dir: str) -> List[bytes]:
         """`engine spot --batch`: the same answers `spot` gives, asked all at

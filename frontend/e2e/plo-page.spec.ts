@@ -19,6 +19,11 @@ import flopFixture from "./fixtures/plo-flop-spots.json" with { type: "json" };
  * serves its bytes), so only its row in the list differs - a name, no file
  * size, what it was aiming for - and those rows are the fixture's, edited.
  *
+ * A spot may also hold "range": the whole range of the seat to act, which the
+ * typed search runs over in the page. The river fixture has one for every
+ * decision and the turn fixture for its turn decisions, as the worker
+ * publishes them; where there is none the stub answers 404 as the API does.
+ *
  * A solve that starts on the turn has its own file, fixtures/plo-turn-spots.json:
  * what the API serves for a turn the worker published (PloSolveTests writes it
  * from the worker's own upload of a real solve). Its spots are keyed
@@ -33,7 +38,7 @@ import flopFixture from "./fixtures/plo-flop-spots.json" with { type: "json" };
  * API does while the worker publishes it, and with its documents after.
  */
 
-type Spot = { next_actions: unknown; solution: unknown; players: unknown };
+type Spot = { next_actions: unknown; solution: unknown; players: unknown; range?: unknown };
 const SPOTS = fixture.spots as Record<string, Spot>;
 const SOLVE = fixture.solves.solves[0].id;
 const TURN_SPOTS = turnFixture.spots as Record<string, Spot>;
@@ -71,8 +76,14 @@ async function open(
     flop?: boolean;
     pendingAsks?: number;
     /** Serve range reports as an engine from before hand categories wrote
-     *  them: without `hand_categories` and `draw_categories`. */
+     *  them: without `hand_categories` and `draw_categories`. Such an engine
+     *  has no whole-range document either. */
     noCategories?: boolean;
+    /** Serve no whole range: a solve published before the typed search. */
+    noRange?: boolean;
+    /** Serve the solve as the engine before the typed search published it: no
+     *  whole range, and the draws named in that engine's codes (`>FD`, `ND`). */
+    oldCodes?: boolean;
   } = {}
 ): Promise<PloStub> {
   const {
@@ -83,6 +94,8 @@ async function open(
     flop = false,
     pendingAsks = 3,
     noCategories = false,
+    noRange = false,
+    oldCodes = false,
   } = opts;
   const streetAsks = new Map<string, number>();
   await page.addInitScript((isSignedIn) => {
@@ -156,7 +169,23 @@ async function open(
     if (!spot) return route.fulfill({ status: 400, json: { error: REFUSAL } });
     if (pathname.endsWith("/api/plo/next-actions")) return route.fulfill({ json: spot.next_actions });
     if (pathname.endsWith("/api/plo/solutions")) return route.fulfill({ json: spot.solution });
+    if (pathname.endsWith("/api/plo/solutions/range")) {
+      return spot.range && !noRange && !noCategories && !oldCodes
+        ? route.fulfill({ json: spot.range })
+        : route.fulfill({
+            status: 404,
+            json: { error: "this decision was published without its whole range", code: "range_unpublished" },
+          });
+    }
     if (pathname.endsWith("/api/plo/solutions/players")) {
+      if (oldCodes) {
+        const old: Record<string, string> = { FD: ">FD", NFD1: "=NFD", SD: ">SD", "!(FD,SD)": "ND" };
+        const text = JSON.stringify(spot.players).replace(
+          /"filter_syntax":"([^"]+)"/g,
+          (whole, code: string) => (old[code] ? `"filter_syntax":"${old[code]}"` : whole)
+        );
+        return route.fulfill({ contentType: "application/json", body: text });
+      }
       if (!noCategories) return route.fulfill({ json: spot.players });
       const players = JSON.parse(JSON.stringify(spot.players)) as { players_report: Record<string, unknown>[] };
       for (const seat of players.players_report) {
@@ -443,16 +472,23 @@ test.describe("a solved river", () => {
   });
 });
 
-/* The range grouped by what its hands are on the board, and the filter that
-   makes one group the strategy's subject. Every number is the fixture's, which
-   is `engine spot`'s own output. */
+/* The range grouped by what its hands are on the board, and the search that
+   makes some of its hands the strategy's subject: a kind of hand from a row or
+   the list, or anything typed in the hand search's language. Every number is
+   the fixture's, which is `engine spot`'s own output. */
 const category = (page: Page, syntax: string) =>
   page.locator(`[data-testid="plo-category-row"][data-syntax="${syntax}"]`);
 const filterBy = (page: Page, syntax: string) => category(page, syntax).getByTestId("plo-category-filter");
 const expand = (page: Page, syntax: string) => category(page, syntax).getByTestId("plo-category-expand");
+/** The name of the kind of hand the search is, when it is exactly one. */
 const chip = (page: Page) => page.getByTestId("plo-filter-chip");
+const searchBox = (page: Page) => page.getByTestId("plo-filter-input");
+/** What the box has to say about the search: that it cannot be read, or that
+ *  it cannot be run here. */
+const problem = (page: Page) => page.getByTestId("plo-filter-problem");
+const rangeAsks = (calls: PloStub["calls"]) => calls.filter((c) => c.path.endsWith("/api/plo/solutions/range"));
 
-test.describe("hand types and the filter", () => {
+test.describe("hand types and the search", () => {
   test("the range by kind of hand: a row per made hand, and the kinds under it", async ({ page }, testInfo) => {
     await open(page);
     await expect(frequency(page, "X")).toHaveText("100.0%");
@@ -491,34 +527,43 @@ test.describe("hand types and the filter", () => {
     if (!isPhone(testInfo)) await page.getByTestId("plo-report-tab-draws").click();
     const draws = page.getByTestId("plo-by-draw");
     await expect(draws.getByTestId("plo-category-row")).toHaveCount(4);
-    await expect(category(page, ">FD")).toContainText("Flush Draw");
-    await expect(category(page, ">FD")).toContainText("20.8");
-    await expect(category(page, "ND")).toContainText("No Draw");
-    await expand(page, ">SD").click();
-    await expect(category(page, "=WRAP")).toContainText("Wrap");
-    await expect(category(page, "=GS")).toContainText("Gutshot");
+    // Each row's syntax is a search the box reads: a flush draw is FD, no draw
+    // is "neither a flush draw nor a straight draw".
+    await expect(category(page, "FD")).toContainText("Flush Draw");
+    await expect(category(page, "FD")).toContainText("20.8");
+    await expect(category(page, "!(FD,SD)")).toContainText("No Draw");
+    await expand(page, "SD").click();
+    await expect(category(page, "WRAP")).toContainText("Wrap");
+    await expect(category(page, "GS")).toContainText("Gutshot");
   });
 
-  test("a row's filter narrows the strategy to that kind of hand, and is in the URL", async ({ page }, testInfo) => {
+  test("a row's filter narrows the strategy to that kind of hand, and is in the URL", async ({ page }) => {
     const { api, calls } = await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5` });
     await expect(frequency(page, "F")).toHaveText("33.3%");
     await expect(frequency(page, "C")).toHaveText("66.7%");
+    // Nothing has asked for the whole range: no search is on.
+    expect(rangeAsks(calls)).toEqual([]);
     const asked = calls.length;
 
     // Sets alone: they fold more than the range does, and there are 21 of its 27 combos.
     await filterBy(page, "SET").click();
     await expect(filterBy(page, "SET")).toHaveAttribute("aria-pressed", "true");
     await expect(chip(page)).toHaveText("Set");
+    await expect(searchBox(page)).toHaveValue("SET");
     expect(param(page, "filter")).toBe("SET");
     await expect(frequency(page, "F")).toHaveText("42.9%");
     await expect(frequency(page, "C")).toHaveText("57.1%");
     await expect(action(page, "F")).toContainText("9 combos");
-    if (!isPhone(testInfo)) await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 21 of 27");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 77.8% (21 / 27)");
     const folds = await hands(page, "F");
     await expect(folds.getByTestId("plo-hand-row")).toHaveCount(21);
     await expect(handsFooter(page, "F", "plo-hands-count")).toHaveText("21 of 21");
-    // The report already held every kind's numbers and hands: nothing was asked.
-    expect(calls.length).toBe(asked);
+    // One request, for the whole range of the seat to act, which every search
+    // at this decision then runs over in the page.
+    expect(calls.length).toBe(asked + 1);
+    expect(rangeAsks(calls).map((c) => c.body)).toEqual([
+      { solve: SOLVE, flop_actions: "", turn_actions: "", river_actions: "X-R0.5", board: "" },
+    ]);
 
     // A kind under it, from its own row: middle set only ever folds here.
     await expand(page, "SET").click();
@@ -530,9 +575,10 @@ test.describe("hand types and the filter", () => {
     const calls_ = await hands(page, "C");
     await expect(calls_.getByTestId("plo-hands-none")).toHaveText("No Set: Middle Set takes this action here.");
 
-    // The same button takes it off again, and so does the chip's.
+    // The same button takes it off again, and so does the box's.
     await filterBy(page, "SETM").click();
     await expect(chip(page)).toHaveCount(0);
+    await expect(searchBox(page)).toHaveValue("");
     expect(param(page, "filter")).toBeNull();
     await expect(frequency(page, "F")).toHaveText("33.3%");
     await filterBy(page, "STR").click();
@@ -540,41 +586,230 @@ test.describe("hand types and the filter", () => {
     await page.getByTestId("plo-filter-clear").click();
     await expect(chip(page)).toHaveCount(0);
     await expect(frequency(page, "C")).toHaveText("66.7%");
+    expect(calls.length).toBe(asked + 1);
     expect(api.unhandled).toEqual([]);
   });
 
-  test("the search box finds a kind of hand by name", async ({ page }) => {
+  test("a typed search: ranks, operators and shapes, applied as it is typed", async ({ page }) => {
+    const { api, calls } = await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5` });
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 27");
+
+    // OOP holds AAQQ, 7766 and 5533 on AhKd7c4s2d. Hands with two aces are top
+    // set: 18 of the 27 combos, which fold a third of the time.
+    const input = searchBox(page);
+    await input.click();
+    await input.pressSequentially("AA");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 66.7% (18 / 27)");
+    expect(param(page, "filter")).toBe("AA");
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    await expect(action(page, "F")).toContainText("6 combos");
+    await expect(action(page, "C")).toContainText("12 combos");
+    await expect(handsFooter(page, "F", "plo-hands-count")).toHaveText("18 of 18");
+    // Not a kind of hand by name, so no name beside it.
+    await expect(chip(page)).toHaveCount(0);
+
+    // Lowercase ranks read the same, and a comma is "or": aces or sevens are the sets.
+    await input.fill("aa,77");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 77.8% (21 / 27)");
+    await expect(frequency(page, "F")).toHaveText("42.9%");
+    expect(param(page, "filter")).toBe("aa,77");
+
+    // "!" takes hands away, ":" asks for both, and a $ word is a shape of the cards.
+    await input.fill("!AA");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 33.3% (9 / 27)");
+    await input.fill("77:$ds");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 11.1% (3 / 27)");
+    await expect(frequency(page, "F")).toHaveText("100.0%");
+    await expect((await hands(page, "C")).getByTestId("plo-hands-none")).toHaveText(
+      "No hand of this search takes this action here."
+    );
+    // A hand type is a word of the same language, and joins the rest of it.
+    await input.fill(">SET!SETT");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 33.3% (9 / 27)");
+    await input.fill("SETM");
+    await expect(chip(page)).toHaveText("Set: Middle Set");
+    // Nothing in the range: said once, for every action.
+    await input.fill("KK");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 0.0% (0 / 27)");
+    await expect((await hands(page, "F")).getByTestId("plo-hands-none")).toHaveText(
+      "No hand in this range matches the search."
+    );
+
+    // Every one of those ran in the page, over the one range it asked for.
+    expect(rangeAsks(calls)).toHaveLength(1);
+    expect(api.unhandled).toEqual([]);
+  });
+
+  test("a search that cannot be read says why, and the last search stays on", async ({ page }) => {
+    await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5&filter=AA` });
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 66.7% (18 / 27)");
+    const input = searchBox(page);
+    await expect(input).toHaveValue("AA");
+
+    await input.fill("AAZ");
+    await expect(problem(page)).toHaveAttribute("data-tone", "error");
+    await expect(problem(page)).toContainText("Invalid character: Z at position 3");
+    await expect(problem(page)).toContainText("Showing your last search.");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    // The strategy and the link are still the search that read.
+    expect(param(page, "filter")).toBe("AA");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 66.7% (18 / 27)");
+
+    await input.fill("AKQJT");
+    await expect(problem(page)).toContainText("Can't have 5 cards in hand in PLO4");
+    await input.fill("A[KQ]");
+    await expect(problem(page)).toContainText("separate the choices with commas");
+    await input.fill("SDB");
+    await expect(problem(page)).toContainText("SDB is not a hand type this page can search for yet");
+
+    // Fixing it clears the message; clearing from the message clears the search.
+    await input.fill("77");
+    await expect(problem(page)).toHaveCount(0);
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 11.1% (3 / 27)");
+    await input.fill("77#");
+    await expect(problem(page)).toBeVisible();
+    await page.getByTestId("plo-filter-problem-clear").click();
+    await expect(input).toHaveValue("");
+    expect(param(page, "filter")).toBeNull();
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 27");
+  });
+
+  test("the reference lists every operator and word, and writes one into the box", async ({ page }) => {
+    await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5` });
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    await page.getByTestId("plo-filter-help").click();
+    const help = page.getByTestId("plo-search-help");
+    await expect(help).toBeVisible();
+    await expect(help).toContainText("Operators & macros");
+    const rows = help.getByTestId("plo-search-help-row");
+    const row = (token: string) => help.locator(`[data-testid="plo-search-help-row"][data-token="${token}"]`);
+    await expect(row("$ds")).toContainText("Double suited");
+    await expect(row(">")).toContainText("that or better");
+
+    // It can be searched, and narrowed to one group.
+    await help.getByTestId("plo-search-help-input").fill("top set");
+    await expect(rows).toHaveCount(1);
+    await expect(row("SETT")).toBeVisible();
+    await help.getByTestId("plo-search-help-input").fill("");
+    await help.locator('[data-testid="plo-search-help-group"][data-group="draw"]').click();
+    await expect(row("WRAP")).toBeVisible();
+    await expect(row("SETT")).toHaveCount(0);
+    await help.locator('[data-testid="plo-search-help-group"][data-group="draw"]').click();
+
+    // A click writes the word in, and the search is on; the next one joins it.
+    await row("SETT").click();
+    await expect(searchBox(page)).toHaveValue("SETT");
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 66.7% (18 / 27)");
+    await row("$ds").click();
+    await expect(searchBox(page)).toHaveValue("SETT:$ds");
+    expect(param(page, "filter")).toBe("SETT:$ds");
+
+    await page.getByTestId("plo-search-help-close").click();
+    await expect(help).toHaveCount(0);
+  });
+
+  test("the box offers the last searches again", async ({ page }) => {
+    await open(page, { url: `/solutions/plo?solve=${SOLVE}&river_actions=X-R0.5` });
+    await expect(frequency(page, "F")).toHaveText("33.3%");
+    const input = searchBox(page);
+    await input.fill("AA:$ds");
+    await expect(page.getByTestId("plo-combos")).toContainText("/ 27)");
+    // A search that stood is remembered on this browser.
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("ht.plo.searches")), { timeout: 5000 })
+      .toBe(JSON.stringify(["AA:$ds"]));
+    await page.getByTestId("plo-filter-clear").click();
+    await expect(page.getByTestId("plo-combos")).toHaveText("Combos: 27");
+    const recent = page.getByTestId("plo-filter-recent");
+    await expect(recent).toHaveText(["AA:$ds"]);
+    await recent.first().click();
+    await expect(input).toHaveValue("AA:$ds");
+    expect(param(page, "filter")).toBe("AA:$ds");
+  });
+
+  test("the box finds a kind of hand by name", async ({ page }) => {
     await open(page, { flop: true });
     await expect(frequency(page, "X")).toHaveText("58.8%");
-    const input = page.getByTestId("plo-filter-input");
+    const input = searchBox(page);
     await input.click();
-    // Everything the range holds here, made hands then draws.
+    // Everything the range holds here, made hands then draws, each with the
+    // search it is written as.
     const options = page.getByTestId("plo-filter-option");
     await expect(options.first()).toContainText("Set");
-    await expect(page.locator('[data-testid="plo-filter-option"][data-syntax=">FD"]')).toContainText("20.8%");
+    await expect(page.locator('[data-testid="plo-filter-option"][data-syntax="FD"]')).toContainText("20.8%");
 
     await input.fill("nut flush");
     await expect(options).toHaveCount(1);
-    await expect(options.first()).toHaveText(/Flush Draw: Nut Flush Draw\s*9\.4%/);
+    await expect(options.first()).toHaveText(/Flush Draw: Nut Flush Draw\s*NFD1\s*9\.4%/);
+    // A name is not a search, and is not called a mistake while the list offers it.
+    await expect(problem(page)).toHaveCount(0);
     await input.press("Enter");
+    await expect(input).toHaveValue("NFD1");
     await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
-    expect(param(page, "filter")).toBe("=NFD");
+    expect(param(page, "filter")).toBe("NFD1");
     await expect(frequency(page, "X")).toHaveText("33.6%");
     await expect(frequency(page, "R5.63")).toHaveText("66.4%");
+  });
+
+  test("a decision without its whole range searches by the listed hand types only", async ({ page }) => {
+    // A flop here is published without ranges (as a solve from before the
+    // search is): a hand type still narrows the strategy, from the range
+    // report's own listing, and anything else is said to be out of reach.
+    const { calls } = await open(page, { flop: true, url: `/solutions/plo?solve=${FLOP_SOLVE}&filter=NFD1` });
+    await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
+    await expect(frequency(page, "X")).toHaveText("33.6%");
     // A kind's list is its fifty best hands an action; the count says of how many.
     await expect(handsFooter(page, "X", "plo-hands-count")).toHaveText("50 of 1,403");
     await expect(page.getByTestId("plo-hands-more")).toHaveCount(0);
+    await expect(problem(page)).toHaveCount(0);
+    expect(rangeAsks(calls)).toHaveLength(1);
 
-    await input.fill("zzz");
-    await expect(page.getByTestId("plo-filter-none")).toBeVisible();
-    await input.press("Escape");
-    await expect(page.getByTestId("plo-filter-options")).toHaveCount(0);
-    await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
+    const input = searchBox(page);
+    await input.fill("AA");
+    await expect(problem(page)).toHaveAttribute("data-tone", "note");
+    await expect(problem(page)).toContainText("only the hand types in the list can be searched here");
+    // The whole range is shown, not a guess at the search.
+    await expect(frequency(page, "X")).toHaveText("58.8%");
+    await expect(chip(page)).toHaveCount(0);
+    // The reference says which words are in reach here.
+    await page.getByTestId("plo-filter-help").click();
+    const help = page.getByTestId("plo-search-help");
+    await expect(help.locator('[data-testid="plo-search-help-row"][data-token="SETT"]')).toBeVisible();
+    await expect(help.locator('[data-testid="plo-search-help-row"][data-off="yes"]').first()).toContainText(
+      "only the hand types in the list"
+    );
+    // Asked once: a 404 is an answer.
+    expect(rangeAsks(calls)).toHaveLength(1);
   });
 
-  test("a filter stays on down the line, and says where the range holds none of it", async ({ page }) => {
+  test("a solve published before the search still filters by its hand types, in the codes it has", async ({ page }) => {
+    // The engine before the typed search wrote "no draw" as ND and the nut
+    // flush draw as =NFD, neither of which is a search. Such a solve has no
+    // whole range either, so its kinds are picked, not typed, and a pick is
+    // taken as it stands.
+    await open(page, { flop: true, oldCodes: true });
+    await expect(frequency(page, "X")).toHaveText("58.8%");
+    const input = searchBox(page);
+    await input.fill("no draw");
+    await expect(page.getByTestId("plo-filter-option")).toHaveCount(1);
+    await input.press("Enter");
+    await expect(chip(page)).toHaveText("No Draw");
+    expect(param(page, "filter")).toBe("ND");
+    await expect(page.getByTestId("plo-combos")).toContainText("Combos: 58.8%");
+    await expect(problem(page)).toHaveCount(0);
+    // And from its row in the report, as before.
+    if (await page.getByTestId("plo-report-tab-draws").count()) await page.getByTestId("plo-report-tab-draws").click();
+    await expand(page, ">FD").click();
+    await filterBy(page, "=NFD").click();
+    await expect(chip(page)).toHaveText("Flush Draw: Nut Flush Draw");
+    await expect(frequency(page, "X")).toHaveText("33.6%");
+    await expect(problem(page)).toHaveCount(0);
+  });
+
+  test("a search stays on down the line, and says where the range holds none of it", async ({ page }) => {
     await open(page, { url: `/solutions/plo?solve=${SOLVE}&filter=STR` });
-    // A filtered decision is a link: it opens filtered.
+    // A searched decision is a link: it opens searched.
     await expect(chip(page)).toHaveText("Straight");
     await expect(frequency(page, "X")).toHaveText("100.0%");
     await expect(action(page, "X")).toContainText("6 combos");
@@ -584,29 +819,50 @@ test.describe("hand types and the filter", () => {
     await expect(page.getByTestId("plo-active")).toHaveText("IP");
     expect(param(page, "filter")).toBe("STR");
     await expect(chip(page)).toHaveText("Straight");
+    await expect(searchBox(page)).toHaveValue("STR");
     await expect(frequency(page, "X")).toHaveText("0.0%");
     await expect(frequency(page, "R0.5")).toHaveText("100.0%");
 
-    // IP has no top set here: the filter stays, marked, and nothing is listed.
+    // IP has no top set here: the search stays, and nothing is listed.
     await page.goto(`/solutions/plo?solve=${SOLVE}&river_actions=X&filter=SETT`);
-    await expect(chip(page)).toHaveAttribute("data-syntax", "SETT");
+    await expect(searchBox(page)).toHaveValue("SETT");
+    await expect(page.getByTestId("plo-combos")).toContainText("Combos: 0.0% (0 /");
     await expect(frequency(page, "X")).toHaveText("0.0%");
     await expect(frequency(page, "R0.5")).toHaveText("0.0%");
     await expect((await hands(page, "R0.5")).getByTestId("plo-hands-none")).toBeVisible();
-    // A value that is not a filter is not kept.
+    // A value outside the search's alphabet is not kept...
+    await page.goto(`/solutions/plo?solve=${SOLVE}&filter=${encodeURIComponent('AA"onload=')}`);
+    await expect(frequency(page, "X")).toHaveText("100.0%");
+    await expect(searchBox(page)).toHaveValue("");
+    // ...and one inside it that is no search is shown as typed, with what is wrong.
     await page.goto(`/solutions/plo?solve=${SOLVE}&filter=<script>`);
     await expect(frequency(page, "X")).toHaveText("100.0%");
-    await expect(chip(page)).toHaveCount(0);
+    await expect(searchBox(page)).toHaveValue("<script>");
+    await expect(problem(page)).toHaveAttribute("data-tone", "error");
+    await expect(action(page, "X")).toContainText("27 combos");
   });
 
-  test("a solve from before hand types says so, and has nothing to filter by", async ({ page }, testInfo) => {
+  test("a turn solve's rivers have no whole range, and its turn does", async ({ page }) => {
+    const { calls } = await open(page, { turn: true, url: `/solutions/plo?solve=${TURN_SOLVE}&filter=AA` });
+    // On the turn the search runs over the range.
+    await expect(page.getByTestId("plo-combos")).toContainText("Combos:");
+    await expect(page.getByTestId("plo-combos")).toContainText("%");
+    await expect(problem(page)).toHaveCount(0);
+    // On a river of it, it cannot, and the box says so.
+    await page.goto(`/solutions/plo?solve=${TURN_SOLVE}&turn_actions=X-X&board=${TURN_BOARD}2h&filter=AA`);
+    await expect(problem(page)).toHaveAttribute("data-tone", "note");
+    await expect(problem(page)).toContainText("was not published for this decision");
+    expect(rangeAsks(calls).length).toBeGreaterThan(0);
+  });
+
+  test("a solve from before hand types and the search says so", async ({ page }, testInfo) => {
     await open(page, { noCategories: true, url: `/solutions/plo?solve=${SOLVE}&filter=SET` });
-    // The filter in the link is not applied: the whole range is shown.
+    // The search in the link cannot run: the whole range is shown.
     await expect(frequency(page, "X")).toHaveText("100.0%");
     await expect(action(page, "X")).toContainText("27 combos");
     await expect(chip(page)).toHaveCount(0);
-    await expect(page.getByTestId("plo-filter-input")).toBeDisabled();
-    await expect(page.getByTestId("plo-filter-input")).toHaveAttribute("title", /before it grouped hands/);
+    await expect(problem(page)).toHaveAttribute("data-tone", "note");
+    await expect(problem(page)).toContainText("from before the search");
     await expect(page.getByTestId("plo-by-category")).toHaveCount(0);
     await expect(page.getByTestId("plo-card-row")).toHaveCount(13);
     if (!isPhone(testInfo)) {

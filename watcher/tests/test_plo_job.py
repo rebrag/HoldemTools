@@ -523,6 +523,100 @@ def test_dry_run_states_the_decision_count():
     assert plo_spots.decisions_in_dry_run("nothing about a tree") is None
 
 
+# ------------------------------------------------------------------ the whole range
+
+def _ranged(fs, job_id):
+    return sorted(p for p in fs.uploads if p.endswith("/range.json.gz") and p.startswith(f"plosolutions/{job_id}/"))
+
+
+def test_an_engine_with_the_range_response_publishes_each_decisions_whole_range(tmp_path):
+    engine = FakeEngine()
+    engine.has_range = True
+    worker, fs = _worker(tmp_path, engine=engine)
+    worker.process_job(_job(fs))
+    assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
+
+    base = f"plosolutions/{JOB_ID}"
+    assert _ranged(fs, JOB_ID) == sorted(f"{base}/spots/{line or '_root'}/range.json.gz" for line in PLO_LINES)
+    # Asked with the line alone: the whole range has no limit and no floor.
+    asked = json.loads(gzip.decompress(fs.files[f"{base}/spots/X/range.json.gz"]))["asked"]
+    assert asked == {"response": "range", "line": "X", "limit": None, "weight_from": None}
+    # The other four are what they were, and solve.json says which decisions have a range.
+    assert len(_published(fs)) == 1 + 5 * len(PLO_LINES)
+    record = fs.json(f"{base}/solve.json")
+    assert record["documents"]["ranges"] == [line or "_root" for line in PLO_LINES]
+    assert [p for p in fs.uploads if p.startswith("plosolutions/")][-1] == f"{base}/solve.json"
+
+
+def test_an_engine_from_before_the_range_response_is_never_asked_for_one(tmp_path):
+    worker, fs = _worker(tmp_path)  # the fake engine has no range response unless told
+    worker.process_job(_job(fs))
+    assert worker.api.statuses()[-1] == "Done"
+    assert _ranged(fs, JOB_ID) == []
+    assert all(a["response"] != "range" for a in worker.engine.spots)
+    assert "ranges" not in fs.json(f"plosolutions/{JOB_ID}/solve.json")["documents"]
+
+
+def test_the_range_budget_goes_to_the_decisions_nearest_the_root(tmp_path):
+    engine = FakeEngine()
+    engine.has_range = True
+    worker, fs = _worker(tmp_path, engine=engine, plo_range_decisions=2)
+    worker.process_job(_job(fs))
+    base = f"plosolutions/{JOB_ID}"
+    walked = fs.json(f"{base}/solve.json")["documents"]["lines"]  # breadth first
+    assert fs.json(f"{base}/solve.json")["documents"]["ranges"] == walked[:2]
+    assert _ranged(fs, JOB_ID) == sorted(f"{base}/spots/{key}/range.json.gz" for key in walked[:2])
+
+    off, fs_off = _worker(tmp_path / "off", engine=engine, plo_range_decisions=0)
+    off.process_job(_job(fs_off))
+    assert _ranged(fs_off, JOB_ID) == []
+
+
+def test_a_turn_tree_gets_the_whole_range_of_its_turn_decisions_and_of_no_river(tmp_path):
+    engine = turn_engine()
+    engine.has_range = True
+    worker, fs = _worker(tmp_path, engine=engine)
+    worker.process_job(_turn_job(fs))
+    assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
+    base = f"plosolutions/{TURN_JOB_ID}"
+    turn_keys = [f"_turn/{line}" if line else "_root" for line in PLO_TURN_LINES]
+    assert _ranged(fs, TURN_JOB_ID) == sorted(f"{base}/spots/{key}/range.json.gz" for key in turn_keys)
+    assert sorted(fs.json(f"{base}/solve.json")["documents"]["ranges"]) == sorted(turn_keys)
+    # 870 decisions, and a river's range was never asked for.
+    assert not [a for a in engine.spots if a["response"] == "range" and a.get("board")]
+
+
+@pytest.mark.parametrize("code, has", [(1, True), (2, False), (3, False)])
+def test_the_engine_is_asked_once_whether_it_has_the_range_response(monkeypatch, code, has):
+    """`spot --response range` on a file that is not there: an engine with the
+    response goes on to fail on the file (exit 1), one from before it refuses
+    the value as a usage error (exit 2)."""
+    import subprocess
+
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, code, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    cli = EngineCli("engine.exe")
+    assert cli.spot_has_range() is has
+    assert cli.spot_has_range() is has
+    assert len(calls) == 1
+    assert calls[0][:2] == ["engine.exe", "spot"] and calls[0][-2:] == ["--response", "range"]
+
+
+def test_an_engine_that_cannot_be_run_has_no_range_response(monkeypatch):
+    import subprocess
+
+    def run(argv, **kw):
+        raise OSError("no such file")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert EngineCli("engine.exe").spot_has_range() is False
+
+
 # ------------------------------------------------------------------ a turn
 
 def test_a_turn_job_publishes_its_turn_and_a_river_for_every_card(tmp_path):
@@ -685,7 +779,14 @@ def test_the_fixture_is_laid_out_as_this_module_lays_a_solve_out():
     assert len(lines) == record["metadata"]["decision_node_count"]
     expected = {f"{plo_spots.solve_base(job_id)}/solve.json"} | {
         plo_spots.spot_path(job_id, line, name) for line in lines for name, *_ in plo_spots.REQUESTS}
+    # Every decision of a river also has its whole range (the tree is small).
+    assert record["documents"]["ranges"] == record["documents"]["lines"]
+    expected |= {plo_spots.spot_path(job_id, line, plo_spots.RANGE_DOCUMENT) for line in lines}
     assert set(fixture["files"]) == expected
+    for line in lines:
+        whole = fixture["files"][plo_spots.spot_path(job_id, line, plo_spots.RANGE_DOCUMENT)]["range"]
+        assert whole["num_hands"] == len(whole["weight"]) == len(whole["classes"]["values"])
+        assert len(whole["hands"]) == whole["num_hands"] * whole["hand_chars"]
     # The tree document of every line names the lines after it.
     for line in lines:
         doc = fixture["files"][plo_spots.spot_path(job_id, line, "next-actions")]
@@ -733,6 +834,10 @@ def test_the_turn_fixture_is_laid_out_as_this_module_lays_a_solve_out():
     keys = ["" if key == plo_spots.ROOT_LINE else key for key in record["documents"]["lines"]]
     assert len(keys) == record["metadata"]["decision_node_count"]
     paths = {plo_spots.spot_path(job_id, key, name): key for key in keys for name, *_ in plo_spots.REQUESTS}
+    # The turn's own decisions have their whole range; no river does.
+    ranged = ["" if key == plo_spots.ROOT_LINE else key for key in record["documents"]["ranges"]]
+    assert ranged == [key for key in keys if not plo_spots.spot_of(key).card]
+    paths.update({plo_spots.spot_path(job_id, key, plo_spots.RANGE_DOCUMENT): key for key in ranged})
     kept = {path for path in paths if _in_turn_fixture(path)}
     assert set(fixture["files"]) == kept | {f"{plo_spots.solve_base(job_id)}/solve.json"}
     seen_cards = set()
@@ -766,8 +871,9 @@ def test_a_real_engine_publishes_a_turn_as_the_fixture_holds_it(tmp_path):
 
     published = _published(fs)
     record = fs.json(f"plosolutions/{TURN_JOB_ID}/solve.json")
-    # Every decision went up: four documents for each key the record lists.
-    assert len(published) == 1 + 4 * len(record["documents"]["lines"])
+    # Every decision went up: four documents for each key the record lists,
+    # and the whole range of each turn decision.
+    assert len(published) == 1 + 4 * len(record["documents"]["lines"]) + len(record["documents"]["ranges"])
     assert len(record["documents"]["lines"]) == record["metadata"]["decision_node_count"]
     files = {path: fs.json(path) for path in published if _in_turn_fixture(path)}
     _scrub(files[f"plosolutions/{TURN_JOB_ID}/solve.json"])

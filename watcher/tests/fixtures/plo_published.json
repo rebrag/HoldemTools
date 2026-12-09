@@ -74,9 +74,15 @@
      "R10",
      "X-R10"
     ],
+    "ranges": [
+     "_root",
+     "X",
+     "R10",
+     "X-R10"
+    ],
     "weight_from": 0.01
    },
-   "engine_build": "a4163d67a816-dirty",
+   "engine_build": "178014d623ad-dirty",
    "engine_version": "0.1.0",
    "game": "plo",
    "layout": 1,
@@ -151,10 +157,10 @@
      "schema": 1,
      "threads": 2
     },
-    "config_hash": "caae654b6e1d97c2150468cd3cd111def383d8ae238bc10b8cd429a7207a9bc5",
+    "config_hash": "33a765ba80013cf46d572b75144774bad004fc3c06362e1d3da590b293bf9f3d",
     "decision_node_count": 4,
     "effective_stack": 8000,
-    "engine_build": "a4163d67a816-dirty",
+    "engine_build": "178014d623ad-dirty",
     "ev_chips": [
      -0.13076712439457575,
      2000.1307169596355
@@ -1394,6 +1400,546 @@
      ]
     }
    ]
+  },
+  "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/R10/range.json.gz": {
+   "game": {
+    "active_position": "BTN",
+    "bet_display_name": "RAISE",
+    "board": "AhKd7c4s2d",
+    "current_street": {
+     "end_pot": "30.000",
+     "start_pot": "20.000",
+     "type": "RIVER"
+    },
+    "players": [
+     {
+      "chips_on_table": "10.000",
+      "current_stack": "70.000",
+      "is_active": false,
+      "is_folded": false,
+      "position": "BB",
+      "relative_postflop_position": "OOP",
+      "stack": "80.000"
+     },
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": true,
+      "is_folded": false,
+      "position": "BTN",
+      "relative_postflop_position": "IP",
+      "stack": "80.000"
+     }
+    ],
+    "pot": "30.000",
+    "pot_odds": "0.250"
+   },
+   "range": {
+    "actions": [
+     "F",
+     "C"
+    ],
+    "classes": {
+     "draw_bits": 4,
+     "draw_shift": 5,
+     "flag_shift": 9,
+     "macros": {
+      "2P": {
+       "leaves": [
+        14,
+        15,
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PB": {
+       "leaves": [
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PTB": {
+       "leaves": [
+        15
+       ],
+       "on": "made",
+       "own": [
+        15
+       ]
+      },
+      "2PTT": {
+       "leaves": [
+        14
+       ],
+       "on": "made",
+       "own": [
+        14
+       ]
+      },
+      "AIR": {
+       "leaves": [
+        22
+       ],
+       "on": "made",
+       "own": [
+        22
+       ]
+      },
+      "BDFD": {
+       "flag": 13,
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "BDFD1": {
+       "flag": 16,
+       "leaves": [
+        12
+       ],
+       "on": "draw",
+       "own": [
+        12
+       ]
+      },
+      "BDFD2": {
+       "flag": 15,
+       "leaves": [
+        11
+       ],
+       "on": "draw",
+       "own": [
+        11
+       ]
+      },
+      "BDNFD": {
+       "flag": 14,
+       "leaves": [
+        10
+       ],
+       "on": "draw",
+       "own": [
+        10
+       ]
+      },
+      "BP": {
+       "leaves": [
+        20
+       ],
+       "on": "made",
+       "own": [
+        20
+       ]
+      },
+      "DFD": {
+       "flag": 5,
+       "leaves": [],
+       "on": "draw",
+       "own": []
+      },
+      "FD": {
+       "flag": 1,
+       "leaves": [
+        1,
+        2,
+        3
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "FDB": {
+       "flag": 17,
+       "leaves": [
+        13
+       ],
+       "on": "draw",
+       "own": [
+        13
+       ]
+      },
+      "FDNN": {
+       "flag": 4,
+       "leaves": [
+        3
+       ],
+       "on": "draw",
+       "own": [
+        3
+       ]
+      },
+      "FH": {
+       "leaves": [
+        3
+       ],
+       "on": "made",
+       "own": [
+        3
+       ]
+      },
+      "FL": {
+       "leaves": [
+        4,
+        5,
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "FLN": {
+       "leaves": [
+        4
+       ],
+       "on": "made",
+       "own": [
+        4
+       ]
+      },
+      "FLN2": {
+       "leaves": [
+        5
+       ],
+       "on": "made",
+       "own": [
+        5
+       ]
+      },
+      "FLNN": {
+       "leaves": [
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "GS": {
+       "flag": 11,
+       "leaves": [
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": [
+        9
+       ]
+      },
+      "MP": {
+       "leaves": [
+        19
+       ],
+       "on": "made",
+       "own": [
+        19
+       ]
+      },
+      "NFD1": {
+       "flag": 2,
+       "leaves": [
+        1
+       ],
+       "on": "draw",
+       "own": [
+        1
+       ]
+      },
+      "NFD2": {
+       "flag": 3,
+       "leaves": [
+        2
+       ],
+       "on": "draw",
+       "own": [
+        2
+       ]
+      },
+      "NGS": {
+       "flag": 12,
+       "leaves": [
+        8
+       ],
+       "on": "draw",
+       "own": [
+        8
+       ]
+      },
+      "NOESD": {
+       "flag": 10,
+       "leaves": [
+        6
+       ],
+       "on": "draw",
+       "own": [
+        6
+       ]
+      },
+      "NWRAP": {
+       "flag": 8,
+       "leaves": [
+        4
+       ],
+       "on": "draw",
+       "own": [
+        4
+       ]
+      },
+      "OESD": {
+       "flag": 9,
+       "leaves": [
+        6,
+        7
+       ],
+       "on": "draw",
+       "own": [
+        7
+       ]
+      },
+      "OP": {
+       "leaves": [
+        17
+       ],
+       "on": "made",
+       "own": [
+        17
+       ]
+      },
+      "PAIR": {
+       "leaves": [
+        17,
+        18,
+        19,
+        20,
+        21
+       ],
+       "on": "made",
+       "own": []
+      },
+      "QS": {
+       "leaves": [
+        2
+       ],
+       "on": "made",
+       "own": [
+        2
+       ]
+      },
+      "RF": {
+       "leaves": [
+        0
+       ],
+       "on": "made",
+       "own": [
+        0
+       ]
+      },
+      "SD": {
+       "flag": 6,
+       "leaves": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "SET": {
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "made",
+       "own": []
+      },
+      "SETB": {
+       "leaves": [
+        12
+       ],
+       "on": "made",
+       "own": [
+        12
+       ]
+      },
+      "SETM": {
+       "leaves": [
+        11
+       ],
+       "on": "made",
+       "own": [
+        11
+       ]
+      },
+      "SETT": {
+       "leaves": [
+        10
+       ],
+       "on": "made",
+       "own": [
+        10
+       ]
+      },
+      "SF": {
+       "leaves": [
+        0,
+        1
+       ],
+       "on": "made",
+       "own": [
+        1
+       ]
+      },
+      "SFD": {
+       "flag": 0,
+       "leaves": [
+        0
+       ],
+       "on": "draw",
+       "own": [
+        0
+       ]
+      },
+      "STR": {
+       "leaves": [
+        7,
+        8,
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "STR2": {
+       "leaves": [
+        8
+       ],
+       "on": "made",
+       "own": [
+        8
+       ]
+      },
+      "STRN": {
+       "leaves": [
+        7
+       ],
+       "on": "made",
+       "own": [
+        7
+       ]
+      },
+      "STRNN": {
+       "leaves": [
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "TP": {
+       "leaves": [
+        18
+       ],
+       "on": "made",
+       "own": [
+        18
+       ]
+      },
+      "TRIPS": {
+       "leaves": [
+        13
+       ],
+       "on": "made",
+       "own": [
+        13
+       ]
+      },
+      "UP": {
+       "leaves": [
+        21
+       ],
+       "on": "made",
+       "own": [
+        21
+       ]
+      },
+      "WRAP": {
+       "flag": 7,
+       "leaves": [
+        4,
+        5
+       ],
+       "on": "draw",
+       "own": [
+        5
+       ]
+      }
+     },
+     "made_bits": 5,
+     "no_draw": 15,
+     "values": [
+      490,
+      491,
+      487
+     ]
+    },
+    "ev": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      30.0
+     ]
+    ],
+    "frequency": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      10000,
+      10000,
+      10000
+     ]
+    ],
+    "frequency_unit": 0.0001,
+    "hand_chars": 8,
+    "hands": "AdAcQdQcKsKc7h7d6h6d5s3s",
+    "num_hands": 3,
+    "player": {
+     "chips_on_table": "0.000",
+     "current_stack": "80.000",
+     "is_active": true,
+     "is_folded": false,
+     "position": "BTN",
+     "relative_postflop_position": "IP",
+     "stack": "80.000"
+    },
+    "weight": [
+     1000000,
+     1000000,
+     1000000
+    ],
+    "weight_unit": 1e-06
+   }
   },
   "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/R10/solutions-1000.json.gz": {
    "action_solutions": [
@@ -2776,6 +3322,546 @@
      "single_cards": []
     }
    ]
+  },
+  "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/X-R10/range.json.gz": {
+   "game": {
+    "active_position": "BB",
+    "bet_display_name": "RAISE",
+    "board": "AhKd7c4s2d",
+    "current_street": {
+     "end_pot": "30.000",
+     "start_pot": "20.000",
+     "type": "RIVER"
+    },
+    "players": [
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": true,
+      "is_folded": false,
+      "position": "BB",
+      "relative_postflop_position": "OOP",
+      "stack": "80.000"
+     },
+     {
+      "chips_on_table": "10.000",
+      "current_stack": "70.000",
+      "is_active": false,
+      "is_folded": false,
+      "position": "BTN",
+      "relative_postflop_position": "IP",
+      "stack": "80.000"
+     }
+    ],
+    "pot": "30.000",
+    "pot_odds": "0.250"
+   },
+   "range": {
+    "actions": [
+     "F",
+     "C"
+    ],
+    "classes": {
+     "draw_bits": 4,
+     "draw_shift": 5,
+     "flag_shift": 9,
+     "macros": {
+      "2P": {
+       "leaves": [
+        14,
+        15,
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PB": {
+       "leaves": [
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PTB": {
+       "leaves": [
+        15
+       ],
+       "on": "made",
+       "own": [
+        15
+       ]
+      },
+      "2PTT": {
+       "leaves": [
+        14
+       ],
+       "on": "made",
+       "own": [
+        14
+       ]
+      },
+      "AIR": {
+       "leaves": [
+        22
+       ],
+       "on": "made",
+       "own": [
+        22
+       ]
+      },
+      "BDFD": {
+       "flag": 13,
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "BDFD1": {
+       "flag": 16,
+       "leaves": [
+        12
+       ],
+       "on": "draw",
+       "own": [
+        12
+       ]
+      },
+      "BDFD2": {
+       "flag": 15,
+       "leaves": [
+        11
+       ],
+       "on": "draw",
+       "own": [
+        11
+       ]
+      },
+      "BDNFD": {
+       "flag": 14,
+       "leaves": [
+        10
+       ],
+       "on": "draw",
+       "own": [
+        10
+       ]
+      },
+      "BP": {
+       "leaves": [
+        20
+       ],
+       "on": "made",
+       "own": [
+        20
+       ]
+      },
+      "DFD": {
+       "flag": 5,
+       "leaves": [],
+       "on": "draw",
+       "own": []
+      },
+      "FD": {
+       "flag": 1,
+       "leaves": [
+        1,
+        2,
+        3
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "FDB": {
+       "flag": 17,
+       "leaves": [
+        13
+       ],
+       "on": "draw",
+       "own": [
+        13
+       ]
+      },
+      "FDNN": {
+       "flag": 4,
+       "leaves": [
+        3
+       ],
+       "on": "draw",
+       "own": [
+        3
+       ]
+      },
+      "FH": {
+       "leaves": [
+        3
+       ],
+       "on": "made",
+       "own": [
+        3
+       ]
+      },
+      "FL": {
+       "leaves": [
+        4,
+        5,
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "FLN": {
+       "leaves": [
+        4
+       ],
+       "on": "made",
+       "own": [
+        4
+       ]
+      },
+      "FLN2": {
+       "leaves": [
+        5
+       ],
+       "on": "made",
+       "own": [
+        5
+       ]
+      },
+      "FLNN": {
+       "leaves": [
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "GS": {
+       "flag": 11,
+       "leaves": [
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": [
+        9
+       ]
+      },
+      "MP": {
+       "leaves": [
+        19
+       ],
+       "on": "made",
+       "own": [
+        19
+       ]
+      },
+      "NFD1": {
+       "flag": 2,
+       "leaves": [
+        1
+       ],
+       "on": "draw",
+       "own": [
+        1
+       ]
+      },
+      "NFD2": {
+       "flag": 3,
+       "leaves": [
+        2
+       ],
+       "on": "draw",
+       "own": [
+        2
+       ]
+      },
+      "NGS": {
+       "flag": 12,
+       "leaves": [
+        8
+       ],
+       "on": "draw",
+       "own": [
+        8
+       ]
+      },
+      "NOESD": {
+       "flag": 10,
+       "leaves": [
+        6
+       ],
+       "on": "draw",
+       "own": [
+        6
+       ]
+      },
+      "NWRAP": {
+       "flag": 8,
+       "leaves": [
+        4
+       ],
+       "on": "draw",
+       "own": [
+        4
+       ]
+      },
+      "OESD": {
+       "flag": 9,
+       "leaves": [
+        6,
+        7
+       ],
+       "on": "draw",
+       "own": [
+        7
+       ]
+      },
+      "OP": {
+       "leaves": [
+        17
+       ],
+       "on": "made",
+       "own": [
+        17
+       ]
+      },
+      "PAIR": {
+       "leaves": [
+        17,
+        18,
+        19,
+        20,
+        21
+       ],
+       "on": "made",
+       "own": []
+      },
+      "QS": {
+       "leaves": [
+        2
+       ],
+       "on": "made",
+       "own": [
+        2
+       ]
+      },
+      "RF": {
+       "leaves": [
+        0
+       ],
+       "on": "made",
+       "own": [
+        0
+       ]
+      },
+      "SD": {
+       "flag": 6,
+       "leaves": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "SET": {
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "made",
+       "own": []
+      },
+      "SETB": {
+       "leaves": [
+        12
+       ],
+       "on": "made",
+       "own": [
+        12
+       ]
+      },
+      "SETM": {
+       "leaves": [
+        11
+       ],
+       "on": "made",
+       "own": [
+        11
+       ]
+      },
+      "SETT": {
+       "leaves": [
+        10
+       ],
+       "on": "made",
+       "own": [
+        10
+       ]
+      },
+      "SF": {
+       "leaves": [
+        0,
+        1
+       ],
+       "on": "made",
+       "own": [
+        1
+       ]
+      },
+      "SFD": {
+       "flag": 0,
+       "leaves": [
+        0
+       ],
+       "on": "draw",
+       "own": [
+        0
+       ]
+      },
+      "STR": {
+       "leaves": [
+        7,
+        8,
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "STR2": {
+       "leaves": [
+        8
+       ],
+       "on": "made",
+       "own": [
+        8
+       ]
+      },
+      "STRN": {
+       "leaves": [
+        7
+       ],
+       "on": "made",
+       "own": [
+        7
+       ]
+      },
+      "STRNN": {
+       "leaves": [
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "TP": {
+       "leaves": [
+        18
+       ],
+       "on": "made",
+       "own": [
+        18
+       ]
+      },
+      "TRIPS": {
+       "leaves": [
+        13
+       ],
+       "on": "made",
+       "own": [
+        13
+       ]
+      },
+      "UP": {
+       "leaves": [
+        21
+       ],
+       "on": "made",
+       "own": [
+        21
+       ]
+      },
+      "WRAP": {
+       "flag": 7,
+       "leaves": [
+        4,
+        5
+       ],
+       "on": "draw",
+       "own": [
+        5
+       ]
+      }
+     },
+     "made_bits": 5,
+     "no_draw": 15,
+     "values": [
+      490,
+      499,
+      499
+     ]
+    },
+    "ev": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -10.0,
+      -10.0,
+      -10.0
+     ]
+    ],
+    "frequency": [
+     [
+      10000,
+      10000,
+      10000
+     ],
+     [
+      0,
+      0,
+      0
+     ]
+    ],
+    "frequency_unit": 0.0001,
+    "hand_chars": 8,
+    "hands": "AsAdKsKhQsQdJsJdTc9c8c7s",
+    "num_hands": 3,
+    "player": {
+     "chips_on_table": "0.000",
+     "current_stack": "80.000",
+     "is_active": true,
+     "is_folded": false,
+     "position": "BB",
+     "relative_postflop_position": "OOP",
+     "stack": "80.000"
+    },
+    "weight": [
+     999872,
+     999872,
+     999872
+    ],
+    "weight_unit": 1e-06
+   }
   },
   "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/X-R10/solutions-1000.json.gz": {
    "action_solutions": [
@@ -4191,6 +5277,546 @@
     }
    ]
   },
+  "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/X/range.json.gz": {
+   "game": {
+    "active_position": "BTN",
+    "bet_display_name": "BET",
+    "board": "AhKd7c4s2d",
+    "current_street": {
+     "end_pot": "20.000",
+     "start_pot": "20.000",
+     "type": "RIVER"
+    },
+    "players": [
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": false,
+      "is_folded": false,
+      "position": "BB",
+      "relative_postflop_position": "OOP",
+      "stack": "80.000"
+     },
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": true,
+      "is_folded": false,
+      "position": "BTN",
+      "relative_postflop_position": "IP",
+      "stack": "80.000"
+     }
+    ],
+    "pot": "20.000",
+    "pot_odds": "0.000"
+   },
+   "range": {
+    "actions": [
+     "X",
+     "R10"
+    ],
+    "classes": {
+     "draw_bits": 4,
+     "draw_shift": 5,
+     "flag_shift": 9,
+     "macros": {
+      "2P": {
+       "leaves": [
+        14,
+        15,
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PB": {
+       "leaves": [
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PTB": {
+       "leaves": [
+        15
+       ],
+       "on": "made",
+       "own": [
+        15
+       ]
+      },
+      "2PTT": {
+       "leaves": [
+        14
+       ],
+       "on": "made",
+       "own": [
+        14
+       ]
+      },
+      "AIR": {
+       "leaves": [
+        22
+       ],
+       "on": "made",
+       "own": [
+        22
+       ]
+      },
+      "BDFD": {
+       "flag": 13,
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "BDFD1": {
+       "flag": 16,
+       "leaves": [
+        12
+       ],
+       "on": "draw",
+       "own": [
+        12
+       ]
+      },
+      "BDFD2": {
+       "flag": 15,
+       "leaves": [
+        11
+       ],
+       "on": "draw",
+       "own": [
+        11
+       ]
+      },
+      "BDNFD": {
+       "flag": 14,
+       "leaves": [
+        10
+       ],
+       "on": "draw",
+       "own": [
+        10
+       ]
+      },
+      "BP": {
+       "leaves": [
+        20
+       ],
+       "on": "made",
+       "own": [
+        20
+       ]
+      },
+      "DFD": {
+       "flag": 5,
+       "leaves": [],
+       "on": "draw",
+       "own": []
+      },
+      "FD": {
+       "flag": 1,
+       "leaves": [
+        1,
+        2,
+        3
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "FDB": {
+       "flag": 17,
+       "leaves": [
+        13
+       ],
+       "on": "draw",
+       "own": [
+        13
+       ]
+      },
+      "FDNN": {
+       "flag": 4,
+       "leaves": [
+        3
+       ],
+       "on": "draw",
+       "own": [
+        3
+       ]
+      },
+      "FH": {
+       "leaves": [
+        3
+       ],
+       "on": "made",
+       "own": [
+        3
+       ]
+      },
+      "FL": {
+       "leaves": [
+        4,
+        5,
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "FLN": {
+       "leaves": [
+        4
+       ],
+       "on": "made",
+       "own": [
+        4
+       ]
+      },
+      "FLN2": {
+       "leaves": [
+        5
+       ],
+       "on": "made",
+       "own": [
+        5
+       ]
+      },
+      "FLNN": {
+       "leaves": [
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "GS": {
+       "flag": 11,
+       "leaves": [
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": [
+        9
+       ]
+      },
+      "MP": {
+       "leaves": [
+        19
+       ],
+       "on": "made",
+       "own": [
+        19
+       ]
+      },
+      "NFD1": {
+       "flag": 2,
+       "leaves": [
+        1
+       ],
+       "on": "draw",
+       "own": [
+        1
+       ]
+      },
+      "NFD2": {
+       "flag": 3,
+       "leaves": [
+        2
+       ],
+       "on": "draw",
+       "own": [
+        2
+       ]
+      },
+      "NGS": {
+       "flag": 12,
+       "leaves": [
+        8
+       ],
+       "on": "draw",
+       "own": [
+        8
+       ]
+      },
+      "NOESD": {
+       "flag": 10,
+       "leaves": [
+        6
+       ],
+       "on": "draw",
+       "own": [
+        6
+       ]
+      },
+      "NWRAP": {
+       "flag": 8,
+       "leaves": [
+        4
+       ],
+       "on": "draw",
+       "own": [
+        4
+       ]
+      },
+      "OESD": {
+       "flag": 9,
+       "leaves": [
+        6,
+        7
+       ],
+       "on": "draw",
+       "own": [
+        7
+       ]
+      },
+      "OP": {
+       "leaves": [
+        17
+       ],
+       "on": "made",
+       "own": [
+        17
+       ]
+      },
+      "PAIR": {
+       "leaves": [
+        17,
+        18,
+        19,
+        20,
+        21
+       ],
+       "on": "made",
+       "own": []
+      },
+      "QS": {
+       "leaves": [
+        2
+       ],
+       "on": "made",
+       "own": [
+        2
+       ]
+      },
+      "RF": {
+       "leaves": [
+        0
+       ],
+       "on": "made",
+       "own": [
+        0
+       ]
+      },
+      "SD": {
+       "flag": 6,
+       "leaves": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "SET": {
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "made",
+       "own": []
+      },
+      "SETB": {
+       "leaves": [
+        12
+       ],
+       "on": "made",
+       "own": [
+        12
+       ]
+      },
+      "SETM": {
+       "leaves": [
+        11
+       ],
+       "on": "made",
+       "own": [
+        11
+       ]
+      },
+      "SETT": {
+       "leaves": [
+        10
+       ],
+       "on": "made",
+       "own": [
+        10
+       ]
+      },
+      "SF": {
+       "leaves": [
+        0,
+        1
+       ],
+       "on": "made",
+       "own": [
+        1
+       ]
+      },
+      "SFD": {
+       "flag": 0,
+       "leaves": [
+        0
+       ],
+       "on": "draw",
+       "own": [
+        0
+       ]
+      },
+      "STR": {
+       "leaves": [
+        7,
+        8,
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "STR2": {
+       "leaves": [
+        8
+       ],
+       "on": "made",
+       "own": [
+        8
+       ]
+      },
+      "STRN": {
+       "leaves": [
+        7
+       ],
+       "on": "made",
+       "own": [
+        7
+       ]
+      },
+      "STRNN": {
+       "leaves": [
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "TP": {
+       "leaves": [
+        18
+       ],
+       "on": "made",
+       "own": [
+        18
+       ]
+      },
+      "TRIPS": {
+       "leaves": [
+        13
+       ],
+       "on": "made",
+       "own": [
+        13
+       ]
+      },
+      "UP": {
+       "leaves": [
+        21
+       ],
+       "on": "made",
+       "own": [
+        21
+       ]
+      },
+      "WRAP": {
+       "flag": 7,
+       "leaves": [
+        4,
+        5
+       ],
+       "on": "draw",
+       "own": [
+        5
+       ]
+      }
+     },
+     "made_bits": 5,
+     "no_draw": 15,
+     "values": [
+      490,
+      491,
+      487
+     ]
+    },
+    "ev": [
+     [
+      20.0,
+      20.0,
+      20.0
+     ],
+     [
+      20.0,
+      20.0,
+      20.0
+     ]
+    ],
+    "frequency": [
+     [
+      5000,
+      5000,
+      5000
+     ],
+     [
+      5000,
+      5000,
+      5000
+     ]
+    ],
+    "frequency_unit": 0.0001,
+    "hand_chars": 8,
+    "hands": "AdAcQdQcKsKc7h7d6h6d5s3s",
+    "num_hands": 3,
+    "player": {
+     "chips_on_table": "0.000",
+     "current_stack": "80.000",
+     "is_active": true,
+     "is_folded": false,
+     "position": "BTN",
+     "relative_postflop_position": "IP",
+     "stack": "80.000"
+    },
+    "weight": [
+     1000000,
+     1000000,
+     1000000
+    ],
+    "weight_unit": 1e-06
+   }
+  },
   "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/X/solutions-1000.json.gz": {
    "action_solutions": [
     {
@@ -5572,6 +7198,546 @@
      "single_cards": []
     }
    ]
+  },
+  "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/_root/range.json.gz": {
+   "game": {
+    "active_position": "BB",
+    "bet_display_name": "BET",
+    "board": "AhKd7c4s2d",
+    "current_street": {
+     "end_pot": "20.000",
+     "start_pot": "20.000",
+     "type": "RIVER"
+    },
+    "players": [
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": true,
+      "is_folded": false,
+      "position": "BB",
+      "relative_postflop_position": "OOP",
+      "stack": "80.000"
+     },
+     {
+      "chips_on_table": "0.000",
+      "current_stack": "80.000",
+      "is_active": false,
+      "is_folded": false,
+      "position": "BTN",
+      "relative_postflop_position": "IP",
+      "stack": "80.000"
+     }
+    ],
+    "pot": "20.000",
+    "pot_odds": "0.000"
+   },
+   "range": {
+    "actions": [
+     "X",
+     "R10"
+    ],
+    "classes": {
+     "draw_bits": 4,
+     "draw_shift": 5,
+     "flag_shift": 9,
+     "macros": {
+      "2P": {
+       "leaves": [
+        14,
+        15,
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PB": {
+       "leaves": [
+        16
+       ],
+       "on": "made",
+       "own": [
+        16
+       ]
+      },
+      "2PTB": {
+       "leaves": [
+        15
+       ],
+       "on": "made",
+       "own": [
+        15
+       ]
+      },
+      "2PTT": {
+       "leaves": [
+        14
+       ],
+       "on": "made",
+       "own": [
+        14
+       ]
+      },
+      "AIR": {
+       "leaves": [
+        22
+       ],
+       "on": "made",
+       "own": [
+        22
+       ]
+      },
+      "BDFD": {
+       "flag": 13,
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "BDFD1": {
+       "flag": 16,
+       "leaves": [
+        12
+       ],
+       "on": "draw",
+       "own": [
+        12
+       ]
+      },
+      "BDFD2": {
+       "flag": 15,
+       "leaves": [
+        11
+       ],
+       "on": "draw",
+       "own": [
+        11
+       ]
+      },
+      "BDNFD": {
+       "flag": 14,
+       "leaves": [
+        10
+       ],
+       "on": "draw",
+       "own": [
+        10
+       ]
+      },
+      "BP": {
+       "leaves": [
+        20
+       ],
+       "on": "made",
+       "own": [
+        20
+       ]
+      },
+      "DFD": {
+       "flag": 5,
+       "leaves": [],
+       "on": "draw",
+       "own": []
+      },
+      "FD": {
+       "flag": 1,
+       "leaves": [
+        1,
+        2,
+        3
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "FDB": {
+       "flag": 17,
+       "leaves": [
+        13
+       ],
+       "on": "draw",
+       "own": [
+        13
+       ]
+      },
+      "FDNN": {
+       "flag": 4,
+       "leaves": [
+        3
+       ],
+       "on": "draw",
+       "own": [
+        3
+       ]
+      },
+      "FH": {
+       "leaves": [
+        3
+       ],
+       "on": "made",
+       "own": [
+        3
+       ]
+      },
+      "FL": {
+       "leaves": [
+        4,
+        5,
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "FLN": {
+       "leaves": [
+        4
+       ],
+       "on": "made",
+       "own": [
+        4
+       ]
+      },
+      "FLN2": {
+       "leaves": [
+        5
+       ],
+       "on": "made",
+       "own": [
+        5
+       ]
+      },
+      "FLNN": {
+       "leaves": [
+        6
+       ],
+       "on": "made",
+       "own": [
+        6
+       ]
+      },
+      "GS": {
+       "flag": 11,
+       "leaves": [
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": [
+        9
+       ]
+      },
+      "MP": {
+       "leaves": [
+        19
+       ],
+       "on": "made",
+       "own": [
+        19
+       ]
+      },
+      "NFD1": {
+       "flag": 2,
+       "leaves": [
+        1
+       ],
+       "on": "draw",
+       "own": [
+        1
+       ]
+      },
+      "NFD2": {
+       "flag": 3,
+       "leaves": [
+        2
+       ],
+       "on": "draw",
+       "own": [
+        2
+       ]
+      },
+      "NGS": {
+       "flag": 12,
+       "leaves": [
+        8
+       ],
+       "on": "draw",
+       "own": [
+        8
+       ]
+      },
+      "NOESD": {
+       "flag": 10,
+       "leaves": [
+        6
+       ],
+       "on": "draw",
+       "own": [
+        6
+       ]
+      },
+      "NWRAP": {
+       "flag": 8,
+       "leaves": [
+        4
+       ],
+       "on": "draw",
+       "own": [
+        4
+       ]
+      },
+      "OESD": {
+       "flag": 9,
+       "leaves": [
+        6,
+        7
+       ],
+       "on": "draw",
+       "own": [
+        7
+       ]
+      },
+      "OP": {
+       "leaves": [
+        17
+       ],
+       "on": "made",
+       "own": [
+        17
+       ]
+      },
+      "PAIR": {
+       "leaves": [
+        17,
+        18,
+        19,
+        20,
+        21
+       ],
+       "on": "made",
+       "own": []
+      },
+      "QS": {
+       "leaves": [
+        2
+       ],
+       "on": "made",
+       "own": [
+        2
+       ]
+      },
+      "RF": {
+       "leaves": [
+        0
+       ],
+       "on": "made",
+       "own": [
+        0
+       ]
+      },
+      "SD": {
+       "flag": 6,
+       "leaves": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+       ],
+       "on": "draw",
+       "own": []
+      },
+      "SET": {
+       "leaves": [
+        10,
+        11,
+        12
+       ],
+       "on": "made",
+       "own": []
+      },
+      "SETB": {
+       "leaves": [
+        12
+       ],
+       "on": "made",
+       "own": [
+        12
+       ]
+      },
+      "SETM": {
+       "leaves": [
+        11
+       ],
+       "on": "made",
+       "own": [
+        11
+       ]
+      },
+      "SETT": {
+       "leaves": [
+        10
+       ],
+       "on": "made",
+       "own": [
+        10
+       ]
+      },
+      "SF": {
+       "leaves": [
+        0,
+        1
+       ],
+       "on": "made",
+       "own": [
+        1
+       ]
+      },
+      "SFD": {
+       "flag": 0,
+       "leaves": [
+        0
+       ],
+       "on": "draw",
+       "own": [
+        0
+       ]
+      },
+      "STR": {
+       "leaves": [
+        7,
+        8,
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "STR2": {
+       "leaves": [
+        8
+       ],
+       "on": "made",
+       "own": [
+        8
+       ]
+      },
+      "STRN": {
+       "leaves": [
+        7
+       ],
+       "on": "made",
+       "own": [
+        7
+       ]
+      },
+      "STRNN": {
+       "leaves": [
+        9
+       ],
+       "on": "made",
+       "own": [
+        9
+       ]
+      },
+      "TP": {
+       "leaves": [
+        18
+       ],
+       "on": "made",
+       "own": [
+        18
+       ]
+      },
+      "TRIPS": {
+       "leaves": [
+        13
+       ],
+       "on": "made",
+       "own": [
+        13
+       ]
+      },
+      "UP": {
+       "leaves": [
+        21
+       ],
+       "on": "made",
+       "own": [
+        21
+       ]
+      },
+      "WRAP": {
+       "flag": 7,
+       "leaves": [
+        4,
+        5
+       ],
+       "on": "draw",
+       "own": [
+        5
+       ]
+      }
+     },
+     "made_bits": 5,
+     "no_draw": 15,
+     "values": [
+      490,
+      499,
+      499
+     ]
+    },
+    "ev": [
+     [
+      -0.0,
+      -0.0,
+      -0.0
+     ],
+     [
+      -10.0,
+      -10.0,
+      -10.0
+     ]
+    ],
+    "frequency": [
+     [
+      9999,
+      9999,
+      9999
+     ],
+     [
+      1,
+      1,
+      1
+     ]
+    ],
+    "frequency_unit": 0.0001,
+    "hand_chars": 8,
+    "hands": "AsAdKsKhQsQdJsJdTc9c8c7s",
+    "num_hands": 3,
+    "player": {
+     "chips_on_table": "0.000",
+     "current_stack": "80.000",
+     "is_active": true,
+     "is_folded": false,
+     "position": "BB",
+     "relative_postflop_position": "OOP",
+     "stack": "80.000"
+    },
+    "weight": [
+     1000000,
+     1000000,
+     1000000
+    ],
+    "weight_unit": 1e-06
+   }
   },
   "plosolutions/3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f/spots/_root/solutions-1000.json.gz": {
    "action_solutions": [

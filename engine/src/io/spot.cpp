@@ -144,44 +144,53 @@ struct CategoryDef {
   int parent;
 };
 
+//
+// A row's `syntax` is an expression of the hand search (their Operators &
+// Macros), and it selects exactly the row's hands when the page evaluates it
+// over the range document below - which is what makes a row a filter.
 constexpr CategoryDef kMadeCategories[] = {
-    {"straight_flush", "STRFL", -1},
-    {"quads", "QUADS", -1},
+    {"straight_flush", "SF", -1},
+    {"quads", "QS", -1},
     {"full_house", "FH", -1},
     {"flush", "FL", -1},
     {"flush/nut_flush", "FLN", 3},
+    {"flush/second_nut_flush", "FLN2", 3},
     {"flush/other_flush", "=FL", 3},
     {"straight", "STR", -1},                        // *
-    {"straight/nut_straight", "STRN", 6},           // *
-    {"straight/other_straight", "=STR", 6},
+    {"straight/nut_straight", "STRN", 7},           // *
+    {"straight/second_nut_straight", "STR2", 7},    // *
+    {"straight/other_straight", "=STR", 7},         // *
     {"set", "SET", -1},                             // *
-    {"set/top_set", "SETT", 9},                     // *
-    {"set/middle_set", "SETM", 9},                  // *
-    {"set/bottom_set", "SETB", 9},                  // *
+    {"set/top_set", "SETT", 11},                    // *
+    {"set/middle_set", "SETM", 11},                 // *
+    {"set/bottom_set", "SETB", 11},                 // *
     {"trips", "TRIPS", -1},
     {"two_pair", "2P", -1},                         // *
-    {"two_pair/top_two_pair", "2PTT", 14},          // *
-    {"two_pair/two_pair_with_top_pair", "2PTB", 14},  // *
-    {"two_pair/other_two_pair", "=2P", 14},         // *
+    {"two_pair/top_two_pair", "2PTT", 16},          // *
+    {"two_pair/two_pair_with_top_pair", "2PTB", 16},  // *
+    {"two_pair/other_two_pair", "=2P", 16},         // *
     {"pair", "PAIR", -1},                           // *
-    {"pair/over_pair", "OP", 18},                   // *
-    {"pair/top_pair", "TP", 18},                    // *
-    {"pair/middle_pair", "MP", 18},                 // *
-    {"pair/bottom_pair", "BP", 18},                 // *
-    {"pair/under_pair", "UP", 18},                  // *
+    {"pair/over_pair", "OP", 20},                   // *
+    {"pair/top_pair", "TP", 20},                    // *
+    {"pair/middle_pair", "MP", 20},                 // *
+    {"pair/bottom_pair", "BP", 20},                 // *
+    {"pair/under_pair", "UP", 20},                  // *
     {"high_card", "AIR", -1},                       // *
 };
 
+// These rows overlap, so each is written as what a hand HOLDS (the bare
+// macro), not as its best draw (`=`), which would leave a flush draw out of
+// the straight draws it also is.
 constexpr CategoryDef kDrawCategories[] = {
-    {"flush_draw", ">FD", -1},
-    {"flush_draw/nut_flush_draw", "=NFD", 0},
-    {"flush_draw/other_flush_draw", "=FD", 0},
-    {"straight_draw", ">SD", -1},
-    {"straight_draw/wrap", "=WRAP", 3},
-    {"straight_draw/open_ended_straight_draw", "=OESD", 3},
-    {"straight_draw/gutshot_straight_draw", "=GS", 3},
-    {"combo_draw", ">FD:>SD", -1},
-    {"no_draw", "ND", -1},
+    {"flush_draw", "FD", -1},
+    {"flush_draw/nut_flush_draw", "NFD1", 0},
+    {"flush_draw/other_flush_draw", "FD!NFD1", 0},
+    {"straight_draw", "SD", -1},
+    {"straight_draw/wrap", "WRAP", 3},
+    {"straight_draw/open_ended_straight_draw", "OESD", 3},
+    {"straight_draw/gutshot_straight_draw", "GS", 3},
+    {"combo_draw", "FD:SD", -1},
+    {"no_draw", "!(FD,SD)", -1},
 };
 
 // A hand's place in kMadeCategories: the deepest row it belongs to.
@@ -190,25 +199,195 @@ int made_category(const PloHandClass& c) {
     case PloMade::StraightFlush: return 0;
     case PloMade::Quads: return 1;
     case PloMade::FullHouse: return 2;
-    case PloMade::Flush: return c.kind == PloMadeKind::NutFlush ? 4 : 5;
-    case PloMade::Straight: return c.kind == PloMadeKind::NutStraight ? 7 : 8;
+    case PloMade::Flush:
+      return c.kind == PloMadeKind::NutFlush ? 4 : c.kind == PloMadeKind::SecondNutFlush ? 5 : 6;
+    case PloMade::Straight:
+      return c.kind == PloMadeKind::NutStraight ? 8
+             : c.kind == PloMadeKind::SecondNutStraight ? 9 : 10;
     case PloMade::Set:
-      return c.kind == PloMadeKind::TopSet ? 10 : c.kind == PloMadeKind::MiddleSet ? 11 : 12;
-    case PloMade::Trips: return 13;
+      return c.kind == PloMadeKind::TopSet ? 12 : c.kind == PloMadeKind::MiddleSet ? 13 : 14;
+    case PloMade::Trips: return 15;
     case PloMade::TwoPair:
-      return c.kind == PloMadeKind::TopTwoPair ? 15
-             : c.kind == PloMadeKind::TwoPairWithTopPair ? 16 : 17;
+      return c.kind == PloMadeKind::TopTwoPair ? 17
+             : c.kind == PloMadeKind::TwoPairWithTopPair ? 18 : 19;
     case PloMade::Pair:
       switch (c.kind) {
-        case PloMadeKind::OverPair: return 19;
-        case PloMadeKind::TopPair: return 20;
-        case PloMadeKind::MiddlePair: return 21;
-        case PloMadeKind::BottomPair: return 22;
-        default: return 23;
+        case PloMadeKind::OverPair: return 21;
+        case PloMadeKind::TopPair: return 22;
+        case PloMadeKind::MiddlePair: return 23;
+        case PloMadeKind::BottomPair: return 24;
+        default: return 25;
       }
     case PloMade::HighCard: break;
   }
-  return 24;
+  return 26;
+}
+
+// ---- the hand search's words (OURS: the range document) -----------------
+//
+// The page searches a range the way their Search box does (`AKT`, `AA:$ds`,
+// `>SET`, `SETT:=NOESD`): an expression over a hand's cards and over what the
+// hand is on the board. The cards the page reads itself; what a hand IS has
+// one definition, the classifier, so the range document carries it per hand
+// as one packed number and names every word that reads it:
+//
+//   class = made | draw << 5 | flags << 9
+//
+// `made` is the hand's made-hand leaf, best first (kMadeLeaves). `draw` is
+// its BEST draw (kDrawLeaves, best first; kNoDraw for none), which is what
+// `=`, `>` and `<` compare. `flags` has a bit per draw word for what the
+// hand HOLDS, whatever else it holds, which is what the bare word asks: a
+// nut flush draw with a gutshot is `FD`, `NFD1`, `SD` and `GS`, and its best
+// draw is `NFD1`.
+enum MadeLeaf : int {
+  kRoyalFlush, kStraightFlush, kQuads, kFullHouse, kNutFlush, kSecondNutFlush, kOtherFlush,
+  kNutStraight, kSecondNutStraight, kOtherStraight, kTopSet, kMiddleSet, kBottomSet, kTrips,
+  kTopTwoPair, kTwoPairWithTop, kOtherTwoPair, kOverPair, kTopPair, kMiddlePair, kBottomPair,
+  kUnderPair, kAir, kMadeLeaves
+};
+enum DrawLeaf : int {
+  kDrawSfd, kDrawNfd1, kDrawNfd2, kDrawFdnn, kDrawNwrap, kDrawWrap, kDrawNoesd, kDrawOesd,
+  kDrawNgs, kDrawGs, kDrawBdnfd, kDrawBdfd2, kDrawBdfd1, kDrawFdb, kDrawLeaves, kNoDraw = 15
+};
+enum DrawFlag : int {
+  kFlagSfd, kFlagFd, kFlagNfd1, kFlagNfd2, kFlagFdnn, kFlagDfd, kFlagSd, kFlagWrap, kFlagNwrap,
+  kFlagOesd, kFlagNoesd, kFlagGs, kFlagNgs, kFlagBdfd, kFlagBdnfd, kFlagBdfd2, kFlagBdfd1, kFlagFdb
+};
+constexpr int kDrawShift = 5;
+constexpr int kFlagShift = 9;
+
+// One word: the leaves it covers (`first`..`last`, a run of the order), and
+// of those the ones `=` means - their `=STR` is the straights that are
+// neither of the named kinds, and `=SET` is nothing, every set being top,
+// middle or bottom. A draw word also has its flag; one with no leaves (DFD)
+// can only be asked bare.
+struct MacroDef {
+  const char* name;
+  bool draw;
+  int first, last;        // leaves covered, inclusive; -1 for none
+  int own_first, own_last;  // the leaves `=` selects; -1 for none
+  int flag;               // draw words: the bit of `flags`
+};
+
+constexpr MacroDef kMacros[] = {
+    {"RF", false, kRoyalFlush, kRoyalFlush, kRoyalFlush, kRoyalFlush, -1},
+    {"SF", false, kRoyalFlush, kStraightFlush, kStraightFlush, kStraightFlush, -1},
+    {"QS", false, kQuads, kQuads, kQuads, kQuads, -1},
+    {"FH", false, kFullHouse, kFullHouse, kFullHouse, kFullHouse, -1},
+    {"FL", false, kNutFlush, kOtherFlush, kOtherFlush, kOtherFlush, -1},
+    {"FLN", false, kNutFlush, kNutFlush, kNutFlush, kNutFlush, -1},
+    {"FLN2", false, kSecondNutFlush, kSecondNutFlush, kSecondNutFlush, kSecondNutFlush, -1},
+    {"FLNN", false, kOtherFlush, kOtherFlush, kOtherFlush, kOtherFlush, -1},
+    {"STR", false, kNutStraight, kOtherStraight, kOtherStraight, kOtherStraight, -1},
+    {"STRN", false, kNutStraight, kNutStraight, kNutStraight, kNutStraight, -1},
+    {"STR2", false, kSecondNutStraight, kSecondNutStraight, kSecondNutStraight, kSecondNutStraight, -1},
+    {"STRNN", false, kOtherStraight, kOtherStraight, kOtherStraight, kOtherStraight, -1},
+    {"SET", false, kTopSet, kBottomSet, -1, -1, -1},
+    {"SETT", false, kTopSet, kTopSet, kTopSet, kTopSet, -1},
+    {"SETM", false, kMiddleSet, kMiddleSet, kMiddleSet, kMiddleSet, -1},
+    {"SETB", false, kBottomSet, kBottomSet, kBottomSet, kBottomSet, -1},
+    {"TRIPS", false, kTrips, kTrips, kTrips, kTrips, -1},
+    {"2P", false, kTopTwoPair, kOtherTwoPair, kOtherTwoPair, kOtherTwoPair, -1},
+    {"2PTT", false, kTopTwoPair, kTopTwoPair, kTopTwoPair, kTopTwoPair, -1},
+    {"2PTB", false, kTwoPairWithTop, kTwoPairWithTop, kTwoPairWithTop, kTwoPairWithTop, -1},
+    {"2PB", false, kOtherTwoPair, kOtherTwoPair, kOtherTwoPair, kOtherTwoPair, -1},
+    {"PAIR", false, kOverPair, kUnderPair, -1, -1, -1},
+    {"OP", false, kOverPair, kOverPair, kOverPair, kOverPair, -1},
+    {"TP", false, kTopPair, kTopPair, kTopPair, kTopPair, -1},
+    {"MP", false, kMiddlePair, kMiddlePair, kMiddlePair, kMiddlePair, -1},
+    {"BP", false, kBottomPair, kBottomPair, kBottomPair, kBottomPair, -1},
+    {"UP", false, kUnderPair, kUnderPair, kUnderPair, kUnderPair, -1},
+    {"AIR", false, kAir, kAir, kAir, kAir, -1},
+    {"SFD", true, kDrawSfd, kDrawSfd, kDrawSfd, kDrawSfd, kFlagSfd},
+    {"FD", true, kDrawNfd1, kDrawFdnn, -1, -1, kFlagFd},
+    {"NFD1", true, kDrawNfd1, kDrawNfd1, kDrawNfd1, kDrawNfd1, kFlagNfd1},
+    {"NFD2", true, kDrawNfd2, kDrawNfd2, kDrawNfd2, kDrawNfd2, kFlagNfd2},
+    {"FDNN", true, kDrawFdnn, kDrawFdnn, kDrawFdnn, kDrawFdnn, kFlagFdnn},
+    {"DFD", true, -1, -1, -1, -1, kFlagDfd},
+    {"SD", true, kDrawNwrap, kDrawGs, -1, -1, kFlagSd},
+    {"WRAP", true, kDrawNwrap, kDrawWrap, kDrawWrap, kDrawWrap, kFlagWrap},
+    {"NWRAP", true, kDrawNwrap, kDrawNwrap, kDrawNwrap, kDrawNwrap, kFlagNwrap},
+    {"OESD", true, kDrawNoesd, kDrawOesd, kDrawOesd, kDrawOesd, kFlagOesd},
+    {"NOESD", true, kDrawNoesd, kDrawNoesd, kDrawNoesd, kDrawNoesd, kFlagNoesd},
+    {"GS", true, kDrawNgs, kDrawGs, kDrawGs, kDrawGs, kFlagGs},
+    {"NGS", true, kDrawNgs, kDrawNgs, kDrawNgs, kDrawNgs, kFlagNgs},
+    {"BDFD", true, kDrawBdnfd, kDrawBdfd1, -1, -1, kFlagBdfd},
+    {"BDNFD", true, kDrawBdnfd, kDrawBdnfd, kDrawBdnfd, kDrawBdnfd, kFlagBdnfd},
+    {"BDFD2", true, kDrawBdfd2, kDrawBdfd2, kDrawBdfd2, kDrawBdfd2, kFlagBdfd2},
+    {"BDFD1", true, kDrawBdfd1, kDrawBdfd1, kDrawBdfd1, kDrawBdfd1, kFlagBdfd1},
+    {"FDB", true, kDrawFdb, kDrawFdb, kDrawFdb, kDrawFdb, kFlagFdb},
+};
+
+int made_leaf(const PloHandClass& c) {
+  switch (c.made) {
+    case PloMade::StraightFlush: return c.royal ? kRoyalFlush : kStraightFlush;
+    case PloMade::Quads: return kQuads;
+    case PloMade::FullHouse: return kFullHouse;
+    case PloMade::Flush:
+      return c.kind == PloMadeKind::NutFlush ? kNutFlush
+             : c.kind == PloMadeKind::SecondNutFlush ? kSecondNutFlush : kOtherFlush;
+    case PloMade::Straight:
+      return c.kind == PloMadeKind::NutStraight ? kNutStraight
+             : c.kind == PloMadeKind::SecondNutStraight ? kSecondNutStraight : kOtherStraight;
+    case PloMade::Set:
+      return c.kind == PloMadeKind::TopSet ? kTopSet
+             : c.kind == PloMadeKind::MiddleSet ? kMiddleSet : kBottomSet;
+    case PloMade::Trips: return kTrips;
+    case PloMade::TwoPair:
+      return c.kind == PloMadeKind::TopTwoPair ? kTopTwoPair
+             : c.kind == PloMadeKind::TwoPairWithTopPair ? kTwoPairWithTop : kOtherTwoPair;
+    case PloMade::Pair:
+      switch (c.kind) {
+        case PloMadeKind::OverPair: return kOverPair;
+        case PloMadeKind::TopPair: return kTopPair;
+        case PloMadeKind::MiddlePair: return kMiddlePair;
+        case PloMadeKind::BottomPair: return kBottomPair;
+        default: return kUnderPair;
+      }
+    case PloMade::HighCard: break;
+  }
+  return kAir;
+}
+
+// A hand's packed class (the layout above).
+std::uint32_t packed_class(const PloHandClass& c) {
+  std::uint32_t flags = 0;
+  int best = kNoDraw;
+  const auto hold = [&](int flag, int leaf) {
+    flags |= 1u << flag;
+    if (leaf >= 0 && leaf < best) best = leaf;
+  };
+  if (c.straight_flush_draw) hold(kFlagSfd, kDrawSfd);
+  if (c.flush_draw != PloFlushDraw::None) {
+    flags |= 1u << kFlagFd;
+    if (c.flush_draw == PloFlushDraw::NutFlushDraw) hold(kFlagNfd1, kDrawNfd1);
+    else if (c.flush_draw == PloFlushDraw::SecondNutFlushDraw) hold(kFlagNfd2, kDrawNfd2);
+    else hold(kFlagFdnn, kDrawFdnn);
+  }
+  if (c.double_flush_draw) flags |= 1u << kFlagDfd;
+  if (c.straight_draw != PloStraightDraw::None) {
+    flags |= 1u << kFlagSd;
+    const bool nut = c.nut_straight_draw;
+    if (c.straight_draw == PloStraightDraw::Wrap) {
+      hold(kFlagWrap, nut ? kDrawNwrap : kDrawWrap);
+      if (nut) flags |= 1u << kFlagNwrap;
+    } else if (c.straight_draw == PloStraightDraw::OpenEnded) {
+      hold(kFlagOesd, nut ? kDrawNoesd : kDrawOesd);
+      if (nut) flags |= 1u << kFlagNoesd;
+    } else {
+      hold(kFlagGs, nut ? kDrawNgs : kDrawGs);
+      if (nut) flags |= 1u << kFlagNgs;
+    }
+  }
+  if (c.backdoor_flush_draws > 0) {
+    flags |= 1u << kFlagBdfd;
+    if (c.backdoor_nut_flush_draw) hold(kFlagBdnfd, kDrawBdnfd);
+    hold(c.backdoor_flush_draws >= 2 ? kFlagBdfd2 : kFlagBdfd1,
+         c.backdoor_flush_draws >= 2 ? kDrawBdfd2 : kDrawBdfd1);
+  }
+  if (c.flush_draw_blocker) hold(kFlagFdb, kDrawFdb);
+  return static_cast<std::uint32_t>(made_leaf(c)) | static_cast<std::uint32_t>(best) << kDrawShift |
+         flags << kFlagShift;
 }
 
 // An EV as it is shown: the artifact's conditional EV counts every chip the
@@ -290,6 +469,7 @@ class SpotView {
     switch (options_.response) {
       case SpotResponse::Solution: return solution();
       case SpotResponse::Players: return players();
+      case SpotResponse::Range: return range();
       case SpotResponse::NextActions: break;
     }
     return next_actions();
@@ -1081,6 +1261,117 @@ class SpotView {
     return out;
   }
 
+  // ---- range (OURS) -------------------------------------------------------
+
+  // The whole range of the seat to act, column by column: every hand with
+  // any weight, its weight, how often it takes each action, each action's
+  // EV, and what the hand is on this board (packed_class). It is what lets a
+  // page answer ANY hand search exactly and at once - the strategy response
+  // lists an action's best few hundred hands, which no filter can be counted
+  // from - where their server evaluates the search on each request.
+  //
+  // Columns, not rows, and whole numbers: a full-range river is 178,365
+  // hands, and this is megabytes less than a row object a hand. `weight` is
+  // in millionths and `frequency` in ten-thousandths (`*_unit` say so); an EV
+  // is in display units to three places, null where the strategy response's
+  // is.
+  json range() const {
+    const ArtifactNodeData& data = node_data();
+    const std::vector<ActionInfo> actions = actions_at(node_);
+    const std::size_t num_actions = data.num_actions;
+    if (actions.size() != num_actions) {
+      throw std::runtime_error("node " + std::to_string(node_) + ": the blob and the node table "
+                               "disagree on the number of actions");
+    }
+    const int actor = data.actor;
+    const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
+    const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(actor)];
+    const std::int64_t committed = rec(node_).commit[actor];
+    const bool classed = universe_ == HandUniverseKind::Plo && board_.size() >= 3;
+    const PloBoardClassifier classifier(classed ? board_ : std::vector<Card>{});
+
+    constexpr double kWeightUnit = 1e-6;
+    constexpr double kFrequencyUnit = 1e-4;
+    std::string hands;
+    json weight = json::array();
+    json classes = json::array();
+    std::vector<json> frequency(num_actions, json::array());
+    std::vector<json> ev(num_actions, json::array());
+    std::size_t listed = 0, hand_chars = 0;
+    for (std::size_t i = 0; i < seat.idx.size(); ++i) {
+      const std::int64_t w = std::llround(static_cast<double>(seat.reach[i]) / kWeightUnit);
+      if (w <= 0) continue;
+      const std::string name = hand_name(actor, seat.idx[i]).get<std::string>();
+      if (listed == 0) hand_chars = name.size();
+      if (name.size() != hand_chars) {
+        throw std::runtime_error("range needs hands of one length, got '" + name + "'");
+      }
+      hands += name;
+      weight.push_back(w);
+      for (std::size_t k = 0; k < num_actions; ++k) {
+        frequency[k].push_back(std::llround(
+            static_cast<double>(data.strategy[i * num_actions + k]) / kFrequencyUnit));
+        const double value = data.action_ev[i * num_actions + k];
+        if (has_ev_ && !std::isnan(value)) {
+          ev[k].push_back(std::round(shown_ev(value, committed, scale_) * 1000.0) / 1000.0);
+        } else {
+          ev[k].push_back(nullptr);
+        }
+      }
+      if (classed) {
+        classes.push_back(packed_class(classifier.classify(hand_mask(universe_, dict[seat.idx[i]]))));
+      }
+      ++listed;
+    }
+
+    json codes = json::array();
+    for (const ActionInfo& a : actions) codes.push_back(a.code);
+    json out_range;
+    out_range["player"] = player_json(actor);
+    out_range["actions"] = std::move(codes);
+    out_range["num_hands"] = listed;
+    out_range["hand_chars"] = hand_chars;
+    out_range["hands"] = std::move(hands);
+    out_range["weight_unit"] = kWeightUnit;
+    out_range["weight"] = std::move(weight);
+    out_range["frequency_unit"] = kFrequencyUnit;
+    out_range["frequency"] = std::move(frequency);
+    out_range["ev"] = has_ev_ ? json(std::move(ev)) : json(nullptr);
+    if (classed) {
+      json macros = json::object();
+      // Every word on every street: on the river no hand holds a draw, so a
+      // draw word matches nothing there, and a search typed on the turn still
+      // reads once the river is dealt.
+      for (const MacroDef& m : kMacros) {
+        const auto leaves = [](int first, int last) {
+          json list = json::array();
+          for (int leaf = first; first >= 0 && leaf <= last; ++leaf) list.push_back(leaf);
+          return list;
+        };
+        json word;
+        word["on"] = m.draw ? "draw" : "made";
+        word["leaves"] = leaves(m.first, m.last);
+        word["own"] = leaves(m.own_first, m.own_last);
+        if (m.draw) word["flag"] = m.flag;
+        macros[m.name] = std::move(word);
+      }
+      out_range["classes"] = {{"made_bits", kDrawShift},
+                              {"draw_shift", kDrawShift},
+                              {"draw_bits", kFlagShift - kDrawShift},
+                              {"flag_shift", kFlagShift},
+                              {"no_draw", static_cast<int>(kNoDraw)},
+                              {"values", std::move(classes)},
+                              {"macros", std::move(macros)}};
+    } else {
+      out_range["classes"] = nullptr;
+    }
+
+    json out;
+    out["range"] = std::move(out_range);
+    out["game"] = game_json();
+    return out;
+  }
+
   ArtifactReader reader_;
   SpotOptions options_;
   const std::vector<ArtifactNodeRecord>& records_;
@@ -1147,7 +1438,8 @@ std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc) {
     if (response == "next-actions") req.options.response = SpotResponse::NextActions;
     else if (response == "plo") req.options.response = SpotResponse::Solution;
     else if (response == "players") req.options.response = SpotResponse::Players;
-    else fail("response must be next-actions, plo, or players (got '" + response + "')");
+    else if (response == "range") req.options.response = SpotResponse::Range;
+    else fail("response must be next-actions, plo, players, or range (got '" + response + "')");
     req.options.flop_actions = text("flop_actions");
     req.options.turn_actions = text("turn_actions");
     req.options.river_actions = text("river_actions");

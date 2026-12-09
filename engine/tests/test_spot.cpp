@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -811,6 +812,162 @@ TEST_CASE("spot refuses a line it cannot follow, and says where it stopped") {
   CHECK(contains(error_of(path, SpotOptions{}), "spot needs a heads-up artifact with real cards"));
 }
 
+// The whole-range document against the two it has to agree with: every
+// number is the strategy response's for the same hand, and the hands a word
+// of its table selects are the hands of the range report's row of that name.
+void check_range(const std::string& artifact, const SpotOptions& where, bool drawing) {
+  LocalStore store;
+  SpotOptions ask = where;
+  ask.response = SpotResponse::Range;
+  const json out = spot_json(store, artifact, ask);
+  const json& r = out.at("range");
+  const std::size_t n = r.at("num_hands").get<std::size_t>();
+  REQUIRE(n > 0);
+  CHECK(r.at("hand_chars") == 8);
+  const std::string hands = r.at("hands").get<std::string>();
+  REQUIRE(hands.size() == n * 8);
+  const double weight_unit = r.at("weight_unit").get<double>();
+  const double frequency_unit = r.at("frequency_unit").get<double>();
+  REQUIRE(r.at("weight").size() == n);
+
+  // The strategy response with every row: the same hands, the same numbers.
+  SpotOptions all = where;
+  all.response = SpotResponse::Solution;
+  all.limit = 1000000;
+  all.weight_from = 0.0;
+  all.show_zero_action_combos = true;
+  const json strategy = spot_json(store, artifact, all);
+  CHECK(out.at("game") == strategy.at("game"));
+  const json& actions = strategy.at("action_solutions");
+  REQUIRE(r.at("actions").size() == actions.size());
+  REQUIRE(r.at("frequency").size() == actions.size());
+  REQUIRE(r.at("ev").size() == actions.size());
+  double total = 0.0;
+  for (std::size_t i = 0; i < n; ++i) total += r.at("weight")[i].get<double>() * weight_unit;
+  CHECK(total == doctest::Approx(strategy.at("combo_stats").at("total_combos").get<double>()).epsilon(1e-5));
+  for (std::size_t k = 0; k < actions.size(); ++k) {
+    CHECK(r.at("actions")[k] == actions[k].at("action").at("code"));
+    std::map<std::string, std::size_t> row_of;
+    for (std::size_t i = 0; i < n; ++i) row_of[hands.substr(i * 8, 8)] = i;
+    REQUIRE(row_of.size() == n);  // no hand twice
+    std::size_t seen = 0;
+    for (const json& row : actions[k].at("hands")) {
+      if (std::llround(row.at("weight").get<double>() / weight_unit) <= 0) continue;  // too light to list
+      const auto at = row_of.find(row.at("hand").get<std::string>());
+      REQUIRE(at != row_of.end());
+      const std::size_t i = at->second;
+      ++seen;
+      CHECK(std::abs(r.at("weight")[i].get<double>() * weight_unit - row.at("weight").get<double>()) <=
+            weight_unit);
+      CHECK(std::abs(r.at("frequency")[k][i].get<double>() * frequency_unit - row.at("frequency").get<double>()) <=
+            frequency_unit);
+      if (row.at("ev").is_null()) {
+        CHECK(r.at("ev")[k][i].is_null());
+      } else {
+        CHECK(std::abs(r.at("ev")[k][i].get<double>() - row.at("ev").get<double>()) <= 1e-3);
+      }
+    }
+    CHECK(seen == n);
+  }
+
+  // What each hand is: one packed number, read by the table beside it.
+  const json& classes = r.at("classes");
+  REQUIRE(classes.at("values").size() == n);
+  const int made_bits = classes.at("made_bits").get<int>();
+  const int draw_shift = classes.at("draw_shift").get<int>();
+  const int draw_bits = classes.at("draw_bits").get<int>();
+  const int flag_shift = classes.at("flag_shift").get<int>();
+  const int no_draw = classes.at("no_draw").get<int>();
+  const json& macros = classes.at("macros");
+  const auto in = [](const json& leaves, int leaf) {
+    for (const json& l : leaves) if (l.get<int>() == leaf) return true;
+    return false;
+  };
+  // Whether hand `i` is what a row's `filter_syntax` says: the few forms the
+  // rows are written in (a word, `=WORD`, `A!B`, `A:B`, `!(A,B)`).
+  const std::function<bool(const std::string&, std::uint32_t)> is = [&](const std::string& syntax,
+                                                                        std::uint32_t cls) -> bool {
+    if (syntax.rfind("!(", 0) == 0) {
+      const std::size_t comma = syntax.find(',');
+      return !is(syntax.substr(2, comma - 2), cls) &&
+             !is(syntax.substr(comma + 1, syntax.size() - comma - 2), cls);
+    }
+    const std::size_t op = syntax.find_first_of("!:", 1);
+    if (op != std::string::npos) {
+      const bool right = is(syntax.substr(op + 1), cls);
+      return is(syntax.substr(0, op), cls) && (syntax[op] == ':' ? right : !right);
+    }
+    const bool own = syntax[0] == '=';
+    const json& word = macros.at(own ? syntax.substr(1) : syntax);
+    const bool made = word.at("on") == "made";
+    const int leaf = made ? static_cast<int>(cls & ((1u << made_bits) - 1))
+                          : static_cast<int>((cls >> draw_shift) & ((1u << draw_bits) - 1));
+    if (own) return in(word.at("own"), leaf);
+    if (!made) return ((cls >> flag_shift) >> word.at("flag").get<int>()) & 1u;
+    return in(word.at("leaves"), leaf);
+  };
+  SpotOptions report = where;
+  report.response = SpotResponse::Players;
+  const json players = spot_json(store, artifact, report);
+  const std::string active = players.at("game").at("active_position").get<std::string>();
+  const json* actor = nullptr;
+  for (const json& p : players.at("players_report")) {
+    if (p.at("player").at("position") == active) actor = &p;
+  }
+  REQUIRE(actor != nullptr);
+  int rows_checked = 0;
+  const std::function<void(const json&)> check_rows = [&](const json& rows) {
+    for (const json& row : rows) {
+      const std::string syntax = row.at("filter_syntax").get<std::string>();
+      CAPTURE(syntax);
+      double mass = 0.0;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (is(syntax, classes.at("values")[i].get<std::uint32_t>())) {
+          mass += r.at("weight")[i].get<double>() * weight_unit;
+        }
+      }
+      CHECK(mass == doctest::Approx(row.at("num_combos").get<double>()).epsilon(1e-5));
+      ++rows_checked;
+      check_rows(row.at("subcategories"));
+    }
+  };
+  check_rows(actor->at("hand_categories"));
+  CHECK(actor->contains("draw_categories") == drawing);
+  if (drawing) check_rows(actor->at("draw_categories"));
+  CHECK(rows_checked >= 3);
+
+  // A hand with no draw says so, and on the river that is every hand.
+  bool any_draw = false;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::uint32_t cls = classes.at("values")[i].get<std::uint32_t>();
+    const int draw = static_cast<int>((cls >> draw_shift) & ((1u << draw_bits) - 1));
+    const std::uint32_t flags = cls >> flag_shift;
+    any_draw = any_draw || draw != no_draw;
+    if (draw == no_draw) {
+      // Only a word with no place in the order may be held without a draw.
+      CHECK((flags & ~(1u << macros.at("DFD").at("flag").get<int>())) == 0);
+    }
+  }
+  CHECK(any_draw == drawing);
+  // Every word is there on every street, so a search reads on all of them.
+  CHECK(macros.contains("SETT"));
+  CHECK(macros.contains("FD"));
+  CHECK(macros.at("SET").at("own").empty());
+}
+
+TEST_CASE("spot range: the acting seat's whole range, held to the other two documents") {
+  check_range(plo_artifact(), SpotOptions{}, false);
+  SpotOptions later;
+  later.river_actions = "X";
+  check_range(plo_artifact(), later, false);
+  // A turn: the hands are drawing, and the draw rows are read by flags.
+  check_range(plo_turn_artifact(), SpotOptions{}, true);
+  SpotOptions river;
+  river.turn_actions = "X-X";
+  river.board = "Qs Jh 2h 8d 3c";
+  check_range(plo_turn_artifact(), river, false);
+}
+
 TEST_CASE("spot batch: a session answers every request exactly as the single form does") {
   // The worker publishes the bytes it is handed, so a batch that drifted
   // from the single form - a board left over from a dealt river, a cached
@@ -818,7 +975,8 @@ TEST_CASE("spot batch: a session answers every request exactly as the single for
   // in an order that crosses a deal and comes back, with refusals between.
   const std::string turn_board = "Qs Jh 2h 8d";
   std::vector<SpotOptions> asks;
-  for (SpotResponse response : {SpotResponse::NextActions, SpotResponse::Solution, SpotResponse::Players}) {
+  for (SpotResponse response : {SpotResponse::NextActions, SpotResponse::Solution, SpotResponse::Players,
+                                SpotResponse::Range}) {
     for (const char* turn : {"", "X", "X-X"}) {
       for (const char* river : {"", "X"}) {
         for (const char* card : {"", "3c", "Ad"}) {
@@ -891,6 +1049,8 @@ TEST_CASE("spot batch: the request file is held to the CLI's values and to plain
   };
   CHECK(contains(refused(R"([])"), "requests"));
   CHECK(contains(refused(R"({"requests": [{"response": "ev", "out": "x.json"}]})"), "response must be"));
+  CHECK(parse_spot_batch(json::parse(R"({"requests": [{"response": "range", "out": "r.json"}]})"))[0]
+            .options.response == SpotResponse::Range);
   CHECK(contains(refused(R"({"requests": [{"response": "plo"}]})"), "out must be a plain file name"));
   for (const char* name : {"../x.json", "a/b.json", "a\\b.json", ".hidden", "C:x.json", ""}) {
     CAPTURE(name);

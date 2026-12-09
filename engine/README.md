@@ -96,7 +96,7 @@ Anything but a 2-seat `nlhe` per-hand vectorized export with per-hand EVs is ref
 ### `engine spot`
 
 ```
-engine spot <file.hta> --response next-actions|plo|players
+engine spot <file.hta> --response next-actions|plo|players|range
             [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]
             [--limit N] [--weight-from W] [--show-zero-action-combos] [--compact] [--out <path>]
 engine spot <file.hta> --batch <requests.json> --out-dir <dir> [--compact]
@@ -123,6 +123,31 @@ On an action that ends the street the tree's `next_street` flag is true.
 | `next-actions` | `GET /v4/game-points/next-actions/` | `next_actions.game` and `available_actions[]`. Read from the node table alone: no blob is read. |
 | `plo` | `POST /v4/solutions/plo/` | `action_solutions[]` (the `action`, its frequency and combo count over the range, the top `--limit` hands), `combo_stats`, `game`. One blob read. |
 | `players` | `POST /v4/solutions/plo/players/` | `players_report[]` (per seat: `num_combos`, `ev`; for the seat to act also `hand_categories`, `draw_categories`, `single_cards`, `ev_data`, `ev_diff_stats`), `game`. One blob read. |
+| `range` | (none: ours) | `range`: the acting seat's WHOLE range in columns, with what each hand is on the board, and `game`. What a page's hand search runs over. One blob read. |
+
+**The `range` response** exists because GTO Wizard's search (`filter_query` on their strategy request, `docs/reference/gtowizard-api/search.md`) is answered by their server, and a published solve of ours has no artifact left to ask: the page is sent every hand once and searches them itself.
+It is columns, not rows, so it stays small - a full-range river is 178,365 hands, 9.1 MB of JSON and 0.60 MB gzipped, written in 0.76 s:
+
+```json
+{ "range": {
+    "player": { }, "actions": ["X", "R10", "R20"], "num_hands": 178365,
+    "hand_chars": 8, "hands": "AsAdAcKsAsAdAcKh...",
+    "weight_unit": 1e-06, "weight": [1000000, ...],
+    "frequency_unit": 0.0001, "frequency": [[6471, ...], [3451, ...], [78, ...]],
+    "ev": [[20.947, ...], [20.097, ...], [19.586, ...]],
+    "classes": { "made_bits": 5, "draw_shift": 5, "draw_bits": 4, "flag_shift": 9, "no_draw": 15,
+                 "values": [490, ...],
+                 "macros": { "SET": { "on": "made", "leaves": [10, 11, 12], "own": [] },
+                             "STR": { "on": "made", "leaves": [7, 8, 9], "own": [9] },
+                             "FD": { "on": "draw", "leaves": [1, 2, 3], "own": [], "flag": 1 }, ... } } },
+  "game": { } }
+```
+
+- `hands` is every hand's cards end to end, `hand_chars` a hand, in the order of every other column; a hand whose weight rounds to zero is left out. `ev` is per action, three decimals, `null` for a hand with no EV and `null` altogether where the solve kept none; it is shown the way the strategy response shows it.
+- `classes.values` is one number a hand: its best made hand (`made_bits` low bits), its best draw (`draw_bits` bits at `draw_shift`, `no_draw` for none) and a bit per draw it HOLDS (from `flag_shift`). A draw is two facts because a hand with a flush draw and a gutshot has one best draw and holds two.
+- `classes.macros` is the table that reads it, one entry per word of the search: `leaves` the classes the word covers, best first; `own` the ones `=WORD` means (the word's classes that have no narrower name); `flag` the bit that says the hand holds a draw. So `SET` is "the made class is one of `leaves`", `>SET` "at most the worst of them", `<SET` "worse than that", `=SET` "one of `own`", and `FD` "the flag is set". Every word is written on every street; on a river no hand holds a draw.
+- The words are GTO Wizard's names (`RF SF QS FH FL FLN FLN2 FLNN STR STRN STR2 STRNN SET SETT SETM SETB TRIPS 2P 2PTT 2PTB 2PB PAIR OP TP MP BP UP AIR`, `SFD FD NFD1 NFD2 FDNN DFD SD WRAP NWRAP OESD NOESD GS NGS BDFD BDNFD BDFD2 BDFD1 FDB`); the definitions are this engine's (`src/eval/plo_categories.hpp`). `tests/test_spot.cpp` holds the document to the other two: each hand's row against the strategy response, and every category row's `num_combos` reproduced from `values` through the row's own `filter_syntax`.
+- A `--batch` request may ask for it (`"response": "range"`); `--limit` and `--weight-from` do not apply.
 
 **Conventions**, each one function in `src/io/spot.cpp`:
 
@@ -141,9 +166,9 @@ Three things here are the best reading of the preflop ones: that postflop sizes 
 - `ev_diff` (per hand row): this action's EV minus the best OTHER action's. Their samples are consistent with it (a hand's value under the action it takes is a small positive margin) but cannot confirm it, since a sample row carries one action's EV.
 - `players_report[].ev`: the seat's EV at the node, each hand weighted by how often the seat holds it and by how much of the opponent's range it can face (exact card removal). The two seats' EVs add up to the pot, which the tests assert. Theirs reads `1` for both seats in the sample and is not understood.
 - `ev_diff_stats`: a ten-bin histogram, by range weight, of the best action's EV over the second best's.
-- `filtered_*`: what passes `--weight-from`. No hand filter is implemented in the strategy response, so with the default of 0 they equal the totals; a filter by kind of hand is read from the range report instead (`hands_by_action`, below).
-- `hand_categories` (PLO, the seat to act): the range grouped by the made hand each hand has on the board, strongest first, in their row shape and with their names and `filter_syntax` where their captures hold one (`set` / `SET`, `set/top_set` / `SETT`, `two_pair/top_two_pair` / `2PTT`, `pair/over_pair` / `OP`, `high_card` / `AIR` ...). The top rows partition the range and each is the sum of the rows under it; only rows the range holds a hand of are written, as theirs are. The DEFINITIONS are this engine's (`src/eval/plo_categories.hpp`, one test per rule in `tests/test_plo_categories.cpp`): the best five cards from exactly two of the hand's and three of the board's, named by what the hand adds - a pair the board holds by itself is nobody's, so KK on Q-7-7 is an over pair and a hand that pairs nothing there is high card; three of a kind is a `set` with a pocket pair and `trips` with one card to a paired board. The codes for rows their captures do not show (`STRFL`, `QUADS`, `FH`, `FL`, `FLN`, `=FL`, `=STR`, `TRIPS`) follow their pattern and are guesses. Their tree goes two levels deeper (draws and blockers under every made hand); this one stops at two.
-- `draw_categories` (OURS, PLO flop and turn): the same range by what it is drawing to, in the same row shape - `flush_draw` (nut or not), `straight_draw` (`wrap` at nine or more unseen cards that complete a straight, `open_ended_straight_draw` at five to eight, `gutshot_straight_draw` at one to four), `combo_draw` (both) and `no_draw`. These rows OVERLAP: a hand with both draws is in three of them. A hand that already holds a flush or better has no flush draw, and one with a straight or better no straight draw.
+- `filtered_*`: what passes `--weight-from`. No hand filter is implemented in the strategy response, so with the default of 0 they equal the totals; a client's search is run over the `range` response instead (above), or where that is not to be had, read from the range report (`hands_by_action`, below).
+- `hand_categories` (PLO, the seat to act): the range grouped by the made hand each hand has on the board, strongest first, in their row shape and with their names and `filter_syntax` where their captures hold one (`set` / `SET`, `set/top_set` / `SETT`, `two_pair/top_two_pair` / `2PTT`, `pair/over_pair` / `OP`, `high_card` / `AIR` ...). The top rows partition the range and each is the sum of the rows under it; only rows the range holds a hand of are written, as theirs are. The DEFINITIONS are this engine's (`src/eval/plo_categories.hpp`, one test per rule in `tests/test_plo_categories.cpp`): the best five cards from exactly two of the hand's and three of the board's, named by what the hand adds - a pair the board holds by itself is nobody's, so KK on Q-7-7 is an over pair and a hand that pairs nothing there is high card; three of a kind is a `set` with a pocket pair and `trips` with one card to a paired board. Every row's `filter_syntax` is an expression of their search language that selects exactly the row's hands (`SF`, `QS`, `FH`, `FL` with `FLN`, `FLN2` and `=FL` under it, `STR` with `STRN`, `STR2` and `=STR`, `SET`, `TRIPS`, `2P` with `2PTT`, `2PTB` and `=2P`, `PAIR`, `AIR`), which a test holds over every hand of a range. Their tree goes two levels deeper (draws and blockers under every made hand); this one stops at two.
+- `draw_categories` (OURS, PLO flop and turn): the same range by what it is drawing to, in the same row shape - `flush_draw` (nut or not), `straight_draw` (`wrap` at nine or more unseen cards that complete a straight, `open_ended_straight_draw` at five to eight, `gutshot_straight_draw` at one to four), `combo_draw` (both) and `no_draw`; their `filter_syntax` is `FD` (`NFD1`, `FD!NFD1`), `SD` (`WRAP`, `OESD`, `GS`), `FD:SD` and `!(FD,SD)`. These rows OVERLAP: a hand with both draws is in three of them. A hand that already holds a flush or better has no flush draw, and one with a straight or better no straight draw.
 - `hands_by_action` (OURS, on every category row): the category's own top 50 hands under each action, among the hands of weight 0.01 or more that take it - the rows and the order of the strategy response, narrowed to the category (a test holds the two to each other) - with `total_hands_rows_count` beside each list. It is what lets a client filter the strategy by kind of hand without asking again, and so without the artifact, which a published solve no longer has. It costs the range report most of its size: 3 KB to 24 KB gzipped on a full-range river, and 0.05 to 0.1 s.
 - `hands[]` rows are one per concrete hand. Theirs appear to be one per suit class.
 - `stack` is the stack at the root of the tree, not at the start of the hand.
