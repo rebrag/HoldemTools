@@ -64,7 +64,8 @@ namespace PokerRangeAPI2.Controllers
         // (SolveJobGame.IsDocuments): PioSOLVER builds heads-up trees only, so
         // it too has no Pio text, is solved by htsolver or not at all
         // (MultiwaySolves says when) and is read by its job's id, on
-        // /solutions/multiway. It comes from a recorded hand only.
+        // /solutions/multiway. Like a Pot-Limit Omaha tree it comes from
+        // /solver or from a recorded hand, and has to say which.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -79,8 +80,8 @@ namespace PokerRangeAPI2.Controllers
             // Read off the raw tree only to pick the path; the validator
             // below is what decides the tree is one.
             var plo = EngineTreeValidator.GameOf(req.EngineTree) == SolveJobGame.Plo;
-            // Three or more players, of either game: from a recorded hand
-            // only, and behind MultiwaySolves' switch.
+            // Three or more players, of either game: behind MultiwaySolves'
+            // switch, from /solver or from a recorded hand.
             var multiway = EngineTreeValidator.SeatsOf(req.EngineTree) > 2;
             // Published as per-decision documents, not as a library board.
             var documents = plo || multiway;
@@ -113,14 +114,14 @@ namespace PokerRangeAPI2.Controllers
             }
             if (multiway)
             {
-                // /solver builds heads-up trees of both games; a third seat
-                // comes from a hand that had one. A Pot-Limit Omaha tree
-                // answers to both switches: its game's above, and this one.
-                if (!ploHand)
+                // Never a sim line's: a tree of three or more seats has no
+                // Pio text and no library board, so nothing in the body could
+                // place it. A Pot-Limit Omaha tree answers to both switches:
+                // its game's above, and this one.
+                if (!fromTree)
                     return BadRequest(
-                        (plo ? "A Pot-Limit Omaha tree" : "A hold'em tree") +
-                        " of three or more players is solved from a recorded hand " +
-                        "(kind \"handHistory\").");
+                        "A tree of three or more players is solved from /solver (kind \"standalone\") " +
+                        "or from a recorded hand (kind \"handHistory\").");
                 if (MultiwaySolves.Refusal(_config, isAdmin) is { } closed)
                     return StatusCode(StatusCodes.Status403Forbidden,
                         new { error = closed.Reason, code = closed.Code });

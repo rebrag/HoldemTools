@@ -48,6 +48,18 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   what the page's "Starts on" control sets for that game, and a flop keeps its own sizing
   block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
   Solution Library.
+  The Players control picks a second tree of each game: with THREE OR MORE players the page
+  edits another draft (kept under its own `localStorage` key, so two players and three never
+  overwrite each other) in the same two forms - `TreeBuilding` with a range card and a stack a
+  seat (`components/MultiwaySeatFields.tsx` in its `headerSlot`, shared with the recorder's
+  modal) and `PloTreeForm` on a `PloDraft` with `mid` seats. The drafts, the seat pickers'
+  rules and hold'em's upload are `src/lib/solver/multiwayStandalone.ts` (pure); they ARE the
+  drafts a recorded hand's multiway offer edits, with the seats, stacks and ranges picked by
+  hand instead of read from a hand. A tree of three starts on the flop, which the capabilities
+  response says per seat count (`players[].startsOn`, `forSeatCount`), and its result opens on
+  `/solutions/multiway` (hold'em) or `/solutions/plo`. `PAGE_BUILDS` lists the most seats each
+  form can draw; how many are offered is the API's answer, so nothing here changes when the
+  worker's ceiling is raised.
 - The hand recorder (`src/pages/handhistory/create/`) offers a solve in the hand's own game:
   the hold'em tree panel for a hold'em hand, `PloSolveModal.tsx` (the same `PloTreeForm`, its
   board locked with `lockBoard`) for a Pot-Limit Omaha hand, nothing for a game with no solver.
@@ -75,8 +87,8 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   how the engine reads a tree's two sizing keys. The seat order and its check are
   `src/lib/solver/multiwaySeats.ts`, shared with hold'em's multiway draft so neither file
   imports the other. The offer is the capabilities response's `handHistory` verdict for
-  `plo` at that seat count. `/solver`'s own PLO form stays heads-up (`PAGE_BUILDS.plo.players`),
-  and the result opens on `/solutions/plo`, which says under the seats' table why only the
+  `plo` at that seat count. `/solver` builds the same draft by hand when three
+  players are picked there, and the result opens on `/solutions/plo`, which says under the seats' table why only the
   seat to act has an EV past two seats.
 - A PLO seat's range is typed or a **preset**: a whole preflop-solver range the upload names by
   id (`PloDraft.oopPreset` / `ipPreset`; the monorepo `CLAUDE.md`, "Range presets"). The

@@ -118,7 +118,7 @@ test.describe("reading the API's capabilities response", () => {
   const caps = readCapabilities(capabilitiesFixture);
   const game = (id: string) => caps.games.find((g) => g.id === id)!;
 
-  test("today: heads-up No-Limit Hold'em from the flop, and heads-up Pot-Limit Omaha from the flop, turn or river", () => {
+  test("today: No-Limit Hold'em from the flop and Pot-Limit Omaha from the flop, turn or river, heads-up or three-handed", () => {
     expect(caps.available).toBe(true);
     expect(caps.unavailableReason).toBeNull();
     expect(caps.solver).toBe("htsolver");
@@ -126,7 +126,11 @@ test.describe("reading the API's capabilities response", () => {
 
     const nlhe = game("nlhe");
     expect(nlhe).toMatchObject({ label: "No-Limit Hold'em", enabled: true, restrictedBy: [] });
-    expect(nlhe.players.filter((p) => p.enabled).map((p) => p.id)).toEqual(["2"]);
+    // Two players, or three: every layer carries a three-way flop, and the
+    // response says where a tree of that many starts.
+    expect(nlhe.players.filter((p) => p.enabled).map((p) => p.id)).toEqual(["2", "3"]);
+    expect(nlhe.players[0].startsOn).toBeNull();
+    expect(nlhe.players[1].startsOn).toEqual(["flop"]);
     expect(nlhe.startingStreets.filter((s) => s.enabled).map((s) => s.id)).toEqual(["flop"]);
     // Every seat count the engine knows is still drawn, so the page can say why not.
     expect(nlhe.players.map((p) => p.id)).toEqual(["2", "3", "4", "5", "6", "7", "8", "9"]);
@@ -136,18 +140,18 @@ test.describe("reading the API's capabilities response", () => {
     // runs for it - a flop.
     const plo = game("plo");
     expect(plo).toMatchObject({ label: "Pot-Limit Omaha", enabled: true, restrictedBy: [] });
-    // Heads-up from this page. Three to six players are a flop the engine
-    // solves, drawn off here: the site takes them from a recorded hand only.
+    // Heads-up, or three players on a flop. Four to six the engine deals
+    // and the upload takes; the worker has not been measured at them.
     expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([
       ["2", true],
-      ["3", false],
+      ["3", true],
       ["4", false],
       ["5", false],
       ["6", false],
     ]);
-    expect(plo.players[1].restrictedBy).toEqual(["api"]);
-    expect(plo.players[1].reason).toContain("three or more are solved from a recorded hand");
-    expect(plo.players[2].restrictedBy).toEqual(["worker", "api"]);
+    expect(plo.players[0].startsOn).toBeNull();
+    expect(plo.players[1].startsOn).toEqual(["flop"]);
+    expect(plo.players[2].restrictedBy).toEqual(["worker"]);
     expect(plo.startingStreets.map((s) => [s.id, s.enabled, s.restrictedBy])).toEqual([
       ["flop", true, []],
       ["turn", true, []],
@@ -156,23 +160,23 @@ test.describe("reading the API's capabilities response", () => {
   });
 
   test("everything ruled out says which layers rule it out, and why", () => {
-    // The engine and the worker both carry three seats now, as a recorded
-    // hand's solve; this page's upload is what does not take them.
-    const three = game("nlhe").players.find((p) => p.id === "3")!;
-    expect(three.restrictedBy).toEqual(["api"]);
-    expect(whyDisabled(three)).toContain("three or more are solved from a recorded hand");
-    // Four: the worker has not been measured at it yet, and says so too.
+    // Four seats: the engine deals them and the upload takes them; the
+    // worker has not been measured at them yet, and is the one layer named.
     const four = game("nlhe").players.find((p) => p.id === "4")!;
-    expect(four.restrictedBy).toEqual(["worker", "api"]);
+    expect(four.enabled).toBe(false);
+    expect(four.restrictedBy).toEqual(["worker"]);
     expect(whyDisabled(four)).toContain("the seat count this worker has been measured at");
-    expect(whyDisabled(four)).toContain("Still to change: the solver worker and the site.");
+    // Two layers are named together.
+    const both = { ...four, restrictedBy: ["worker", "api"] };
+    expect(whyDisabled(both)).toContain("Still to change: the solver worker and the site.");
   });
 
   test("the page adds its own limit: it only draws what it can build", () => {
-    // Say the whole system could run three seats tomorrow. This build of the
-    // page still draws two range cards, so the option has to stay off here.
-    const enabledThree = { ...game("nlhe").players[1], enabled: true, restrictedBy: [], reasons: [], reason: null };
-    const offered = forPage(enabledThree, pageBuilds("nlhe").players);
+    // Say the whole system could run ten seats tomorrow. This build of the
+    // page draws a range card a seat for nine, so the option stays off here.
+    const enabledTen = { ...game("nlhe").players[1], id: "10", label: "10 players" };
+    expect(enabledTen.enabled).toBe(true);
+    const offered = forPage(enabledTen, pageBuilds("nlhe").players);
     expect(offered.enabled).toBe(false);
     expect(offered.restrictedBy).toEqual(["page"]);
     expect(whyDisabled(offered)).toBe("This version of the page cannot build it yet.");
@@ -186,8 +190,16 @@ test.describe("reading the API's capabilities response", () => {
 
   test("what the page can build is per game: a flop for hold'em, a flop, turn or river for PLO", () => {
     expect(PAGE_GAMES).toEqual(["nlhe", "plo"]);
-    expect(PAGE_BUILDS.nlhe).toEqual({ players: ["2"], startingStreets: ["flop"] });
-    expect(PAGE_BUILDS.plo).toEqual({ players: ["2"], startingStreets: ["flop", "turn", "river"] });
+    // The seat counts are the most each form can draw; how many are offered
+    // is the API's answer.
+    expect(PAGE_BUILDS.nlhe).toEqual({
+      players: ["2", "3", "4", "5", "6", "7", "8", "9"],
+      startingStreets: ["flop"],
+    });
+    expect(PAGE_BUILDS.plo).toEqual({
+      players: ["2", "3", "4", "5", "6"],
+      startingStreets: ["flop", "turn", "river"],
+    });
 
     for (const street of game("plo").startingStreets) {
       expect(forPage(street, pageBuilds("plo").startingStreets)).toBe(street);

@@ -42,8 +42,17 @@ export interface CapabilityOption {
 
 export interface GameCapability extends CapabilityOption {
   /** Seat counts; `id` is the count as text ("2"). */
-  players: CapabilityOption[];
+  players: SeatCapability[];
   startingStreets: CapabilityOption[];
+}
+
+/** A seat count of a game. */
+export interface SeatCapability extends CapabilityOption {
+  /** The streets a tree of this many players may start on, where that is not
+   *  every street the game lists: three or more players start on the flop,
+   *  while a heads-up Pot-Limit Omaha tree may start later. Null when the
+   *  count takes every street, and from an API older than the key. */
+  startsOn: string[] | null;
 }
 
 export interface SolverCapabilities {
@@ -168,6 +177,20 @@ const readOptions = (raw: unknown): CapabilityOption[] =>
     .map(readOption)
     .filter((o): o is CapabilityOption => o !== null);
 
+const readSeats = (raw: unknown): SeatCapability[] => {
+  const seats: SeatCapability[] = [];
+  for (const s of list(raw)) {
+    const base = readOption(s);
+    if (!base) continue;
+    const starts = obj(s)?.startsOn;
+    seats.push({
+      ...base,
+      startsOn: Array.isArray(starts) ? starts.filter((id): id is string => typeof id === "string") : null,
+    });
+  }
+  return seats;
+};
+
 /** `solve.perGame`, read entry by entry. Lists, not records keyed by what the
  *  response said: a game named "constructor" is then just a game nobody asks for. */
 function readPerGame(raw: unknown): GameSolveTarget[] {
@@ -241,7 +264,7 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
     if (!base) continue;
     games.push({
       ...base,
-      players: readOptions(obj(g)?.players),
+      players: readSeats(obj(g)?.players),
       startingStreets: readOptions(obj(g)?.startingStreets),
     });
   }
@@ -305,17 +328,20 @@ export function handSolveOffer(
 /**
  * What THIS BUILD of the page can put into a tree, per game. The API's answer
  * is what the system can solve; the builder below it is one more layer, with a
- * limit of its own: for hold'em it draws two range cards and a three-card
- * board, for Pot-Limit Omaha two range boxes and a three-, four- or five-card
- * one. If the API one day enables a third seat or a hold'em turn before this
- * page learns to build one, the option has to stay off here rather than queue
- * a tree the page cannot describe.
+ * limit of its own: for hold'em it draws a range card a seat for two to nine
+ * seats and a three-card board, for Pot-Limit Omaha a range box a seat for two
+ * to six and a three-, four- or five-card board. If the API one day enables a
+ * hold'em turn before this page learns to build one, the option has to stay
+ * off here rather than queue a tree the page cannot describe.
+ *
+ * The seat counts are the most the forms can draw, not what is offered: how
+ * many players the solver takes today is the API's answer, a count at a time.
  */
 export const PAGE_BUILDS: Readonly<
   Record<string, { players: readonly string[]; startingStreets: readonly string[] }>
 > = {
-  nlhe: { players: ["2"], startingStreets: ["flop"] },
-  plo: { players: ["2"], startingStreets: ["flop", "turn", "river"] },
+  nlhe: { players: ["2", "3", "4", "5", "6", "7", "8", "9"], startingStreets: ["flop"] },
+  plo: { players: ["2", "3", "4", "5", "6"], startingStreets: ["flop", "turn", "river"] },
 };
 
 /** The games this build has a form for. */
@@ -330,7 +356,7 @@ export const pageBuilds = (gameId: string) =>
 const PAGE_REASON = "This version of the page cannot build it yet.";
 
 /** An option as the page offers it: the API's verdict, narrowed by PAGE_BUILDS. */
-export function forPage(option: CapabilityOption, buildable: readonly string[]): CapabilityOption {
+export function forPage<T extends CapabilityOption>(option: T, buildable: readonly string[]): T {
   if (!option.enabled || buildable.includes(option.id)) return option;
   return {
     ...option,
@@ -339,6 +365,21 @@ export function forPage(option: CapabilityOption, buildable: readonly string[]):
     reasons: [...option.reasons, { layer: "page", reason: PAGE_REASON }],
     reason: PAGE_REASON,
   };
+}
+
+/**
+ * A starting street as it stands for the seat count in play: off when a tree
+ * of that many players cannot start there, with a reason that names the
+ * count. `starts` is the count's `startsOn` (null: every street).
+ */
+export function forSeatCount(
+  street: CapabilityOption,
+  seats: Pick<CapabilityOption, "label">,
+  starts: readonly string[] | null
+): CapabilityOption {
+  if (!street.enabled || starts === null || starts.includes(street.id)) return street;
+  const reason = `A tree of ${seats.label.toLowerCase()} starts on the ${starts.join(" or ")}.`;
+  return { ...street, enabled: false, reasons: [...street.reasons, { layer: "api", reason }], reason };
 }
 
 /** Why an option is off, in one line: its reason, and who has to move. */

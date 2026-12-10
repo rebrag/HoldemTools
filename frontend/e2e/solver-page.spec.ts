@@ -200,17 +200,15 @@ test.describe("controls come from the API's capabilities", () => {
     await expect(plo).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
 
-    // Three seats: the engine and the worker can, as a recorded hand's solve;
-    // this page's upload is what does not take them.
-    await tapDisabled(page, "players", "3");
-    await expect(page.getByTestId("solver-players-reason")).toContainText(
-      "three or more are solved from a recorded hand"
-    );
-    // Four: the worker has not been measured at it either.
+    // Three seats are offered too (e2e/solver-multiway.spec.ts builds one);
+    // the page opens heads-up. Four: the worker has not been measured at it.
+    await expect(option(page, "players", "3")).toHaveAttribute("data-enabled", "true");
+    await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "false");
     await tapDisabled(page, "players", "4");
     await expect(page.getByTestId("solver-players-reason")).toContainText(
-      "Still to change: the solver worker and the site."
+      "the seat count this worker has been measured at"
     );
+    await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
     await expect(group(page, "players").locator("[data-option]")).toHaveCount(8);
 
     await tapDisabled(page, "streets", "turn");
@@ -483,15 +481,14 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(emptySlots(page)).toHaveCount(5);
     await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
-    // Heads-up from this page; three to six players are drawn, off, with
-    // where a three-way Omaha flop does come from.
+    // Heads-up until three players are picked; four to six are drawn, off,
+    // with the worker named.
     await expect(group(page, "players").locator("[data-option]")).toHaveCount(5);
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "players", "3")).toHaveAttribute("data-enabled", "false");
-    await tapDisabled(page, "players", "3");
-    await expect(page.getByTestId("solver-players-reason")).toContainText(
-      "three or more are solved from a recorded hand"
-    );
+    await expect(option(page, "players", "3")).toHaveAttribute("data-enabled", "true");
+    await expect(option(page, "players", "4")).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "players", "4");
+    await expect(page.getByTestId("solver-players-reason")).toContainText("has been measured at");
 
     // Every hand for both seats until someone types otherwise; only the board is missing.
     await expect(page.getByTestId("plo-range-oop")).toHaveValue("*");

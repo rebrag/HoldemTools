@@ -221,7 +221,9 @@ export const jobSolutionUrl = (
     : `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
 
 /** What a job row says about where the job is. */
-export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition" | "game">): string {
+export function jobStageText(
+  job: Pick<SolveJobDto, "status" | "queuePosition" | "game"> & Partial<Pick<SolveJobDto, "seats">>
+): string {
   switch (job.status) {
     case "Queued":
       return job.queuePosition && job.queuePosition > 1
@@ -232,8 +234,9 @@ export function jobStageText(job: Pick<SolveJobDto, "status" | "queuePosition" |
     case "Solving":
       return "Solving";
     case "Extracting":
-      // A river has no turns: the worker is reading every decision out.
-      return isPloJob(job) ? "Reading the decisions" : "Preparing turns";
+      // A solve read a decision at a time has no turns to prepare: the
+      // worker is reading its decisions out.
+      return isPloJob(job) || isMultiwayJob(job) ? "Reading the decisions" : "Preparing turns";
     case "Uploading":
       return "Publishing";
     case "Done":

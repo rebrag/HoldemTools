@@ -296,6 +296,49 @@ def test_a_real_engine_accepts_the_flop_a_three_handed_omaha_hand_sends(tmp_path
     assert cells is not None and cells > 0, printed
 
 
+# ------------------------------------------------- /solver's own upload
+
+# The upload /solver emits for its default three-way Omaha flop
+# (frontend/e2e/solver-multiway.spec.ts writes it; the backend suite posts it).
+SOLVER_UPLOAD = os.path.join(_HERE, "..", "..", "frontend", "e2e", "fixtures", "solver-plo-multiway-upload.json")
+
+
+def _solver_tree():
+    with open(SOLVER_UPLOAD, "r", encoding="utf-8") as f:
+        return json.load(f)["engineTree"]
+
+
+@pytest.mark.skipif(not os.path.exists(SOLVER_UPLOAD), reason="no /solver fixture yet")
+def test_the_three_way_omaha_flop_the_solver_page_sends_is_one_this_pipeline_carries(tmp_path):
+    tree = _solver_tree()
+    assert tree["game"] == "plo" and len(tree["players"]) == 3 and len(tree["board"].split()) == 3
+    assert pipeline_refusal(tree) is None
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=_settings(tmp_path))
+    assert config["algorithm"]["family"] == "sampled"
+    assert config["budget"]["iterations"] == Settings.multiway_deals
+    assert tree["chip_scale"] == 100
+    # The page's default ranges are typed stand-ins, so nothing needs storage.
+    assert all(set(p) == {"seat", "stack", "range"} for p in tree["players"])
+
+
+@pytest.mark.skipif(not (os.environ.get("HT_ENGINE_EXE") and os.path.exists(SOLVER_UPLOAD)),
+                    reason="needs an engine build (HT_ENGINE_EXE) and the /solver fixture")
+def test_a_real_engine_accepts_the_three_way_omaha_flop_the_solver_page_sends(tmp_path):
+    tree = _solver_tree()
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=_settings(tmp_path),
+                                  threads=2)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    ok, message, printed = EngineCli(os.environ["HT_ENGINE_EXE"]).dry_run_report(str(path))
+    assert ok, message
+    decisions = plo_spots.decisions_in_dry_run(printed)
+    assert decisions is not None and decisions <= MAX_MULTIWAY_DECISIONS, printed
+    streets = plo_spots.streets_in_dry_run(printed)
+    assert streets is not None and max(streets.values()) <= plo_spots.MAX_STREET_DECISIONS, printed
+    cells = plo_spots.cells_in_dry_run(printed)
+    assert cells is not None and cells > 0, printed
+
+
 # ------------------------------------------------- the published contract
 
 def _fixture():

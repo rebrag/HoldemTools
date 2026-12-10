@@ -57,8 +57,9 @@ namespace PokerRangeAPI2.Services
         /// three players is a sampled solve of most of an hour and one of two
         /// an exact solve of a few minutes; and four players are a bigger tree
         /// than three. So a job of three or more seats is measured only with
-        /// jobs of exactly as many (of any kind: they all come from recorded
-        /// hands today), and a heads-up one never counts them.
+        /// jobs of exactly as many (of any kind: one typed in on /solver and
+        /// one from a recorded hand are the same solve), and a heads-up one
+        /// never counts them.
         /// </summary>
         public static async Task<int?> TypicalSecondsAsync(
             AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe, string? board = null,

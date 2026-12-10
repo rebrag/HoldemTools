@@ -13,8 +13,8 @@
 // form does share with the panel is borrowed rather than rebuilt: the board
 // slots and card picker, and the panel's input and button styles.
 //
-// A draft with seats between OOP and IP (a recorded hand's flop of three or
-// more players; /solver builds none) is drawn by the same form: a range box
+// A draft with seats between OOP and IP (a flop of three or more players,
+// from a recorded hand or picked on /solver) is drawn by the same form: a range box
 // and a stack per seat, and the two sizing blocks named for what they are
 // there, the seat that acts first and everybody else.
 //
@@ -486,7 +486,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
             </label>
           ))}
           <p className="min-w-0 flex-1 basis-48 text-[11px] leading-snug text-slate-500">
-            What each player had behind when the flop was dealt, first to act first.
+            What each player has behind when the flop is dealt, first to act first.
           </p>
         </div>
       )}

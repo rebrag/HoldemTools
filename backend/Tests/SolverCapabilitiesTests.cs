@@ -56,7 +56,7 @@ namespace HoldemToolsAPI.Tests
         private static SolverCapabilities.GameOption Game(SolverCapabilities.Response r, string id) =>
             r.Games.Single(g => g.Id == id);
 
-        private static SolverCapabilities.Option Seats(SolverCapabilities.Response r, string game, int n) =>
+        private static SolverCapabilities.SeatOption Seats(SolverCapabilities.Response r, string game, int n) =>
             Game(r, game).Players.Single(p => p.Id == n.ToString());
 
         private static SolverCapabilities.Option Street(SolverCapabilities.Response r, string game, string s) =>
@@ -107,7 +107,11 @@ namespace HoldemToolsAPI.Tests
             Assert.True(Seats(r, "nlhe", 2).Enabled);
             Assert.Equal("Heads-up", Seats(r, "nlhe", 2).Label);
             Assert.True(Street(r, "nlhe", "flop").Enabled);
-            Assert.Equal(new[] { "2" }, nlhe.Players.Where(p => p.Enabled).Select(p => p.Id));
+            // Heads-up, and three players: every layer carries a three-way
+            // flop, from /solver as from a recorded hand.
+            Assert.Equal(new[] { "2", "3" }, nlhe.Players.Where(p => p.Enabled).Select(p => p.Id));
+            Assert.Null(Seats(r, "nlhe", 2).StartsOn);
+            Assert.Equal(new[] { "flop" }, Seats(r, "nlhe", 3).StartsOn);
             Assert.Equal(new[] { "flop" }, nlhe.StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
         }
 
@@ -116,21 +120,29 @@ namespace HoldemToolsAPI.Tests
         {
             var r = Build(Row(Report()));
 
-            // The engine solves three seats and the worker carries them, so
-            // only the upload stands in the way from /solver: three players
-            // come from a recorded hand...
+            // The engine solves three seats, the worker carries them and the
+            // upload takes them, so nothing stands in the way of three...
             var three = Seats(r, "nlhe", 3);
-            Assert.False(three.Enabled);
-            Assert.Equal(new[] { "api" }, three.RestrictedBy);
-            Assert.Equal(EngineTreeValidator.Limits.Nlhe.PlayersReason, three.Reason);
-            Assert.Contains("recorded hand", three.Reason);
+            Assert.True(three.Enabled);
+            Assert.Empty(three.RestrictedBy);
 
             // ...while four the worker does not carry yet, and says so itself.
+            // The upload would take four, so it is the worker alone.
             var four = Seats(r, "nlhe", 4);
-            Assert.Equal(new[] { "worker", "api" }, four.RestrictedBy);
+            Assert.Equal(new[] { "worker" }, four.RestrictedBy);
             Assert.Equal(
                 Report()["pipeline"]!["per_game"]!["nlhe"]!["players"]!["reason"]!.GetValue<string>(), four.Reason);
             Assert.Equal(Enumerable.Range(2, 8).Select(n => n.ToString()), Game(r, "nlhe").Players.Select(p => p.Id));
+
+            // Three players for an account the multiway switch is closed to:
+            // the API, in the switch's own words, as a recorded hand is told.
+            var closed = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver,
+                multiwayRefusal: MultiwaySolves.OffReason);
+            Assert.Equal(new[] { "api" }, Seats(closed, "nlhe", 3).RestrictedBy);
+            Assert.Equal(MultiwaySolves.OffReason, Seats(closed, "nlhe", 3).Reason);
+            Assert.Equal(MultiwaySolves.OffReason, Seats(closed, "plo", 3).Reason);
+            Assert.True(Seats(closed, "nlhe", 2).Enabled && Seats(closed, "plo", 2).Enabled);
 
             // The engine starts a tree on any street; this queue only on the flop.
             Assert.Equal(new[] { "flop", "turn", "river" }, Game(r, "nlhe").StartingStreets.Select(s => s.Id));
@@ -151,14 +163,17 @@ namespace HoldemToolsAPI.Tests
             Assert.True(plo.Enabled);
             Assert.Empty(plo.RestrictedBy);
 
-            // Heads-up from this page. The sampled core deals a flop to six
-            // seats, so those counts are listed, off: the upload takes a
-            // third seat from a recorded hand only.
+            // Heads-up or three players. The sampled core deals a flop to six
+            // seats, so those counts are listed; the worker carries three of
+            // them, and names itself for the rest.
             Assert.Equal(new[] { "2", "3", "4", "5", "6" }, plo.Players.Select(p => p.Id));
-            Assert.Equal(new[] { "2" }, plo.Players.Where(p => p.Enabled).Select(p => p.Id));
+            Assert.Equal(new[] { "2", "3" }, plo.Players.Where(p => p.Enabled).Select(p => p.Id));
             Assert.True(Seats(r, "plo", 2).Enabled);
-            Assert.Equal(new[] { "api" }, Seats(r, "plo", 3).RestrictedBy);
-            Assert.Contains("recorded hand", Seats(r, "plo", 3).Reason);
+            Assert.Equal(new[] { "worker" }, Seats(r, "plo", 4).RestrictedBy);
+            // A third seat is a flop's: a heads-up tree may start on any of
+            // the game's streets, a tree of three on the flop alone.
+            Assert.Null(Seats(r, "plo", 2).StartsOn);
+            Assert.Equal(new[] { "flop" }, Seats(r, "plo", 3).StartsOn);
 
             // A flop (on the sampled core), a turn or a river. Every layer
             // carries all three, so none is restricted; a turn and a river
@@ -346,8 +361,9 @@ namespace HoldemToolsAPI.Tests
             Assert.False(four.Enabled);
             Assert.Equal(new[] { "worker" }, four.RestrictedBy);
 
-            // /solver's own answer is unchanged: hold'em there is heads-up.
-            Assert.Equal(new[] { "2" }, Game(r, "nlhe").Players.Where(p => p.Enabled).Select(p => p.Id));
+            // /solver's own answer is the same one from two seats up: a
+            // third seat there is as open as it is for a hand.
+            Assert.Equal(new[] { "2", "3" }, Game(r, "nlhe").Players.Where(p => p.Enabled).Select(p => p.Id));
         }
 
         [Fact]
@@ -470,9 +486,11 @@ namespace HoldemToolsAPI.Tests
             var today = Build(Row(Report()));
             Assert.Equal(new[] { "flop", "turn", "river" }, Game(today, "plo").StartingStreets.Select(s => s.Id));
             Assert.All(Game(today, "plo").StartingStreets, s => Assert.True(s.Enabled, s.Id));
-            // The sampled core deals an Omaha flop to more seats; this page
-            // builds heads-up trees, so a third seat is listed and off.
-            Assert.False(Seats(today, "plo", 3).Enabled);
+            // The sampled core deals an Omaha flop to more seats, and the
+            // worker carries three: a third seat is on, and the flop is where
+            // such a tree starts.
+            Assert.True(Seats(today, "plo", 3).Enabled);
+            Assert.Equal(new[] { "flop" }, Seats(today, "plo", 3).StartsOn);
 
             // A worker that does not run the sampled core for PLO (one from
             // before the per-game cores) leaves the flop off, and says the
@@ -562,12 +580,17 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public void WhenThePipelineCarriesThreeSeats_OnlyTheUploadBlocksThem()
+        public void AThirdSeat_IsOffOnlyWhereALayerDoesNotCarryIt()
         {
+            // Today every layer carries three seats, and nothing blocks them.
+            Assert.True(Seats(Build(Row(Report())), "nlhe", 3).Enabled);
+
+            // A worker that carries hold'em heads-up only is the one layer
+            // named; the upload itself takes the seat.
             var report = Report();
-            report["pipeline"]!["players"]!["allowed"] = new JsonArray(2, 3);
+            report["pipeline"]!["per_game"]!["nlhe"]!["players"]!["allowed"] = new JsonArray(2);
             var r = Build(Row(report));
-            Assert.Equal(new[] { "api" }, Seats(r, "nlhe", 3).RestrictedBy);
+            Assert.Equal(new[] { "worker" }, Seats(r, "nlhe", 3).RestrictedBy);
             Assert.True(Seats(r, "nlhe", 2).Enabled);
         }
 
@@ -611,7 +634,7 @@ namespace HoldemToolsAPI.Tests
             Assert.True(Seats(r, "nlhe", 2).Enabled);
             Assert.True(HandSeats(r, "nlhe", 3).Enabled);
             // Either worker may claim the job, and one of them cannot carry it.
-            Assert.Equal(new[] { "worker", "api" }, Seats(r, "nlhe", 4).RestrictedBy);
+            Assert.Equal(new[] { "worker" }, Seats(r, "nlhe", 4).RestrictedBy);
             Assert.Equal(new[] { "worker" }, HandSeats(r, "nlhe", 4).RestrictedBy);
         }
 
@@ -723,10 +746,11 @@ namespace HoldemToolsAPI.Tests
             Assert.Null(Validate(unknown, board));
             Assert.Null(EngineTreeValidator.Limits.For("plo5"));
 
-            // Three to MaxHandPlayers seats are a recorded hand's tree, with
-            // no Pio text to agree with; one more is nobody's.
-            Assert.Equal(9, limits.MaxHandPlayers);
-            Assert.True(limits.TakesHandPlayers(3) && !limits.TakesHandPlayers(10));
+            // Three to MaxPlayers seats are a tree from /solver or from a
+            // recorded hand, with no Pio text to agree with; one more is
+            // nobody's.
+            Assert.Equal(9, limits.MaxPlayers);
+            Assert.True(limits.TakesPlayers(3) && !limits.TakesPlayers(10));
             var three = EngineTreeValidatorTests.ValidTree();
             three["players"]!.AsArray().Add(three["players"]![0]!.DeepClone());
             Assert.NotNull(Validate(three, null));

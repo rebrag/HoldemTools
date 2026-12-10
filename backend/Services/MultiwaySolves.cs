@@ -7,9 +7,9 @@ namespace PokerRangeAPI2.Services
     /// <summary>
     /// Whether a flop of three or more players may be queued by this caller:
     /// a hold'em one, or a Pot-Limit Omaha one (which answers to PloSolves
-    /// as well, for its game). It comes from a recorded hand and from nowhere
-    /// else (/solver builds heads-up trees), so there is one answer, not one
-    /// a kind.
+    /// as well, for its game). It comes from a recorded hand or from a tree
+    /// typed in on /solver, and both get the same answer: it is the same long
+    /// solve on the same worker whichever page queued it.
     ///
     /// Two things can stand in the way, and both are the API's to say (the
     /// engine and the worker say theirs through the capabilities report):
@@ -26,7 +26,7 @@ namespace PokerRangeAPI2.Services
     ///
     /// One function, read by the upload (which refuses) and by the
     /// capabilities response (which says why the option is off), so the
-    /// recorder and the endpoint cannot disagree.
+    /// recorder, /solver and the endpoint cannot disagree.
     /// </summary>
     public static class MultiwaySolves
     {
@@ -36,7 +36,7 @@ namespace PokerRangeAPI2.Services
         public const string CodeSolver = "multiway_solver";
 
         public const string OffReason =
-            "Solving a hand with three or more players at the flop is not open to every account yet.";
+            "Solving a flop with three or more players is not open to every account yet.";
         public const string SolverReason =
             "A flop with three or more players is solved by htsolver only, and it is switched off right now.";
 
