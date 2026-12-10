@@ -257,8 +257,8 @@ TEST_CASE("capabilities: postflop seat counts and starting streets match the par
   CHECK(claimed > 0);
 }
 
-TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core and a heads-up "
-          "flop on the sampled one, and the parser agrees") {
+TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core and a flop of two "
+          "to six seats on the sampled one, and the parser agrees") {
   const json game = capabilities().at("games").at("plo");
   // The game's list is the vectorized core's, which names none of its own:
   // what a reader from before per-core streets pairs with the seats of the
@@ -288,10 +288,12 @@ TEST_CASE("capabilities: PLO is a heads-up turn or river on the vectorized core 
       }
     }
   }
-  // Exactly three cells today: two seats, vectorized, four cards or five;
-  // and two seats, sampled, three cards. When that grows, this count is what
-  // says the document and the parser grew together.
-  CHECK(claimed == 3);
+  // Exactly seven cells today: two seats, vectorized, four cards or five;
+  // and two to six seats, sampled, three cards. When that grows, this count
+  // is what says the document and the parser grew together.
+  CHECK(claimed == 7);
+  CHECK(seats_of(game, "sampled") == std::set<int>{2, 3, 4, 5, 6});
+  CHECK(seats_of(game, "vectorized") == std::set<int>{2});
   // With no algorithm block at all it is the vectorized core.
   CHECK(accepts(plo_river(2, 5, "")));
   CHECK(accepts(plo_river(2, 4, "")));

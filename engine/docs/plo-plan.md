@@ -9,6 +9,7 @@ On 2026-12-06 and 2026-12-07 a flop was solved to its floor and timed, and the t
 On 2026-12-07 the flop reached the browser, solved to a number of deals and labelled with it rather than with an accuracy ("A flop's way to a browser").
 On 2026-12-08 a sampled flop got EVs, its deals began to follow the tree's size, and one tree was laid out for a MonkerSolver comparison ("EVs for a sampled flop, and deals that follow the tree", `docs/plo-flop-vs-monker.md`).
 On 2026-12-10 the pinned walk's fold changed: the root street's rows are summed a batch at a time before the master sees them (`engine/CLAUDE.md`, the pinned hero's invariants; `docs/roadmap.md`, M8g). Every sampled flop number in this file was taken with the per-visit fold, whose float sums lose additions once a row has taken more than about ten million visits, and none has been re-run. A billion-deal flop whose root holds a hundred or more occupied rows is inside that; the six-billion-deal floor runs are past it at the root, so read their last marks as lower bounds on what the layout reaches.
+The same day a flop took a third seat: two to six players on the sampled core, from a recorded hand to `/solutions/plo` ("A flop of three players").
 "What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
@@ -871,6 +872,77 @@ A street's sizing block that has an `oop` or an `ip` key reads only those blocks
 - **An accuracy on each solve.** The exact best response is still 22 minutes and more for the default flop. The two curves above are what a flop's deals can be expected to buy, not a number a solve reports.
 - **EVs for the seat not to act, per hand**, and EVs on a bucketed export from the vectorized hero.
 - **A re-publish of flops solved before this.** They have no row EVs and `/plo` shows them as it did.
+
+## A flop of three players (2026-12-10)
+
+A recorded Pot-Limit Omaha hand that went to the flop three-handed is solved and read a decision at a time, as a heads-up one is.
+The engine's part is the game; everything above it was a limit to widen (the monorepo `CLAUDE.md`, "A multiway Pot-Limit Omaha flop").
+
+### What the game needed
+
+`PloPostflopGame` was two seats in four places, and each has a rule now (`engine/CLAUDE.md`, "A Pot-Limit Omaha flop takes two to six seats", for what must stay true).
+
+- **The deal.** Heads-up, seat 1 is drawn from its range conditioned on seat 0's four cards and the deal is weighted by the mass that conditioning divides out, by inclusion-exclusion over those cards. That does not extend: seat 2's mass is off eight dead cards, 162 terms a deal. Past two seats every seat is drawn from its own range and the whole deal is thrown back when two seats share a card (`sample_ev_deal_multiway`), which keeps exactly the product of the ranges over card-disjoint profiles and so needs no weight at all. The heads-up form is kept bit for bit.
+- **The showdown.** A dealt showdown among N hands is `showdown_share`, hold'em's layered rule, over each hand's PLO strength. Side pots come with it, so three seats may have three stacks; heads-up PLO keeps its one-pot vectorized showdown and equal stacks.
+- **The chance weight** counts four cards a seat.
+- **What is absent.** `vectorized_terminals()` is false past two seats: no best response, no nashconv, no per-hand EV. Three or more seats on a turn or a river are refused at config validation, since those streets are the vectorized core's.
+
+`kMaxPloSeats` is 6. Rejection is what a seat costs: three seats of 42% to 46% ranges keep most tries, and six seats of tight ranges that share their big cards keep few.
+
+### How it is known to be right
+
+There is no solver to compare a three-seat PLO flop with and no best response in the engine to rate one, so each new piece is checked the slow way (`tests/test_plo_multiway.cpp`):
+
+- the deal's distribution against the product of three ranges over card-disjoint profiles, enumerated, on fifteen hands chosen to collide;
+- four and six seats: every deal card-disjoint, every seat's hand from that seat's own range, and each dealt hand's strength the two-plus-three best;
+- every showdown of every deal against the side-pot rule applied one chip at a time;
+- **a three-seat flop small enough to enumerate** (fifteen named hands, a short stack that is all-in on a raise, betting on the flop only): the average strategy's value and each seat's best response computed over every deal with none of the game's own showdown code. The trained strategy's nashconv is under a quarter of the untrained one's, the sampled EVs are within 0.35 chips of the enumerated values, the three EVs sum to the pot, and one thread and eight agree bit for bit;
+- `engine spot` on a three-seat bucketed flop with row EVs, read back as the worker reads it.
+
+Two seats: `tests/test_sampled_digest.cpp` and `tests/test_plo_flop.cpp` did not move.
+
+### The tree a hand is solved on
+
+A four-card range makes every decision wide, and a third seat multiplies the decisions.
+Sized by `dry-run` on a three-way single-raised pot (pot 10bb, 96.5bb behind, the stand-in ranges, half the pot on the flop and two thirds on the turn and river, a pot raise):
+
+| raises after a bet (flop / turn / river) | first seat's leads | decisions | cells | estimated memory |
+|---|---|---|---|---|
+| 0 / 0 / 0 | no | 562,728 | 32.3M | 1.43 GB |
+| 0 / 0 / 0 | yes | 751,280 | 45.0M | 1.72 GB |
+| 1 / 0 / 0 | yes | 1,220,721 | 74.0M | 2.41 GB |
+| 1 / 1 / 0 | yes | 2,399,514 | 144.9M | 4.04 GB |
+| 1 / 1 / 1 | yes | 3,286,218 | 213.2M | 5.54 GB |
+
+The recorder's default is the third row (`ploMultiwayFlopSizes` in the frontend).
+The fourth would fill the 45-minute budget at ten deals a cell and the fifth would not finish.
+
+### Measured through the worker
+
+The recorder's upload for a three-handed hand (`frontend/e2e/fixtures/handhistory-plo-multiway-upload.json`: SB / BB / BTN, 42% / 42% / 46% stand-in ranges, `Kh 9h 4c`, pot 9bb, 97 / 77 / 97bb behind, the button's two-thirds bet in place of the default for everyone but the first seat), through the worker's own code with an in-memory store, twenty threads on one socket with a hold'em solve on the other:
+
+| | |
+|---|---|
+| decisions / cells | 1,237,185 / 74,626,200 |
+| deals (ten a cell) | 746,262,528, all of them run |
+| solve | 1,347 s, 554k deals a second |
+| whole job | 24.5 minutes (a 30 s dry run, 9 s setup, 13 s export, 16 s to read the flop) |
+| memory | 2.42 GB at the peak, 2.42 GB estimated |
+| artifact | 1.07 GB |
+| the flop's 33 decisions | 16.3 s |
+| a later street (12 decisions) | 8.0 to 9.7 s |
+| documents, the flop and four streets | 410, 15.9 MB gzipped |
+
+The sampled EV pass's values sum to the pot (277.189 + 295.049 + 327.762 = 900.000), and `engine spot`'s EV for the first seat at the root is 2.76bb against the pass's 2.77bb.
+On `/solutions/plo` the walk is a heads-up flop's: three seats in the table, a street that ends when the third has acted, an EV for the seat to act and a dash for the others.
+
+### What this did not do
+
+- **An accuracy.** It would take a three-seat PLO best response (the vectorized showdown past two seats, on ranges of ninety thousand hands) or a tree small enough to enumerate, and the recorder's is neither. Hold'em's three-way flops rate 4.3% of the pot at ten deals a cell on the exact three-seat best response (`docs/roadmap.md`, M8g); that is the nearest measured thing and it is not a measurement of this.
+- **More deals.** The budget would carry about 1.45 billion on that tree, nineteen a cell. A heads-up flop goes from 3.55% to 2.95% of the pot between nine and eighteen deals a cell ("EVs for a sampled flop, and deals that follow the tree"); what a three-way one does is not known.
+- **A finer layout.** Heads-up, four times `monker_plo`'s rows lose for the first half hour and win after it ("A flop solved to its floor, timed"), so inside 45 minutes more memory buys a PLO flop nothing; a three-way tree at ten deals a cell is further from that crossover, not nearer.
+- **A row a hand on the flop.** Hold'em's three-way flops gained a point of the pot from it the same day, at no memory (`docs/roadmap.md`, M8g). Here it is a seat's ninety thousand hands at each of the flop's 33 decisions, about a tenth more cells on this tree; the abstraction takes `flop: 0`, it can be rated heads-up, and it has not been.
+- **Four and more seats on the server**, a turn or a river past two seats, and unequal stacks heads-up.
 
 ## A faster exact turn (2026-12-05)
 

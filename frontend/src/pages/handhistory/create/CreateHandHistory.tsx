@@ -1145,9 +1145,12 @@ const CreateHandHistory: React.FC<Props> = ({
     };
   }, [solveOffered, handGame, ploPresetsOn]);
 
+  // A PLO hand asks about as many players as saw its flop: heads-up and three
+  // or more are separate verdicts, and either can be off without the other.
+  const ploFlopPlayers = Math.max(2, flopPlayers);
   const ploExtract = useMemo(() => {
     if (!solveOffered || handGame !== "plo") return null;
-    if (!ploCaps || !handSolveOffer(ploCaps, "plo", 2)?.enabled) return null;
+    if (!ploCaps || !handSolveOffer(ploCaps, "plo", ploFlopPlayers)?.enabled) return null;
     if (!engine || !engine.done) return null;
     const ex = extractPloHandSolve({
       engine,
@@ -1156,7 +1159,7 @@ const CreateHandHistory: React.FC<Props> = ({
       buttonSeat: state.buttonSeat,
     });
     return ex.eligible ? ex : null;
-  }, [solveOffered, handGame, ploCaps, engine, history, state.board, state.buttonSeat]);
+  }, [solveOffered, handGame, ploCaps, ploFlopPlayers, engine, history, state.board, state.buttonSeat]);
 
   const mwExtract = useMemo(() => {
     if (!solveOffered || !multiwayFlop) return null;
@@ -1265,9 +1268,20 @@ const CreateHandHistory: React.FC<Props> = ({
   // How the worker solves a PLO flop (deals and a time budget, no accuracy),
   // and the longest one can take: what the prompt and the modal say about time
   // before there is a job to measure.
-  const ploSettingsText = ploCaps ? solveSettingsText(ploCaps, "plo", "flop") : null;
+  // With three or more players it is the worker's settings for a tree of that
+  // many, which are another number of deals.
+  const ploMultiway = handGame === "plo" && flopPlayers >= 3;
+  const ploSettingsText = !ploCaps
+    ? null
+    : ploMultiway
+      ? multiwaySettingsText(ploCaps, "plo", flopPlayers)
+      : solveSettingsText(ploCaps, "plo", "flop");
   const ploMaxMinutes = (() => {
-    const secs = ploCaps ? streetSolveSettings(ploCaps, "plo", "flop")?.maxSeconds : null;
+    const secs = !ploCaps
+      ? null
+      : ploMultiway
+        ? multiwaySolveSettings(ploCaps, "plo", flopPlayers)?.maxSeconds
+        : streetSolveSettings(ploCaps, "plo", "flop")?.maxSeconds;
     return secs != null ? Math.max(1, Math.round(secs / 60)) : null;
   })();
 
@@ -1537,7 +1551,7 @@ const CreateHandHistory: React.FC<Props> = ({
               does not change under the drawer's exit animation. */}
           {handGame === "plo" ? (
             <p className="mt-2 text-sm text-slate-400">
-              This Pot-Limit Omaha hand was heads-up to the flop — want to solve the flop? A PLO
+              This Pot-Limit Omaha hand {ploMultiway ? `went to the flop ${flopPlayers}-way` : "was heads-up to the flop"} — want to solve the flop? A PLO
               flop is a long solve
               {ploMaxMinutes != null ? `: up to ${ploMaxMinutes} minutes` : ""}, and it runs while
               you keep playing.

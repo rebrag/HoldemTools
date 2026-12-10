@@ -483,8 +483,15 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(emptySlots(page)).toHaveCount(5);
     await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
-    await expect(group(page, "players").locator("[data-option]")).toHaveCount(1);
+    // Heads-up from this page; three to six players are drawn, off, with
+    // where a three-way Omaha flop does come from.
+    await expect(group(page, "players").locator("[data-option]")).toHaveCount(5);
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "players", "3")).toHaveAttribute("data-enabled", "false");
+    await tapDisabled(page, "players", "3");
+    await expect(page.getByTestId("solver-players-reason")).toContainText(
+      "three or more are solved from a recorded hand"
+    );
 
     // Every hand for both seats until someone types otherwise; only the board is missing.
     await expect(page.getByTestId("plo-range-oop")).toHaveValue("*");

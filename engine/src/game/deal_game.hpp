@@ -23,7 +23,10 @@ struct Deal {
   // Compact hand index per seat, or kNoDealHand. Thirty-two bits because a
   // PLO flop universe holds up to C(49,4) = 211,876 four-card hands.
   std::array<std::uint32_t, kMaxSeats> hand{};
-  std::array<std::uint8_t, 2 * kMaxSeats> hole{};  // raw private cards, seat-major
+  // Raw private cards, seat-major: two a seat at nine seats (hold'em) or four
+  // a seat at six (PLO).
+  std::array<std::uint8_t, 4 * kMaxPloSeats> hole{};
+  static_assert(4 * kMaxPloSeats >= 2 * kMaxSeats);
   std::array<std::uint8_t, 5> board{};             // public cards, in chance-deal order
   int hole_per_seat = 0;
   int board_count = 0;

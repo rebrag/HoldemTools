@@ -142,7 +142,8 @@ namespace PokerRangeAPI2.Services
         /// there were capabilities to ask. A hold'em hand of THREE OR MORE
         /// players is: it is solved as documents on htsolver's sampled core,
         /// so the hold'em entry lists seat counts from three up, and its API
-        /// reason is MultiwaySolves.Refusal.
+        /// reason is MultiwaySolves.Refusal. So is a Pot-Limit Omaha hand's
+        /// past two players, on top of the game's own (PloSolves.Refusal).
         /// </summary>
         public sealed class HandHistoryOffers
         {
@@ -320,8 +321,8 @@ namespace PokerRangeAPI2.Services
         /// would not. The only part of the answer that depends on who asks.</param>
         /// <param name="ploHandRefusal">The same for a recorded hand's
         /// Pot-Limit Omaha solve (PloSolves.Refusal for kind handHistory).</param>
-        /// <param name="multiwayRefusal">The same for a recorded hold'em hand
-        /// of three or more players (MultiwaySolves.Refusal).</param>
+        /// <param name="multiwayRefusal">The same for a recorded hand of three
+        /// or more players, of either game (MultiwaySolves.Refusal).</param>
         public static Response Build(
             IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
             string? ploRefusal = null, string? ploHandRefusal = null, string? multiwayRefusal = null)
@@ -582,7 +583,7 @@ namespace PokerRangeAPI2.Services
                     // range of seat counts and, for hold'em past two seats,
                     // whether multiway solves are open to this caller.
                     var takesHand = api.TakesHandPlayers(n);
-                    var multiwayClosed = hand && id == SolveJobGame.Nlhe && n > 2 ? multiwayRefusal : null;
+                    var multiwayClosed = hand && n > 2 ? multiwayRefusal : null;
                     bool Solves(Worker w) => w.EngineSeats.TryGetValue(id, out var s) && s.Contains(n);
                     Restrict(seats, applyWorkerLayers, workers, unavailableReason,
                         // A tree past two seats is read back by `engine spot`

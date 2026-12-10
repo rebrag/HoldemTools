@@ -18,7 +18,8 @@
 // published at every decision, and lib/spots/holdemGrid.ts rolls it up to the
 // 169 classes here.
 //
-// The solve is on sampled deals with similar hands grouped, so the page says
+// The solve is on sampled deals with similar hands grouped past the flop (a
+// solve from before 2026-12-10 grouped them on the flop too), so the page says
 // "sampled" and how many deals, and never an accuracy it does not have. Its
 // EVs are the acting seat's alone past two players: the seat table shows a
 // dash for the others, as the document does.
@@ -293,7 +294,7 @@ const MultiwaySolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   /* What qualifies every number in the grid, said beside it. */
   const sampledNote = solve.sampled ? (
     <span className="text-[11px] text-sky-200/80" data-testid="multiway-sampled-note">
-      Sampled, {dealCount(solve.sampled.deals)} deals. Similar hands share a strategy; accuracy is not measured.
+      Sampled, {dealCount(solve.sampled.deals)} deals. Similar hands share a strategy on the turn and river; accuracy is not measured.
     </span>
   ) : null;
 

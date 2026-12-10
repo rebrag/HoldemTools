@@ -20,6 +20,17 @@
 //     are real presets to pick from. They are the ranges of the engine's own
 //     measurement spot (engine/configs/plo_flop_srp.json), and the modal says
 //     that they are rough and meant to be edited.
+//
+// A hand that went to the flop with THREE OR MORE players is the same solve
+// with what the extra seats change (ploMultiwayDraftFromHand):
+//
+//   - Every seat keeps its own stack. Past two seats the deeper stacks can
+//     still play for a side pot once the short one is in, and the engine
+//     builds it.
+//   - Sizes are for two groups, the seat that acts first and everybody else,
+//     which is how the engine reads a tree's two sizing keys.
+//   - The tree starts much smaller, because seats multiply a tree: one bet
+//     size a street, and a raise on the flop only.
 import type { PreflopRole } from "./defaultRanges";
 import {
   buildPloUpload,
@@ -93,9 +104,32 @@ function replaceNearest(sizes: number[], pct: number): number[] {
 const withSize = (text: string, pct: number): string =>
   replaceNearest(ploSizes(text) ?? [], pct).join(" ");
 
-/** The flop tree's default sizing with the hand's own sizes written in. */
-export function ploSizesFromHand(observed: ObservedSize[]): PloFlopSizes {
-  const base = defaultPloDraft().flopTree;
+/**
+ * The tree a flop of three or more players opens on: half the pot on the
+ * flop, two thirds on the turn and the river with the first seat able to
+ * lead the same size, a pot raise, and a raise allowed after a flop bet only.
+ * It is the tree the solve was measured on (engine/docs/plo-plan.md, "A flop
+ * of three players"): every raise a street allows multiplies a tree that
+ * three seats have already multiplied, and a solve is a number of deals, so
+ * a bigger tree is a rougher answer in the same time. `oop` is the seat that
+ * acts first and `ip` every other seat.
+ */
+export function ploMultiwayFlopSizes(): PloFlopSizes {
+  const street = (bet: string, lead: boolean, maxRaises: number) => ({
+    oop: { bet, raise: "100", ...(lead ? { donk: bet } : {}) },
+    ip: { bet, raise: "100" },
+    maxRaises,
+  });
+  return { flop: street("50", false, 1), turn: street("66", true, 0), river: street("66", true, 0) };
+}
+
+/** The flop tree's default sizing with the hand's own sizes written in.
+ *  `base` is the tree they are written into: the /solver flop tree unless
+ *  another is given. */
+export function ploSizesFromHand(
+  observed: ObservedSize[],
+  base: PloFlopSizes = defaultPloDraft().flopTree
+): PloFlopSizes {
   const tree: PloFlopSizes = {
     flop: { ...base.flop, oop: { ...base.flop.oop }, ip: { ...base.flop.ip } },
     turn: { ...base.turn, oop: { ...base.turn.oop }, ip: { ...base.turn.ip } },
@@ -144,6 +178,44 @@ export function ploDraftFromHand(spot: PloHandSpot): PloDraft {
     oopRange: ploProxyRange(spot.oopRole),
     ipRange: ploProxyRange(spot.ipRole),
     flopTree: ploSizesFromHand(spot.observed),
+  };
+}
+
+export interface PloMultiwayHandSpot {
+  /** Who saw the flop, first to act first: the position the recorder gave
+   *  the seat, what it had behind in the hand's own money, and how its
+   *  player entered the pot. */
+  seats: { position: string; stackMoney: number; role: PreflopRole }[];
+  flopCards: string[];
+  potMoney: number;
+  bigBlind: number;
+  /** Role "oop" is the first seat to act, "ip" any other. */
+  observed: ObservedSize[];
+}
+
+/** The draft a flop of three or more players opens on. */
+export function ploMultiwayDraftFromHand(spot: PloMultiwayHandSpot): PloDraft {
+  const first = spot.seats[0];
+  const last = spot.seats[spot.seats.length - 1];
+  const sizes = ploSizesFromHand(spot.observed, ploMultiwayFlopSizes());
+  // The first seat's lead follows its bet until the hand shows another.
+  for (const street of ["turn", "river"] as const) {
+    const led = spot.observed.some((s) => s.street === street && s.role === "oop" && s.kind === "donk");
+    if (!led) sizes[street].oop.donk = sizes[street].oop.bet;
+  }
+  return {
+    ...defaultPloDraft(),
+    // The recorder's own positions, which is what the API orders three or
+    // more seats by; they are not all names the /solver page has.
+    seats: { oop: first.position, ip: last.position } as StandaloneSeats,
+    mid: spot.seats.slice(1, -1).map((s) => ({ seat: s.position, range: ploProxyRange(s.role) })),
+    stacks: spot.seats.map((s) => bbText(s.stackMoney, spot.bigBlind)),
+    street: "flop",
+    board: spot.flopCards.join(" "),
+    pot: bbText(spot.potMoney, spot.bigBlind),
+    oopRange: ploProxyRange(first.role),
+    ipRange: ploProxyRange(last.role),
+    flopTree: sizes,
   };
 }
 

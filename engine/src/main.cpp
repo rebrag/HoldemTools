@@ -413,7 +413,7 @@ int run_sampled_solve(const SolveConfig& config, const Game& game, int threads,
   // the best response cannot be COMPUTED rather than merely being inexact.
   // Root EVs still come from the sampled EV pass; the artifact stamps no
   // nashconv, exactly as a team solve does.
-  const bool br_available = !team && config.best_response &&
+  const bool br_available = !team && config.best_response && game.vectorized_terminals() &&
                             (config.game != "nlhe" || game.num_seats() <= 3);
   const bool br_exact = br_available && game.num_seats() <= 3;
   if (!config.best_response) {

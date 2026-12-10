@@ -208,7 +208,9 @@ def test_a_plo_river_a_turn_and_a_flop_are_inside_the_limits():
 @pytest.mark.parametrize("tree, limit", [
     (_tree(board="Ah Kd"), "starting_streets"),
     (_tree(board="Ah Kd 7c 4s 2d 9h"), "starting_streets"),
-    (_tree(players=PLO_TREE["players"] + [{"seat": "SB", "stack": 8000, "range": "*"}]), "players"),
+    # A fourth seat is past this worker's ceiling (a third is a flop's:
+    # tests/test_plo_multiway.py).
+    (_tree(players=PLO_TREE["players"] + [{"seat": "SB", "stack": 8000, "range": "*"}] * 2), "players"),
 ])
 def test_a_plo_tree_outside_its_own_limits_is_refused_with_plos_reason(tree, limit):
     refusal = pipeline_refusal(tree)
@@ -751,6 +753,8 @@ def test_the_report_says_what_a_turn_is_solved_to(tmp_path):
     solve = capabilities_report(_settings(tmp_path), None)["pipeline"]["solve"]
     assert solve["per_game"]["plo"] == {
         "target_exploitable_pct": 0.02,
+        "multiway": {"min_seats": 3, "target_exploitable_pct": None, "deals": 1_500_000_000,
+                     "max_seconds": 2700.0, "core": "sampled", "abstraction": "monker_plo"},
         "per_street": {"turn": {"target_exploitable_pct": 0.1},
                        "flop": {"target_exploitable_pct": None, "deals": 1_000_000_000,
                                 "max_seconds": 2700.0, "core": "sampled", "abstraction": "monker_plo"}},

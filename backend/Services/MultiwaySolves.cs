@@ -5,9 +5,11 @@ using PokerRangeAPI2.Models;
 namespace PokerRangeAPI2.Services
 {
     /// <summary>
-    /// Whether a hold'em flop of three or more players may be queued by this
-    /// caller. It comes from a recorded hand and from nowhere else (/solver
-    /// builds heads-up hold'em trees), so there is one answer, not one a kind.
+    /// Whether a flop of three or more players may be queued by this caller:
+    /// a hold'em one, or a Pot-Limit Omaha one (which answers to PloSolves
+    /// as well, for its game). It comes from a recorded hand and from nowhere
+    /// else (/solver builds heads-up trees), so there is one answer, not one
+    /// a kind.
     ///
     /// Two things can stand in the way, and both are the API's to say (the
     /// engine and the worker say theirs through the capabilities report):

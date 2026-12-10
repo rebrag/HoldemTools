@@ -11,6 +11,10 @@ using AgentId = std::uint16_t;
 using NodeId = std::uint32_t;
 
 inline constexpr int kMaxSeats = 9;
+// Pot-Limit Omaha's own ceiling (game/plo_river.hpp): a multiway PLO deal is
+// drawn whole and thrown back when two seats share a card, and at six seats
+// one in a few hundred is kept; past that the dealing would be most of a solve.
+inline constexpr int kMaxPloSeats = 6;
 inline constexpr NodeId kNoNode = std::numeric_limits<NodeId>::max();
 inline constexpr std::uint16_t kNoSeat = std::numeric_limits<std::uint16_t>::max();
 inline constexpr std::uint32_t kNoIndex = std::numeric_limits<std::uint32_t>::max();

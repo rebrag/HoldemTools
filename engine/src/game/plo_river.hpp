@@ -18,9 +18,10 @@
 
 namespace engine {
 
-// Pot-Limit Omaha, heads-up, from a five-card board (one betting round and a
-// showdown), a four-card one (turn betting, a river card, river betting) or a
-// three-card one (a flop: two deals and three betting rounds).
+// Pot-Limit Omaha from a five-card board (one betting round and a showdown),
+// a four-card one (turn betting, a river card, river betting) or a three-card
+// one (a flop: two deals and three betting rounds). A turn or a river is
+// heads-up; a flop takes two to kMaxPloSeats players (game/types.hpp).
 //
 // A turn or a river is solved EXACTLY on the vectorized core. No hand is
 // merged with another - every four-card hand on the root board keeps its own
@@ -49,13 +50,21 @@ namespace engine {
 // set), the utility convention (share of the final pot minus post-root
 // commitment, so root EVs sum to the root pot), the compact shared universe
 // and the chance-node contract. What it does not have: suit isomorphism,
-// depth limits, a third seat, unequal stacks.
+// depth limits, and heads-up, unequal stacks.
+//
+// THREE OR MORE SEATS are a flop on the sampled core and nothing else. Every
+// seat is dealt four cards and a deal's showdown is `showdown_share` over
+// the dealt hands' strengths - the same layered rule the hold'em game pays
+// side pots with, so per-seat stacks are allowed there. The vectorized
+// contract is ABSENT past two seats (`vectorized_terminals()`): there is no
+// exact best response and no per-hand EV, as for hold'em past three.
 class PloPostflopGame final : public Game, public DealGame {
  public:
   explicit PloPostflopGame(const SolveConfig& config);
 
   const PublicTree& tree() const override { return tree_; }
-  int num_seats() const override { return 2; }
+  int num_seats() const override { return num_seats_; }
+  bool vectorized_terminals() const override { return num_seats_ == 2; }
   int num_hands(int) const override { return universe_.size(); }
   const std::vector<float>& initial_range(int seat) const override {
     return ranges_[static_cast<std::size_t>(seat)];
@@ -69,14 +78,17 @@ class PloPostflopGame final : public Game, public DealGame {
   const std::vector<std::uint32_t>& hands_blocking_card(int, int card) const override {
     return blocking_[static_cast<std::size_t>(card)];
   }
-  // The deck minus the board minus both seats' four hole cards: 40 river
-  // cards for any pair of hands on a turn board, 41 turn cards on a flop.
-  // Which of the undealt cards a given hand rules out is reach masking's
-  // business.
+  // The deck minus the board minus every seat's four hole cards: heads-up,
+  // 40 river cards for any pair of hands on a turn board and 41 turn cards
+  // on a flop. Which of the undealt cards a given hand rules out is reach
+  // masking's business.
   double chance_weight(NodeId id) const override {
-    return 1.0 / static_cast<double>(52 - std::popcount(tree_[id].board_mask) - 2 * 4);
+    return 1.0 /
+           static_cast<double>(52 - std::popcount(tree_[id].board_mask) - num_seats_ * 4);
   }
-  double total_profile_weight() const override { return profile_weight_; }
+  // Two seats only: past that nothing vectorized reads it, and the mass of
+  // card-disjoint profiles has no cheap closed form.
+  double total_profile_weight() const override;
 
   // On a flop these need the showdown tables `prepare_exact_terminals`
   // builds; they throw if it has not run.
@@ -132,8 +144,12 @@ class PloPostflopGame final : public Game, public DealGame {
 
   // ---- DealGame (the sampled core; a flop root only) ----
   //
-  // Both seats are dealt four cards and the runout two, from the 49 cards
-  // the flop leaves. Range dealing (`sample_ev_deal`, which the pinned hero
+  // Every seat is dealt four cards and the runout two, from the 49 cards
+  // the flop leaves. Past two seats `sample_ev_deal` draws EVERY seat from
+  // its own range and throws the whole deal back if two seats share a card:
+  // what is kept is the product of the ranges over card-disjoint profiles
+  // exactly, so its importance weight is a constant (1). The two-seat form
+  // below is older and is kept bit for bit. Range dealing (`sample_ev_deal`, which the pinned hero
   // uses under `algorithm.sampled.deal: "range"`, the default for PLO) deals
   // seat 0 by its range, seat 1 by its range conditioned on seat 0's four
   // cards (inclusion-exclusion over the card, pair and triple masses, the
@@ -198,6 +214,8 @@ class PloPostflopGame final : public Game, public DealGame {
                static_cast<std::size_t>(kNumCombos);
   }
   std::uint32_t deal_strength(const Deal& deal, int seat) const;
+  bool sample_ev_deal_multiway(std::uint64_t seed, std::uint64_t iter, Deal& out,
+                               double& weight) const;
   // Compact hand -> its row in a turn/river feature array.
   std::uint32_t full_index(std::uint32_t hand) const { return full_of_universe_[hand]; }
   // The feature slot of a river board, by the cards dealt past the root: a
@@ -206,6 +224,8 @@ class PloPostflopGame final : public Game, public DealGame {
   std::size_t river_slot(std::uint64_t runout) const;
 
   PublicTree tree_;
+  int num_seats_ = 2;
+  Chips root_pot_ = 0;
   std::vector<Card> board_;  // the root board, three, four or five cards
   std::uint64_t board_mask_ = 0;
   PloUniverse universe_;
@@ -231,8 +251,8 @@ class PloPostflopGame final : public Game, public DealGame {
 
   // ---- deal tables (flop root) ----
   std::vector<Card> live_deck_;  // the cards off the root board, ascending
-  std::array<std::vector<double>, 2> range_cdf_;
-  std::array<double, 2> range_total_{};
+  std::vector<std::vector<double>> range_cdf_;  // per seat
+  std::vector<double> range_total_;
   // Range mass of seat 1 on hands holding a card / a pair / a triple, for
   // the conditioned deal: by card, by combo_index, by triple index.
   std::vector<double> mass1_card_, mass1_pair_, mass1_triple_;

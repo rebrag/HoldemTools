@@ -34,7 +34,8 @@ import {
 } from "@/lib/solver/treeConfig";
 import { getDefaultRange, type PreflopRole } from "@/lib/solver/defaultRanges";
 import type { SeatMeta } from "@/lib/solver/uploadGameTree";
-import { ploDraftFromHand, type ObservedSize } from "@/lib/solver/ploHandSolve";
+import { ploDraftFromHand, ploMultiwayDraftFromHand, type ObservedSize } from "@/lib/solver/ploHandSolve";
+import { PLO_MULTIWAY_MAX_SEATS } from "@/lib/solver/multiwaySeats";
 import {
   MULTIWAY_MAX_SEATS,
   multiwayDraftFromHand,
@@ -452,11 +453,14 @@ export function extractHandSolve(args: HandSolveArgs): HandSolveExtract {
 }
 
 export type PloHandSolveExtract =
-  | { eligible: false; reason: HandSolveIneligible }
+  | { eligible: false; reason: HandSolveIneligible | "seats" }
   | {
       eligible: true;
       oop: FlopPlayerInfo;
       ip: FlopPlayerInfo;
+      /** The players between them, in the order they act: a hand that went
+       *  to the flop with three or more. Empty heads-up. */
+      mid: FlopPlayerInfo[];
       /** The flop solve the offer opens on (lib/solver/ploHandSolve.ts): the
        *  hand's flop, pot and effective stack in big blinds, its own bet sizes
        *  written into the default tree, and a proxy range per player. */
@@ -469,7 +473,7 @@ export type PloHandSolveExtract =
       /** What each seat needs a range for - how it entered the pot, from
        *  which seat, against whom, at what table and depth - which is what a
        *  range preset is picked by (lib/solver/rangePresets.ts pickPreset). */
-      wants: { oop: PresetWant; ip: PresetWant };
+      wants: { oop: PresetWant; ip: PresetWant; mid: PresetWant[] };
     };
 
 /**
@@ -477,10 +481,15 @@ export type PloHandSolveExtract =
  * extractHandSolve reads - heads-up to the flop, not all-in before it - in the
  * shape a PLO solve takes: big blinds, one effective stack, typed ranges.
  * No seat metadata: a PLO solve is published without names or hole cards.
+ *
+ * A hand that went to the flop with three or more players is the same solve
+ * with every seat in it (extractPloMultiway below).
  */
 export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
   const { engine } = args;
   const bb = engine.bb || 1;
+
+  if (engine.allInStreet !== 0 && flopPlayerCount(engine) >= 3) return extractPloMultiway(args);
 
   const spot = flopSpotOf(args);
   if (!spot.eligible) return spot;
@@ -515,10 +524,97 @@ export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
     eligible: true,
     oop: flopPlayerInfo(players, oopIdx, oopPos),
     ip: flopPlayerInfo(players, ipIdx, ipPos),
+    mid: [],
     draft,
     boardKnown: flopCards.length === 3,
     bigBlind: bb,
-    wants: { oop: want(oopRole, oopPos, ipPos), ip: want(ipRole, ipPos, oopPos) },
+    wants: { oop: want(oopRole, oopPos, ipPos), ip: want(ipRole, ipPos, oopPos), mid: [] },
+  };
+}
+
+/**
+ * A recorded Pot-Limit Omaha hand that reached the flop with three or more
+ * players. Every seat that saw the flop is in the tree, in the order they
+ * act, under the position the recorder gave it (distinct and already in
+ * acting order, which is what the API holds such a tree's seats to), each
+ * with its own stack. Every one of them needs chips behind: the engine's
+ * Omaha takes no seat that is already all in.
+ */
+function extractPloMultiway(args: HandSolveArgs): PloHandSolveExtract {
+  const { engine, history, board, buttonSeat } = args;
+  const bb = engine.bb || 1;
+
+  const flopSnap = history.find((h) => h.street === 1) ?? (engine.street === 1 ? engine : null);
+  if (!flopSnap) return { eligible: false, reason: "no-flop-snapshot" };
+
+  // The seat walk flopSpotOf does, with every live seat kept.
+  const players = flopSnap.players;
+  const n = players.length;
+  const btnIdx = players.findIndex((p) => p.seat === buttonSeat);
+  const live: number[] = [];
+  for (let step = 1; step <= n; step++) {
+    const i = ((btnIdx >= 0 ? btnIdx : n - 1) + step) % n;
+    if (!players[i].folded) live.push(i);
+  }
+  if (live.length < 3) return { eligible: false, reason: "not-hu" };
+  if (
+    live.length > PLO_MULTIWAY_MAX_SEATS ||
+    !multiwaySeatsValid(
+      live.map((i) => players[i].pos),
+      PLO_MULTIWAY_MAX_SEATS
+    )
+  ) {
+    return { eligible: false, reason: "seats" };
+  }
+  if (live.some((i) => !(players[i].stack > 0))) return { eligible: false, reason: "allin-preflop" };
+
+  const flopFromBoard = board.slice(0, 3);
+  const flopCards = flopFromBoard.every((c): c is string => !!c) ? ([...flopFromBoard] as string[]) : [];
+  const potMoney = engine.streetMeta[1].potStart;
+
+  // A seat's role is looked up under the solver's name for its position;
+  // the tree keeps the recorder's.
+  const seats = live.map((i) => {
+    const chartPos = mapHHPosToSolver(players[i].pos, n);
+    return { info: flopPlayerInfo(players, i, players[i].pos), role: preflopRoleOf(engine.streetActions[0], i, chartPos) };
+  });
+  const draft = ploMultiwayDraftFromHand({
+    seats: seats.map((s) => ({ position: s.info.solverPos, stackMoney: s.info.flopStack, role: s.role })),
+    flopCards,
+    potMoney,
+    bigBlind: bb,
+    observed: observeSizes(engine, live[0], live.slice(1)),
+  });
+
+  // A range preset is picked against one opponent: the last player to
+  // raise before the flop, or for that player the seat next to act.
+  const aggressor = lastAggressorOf(engine.streetActions[0]);
+  const shortest = Math.min(...live.map((i) => players[i].stack));
+  const stackBb = Math.round((shortest + potMoney / live.length) / bb);
+  const wants = seats.map((s, at): PresetWant => {
+    const facing =
+      aggressor !== null && aggressor !== s.info.engineIndex
+        ? seats.find((o) => o.info.engineIndex === aggressor)
+        : seats[(at + 1) % seats.length];
+    return {
+      role: s.role,
+      position: s.info.solverPos,
+      vsPosition: facing ? facing.info.solverPos : null,
+      tableSize: n,
+      stackBb,
+    };
+  });
+
+  const last = seats.length - 1;
+  return {
+    eligible: true,
+    oop: seats[0].info,
+    ip: seats[last].info,
+    mid: seats.slice(1, last).map((s) => s.info),
+    draft,
+    boardKnown: flopCards.length === 3,
+    bigBlind: bb,
+    wants: { oop: wants[0], ip: wants[last], mid: wants.slice(1, last) },
   };
 }
 

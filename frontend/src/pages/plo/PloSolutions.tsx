@@ -535,6 +535,17 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       onGo={go}
     />
   );
+  /* Past two seats a solve keeps an EV where the seat itself decides, so the
+     seats' table has a dash for everyone but the seat to act. Said once,
+     under the table, rather than left for the dashes to imply. */
+  const seatEvNote =
+    atDecision && tableGame.players.length > 2 ? (
+      <p className="px-1 text-[11px] leading-snug text-slate-500" data-testid="plo-seat-ev-note">
+        With three or more players the solve keeps an EV for the seat to act only, so the other seats show a
+        dash. It is the solve&apos;s running estimate, not an exact value.
+      </p>
+    ) : null;
+
   /* What a panel draws while its document is on the way: its own shape, with
      the decision's actions already named wherever the tree has arrived. */
   const comingActions = tree?.next_actions.available_actions.map((a) => a.action);
@@ -581,6 +592,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
                 ) : (
                   !reportError && <SeatTableSkeleton seats={tableGame.players.length} />
                 ))}
+              {seatEvNote}
               {atDecision && (tree ? <ToAct game={tree.next_actions.game} compact /> : <FactsSkeleton className="h-4" />)}
             </section>
             {atDecision && (
@@ -636,6 +648,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
           <section className={`${PANEL} grid gap-3 p-3`} aria-label="Ranges">
             <h2 className={HEADING}>Ranges</h2>
+            {seatEvNote}
             {reportError ??
               (report?.data ? (
                 <RangeReport

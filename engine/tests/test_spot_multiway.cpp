@@ -148,14 +148,14 @@ TEST_CASE("spot at three seats: a fold leaves two in, and the level is the most 
   CHECK(game.at("bet_display_name") == "RAISE");
   // 40 to call into 144: what it has left, not the 54 it faces.
   CHECK(game.at("pot_odds") == "0.217");
-  const json& call = action(small, "C");
+  const json call = action(small, "C");  // a copy: GCC 13 reads a reference here as dangling
   CHECK(call.at("type") == "CALL");
   CHECK(call.at("betsize") == "0.4");
   CHECK(call.at("allin") == true);
   // Two seats are still to answer the bet, so neither a call nor a fold ends it.
   CHECK(call.at("is_hand_end") == false);
   CHECK(call.at("next_position") == "BB");
-  const json& fold = action(small, "F");
+  const json fold = action(small, "F");
   CHECK(fold.at("is_hand_end") == false);
   CHECK(fold.at("next_position") == "BB");
 

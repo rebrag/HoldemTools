@@ -260,13 +260,21 @@ SolveConfig parse_config(const nlohmann::json& j, const std::string& base_dir) {
     config.pot = j.at("pot").get<Chips>();
     if (config.pot <= 0) fail("pot must be positive");
 
-    if (config.players.size() != 2) {
-      fail("plo solves are heads-up in this build; got " +
-           std::to_string(config.players.size()) + " players");
+    if (config.players.size() < 2 || config.players.size() > static_cast<std::size_t>(kMaxPloSeats)) {
+      fail("plo solves take 2 to " + std::to_string(kMaxPloSeats) + " players; got " +
+           std::to_string(config.players.size()));
     }
-    if (config.players[0].stack != config.players[1].stack) {
-      // A shorter stack's call makes a side pot, and the PLO showdown has no
-      // layered form yet.
+    if (config.players.size() > 2 && board_cards.size() != 3) {
+      // Past two seats there is only the deal path (one dealt hand a seat,
+      // a layered showdown), and that path starts on a flop.
+      fail("plo past two players is a flop solve: a turn or a river is heads-up in this "
+           "build; got " + std::to_string(config.players.size()) + " players on a " +
+           std::to_string(board_cards.size()) + "-card board");
+    }
+    if (config.players.size() == 2 && config.players[0].stack != config.players[1].stack) {
+      // A shorter stack's call makes a side pot, and the heads-up PLO showdown
+      // pays one pot to one hand. Heads-up the shorter stack is the effective
+      // one; past two seats the deal's layered showdown takes a stack a seat.
       fail("plo solves need equal stacks in this build");
     }
 

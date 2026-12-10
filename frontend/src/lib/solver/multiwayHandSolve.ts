@@ -34,6 +34,7 @@ import {
   type TreeStreet,
 } from "@/components/treeBuildingView";
 import { buildEngineTree, type EngineTree } from "./engineTree";
+import { multiwaySeatsValid } from "./multiwaySeats";
 import type { ObservedSize } from "./ploHandSolve";
 import { bbText } from "./ploHandSolve";
 import type { UploadGameTreeBody } from "./uploadGameTree";
@@ -41,28 +42,8 @@ import type { UploadGameTreeBody } from "./uploadGameTree";
 /** Chips to the big blind in every solve of this kind. */
 export const MULTIWAY_CHIP_SCALE = 100;
 
-/**
- * Every seat a table of up to nine has, in the order they act after the flop.
- * The API holds a tree's seat labels to this list, distinct and ascending
- * (GameTreeCoordinates.MultiwayOrder). The recorder calls the seat between
- * UTG1 and the lojack MP and the sims call it UTG2; both are in it.
- */
-export const MULTIWAY_ORDER: readonly string[] = [
-  "SB",
-  "BB",
-  "UTG",
-  "UTG1",
-  "UTG2",
-  "MP",
-  "LJ",
-  "HJ",
-  "CO",
-  "BTN",
-];
-
-/** The most seats a tree of this kind may hold (the engine's own ceiling).
- *  How many the running solver takes is the capabilities response's to say. */
-export const MULTIWAY_MAX_SEATS = 9;
+// The seats' names and order are both games' (multiwaySeats.ts).
+export { MULTIWAY_MAX_SEATS, MULTIWAY_ORDER, multiwaySeatsValid } from "./multiwaySeats";
 
 export interface MultiwaySeatDraft {
   /** The seat's position, one of MULTIWAY_ORDER. */
@@ -230,19 +211,6 @@ export const multiwayEngineMaxRaises = (raisesAfterBet: number): number => raise
 /** Raises after a bet a tree of this kind may allow. Each one multiplies the
  *  tree, and three seats can already re-raise each other. */
 export const MULTIWAY_RAISE_CHOICES: readonly string[] = ["0", "1", "2", "3"];
-
-/** Whether the seats are ones the API will take: three to nine, each a known
- *  position, in acting order with none twice. */
-export function multiwaySeatsValid(positions: string[]): boolean {
-  if (positions.length < 3 || positions.length > MULTIWAY_MAX_SEATS) return false;
-  let before = -1;
-  for (const p of positions) {
-    const at = MULTIWAY_ORDER.indexOf(p);
-    if (at <= before) return false;
-    before = at;
-  }
-  return true;
-}
 
 /** What stops this draft from being queued, in the user's terms, or null. */
 export function multiwayDraftBlocker(draft: MultiwayDraft): string | null {

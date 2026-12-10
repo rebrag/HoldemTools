@@ -1,6 +1,7 @@
 #include "game/plo_river.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -14,6 +15,7 @@
 
 #include "cards/plo_hands.hpp"
 #include "eval/plo_strength.hpp"
+#include "eval/terminal.hpp"
 #include "solver/deal.hpp"
 #include "game/betting_tree.hpp"
 #include "ranges/plo_range.hpp"
@@ -22,10 +24,13 @@
 namespace engine {
 
 PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
-  if (config.players.size() != 2) {
-    throw std::runtime_error("PLO solves are heads-up in this build; got " +
-                             std::to_string(config.players.size()) + " players");
+  if (config.players.size() < 2 || config.players.size() > static_cast<std::size_t>(kMaxPloSeats)) {
+    throw std::runtime_error("PLO solves take 2 to " + std::to_string(kMaxPloSeats) +
+                             " players; got " + std::to_string(config.players.size()));
   }
+  num_seats_ = static_cast<int>(config.players.size());
+  const std::size_t seats = config.players.size();
+  const bool multiway = num_seats_ > 2;
   board_ = parse_cards(config.board);
   if (board_.size() < 3 || board_.size() > 5) {
     throw std::runtime_error("PLO solves start on the flop, the turn or the river (a three-, "
@@ -36,9 +41,16 @@ PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
   if (static_cast<std::size_t>(std::popcount(board_mask_)) != board_.size()) {
     throw std::runtime_error("the board repeats a card");
   }
-  if (config.players[0].stack != config.players[1].stack) {
-    // Unequal stacks make the short seat's call a side pot, and the showdown
-    // below pays the whole pot to one hand.
+  if (multiway && (board_.size() != 3 || !config.sampled.enabled)) {
+    // Everything past two seats is the deal path: one dealt hand a seat and
+    // a layered showdown over them. The exact tables are heads-up.
+    throw std::runtime_error("PLO past two players is a flop on the sampled core; a turn or "
+                             "a river, and the vectorized core, are heads-up in this build");
+  }
+  if (!multiway && config.players[0].stack != config.players[1].stack) {
+    // Unequal stacks make the short seat's call a side pot, and the heads-up
+    // showdown below pays the whole pot to one hand. (Heads-up the shorter
+    // stack is the effective one, so nothing is lost by asking for it.)
     throw std::runtime_error("PLO solves need equal stacks in this build");
   }
   const bool deals = board_.size() <= 4;
@@ -46,8 +58,8 @@ PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
   // Parse both ranges over the canonical 270,725 order, mask them against the
   // board, and only then derive the universe - so a hand that survives is one
   // some seat can actually hold here.
-  std::vector<std::vector<float>> canonical(2);
-  for (std::size_t s = 0; s < 2; ++s) {
+  std::vector<std::vector<float>> canonical(seats);
+  for (std::size_t s = 0; s < seats; ++s) {
     canonical[s] = parse_plo_range(config.players[s].range);
     mask_plo_range_vs_board(canonical[s], board_mask_);
     bool any = false;
@@ -63,15 +75,14 @@ PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
     }
   }
   universe_ = PloUniverse::from_ranges(canonical);
-  ranges_.resize(2);
-  for (std::size_t s = 0; s < 2; ++s) ranges_[s] = universe_.compact(canonical[s]);
+  ranges_.resize(seats);
+  for (std::size_t s = 0; s < seats; ++s) ranges_[s] = universe_.compact(canonical[s]);
 
   PostflopTreeParams params;
   params.pot = config.pot;
-  params.num_seats = 2;
+  params.num_seats = num_seats_;
   params.effective_stack = config.players[0].stack;
-  params.stack[0] = config.players[0].stack;
-  params.stack[1] = config.players[1].stack;
+  for (std::size_t s = 0; s < seats; ++s) params.stack[s] = config.players[s].stack;
   params.board_mask = board_mask_;
   params.start_street = board_.size() == 3   ? Street::Flop
                         : board_.size() == 4 ? Street::Turn
@@ -82,6 +93,7 @@ PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
   params.turn = config.turn_sizing;
   params.river = config.river_sizing;
   tree_ = build_postflop_tree(params);
+  root_pot_ = tree_[tree_.root()].pot;
 
   // A flop's 1,176 showdown tables wait for a best response to ask
   // (prepare_exact_terminals); a turn's 48 and a river's one are the solve.
@@ -94,18 +106,36 @@ PloPostflopGame::PloPostflopGame(const SolveConfig& config) {
     for (std::uint32_t h = 0; h < hands; ++h) {
       for (Card c : universe_.hands[h].c) blocking_[static_cast<std::size_t>(c)].push_back(h);
     }
-    profile_weight_ = root_compat_->total_profile_weight_2p(ranges_[0].data(), ranges_[1].data());
+    if (!multiway) {
+      profile_weight_ =
+          root_compat_->total_profile_weight_2p(ranges_[0].data(), ranges_[1].data());
+    }
   } else {
     if (evaluators_.size() != 1) {
       throw std::logic_error("a PLO river tree must reach exactly one board");
     }
     profile_weight_ = evaluators_[0]->total_profile_weight_2p(ranges_[0].data(), ranges_[1].data());
   }
-  if (profile_weight_ <= 0.0) {
+  if (!multiway && profile_weight_ <= 0.0) {
     throw std::runtime_error("the ranges have no card-disjoint combination across both seats");
   }
   if (flop_root()) {
     build_deal_tables(config.threads);
+    if (multiway) {
+      // The same refusal past two seats, asked of the dealer itself: ranges
+      // that never fit together would otherwise solve on no deals at all.
+      bool any = false;
+      Deal probe;
+      double w = 0.0;
+      for (std::uint64_t t = 0; t < 64 && !any; ++t) {
+        sample_ev_deal_multiway(0x9E3779B97F4A7C15ULL, t, probe, w);
+        any = w > 0.0;
+      }
+      if (!any) {
+        throw std::runtime_error("the ranges leave no deal in which no two seats share a "
+                                 "card (none found in four million draws)");
+      }
+    }
     // Features are what buckets are cut from; a street of classes or of
     // per-hand rows reads none, and they are most of the setup time.
     const AbstractionConfig& ab = config.sampled.abstraction;
@@ -180,6 +210,14 @@ void PloPostflopGame::compat_weights(int seat, const std::vector<std::vector<flo
   const float* opp = reach[static_cast<std::size_t>(1 - seat)].data();
   if (root_compat_) root_compat_->compat_reach(opp, out.data());
   else evaluators_[0]->compat_reach(opp, out.data());
+}
+
+double PloPostflopGame::total_profile_weight() const {
+  if (num_seats_ != 2) {
+    throw std::logic_error("total_profile_weight is defined for a heads-up PLO game only: "
+                           "past two seats nothing vectorized runs");
+  }
+  return profile_weight_;
 }
 
 void PloPostflopGame::terminal_values(NodeId id, int seat,
@@ -351,7 +389,10 @@ void PloPostflopGame::build_deal_tables(int threads) {
     if (!(board_mask_ & (1ULL << c))) live_deck_.push_back(static_cast<Card>(c));
   }
   const std::size_t H = static_cast<std::size_t>(universe_.size());
-  for (std::size_t s = 0; s < 2; ++s) {
+  const std::size_t seats = static_cast<std::size_t>(num_seats_);
+  range_cdf_.assign(seats, {});
+  range_total_.assign(seats, 0.0);
+  for (std::size_t s = 0; s < seats; ++s) {
     range_cdf_[s].resize(H);
     double acc = 0.0;
     for (std::size_t h = 0; h < H; ++h) {
@@ -416,11 +457,12 @@ void PloPostflopGame::sample_deal(std::uint64_t seed, std::uint64_t iter, Deal& 
   // Seats' holes first, then the runout - the order is part of the deal's
   // definition (deal.hpp), and deal_cards is a pure function of (seed, iter).
   const int runout = 5 - static_cast<int>(board_.size());
-  std::uint8_t drawn[8 + 2];
-  deal_cards(seed, iter, static_cast<int>(live_deck_.size()), 8 + runout, drawn);
+  const int holes = 4 * num_seats_;
+  std::uint8_t drawn[4 * kMaxPloSeats + 2];
+  deal_cards(seed, iter, static_cast<int>(live_deck_.size()), holes + runout, drawn);
   out.hole_per_seat = 4;
   out.board_count = runout;
-  for (int s = 0; s < 2; ++s) {
+  for (int s = 0; s < num_seats_; ++s) {
     Card c[4];
     for (int k = 0; k < 4; ++k) {
       c[k] = live_deck_[drawn[4 * s + k]];
@@ -429,11 +471,84 @@ void PloPostflopGame::sample_deal(std::uint64_t seed, std::uint64_t iter, Deal& 
     const int idx = universe_.compact_index(c[0], c[1], c[2], c[3]);
     out.hand[static_cast<std::size_t>(s)] = idx < 0 ? kNoDealHand : static_cast<std::uint32_t>(idx);
   }
-  for (int b = 0; b < runout; ++b) out.board[static_cast<std::size_t>(b)] = live_deck_[drawn[8 + b]];
+  for (int b = 0; b < runout; ++b) {
+    out.board[static_cast<std::size_t>(b)] = live_deck_[drawn[holes + b]];
+  }
+}
+
+bool PloPostflopGame::sample_ev_deal_multiway(std::uint64_t seed, std::uint64_t iter, Deal& out,
+                                              double& weight) const {
+  const auto unit = [seed, iter](std::uint32_t k) {
+    return static_cast<double>(deal_draw(seed, iter, k) >> 11) * 0x1.0p-53;
+  };
+  const auto pick = [](const std::vector<double>& cdf, double u) {
+    const double target = u * cdf.back();
+    const auto it = std::upper_bound(cdf.begin(), cdf.end(), target);
+    return static_cast<std::uint32_t>(
+        std::min<std::ptrdiff_t>(it - cdf.begin(), static_cast<std::ptrdiff_t>(cdf.size()) - 1));
+  };
+  const int runout = 5 - static_cast<int>(board_.size());
+  out.hole_per_seat = 4;
+  out.board_count = runout;
+  weight = 0.0;
+  for (int s = 0; s < num_seats_; ++s) {
+    out.hand[static_cast<std::size_t>(s)] = kNoDealHand;
+    if (range_total_[static_cast<std::size_t>(s)] <= 0.0) return true;
+  }
+  // Every seat from its own range, seat by seat, and the WHOLE deal thrown
+  // back the moment two seats share a card. A try is then N independent
+  // range draws accepted only when they are card-disjoint (stopping at the
+  // first collision skips draws whose values no longer matter), so what is
+  // kept is the product of the ranges restricted to disjoint profiles -
+  // the game's own measure, with nothing for an importance weight to
+  // correct. Keeping seat 0 and redrawing only the seat that collided would
+  // be a different distribution, and its weight needs the range mass off
+  // eight or more dead cards: 162 inclusion-exclusion terms at three seats.
+  // Giving up after kMaxDraws loses the iteration and biases nothing, since
+  // a try's fate does not depend on the tries before it.
+  constexpr std::uint32_t kMaxDraws = 1u << 16;
+  std::array<std::uint32_t, kMaxPloSeats> hand{};
+  std::uint64_t used = 0;
+  std::uint32_t k = 0;
+  bool dealt = false;
+  while (k + static_cast<std::uint32_t>(num_seats_) <= kMaxDraws) {
+    used = 0;
+    int s = 0;
+    for (; s < num_seats_; ++s) {
+      const std::uint32_t cand = pick(range_cdf_[static_cast<std::size_t>(s)], unit(k++));
+      const std::uint64_t mask = universe_.masks[cand];
+      if (mask & used) break;
+      used |= mask;
+      hand[static_cast<std::size_t>(s)] = cand;
+    }
+    if (s == num_seats_) {
+      dealt = true;
+      break;
+    }
+  }
+  if (!dealt) return true;
+  weight = 1.0;
+  for (int s = 0; s < num_seats_; ++s) {
+    const std::uint32_t h = hand[static_cast<std::size_t>(s)];
+    out.hand[static_cast<std::size_t>(s)] = h;
+    const PloHand& cards = universe_.hands[h];
+    for (std::size_t i = 0; i < 4; ++i) out.hole[4 * static_cast<std::size_t>(s) + i] = cards.c[i];
+  }
+  // The runout, uniform over the cards left, from its own stream.
+  std::uint8_t remaining[kNumCards];
+  int n = 0;
+  for (Card c : live_deck_) {
+    if ((used & (1ULL << c)) == 0) remaining[n++] = static_cast<std::uint8_t>(c);
+  }
+  std::uint8_t drawn[2];
+  deal_cards(seed ^ 0xC2B2AE3D27D4EB4FULL, iter, n, runout, drawn);
+  for (int i = 0; i < runout; ++i) out.board[static_cast<std::size_t>(i)] = remaining[drawn[i]];
+  return true;
 }
 
 bool PloPostflopGame::sample_ev_deal(std::uint64_t seed, std::uint64_t iter, Deal& out,
                                      double& weight) const {
+  if (num_seats_ > 2) return sample_ev_deal_multiway(seed, iter, out, weight);
   const auto unit = [seed, iter](std::uint32_t k) {
     return static_cast<double>(deal_draw(seed, iter, k) >> 11) * 0x1.0p-53;
   };
@@ -535,15 +650,24 @@ std::uint32_t PloPostflopGame::deal_strength(const Deal& deal, int seat) const {
 }
 
 void PloPostflopGame::deal_strengths(const Deal& deal, std::vector<std::uint32_t>& out) const {
-  // One entry per SEAT (see the class comment): the two dealt hands' values.
-  out.resize(2);
-  out[0] = deal_strength(deal, 0);
-  out[1] = deal_strength(deal, 1);
+  // One entry per SEAT (see the class comment): the dealt hands' values.
+  out.resize(static_cast<std::size_t>(num_seats_));
+  for (int s = 0; s < num_seats_; ++s) out[static_cast<std::size_t>(s)] = deal_strength(deal, s);
 }
 
 double PloPostflopGame::deal_showdown_seat(NodeId id, int seat, const Deal&,
                                            const std::vector<std::uint32_t>& strengths) const {
   const Node& node = tree_[id];
+  if (num_seats_ > 2) {
+    // The layered rule: folded seats' chips stay in, each layer goes to the
+    // best hand among the seats that paid into it, ties split.
+    std::array<std::uint32_t, kMaxSeats> str{};
+    for (int s = 0; s < num_seats_; ++s) {
+      str[static_cast<std::size_t>(s)] = strengths[static_cast<std::size_t>(s)];
+    }
+    return -static_cast<double>(node.commit[static_cast<std::size_t>(seat)]) +
+           showdown_share(seat, num_seats_, node.commit, root_pot_, node.folded_mask, str.data());
+  }
   const std::uint32_t me = strengths[static_cast<std::size_t>(seat)];
   const std::uint32_t opp = strengths[static_cast<std::size_t>(1 - seat)];
   const double pot = static_cast<double>(node.pot);
