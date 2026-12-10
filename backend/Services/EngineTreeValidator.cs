@@ -35,17 +35,27 @@ namespace PokerRangeAPI2.Services
         /// </summary>
         public sealed record Limits(
             string Game, int Players, IReadOnlyList<Limits.Start> Starts,
-            string PlayersReason, string BoardReason)
+            string PlayersReason, string BoardReason,
+            int MaxHandPlayers = 2, string? HandPlayersReason = null)
         {
             /// <summary>A street a tree may start on, and the board that says so.</summary>
             public sealed record Start(string Street, int BoardCards);
 
+            // `Players` is what every path takes: /solver, a sim line, a hand
+            // that was heads-up to the flop. A RECORDED HAND may have more,
+            // up to MaxHandPlayers: a hold'em flop of three or more seats is
+            // solved on htsolver's sampled core and published as per-decision
+            // documents (SolveJobGame.IsDocuments), which have a player per
+            // seat where the library's bundles have OOP and IP.
             public static readonly Limits Nlhe = new(
                 Game: "nlhe",
                 Players: 2,
                 Starts: new[] { new Start("flop", 3) },
-                PlayersReason: "The site's upload accepts exactly two players.",
-                BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.");
+                PlayersReason: "The site's upload accepts exactly two players from this page; " +
+                               "three or more are solved from a recorded hand.",
+                BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.",
+                MaxHandPlayers: 9,
+                HandPlayersReason: "The site's upload accepts a recorded hand of two to nine players.");
 
             // A river or a turn is published one decision at a time when it is
             // solved, a turn's rivers once for each card that can come. A flop
@@ -59,6 +69,12 @@ namespace PokerRangeAPI2.Services
                 PlayersReason: "The site's upload accepts exactly two players.",
                 BoardReason: "The site's upload accepts a three-card (flop), four-card (turn) or five-card " +
                              "(river) board only for Pot-Limit Omaha.");
+
+            /// <summary>Whether a tree of this many seats is accepted on some path.</summary>
+            public bool TakesPlayers(int n) => n == Players || (n > Players && n <= MaxHandPlayers);
+
+            /// <summary>Whether a recorded hand of this many seats is accepted.</summary>
+            public bool TakesHandPlayers(int n) => n >= Players && n <= Math.Max(Players, MaxHandPlayers);
 
             /// <summary>The start a board of this many cards is, or null.</summary>
             public Start? StartFor(int boardCards) => Starts.FirstOrDefault(s => s.BoardCards == boardCards);
@@ -126,6 +142,15 @@ namespace PokerRangeAPI2.Services
                 ? g.GetString()
                 : null;
 
+        /// <summary>How many players a raw tree lists, or 0 when it lists
+        /// none. Read before validation, like <see cref="GameOf"/>, to pick
+        /// the upload path: three or more is a documents job with no Pio text.</summary>
+        public static int SeatsOf(JsonElement? tree) =>
+            tree is { ValueKind: JsonValueKind.Object } t
+            && t.TryGetProperty("players", out var p) && p.ValueKind == JsonValueKind.Array
+                ? p.GetArrayLength()
+                : 0;
+
         /// <summary>
         /// Validate and rebuild. <paramref name="expectedBoard"/> is the
         /// compact board parsed from the Pio text ("4hJh5s", null when the
@@ -170,8 +195,12 @@ namespace PokerRangeAPI2.Services
                     $"engineTree.game must be one of {string.Join(", ", Limits.Games.Select(g => $"\"{g.Game}\""))}.");
             outTree["game"] = limits.Game;
             var plo = limits == Limits.Plo;
+            // A tree of three or more seats has no Pio text either (PioSOLVER
+            // builds heads-up trees only), so its board is its own.
+            var multiway = !plo && SeatsOf(tree) > limits.Players;
 
-            outTree["board"] = Board(Required(props, "board", ""), expectedBoard, limits, matchText: !plo);
+            outTree["board"] = Board(
+                Required(props, "board", ""), expectedBoard, limits, matchText: !plo && !multiway);
 
             outTree["pot"] = Int(Required(props, "pot", ""), "pot", 1, 1_000_000_000);
 
@@ -248,9 +277,10 @@ namespace PokerRangeAPI2.Services
 
         private static JsonArray Players(JsonElement value, Limits limits, Regex rangeAlphabet, bool presets)
         {
-            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != limits.Players)
-                throw new Invalid(
-                    $"engineTree.players must hold exactly {limits.Players} players (OOP first).");
+            if (value.ValueKind != JsonValueKind.Array || !limits.TakesPlayers(value.GetArrayLength()))
+                throw new Invalid(limits.MaxHandPlayers > limits.Players
+                    ? $"engineTree.players must hold {limits.Players} to {limits.MaxHandPlayers} players (first to act first)."
+                    : $"engineTree.players must hold exactly {limits.Players} players (OOP first).");
             var outPlayers = new JsonArray();
             var i = 0;
             foreach (var p in value.EnumerateArray())

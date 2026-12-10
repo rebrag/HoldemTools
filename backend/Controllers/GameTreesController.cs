@@ -59,6 +59,12 @@ namespace PokerRangeAPI2.Controllers
         // a kind left to be inferred would fall to "sim", the one kind that
         // is shared between users. Either way the board's identity is derived
         // from the validated tree, as a standalone upload's is.
+        //
+        // A hold'em tree of THREE OR MORE players is the same kind of thing
+        // (SolveJobGame.IsDocuments): PioSOLVER builds heads-up trees only, so
+        // it too has no Pio text, is solved by htsolver or not at all
+        // (MultiwaySolves says when) and is read by its job's id, on
+        // /solutions/multiway. It comes from a recorded hand only.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -73,18 +79,22 @@ namespace PokerRangeAPI2.Controllers
             // Read off the raw tree only to pick the path; the validator
             // below is what decides the tree is one.
             var plo = EngineTreeValidator.GameOf(req.EngineTree) == SolveJobGame.Plo;
-            if (!plo && string.IsNullOrWhiteSpace(req.Text))
+            var multiway = !plo && EngineTreeValidator.SeatsOf(req.EngineTree) > 2;
+            // Published as per-decision documents, not as a library board.
+            var documents = plo || multiway;
+            if (!documents && string.IsNullOrWhiteSpace(req.Text))
                 return BadRequest("Missing game tree text.");
 
             var now = DateTimeOffset.UtcNow;
-            var board = plo ? null : ParseBoard(req.Text);
+            var board = documents ? null : ParseBoard(req.Text);
             var chipScale = SanitizeChipScale(req.ChipScale);
             var isAdmin = this.IsAdmin(_config);
             var askedKind = SolveJobKind.Normalize(req.Kind);
             var standalone = askedKind == SolveJobKind.Standalone;
-            // A recorded Pot-Limit Omaha hand: a hand's solve with no Pio text
-            // and no library entry, so nothing in the body places it.
-            var ploHand = plo && askedKind == SolveJobKind.HandHistory;
+            // A recorded hand solved as documents (Pot-Limit Omaha, or three
+            // or more players): a hand's solve with no Pio text and no library
+            // entry, so nothing in the body places it.
+            var ploHand = documents && askedKind == SolveJobKind.HandHistory;
             // Folder, line and seats come from the validated tree, not the body.
             var fromTree = standalone || ploHand;
 
@@ -96,6 +106,16 @@ namespace PokerRangeAPI2.Controllers
                         "or from a recorded hand (kind \"handHistory\").");
                 var asKind = ploHand ? SolveJobKind.HandHistory : SolveJobKind.Standalone;
                 if (PloSolves.Refusal(_config, isAdmin, asKind) is { } closed)
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        new { error = closed.Reason, code = closed.Code });
+            }
+            else if (multiway)
+            {
+                if (!ploHand)
+                    return BadRequest(
+                        "A hold'em tree of three or more players is solved from a recorded hand " +
+                        "(kind \"handHistory\").");
+                if (MultiwaySolves.Refusal(_config, isAdmin) is { } closed)
                     return StatusCode(StatusCodes.Status403Forbidden,
                         new { error = closed.Reason, code = closed.Code });
             }
@@ -135,7 +155,9 @@ namespace PokerRangeAPI2.Controllers
             string nameSuffix = "";
             if (fromTree)
             {
-                var what = standalone ? "A standalone solve" : "A recorded hand's Pot-Limit Omaha solve";
+                var what = standalone ? "A standalone solve"
+                    : plo ? "A recorded hand's Pot-Limit Omaha solve"
+                    : "A recorded hand's multiway solve";
                 if (req.IsICM)
                     return BadRequest($"{what} cannot use ICM.");
                 if (engineTree == null)
@@ -150,21 +172,19 @@ namespace PokerRangeAPI2.Controllers
                 // and the page links it back to the hand (HandHistoryId below).
                 label = standalone
                     ? StandaloneUpload.CleanLabel(req.Label)
-                    : $"{spot.IpSeat} vs {spot.OopSeat}";
+                    : StandaloneUpload.HandLabel(spot);
                 folder = spot.Folder;
                 line = new[] { "Root" };
                 actingPos = spot.IpSeat;
-                alivePositions = new[] { spot.OopSeat, spot.IpSeat };
-                // Two seats, as the viewer draws a table from: no names (the
+                alivePositions = spot.Seats.Select(s => s.Seat).ToArray();
+                // The seats, as the viewer draws a table from: no names (the
                 // seat is the name), no hole cards, exact stacks at the flop.
                 // That holds for a recorded hand too: its players' names and
                 // cards stay with the hand, which only its owner can read, and
                 // never travel to the solver's storage.
-                seats = new object[]
-                {
-                    new { Pos = spot.OopSeat, Name = spot.OopSeat, StackChips = spot.OopStackChips, Folded = false, Hero = false, Cards = (string[]?)null },
-                    new { Pos = spot.IpSeat, Name = spot.IpSeat, StackChips = spot.IpStackChips, Folded = false, Hero = false, Cards = (string[]?)null },
-                };
+                seats = spot.Seats
+                    .Select(s => (object)new { Pos = s.Seat, Name = s.Seat, s.StackChips, Folded = false, Hero = false, Cards = (string[]?)null })
+                    .ToArray();
                 // Unguessable and unique: two trees on one board, from one user
                 // or two, can never publish to the same path, and nobody can
                 // open a board they were not handed the coordinates of.
@@ -196,7 +216,7 @@ namespace PokerRangeAPI2.Controllers
             var hasSeatMeta = seats is { Length: > 0 };
 
             string solver;
-            if (plo)
+            if (documents)
             {
                 // Validated above (a standalone upload has a valid tree) and
                 // allowed above; htsolver is the only solver there is for it,
@@ -219,6 +239,7 @@ namespace PokerRangeAPI2.Controllers
                 solver = routing.Solver;
             }
             var game = plo ? SolveJobGame.Plo : SolveJobGame.Nlhe;
+            var seatCount = engineTree?["players"] is JsonArray treePlayers ? treePlayers.Count : 2;
 
             string dirPath = $"gametrees/{now:yyyy/MM/dd}/{Sanitize(uid)}/folder={safeFolder}";
             string fileName = $"{now:HHmmss}{nameSuffix}_line={safeLine}_pos={safePos}_icm={(req.IsICM ? 1 : 0)}.json";
@@ -229,8 +250,8 @@ namespace PokerRangeAPI2.Controllers
                 Line = line,
                 ActingPos = actingPos,
                 req.IsICM,
-                // No Pio text for Pot-Limit Omaha, whatever the body carried.
-                Text = plo ? "" : req.Text,
+                // No Pio text for a documents job, whatever the body carried.
+                Text = documents ? "" : req.Text,
                 AlivePositions = alivePositions,
                 Seats = seats,
                 req.BigBlind,
@@ -267,16 +288,18 @@ namespace PokerRangeAPI2.Controllers
                 hasEngineTree: engineTree != null,
                 kind: kind,
                 label: label,
-                game: game);
+                game: game,
+                seats: documents ? seatCount : 2);
 
             // What recent solves of this kind actually took on this solver, so
             // the "it will be ready in about..." notice is a measurement.
-            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
+            var typicalSeconds = await SolveJobTimings.TypicalSecondsAsync(
+                _db, job.Solver, job.Kind, job.Game, job.Board, job.Seats);
 
             return Ok(new
             {
                 ok = true, path, jobId = job.Id, deduped, solver = job.Solver, typicalSeconds,
-                kind = job.Kind, label = job.Label, game = job.Game,
+                kind = job.Kind, label = job.Label, game = job.Game, seats = job.Seats,
                 resultStacks = job.ResultStacks, resultNodeName = job.ResultNodeName, board = job.Board,
             });
         }
@@ -413,7 +436,8 @@ namespace PokerRangeAPI2.Controllers
             bool hasEngineTree = false,
             string? kind = null,
             string? label = null,
-            string game = SolveJobGame.Nlhe)
+            string game = SolveJobGame.Nlhe,
+            int seats = 2)
         {
             // Callers that predate kinds said only whether seats were carried.
             kind ??= hasSeatMeta ? SolveJobKind.HandHistory : SolveJobKind.Sim;
@@ -453,6 +477,7 @@ namespace PokerRangeAPI2.Controllers
                 Kind = kind,
                 Label = label,
                 Game = game,
+                Seats = seats,
                 HandHistoryId = handHistoryId,
                 Solver = solver,
                 HasEngineTree = hasEngineTree,

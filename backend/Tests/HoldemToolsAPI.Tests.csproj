@@ -43,6 +43,11 @@
          (PloFlopSolveTests). -->
     <None Include="..\..\watcher\tests\fixtures\plo_flop_published.json"
           Link="Fixtures\watcher\plo_flop_published.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for a hold'em flop of three players: the worker's own upload of
+         a real sampled solve, its flop and one turn and river read off the
+         queue (MultiwaySolveTests). -->
+    <None Include="..\..\watcher\tests\fixtures\mw_flop_published.json"
+          Link="Fixtures\watcher\mw_flop_published.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- And the response built from it, which the frontend's /solver specs
          are driven by (frontend/e2e/solver-page.spec.ts). -->
     <None Include="..\..\frontend\e2e\fixtures\solver-capabilities.json"
@@ -67,6 +72,10 @@
          frontend/e2e/hand-history-plo-solve.spec.ts. PloHandSolveTests posts it. -->
     <None Include="..\..\frontend\e2e\fixtures\handhistory-plo-upload.json"
           Link="Fixtures\frontend\handhistory-plo-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for a hold'em hand that went to the flop three-handed, written by
+         frontend/e2e/hand-history-multiway-solve.spec.ts. MultiwaySolveTests posts it. -->
+    <None Include="..\..\frontend\e2e\fixtures\handhistory-multiway-upload.json"
+          Link="Fixtures\frontend\handhistory-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Range presets. The catalogue as the page gets it is written by
          RangePresetTests and drives the frontend's preset specs; the job a
          preset upload becomes is written by PloPresetSolveTests and run by

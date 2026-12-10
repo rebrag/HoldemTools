@@ -42,6 +42,7 @@
     { "source": "/hand-history/create", "destination": "/hand-history/create.html" },
     { "source": "/course", "destination": "/course.html" },
     { "source": "/solutions/plo", "destination": "/app.html" },
+    { "source": "/solutions/multiway", "destination": "/app.html" },
     { "source": "/players", "destination": "/app.html" },
     { "source": "/players/:playerId", "destination": "/app.html" },
     { "source": "/hand-history/edit/:key", "destination": "/app.html" },

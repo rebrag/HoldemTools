@@ -76,8 +76,56 @@ std::size_t SampledCfrSolver::index_bytes(const Game& game, const InfosetIndexer
                       nodes * sizeof(std::vector<float>) +                  // frozen_rows_'s slots
                       indexer.num_groups * sizeof(std::uint32_t) +          // group_shard_
                       joint_class_entries * sizeof(std::uint32_t);          // joint_class_
-  if (config.hero == HeroMode::Pinned) bytes += nodes * sizeof(WalkNode);  // walk_
+  if (config.hero == HeroMode::Pinned) {
+    bytes += nodes * sizeof(WalkNode);  // walk_
+    bytes += hot_bytes(hot_cells(game, indexer), config.lanes, config.row_ev);
+  }
   return bytes;
+}
+
+namespace {
+
+// The decision nodes of the root street - everything above the first deal -
+// in a fixed order: what every deal of a solve walks.
+std::vector<NodeId> root_street_decisions(const PublicTree& tree) {
+  std::vector<NodeId> out;
+  std::vector<NodeId> stack{tree.root()};
+  while (!stack.empty()) {
+    const NodeId id = stack.back();
+    stack.pop_back();
+    const Node& node = tree[id];
+    if (node.kind != NodeKind::Decision) continue;
+    out.push_back(id);
+    for (std::uint16_t a = node.num_children; a-- > 0;) {
+      stack.push_back(node.first_child + static_cast<NodeId>(a));
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+std::size_t SampledCfrSolver::hot_cells(const Game& game, const InfosetIndexer& indexer) {
+  const PublicTree& tree = game.tree();
+  std::vector<bool> counted(indexer.num_groups, false);
+  std::size_t cells = 0;
+  for (const NodeId id : root_street_decisions(tree)) {
+    const Node& node = tree[id];
+    const std::uint32_t group = indexer.group(node.decision_index);
+    if (counted[group]) continue;
+    counted[group] = true;
+    cells += static_cast<std::size_t>(node.num_children) * indexer.rows(node.decision_index);
+    if (cells > kMaxHotCells) return 0;
+  }
+  return cells;
+}
+
+std::size_t SampledCfrSolver::hot_bytes(std::size_t cells, std::size_t lanes, bool row_ev) {
+  // Per lane and once more for the totals: the sums (two doubles a cell, and
+  // two more with row EVs), a touched flag and the touched list; and the
+  // cell each one folds into.
+  const std::size_t per_cell = (row_ev ? 4 : 2) * sizeof(double) + 1 + sizeof(HotRow);
+  return (lanes + 1) * cells * per_cell + cells * sizeof(std::uint32_t);
 }
 
 SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
@@ -230,6 +278,36 @@ SampledCfrSolver::SampledCfrSolver(const Game& game, const DealGame& deals,
         w.map = indexer_.map_of[d];
       }
     }
+    // The root street's rows get their own dense sums (fold_hot): every deal
+    // of the solve visits them, which is more additions than a float sum
+    // takes one at a time. Nodes sharing a storage group share the cells.
+    hot_cells_ = hot_cells(game, indexer_);
+    if (hot_cells_ > 0) {
+      hot_cell_.assign(hot_cells_, 0);
+      std::vector<std::uint32_t> group_hot(indexer_.num_groups, kNoBlock);
+      std::uint32_t next = 0;
+      for (const NodeId id : root_street_decisions(tree)) {
+        const Node& node = tree[id];
+        const std::uint32_t d = node.decision_index;
+        std::uint32_t& base = group_hot[indexer_.group(d)];
+        if (base == kNoBlock) {
+          base = next;
+          for (std::uint32_t c = 0; c < store_cells_[d]; ++c) {
+            hot_cell_[next + c] = static_cast<std::uint32_t>(store_offset_[d]) + c;
+          }
+          next += store_cells_[d];
+        }
+        walk_[id].aux = static_cast<std::uint64_t>(base) + 1;
+      }
+      hot_total_.assign(2 * hot_cells_, 0.0);
+      hot_seen_.assign(hot_cells_, 0);
+      if (row_ev_) hot_ev_total_.assign(2 * hot_cells_, 0.0);
+      for (Lane& lane : lanes_) {
+        lane.hot.assign(2 * hot_cells_, 0.0);
+        lane.hot_seen.assign(hot_cells_, 0);
+        if (row_ev_) lane.hot_ev.assign(2 * hot_cells_, 0.0);
+      }
+    }
   }
 }
 
@@ -263,6 +341,17 @@ void SampledCfrSolver::run(std::uint64_t iterations) {
       lane.ev_delta.clear();
       lane.log.clear();
       lane.ev_log.clear();
+      for (const HotRow& row : lane.hot_rows) {
+        const std::size_t hb = row.hot;
+        std::fill_n(lane.hot.begin() + static_cast<std::ptrdiff_t>(2 * hb),
+                    2 * static_cast<std::size_t>(row.actions), 0.0);
+        if (row_ev_) {
+          lane.hot_ev[2 * hb + kRegret] = 0.0;
+          lane.hot_ev[2 * hb + kStrat] = 0.0;
+        }
+        lane.hot_seen[hb] = 0;
+      }
+      lane.hot_rows.clear();
       // Iteration t belongs to lane t % lanes: start at the first such t in
       // the batch and step by the lane count.
       const std::uint64_t L = static_cast<std::uint64_t>(lanes);
@@ -527,8 +616,19 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     // stuck at 5% of pot. A frozen seat's rows are read-only.
     if (!frozen_seat_[static_cast<std::size_t>(actor)]) {
       const float sw = static_cast<float>(opp_w);
-      for (std::uint16_t a = 0; a < actions; ++a) {
-        lane.log.push_back({static_cast<std::uint32_t>(r0 + a), 0.0f, sw * sigma[a]});
+      if (wn.aux != 0) {
+        // A root-street row: the same float per action, into the lane's
+        // sums rather than its log (fold_hot).
+        double* const h = hot_row(lane, static_cast<std::size_t>(wn.aux - 1) + (r0 - wn.row_base),
+                                  actions);
+        for (std::uint16_t a = 0; a < actions; ++a) {
+          const float s = sw * sigma[a];
+          h[2 * static_cast<std::size_t>(a) + kStrat] += static_cast<double>(s);
+        }
+      } else {
+        for (std::uint16_t a = 0; a < actions; ++a) {
+          lane.log.push_back({static_cast<std::uint32_t>(r0 + a), 0.0f, sw * sigma[a]});
+        }
       }
     }
     if (external_) {
@@ -571,6 +671,21 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
     vals[a] = traverse_pinned(wn.first_child + a, hero, lane, t, opp_w, chance_depth);
     v += static_cast<double>(sigma[a]) * vals[a];
   }
+  if (wn.aux != 0) {
+    // A root-street row (fold_hot): the regrets, and with row EVs the node's
+    // value and the visit's weight, as the floats the log would have held.
+    const std::size_t hb = static_cast<std::size_t>(wn.aux - 1) + (r0 - wn.row_base);
+    double* const h = hot_row(lane, hb, actions);
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      const float r = static_cast<float>(vals[a] - v);
+      h[2 * static_cast<std::size_t>(a) + kRegret] += static_cast<double>(r);
+    }
+    if (row_ev_) {
+      lane.hot_ev[2 * hb + kRegret] += static_cast<double>(static_cast<float>(v));
+      lane.hot_ev[2 * hb + kStrat] += static_cast<double>(static_cast<float>(opp_w));
+    }
+    return v;
+  }
   for (std::uint16_t a = 0; a < actions; ++a) {
     lane.log.push_back({static_cast<std::uint32_t>(r0 + a), static_cast<float>(vals[a] - v), 0.0f});
   }
@@ -598,6 +713,7 @@ void SampledCfrSolver::fold_logs(float weight) {
       max_ev_log_entries_ = std::max(max_ev_log_entries_, lane.ev_log.size());
     }
   }
+  if (hot_cells_ > 0) fold_hot(weight);
 }
 
 void SampledCfrSolver::fold_one(float weight, std::vector<LogEntry> Lane::*log_of,
@@ -642,6 +758,46 @@ void SampledCfrSolver::fold_one(float weight, std::vector<LogEntry> Lane::*log_o
       }
     }
   });
+}
+
+void SampledCfrSolver::fold_hot(float weight) {
+  // The root street's rows: each lane's sums for the batch, added lane by
+  // lane into one total a cell (double throughout), and the master then takes
+  // ONE float addition a cell a batch. Serial: it is a few thousand cells on
+  // a bucketed tree, and at most the rows the batch's deals touched on any.
+  const double w = static_cast<double>(weight);
+  for (Lane& lane : lanes_) {
+    for (const HotRow& row : lane.hot_rows) {
+      const std::size_t hb = row.hot;
+      if (!hot_seen_[hb]) {
+        hot_seen_[hb] = 1;
+        hot_rows_.push_back(row);
+      }
+      for (std::size_t i = 0; i < 2 * static_cast<std::size_t>(row.actions); ++i) {
+        hot_total_[2 * hb + i] += lane.hot[2 * hb + i];
+      }
+      if (row_ev_) {
+        hot_ev_total_[2 * hb + kRegret] += lane.hot_ev[2 * hb + kRegret];
+        hot_ev_total_[2 * hb + kStrat] += lane.hot_ev[2 * hb + kStrat];
+      }
+    }
+  }
+  for (const HotRow& row : hot_rows_) {
+    const std::size_t hb = row.hot;
+    const std::size_t cell = hot_cell_[hb];
+    for (std::size_t i = 0; i < 2 * static_cast<std::size_t>(row.actions); ++i) {
+      store_[2 * cell + i] += static_cast<float>(w * hot_total_[2 * hb + i]);
+      hot_total_[2 * hb + i] = 0.0;
+    }
+    if (row_ev_) {
+      ev_store_[2 * cell + kRegret] += static_cast<float>(w * hot_ev_total_[2 * hb + kRegret]);
+      ev_store_[2 * cell + kStrat] += static_cast<float>(w * hot_ev_total_[2 * hb + kStrat]);
+      hot_ev_total_[2 * hb + kRegret] = 0.0;
+      hot_ev_total_[2 * hb + kStrat] = 0.0;
+    }
+    hot_seen_[hb] = 0;
+  }
+  hot_rows_.clear();
 }
 
 void SampledCfrSolver::traverse(NodeId id, int hero, Lane& lane, double opp_w,

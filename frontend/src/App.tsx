@@ -35,6 +35,7 @@ const MultiwaySolver = lazy(routeImports["/multiway"]);
 // The Pot-Limit Omaha half of Solutions: a solved spot from /solver, one
 // decision at a time.
 const PloSolutions = lazy(routeImports["/solutions/plo"]);
+const MultiwaySolutions = lazy(routeImports["/solutions/multiway"]);
 const PloRangePresets = lazy(routeImports["/admin/plo-ranges"]);
 import { DEV_AUTH_BYPASS, useDevAuthUser } from "@/lib/devAuth";
 import "./index.css";
@@ -147,6 +148,7 @@ function App() {
             <Route path="/" element={<Homepage />} />
             <Route path="/solutions" element={<Solver user={effectiveUser} />} />
             <Route path="/solutions/plo" element={<PloSolutions user={effectiveUser} />} />
+            <Route path="/solutions/multiway" element={<MultiwaySolutions user={effectiveUser} />} />
             <Route path="/solver" element={<SolverPage user={effectiveUser} />} />
             <Route path="/equity" element={<EquityCalc />} />
             <Route path="/bankroll" element={<BankrollTracker user={effectiveUser} />} />

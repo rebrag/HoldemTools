@@ -58,6 +58,8 @@ import { UploadGameTreeError, solverOverride, uploadGameTree } from "@/lib/solve
 import { fetchSolveJob, gameSolveTimeHint, solveTimeHint } from "@/lib/solver/solveJobs";
 import {
   handSolveOffer,
+  multiwaySettingsText,
+  multiwaySolveSettings,
   presetsOffered,
   solveSettingsText,
   streetSolveSettings,
@@ -68,14 +70,19 @@ import type { RangePreset } from "@/lib/solver/rangePresets";
 import { fetchRangePresets } from "@/lib/solver/rangePresetsApi";
 import { buildPloHandUpload } from "@/lib/solver/ploHandSolve";
 import type { PloDraft } from "@/lib/solver/ploStandalone";
+import { buildMultiwayHandUpload, type MultiwayDraft } from "@/lib/solver/multiwayHandSolve";
 import {
   extractHandSolve,
+  extractMultiwayHandSolve,
   extractPloHandSolve,
+  flopPlayerCount,
   handSolveGame,
   type HandSolveExtract,
+  type MultiwayHandSolveExtract,
   type PloHandSolveExtract,
 } from "./solveBridge";
 import PloSolveModal from "./PloSolveModal";
+import MultiwaySolveModal from "./MultiwaySolveModal";
 import { parseGameString } from "./parseGameString";
 import {
   defaultsFromResult,
@@ -374,8 +381,20 @@ const CreateHandHistory: React.FC<Props> = ({
     PloHandSolveExtract,
     { eligible: true }
   > | null>(null);
-  // What the running solver can take, asked once a PLO hand is under way.
-  // Null until it answers, and a hand that finishes first is offered nothing.
+  // And for a hold'em hand that reached the flop with three or more players
+  // (MultiwaySolveModal): a third form and upload, on the same two steps.
+  const [mwPrompt, setMwPrompt] = useState<Extract<
+    MultiwayHandSolveExtract,
+    { eligible: true }
+  > | null>(null);
+  const [mwOffer, setMwOffer] = useState<Extract<
+    MultiwayHandSolveExtract,
+    { eligible: true }
+  > | null>(null);
+  // What the running solver can take, asked once a hand whose solve depends on
+  // it is under way: a PLO hand, or a hold'em hand three-handed or more on the
+  // flop. Null until it answers, and a hand that finishes first is offered
+  // nothing.
   const [ploCaps, setPloCaps] = useState<SolverCapabilities | null>(null);
   // The preflop range presets a PLO solve may start from, asked once the
   // capabilities say the worker resolves them. Null: the ranges are typed.
@@ -1095,9 +1114,16 @@ const CreateHandHistory: React.FC<Props> = ({
   // build's (see lib/solver/capabilities.ts): the API answers for a recorded
   // hand of each game by the number of players at the flop. Asked once the
   // hand is under way, so the answer is fresh and is there when the hand ends.
+  //
+  // A hold'em hand heads-up to the flop asks nothing: its offer predates
+  // capabilities. With three or more players on the flop it is the same kind
+  // of solve a PLO hand's is, so it asks too, as soon as the flop is that many.
   const handStarted = !!engine;
+  const flopPlayers = flopPlayerCount(engine);
+  const multiwayFlop = handGame === "nlhe" && flopPlayers >= 3;
+  const asksSolver = handGame === "plo" || multiwayFlop;
   useEffect(() => {
-    if (!solveOffered || handGame !== "plo" || !handStarted) return;
+    if (!solveOffered || !asksSolver || !handStarted) return;
     let live = true;
     void fetchSolverCapabilities().then((c) => {
       if (live) setPloCaps(c);
@@ -1105,7 +1131,7 @@ const CreateHandHistory: React.FC<Props> = ({
     return () => {
       live = false;
     };
-  }, [solveOffered, handGame, handStarted]);
+  }, [solveOffered, asksSolver, handStarted]);
 
   const ploPresetsOn = presetsOffered(ploCaps, "plo");
   useEffect(() => {
@@ -1132,6 +1158,19 @@ const CreateHandHistory: React.FC<Props> = ({
     return ex.eligible ? ex : null;
   }, [solveOffered, handGame, ploCaps, engine, history, state.board, state.buttonSeat]);
 
+  const mwExtract = useMemo(() => {
+    if (!solveOffered || !multiwayFlop) return null;
+    if (!ploCaps || !handSolveOffer(ploCaps, "nlhe", flopPlayers)?.enabled) return null;
+    if (!engine || !engine.done) return null;
+    const ex = extractMultiwayHandSolve({
+      engine,
+      history,
+      board: state.board,
+      buttonSeat: state.buttonSeat,
+    });
+    return ex.eligible ? ex : null;
+  }, [solveOffered, multiwayFlop, flopPlayers, ploCaps, engine, history, state.board, state.buttonSeat]);
+
   // Once the hand is fully resolved (winners on every board) and any all-in
   // equity has been computed, save it automatically. The ref guards re-firing.
   // Skipped in embedded mode, where the user confirms with an explicit button.
@@ -1147,7 +1186,7 @@ const CreateHandHistory: React.FC<Props> = ({
     const equityReady = !equityReq || preEq != null;
     if (isComplete && equityReady && serialized && !autoSavedRef.current && !saving) {
       autoSavedRef.current = true;
-      navDeferredRef.current = !!(solveExtract || ploExtract);
+      navDeferredRef.current = !!(solveExtract || ploExtract || mwExtract);
       void saveHand({ deferNavigate: navDeferredRef.current });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1157,7 +1196,7 @@ const CreateHandHistory: React.FC<Props> = ({
   // prompt first, so the full tree-building panel isn't thrown at the user
   // uninvited.
   useEffect(() => {
-    if (!(solveExtract || ploExtract) || solveOfferedRef.current) return;
+    if (!(solveExtract || ploExtract || mwExtract) || solveOfferedRef.current) return;
     const isComplete =
       !!engine &&
       engine.done &&
@@ -1171,13 +1210,15 @@ const CreateHandHistory: React.FC<Props> = ({
     // be waiting on equity, and it resolves this same promise when it lands.
     armSavedHandId();
     if (solveExtract) setSolvePrompt(solveExtract);
-    else setPloPrompt(ploExtract);
-  }, [solveExtract, ploExtract, engine]);
+    else if (ploExtract) setPloPrompt(ploExtract);
+    else setMwPrompt(mwExtract);
+  }, [solveExtract, ploExtract, mwExtract, engine]);
 
   /** Close the solve modal and perform (or queue) the deferred navigation. */
   const finishSolveFlow = () => {
     setSolveOffer(null);
     setPloOffer(null);
+    setMwOffer(null);
     setSolveNotice(null);
     setSolveError(null);
     setSolveBusy(false);
@@ -1194,16 +1235,20 @@ const CreateHandHistory: React.FC<Props> = ({
   const acceptSolve = () => {
     const p = solvePrompt;
     const plo = ploPrompt;
+    const mw = mwPrompt;
     setSolvePrompt(null);
     setPloPrompt(null);
+    setMwPrompt(null);
     if (p) setSolveOffer(p);
     else if (plo) setPloOffer(plo);
+    else if (mw) setMwOffer(mw);
   };
 
   // Dismissing the prompt (No / Escape / backdrop) declines the solve.
   const declineSolve = () => {
     setSolvePrompt(null);
     setPloPrompt(null);
+    setMwPrompt(null);
     finishSolveFlow();
   };
 
@@ -1246,6 +1291,43 @@ const CreateHandHistory: React.FC<Props> = ({
     } catch (e: unknown) {
       // The API's own words when it gave any: a limit, a game that is not open
       // to this account, or what is wrong with the tree.
+      const said = e instanceof UploadGameTreeError ? e.detail : null;
+      setSolveError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
+    } finally {
+      setSolveBusy(false);
+    }
+  };
+
+  // The same for a hold'em flop of this many players: sampled deals under a
+  // time budget, said as the worker reported it.
+  const mwSettingsText = ploCaps && multiwayFlop ? multiwaySettingsText(ploCaps, "nlhe", flopPlayers) : null;
+  const mwMaxMinutes = (() => {
+    const secs = ploCaps && multiwayFlop ? multiwaySolveSettings(ploCaps, "nlhe", flopPlayers)?.maxSeconds : null;
+    return secs != null ? Math.max(1, Math.round(secs / 60)) : null;
+  })();
+
+  const confirmMultiwayUpload = async (draft: MultiwayDraft) => {
+    if (!mwOffer) return;
+    setSolveBusy(true);
+    setSolveError(null);
+    try {
+      const handHistoryId = await awaitSavedHandId();
+      const { body } = buildMultiwayHandUpload(draft, { handHistoryId, bigBlind: mwOffer.bigBlind });
+      const result = await uploadGameTree(body);
+      // Measured over recent solves of this many players when the API has
+      // any; otherwise the worker's time budget, said as the ceiling it is.
+      const measured =
+        typeof result.typicalSeconds === "number" && result.typicalSeconds > 0
+          ? solveTimeHint(result.solver, result.typicalSeconds)
+          : null;
+      const hint = measured ?? (mwMaxMinutes != null ? `it can take up to ${mwMaxMinutes} min` : null);
+      setSolveNotice(
+        `Solve queued${hint ? ` (${hint})` : ""}. When it is done this hand links to it from your hand list.`
+      );
+      window.setTimeout(finishSolveFlow, 3200);
+    } catch (e: unknown) {
+      // The API's own words when it gave any: a limit, a switch that is off
+      // for this account, or what is wrong with the tree.
       const said = e instanceof UploadGameTreeError ? e.detail : null;
       setSolveError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
     } finally {
@@ -1437,12 +1519,17 @@ const CreateHandHistory: React.FC<Props> = ({
           that saw a heads-up flop completes, while the auto-save runs behind
           it. Stays mounted so the drawer's exit animation plays. */}
       <ResponsiveDrawer
-        open={!!solvePrompt || !!ploPrompt}
+        open={!!solvePrompt || !!ploPrompt || !!mwPrompt}
         onClose={declineSolve}
         desktopMaxWidthClassName="sm:max-w-sm"
         ariaLabelledBy="solve-offer-title"
       >
-        <div className="text-center" data-testid="solve-offer" data-game={handGame ?? ""}>
+        <div
+          className="text-center"
+          data-testid="solve-offer"
+          data-game={handGame ?? ""}
+          data-players={flopPlayers || undefined}
+        >
           <h2 id="solve-offer-title" className="text-xl font-bold tracking-tight text-white">
             Solve this spot?
           </h2>
@@ -1454,6 +1541,13 @@ const CreateHandHistory: React.FC<Props> = ({
               flop is a long solve
               {ploMaxMinutes != null ? `: up to ${ploMaxMinutes} minutes` : ""}, and it runs while
               you keep playing.
+            </p>
+          ) : multiwayFlop ? (
+            <p className="mt-2 text-sm text-slate-400">
+              This hand went to the flop {flopPlayers}-way — want to solve the flop? A multiway
+              flop is a long solve
+              {mwMaxMinutes != null ? `: up to ${mwMaxMinutes} minutes` : ""}, and it runs while you
+              keep playing.
             </p>
           ) : (
             <p className="mt-2 text-sm text-slate-400">
@@ -1502,6 +1596,18 @@ const CreateHandHistory: React.FC<Props> = ({
           error={solveError}
           onClose={finishSolveFlow}
           onConfirm={(d) => void confirmPloUpload(d)}
+        />
+      )}
+      {/* Step 2 for a hold'em hand three-handed or more on the flop. */}
+      {mwOffer && (
+        <MultiwaySolveModal
+          offer={mwOffer}
+          settingsText={mwSettingsText}
+          busy={solveBusy}
+          notice={solveNotice}
+          error={solveError}
+          onClose={finishSolveFlow}
+          onConfirm={(d) => void confirmMultiwayUpload(d)}
         />
       )}
       {embedded && (

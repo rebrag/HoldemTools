@@ -128,10 +128,13 @@ namespace PokerRangeAPI2.Controllers
             var ploRefusal = PloSolves.Refusal(_config, isAdmin)?.Reason;
             // A recorded hand's PLO solve has a switch of its own besides.
             var ploHandRefusal = PloSolves.Refusal(_config, isAdmin, SolveJobKind.HandHistory)?.Reason;
+            // And so has a recorded hold'em hand of three or more players.
+            var multiwayRefusal = MultiwaySolves.Refusal(_config, isAdmin)?.Reason;
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(SolverCapabilities.Build(
-                rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver, ploRefusal, ploHandRefusal));
+                rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver,
+                ploRefusal, ploHandRefusal, multiwayRefusal));
         }
 
         private int StaleSeconds() =>

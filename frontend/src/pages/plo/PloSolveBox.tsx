@@ -29,7 +29,22 @@ const accuracyText = (pct: number): string => `${pct.toFixed(pct < 0.1 ? 3 : 2)}
 
 const badge = "inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-semibold leading-tight";
 
-const Details: React.FC<{ solve: PloSolve }> = ({ solve }) => {
+/** Which half of Solutions the box is on. "holdem" is a hold'em solve read a
+ *  decision at a time (three or more players, /solutions/multiway): the same
+ *  box, with the game's own words. */
+export type SolveBoxGame = "plo" | "holdem";
+
+/** What the seats have behind, as one fact: one number when they all have the
+ *  same (every PLO solve), the shortest and the deepest otherwise. */
+function stacksFact(solve: PloSolve): string | null {
+  const stacks = solve.players.flatMap((p) => (p.stack != null && Number.isFinite(Number(p.stack)) ? [Number(p.stack)] : []));
+  if (stacks.length === 0) return null;
+  const low = Math.min(...stacks);
+  const high = Math.max(...stacks);
+  return low === high ? `${trimAmount(low)} bb behind` : `${trimAmount(low)}-${trimAmount(high)} bb behind`;
+}
+
+const Details: React.FC<{ solve: PloSolve; game: SolveBoxGame }> = ({ solve, game }) => {
   const stoppedEarly = stoppedEarlyText(solve);
   const sampled = sampledText(solve);
   const row = "flex items-baseline justify-between gap-4 border-b border-white/5 py-1.5 text-sm";
@@ -59,8 +74,9 @@ const Details: React.FC<{ solve: PloSolve }> = ({ solve }) => {
       </dl>
       {isHandSolve(solve) && (
         <p className="text-sm text-slate-300" data-testid="plo-from-hand">
-          Queued from a hand you recorded, with the pot and the shorter stack from the hand and
-          the ranges chosen when it was queued.
+          Queued from a hand you recorded, with the pot and{" "}
+          {game === "plo" ? "the shorter stack" : "each player's stack"} from the hand and the ranges chosen when it
+          was queued.
           {solve.hand_history_id != null && (
             <>
               {" "}
@@ -120,20 +136,28 @@ const PloSolveBox: React.FC<{
   solves: PloSolve[];
   solve: PloSolve;
   onPick: (id: string) => void;
-}> = ({ solves, solve, onPick }) => {
+  /** Default "plo". */
+  game?: SolveBoxGame;
+}> = ({ solves, solve, onPick, game = "plo" }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const stoppedEarly = stoppedEarlyText(solve);
   const sampled = sampledText(solve);
   const street = streetOfBoard(boardCards(solve.board).length);
-  const stack = solve.players.find((p) => p.stack != null)?.stack;
+  const stacks = stacksFact(solve);
+  /* A hold'em solve of this kind comes from a recorded hand and nowhere else,
+     so the way to another one is the recorder, not the Solver. */
+  const another =
+    game === "plo"
+      ? { to: "/solver", label: "Solve another spot" }
+      : { to: "/hand-history/create", label: "Record a hand to solve" };
   const name = solve.label || solveName(solve);
 
   const fromHand = isHandSolve(solve);
 
   const facts = [
-    `PLO ${street.toLowerCase()}`,
+    game === "plo" ? `PLO ${street.toLowerCase()}` : `${solve.players.length}-way hold'em ${street.toLowerCase()}`,
     `pot ${trimAmount(solve.pot)} bb`,
-    ...(stack != null ? [`${trimAmount(stack)} bb behind`] : []),
+    ...(stacks ? [stacks] : []),
   ];
 
   /* A phone's card has one line under the name, and what must not be missed
@@ -210,29 +234,30 @@ const PloSolveBox: React.FC<{
         </select>
       )}
       <Link
-        to="/solver"
-        title="Solve another spot"
-        aria-label="Solve another spot"
+        to={another.to}
+        title={another.label}
+        aria-label={another.label}
         data-testid="plo-solve-another"
         className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-hairline bg-white/5 font-medium text-slate-300 shadow-sm transition-colors hover:border-emerald-400/50 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
           roomy ? "h-11 px-3 text-sm" : "h-9 text-xs"
         } ${roomy ? "w-full flex-none" : solves.length > 1 ? "w-9 flex-shrink-0" : "min-w-0 flex-1 px-2"}`}
       >
         <Plus size={roomy ? 16 : 15} strokeWidth={2.2} className="flex-shrink-0 text-emerald-400" aria-hidden />
-        {(roomy || solves.length <= 1) && <span className="truncate">Solve another spot</span>}
+        {(roomy || solves.length <= 1) && <span className="truncate">{another.label}</span>}
       </Link>
     </>
   );
 
   return (
     <SolutionBox
-      game="plo"
+      game={game}
       showSwitch
+      switchHome={game === "holdem"}
       title={name}
       facts={facts}
       note={note}
       badges={badges}
-      details={<Details solve={solve} />}
+      details={<Details solve={solve} game={game} />}
       controls={picker(false)}
       drawerControls={
         <section>

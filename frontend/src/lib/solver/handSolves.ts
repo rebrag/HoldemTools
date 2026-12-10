@@ -2,7 +2,7 @@
 //
 // GET /api/solvejobs/hands, read: which of the caller's recorded hands have a
 // solve that is not a board in the solved-flops library (a Pot-Limit Omaha
-// hand), and where each opens. Pure and import-light, so the specs load it
+// hand, or a hold'em hand of three or more players), and where each opens. Pure and import-light, so the specs load it
 // without the API client; the fetch is in hooks/useHandSolutions.ts.
 import { jobSolutionUrl } from "./standaloneSolve";
 
@@ -10,6 +10,8 @@ export interface HandSolveRow {
   handHistoryId: number;
   jobId: string;
   game: string;
+  /** Players at the flop. Absent from an API older than multiway solves. */
+  seats?: number;
   status: string;
 }
 
@@ -28,7 +30,13 @@ export function readHandSolves(raw: unknown): HandSolveRow[] {
       typeof o.game === "string" &&
       typeof o.status === "string"
     ) {
-      rows.push({ handHistoryId: o.handHistoryId, jobId: o.jobId, game: o.game, status: o.status });
+      rows.push({
+        handHistoryId: o.handHistoryId,
+        jobId: o.jobId,
+        game: o.game,
+        ...(typeof o.seats === "number" && Number.isInteger(o.seats) ? { seats: o.seats } : {}),
+        status: o.status,
+      });
     }
   }
   return rows;
@@ -47,6 +55,7 @@ export function handSolveHrefs(rows: HandSolveRow[]): Record<number, string> {
     hrefs[row.handHistoryId] = jobSolutionUrl({
       id: row.jobId,
       game: row.game,
+      seats: row.seats,
       resultStacks: null,
       resultNodeName: null,
       board: null,

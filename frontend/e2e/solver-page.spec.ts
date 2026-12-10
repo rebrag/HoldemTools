@@ -200,9 +200,14 @@ test.describe("controls come from the API's capabilities", () => {
     await expect(plo).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
 
-    // Three seats: the engine can, the worker and the upload cannot.
+    // Three seats: the engine and the worker can, as a recorded hand's solve;
+    // this page's upload is what does not take them.
     await tapDisabled(page, "players", "3");
-    await expect(page.getByTestId("solver-players-reason")).toContainText("keyed OOP / IP");
+    await expect(page.getByTestId("solver-players-reason")).toContainText(
+      "three or more are solved from a recorded hand"
+    );
+    // Four: the worker has not been measured at it either.
+    await tapDisabled(page, "players", "4");
     await expect(page.getByTestId("solver-players-reason")).toContainText(
       "Still to change: the solver worker and the site."
     );

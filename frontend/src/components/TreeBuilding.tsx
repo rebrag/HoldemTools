@@ -255,6 +255,17 @@ export interface TreeBuildingProps {
   /* ---- labels ---- */
   oopLabel?: string;
   ipLabel?: string;
+  /** The range cards' names, one a seat in acting order, for a caller whose
+   *  seats have names of their own (a recorded hand's positions). Without it
+   *  a tree with middle seats reads OOP / MID / BTN (seatNamesFor). */
+  seatLabels?: string[];
+  /** Headings for the two sizing blocks. Past two seats the engine reads one
+   *  block for the first seat to act and the other for everyone else, and a
+   *  caller that builds such a tree says so here. */
+  sizingLabels?: { oop: string; ip: string };
+  /** Leave out the one effective-stack box, for a caller that draws a stack
+   *  per seat itself. */
+  hideStacks?: boolean;
   /** Suffix beside Pot and Effective stacks: "bb", "chips". Omitted on /compare,
    *  whose numbers are unitless by construction. */
   moneyLabel?: string;
@@ -291,6 +302,9 @@ const TreeBuilding = ({
   boardParse = "loose",
   oopLabel = "OOP",
   ipLabel = "IP",
+  seatLabels,
+  sizingLabels,
+  hideStacks = false,
   moneyLabel,
   showNoThreeBet = false,
   showMaxRaises = false,
@@ -425,9 +439,12 @@ const TreeBuilding = ({
      and take their positional names, the same ones the engine config and
      the artifact's metadata.seats carry. */
   const midRanges = value.midRanges ?? [];
-  const seatNames = midRanges.length > 0
-    ? seatNamesFor(midRanges.length + 2)
-    : [oopLabel, ipLabel];
+  const seatNames =
+    seatLabels && seatLabels.length === midRanges.length + 2
+      ? seatLabels
+      : midRanges.length > 0
+        ? seatNamesFor(midRanges.length + 2)
+        : [oopLabel, ipLabel];
   const rangeOf = (slot: RangeSlot): Record<string, number> =>
     slot === "oop" ? value.oopRange : slot === "ip" ? value.ipRange : midRanges[slot];
   const labelOf = (slot: RangeSlot): string =>
@@ -480,7 +497,9 @@ const TreeBuilding = ({
   const seatBlock = (seat: TreeSeat, trailing?: ReactNode) => (
     <div>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className={labelCls}>{seat === "ip" ? "In position" : "Out of position"}</span>
+        <span className={labelCls}>
+          {sizingLabels ? sizingLabels[seat] : seat === "ip" ? "In position" : "Out of position"}
+        </span>
         {trailing}
       </div>
       {/* items-start: the flop card has no donk box, and stretching it to its
@@ -661,17 +680,19 @@ const TreeBuilding = ({
               className={`${inputCls} tabular-nums`}
             />
           </label>
-          <label className="flex w-24 flex-col gap-1">
-            <span className={labelCls}>Stacks{moneyLabel ? ` (${moneyLabel})` : ""}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.effectiveStacks}
-              disabled={disabled}
-              onChange={(e) => set("effectiveStacks", e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-          </label>
+          {!hideStacks && (
+            <label className="flex w-24 flex-col gap-1">
+              <span className={labelCls}>Stacks{moneyLabel ? ` (${moneyLabel})` : ""}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={value.effectiveStacks}
+                disabled={disabled}
+                onChange={(e) => set("effectiveStacks", e.target.value)}
+                className={`${inputCls} tabular-nums`}
+              />
+            </label>
+          )}
         </div>
       </div>
 
@@ -715,7 +736,7 @@ const TreeBuilding = ({
         {seatBlock(
           "ip",
           <button type="button" onClick={copyIpToOop} className={buttonCls} disabled={disabled}>
-            Copy IP → OOP
+            {sizingLabels ? "Copy to first to act" : "Copy IP → OOP"}
           </button>
         )}
         {seatBlock(

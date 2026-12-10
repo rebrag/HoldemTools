@@ -25,6 +25,25 @@ namespace PokerRangeAPI2.Services
             { "SB", "BB", "UTG", "UTG1", "LJ", "HJ", "CO", "BTN" };
 
         /// <summary>
+        /// The same order with every seat a table of up to nine has, for a
+        /// tree of three or more players. It is a superset of the list above
+        /// (which the library's two-seat boards are held to, and which stays
+        /// as the watchers have it): the hand recorder calls the seat between
+        /// UTG1 and the lojack MP, the sims call it UTG2, and either is read.
+        /// </summary>
+        public static readonly string[] MultiwayOrder =
+            { "SB", "BB", "UTG", "UTG1", "UTG2", "MP", "LJ", "HJ", "CO", "BTN" };
+
+        /// <summary>The synthetic folder of a tree of any number of seats:
+        /// one "{stack}{seat}" token a seat, first to act first.</summary>
+        public static string SyntheticFolder(
+            System.Collections.Generic.IEnumerable<(string Seat, double StackMoney)> seats)
+        {
+            static long Token(double money) => System.Math.Max(1, (long)System.Math.Floor(money + 1e-9));
+            return string.Join("_", System.Linq.Enumerable.Select(seats, s => $"{Token(s.StackMoney)}{s.Seat}"));
+        }
+
+        /// <summary>
         /// The synthetic {stacks} folder of a board with no preflop sim behind
         /// it: one "{stack}{seat}" token per seat, OOP first, as the watchers'
         /// parse_stacks_and_hero_bb reads it. Stacks are in display money and

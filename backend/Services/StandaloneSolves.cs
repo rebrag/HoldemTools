@@ -31,8 +31,10 @@ namespace PokerRangeAPI2.Services
     /// A recorded hand solved as documents rather than as a library board (a
     /// Pot-Limit Omaha hand: a SolveJobGame other than hold'em) is the same
     /// kind of job for this purpose - long, unshared, one machine - so it is
-    /// counted here too and draws on the same budget. A hold'em hand's flop
-    /// is not: it is the short solve the queue was built for.
+    /// counted here too and draws on the same budget. So is a hold'em hand
+    /// of three or more players, which is solved the same way. A hold'em
+    /// hand's heads-up flop is not: it is the short solve the queue was built
+    /// for.
     /// </summary>
     public static class StandaloneLimits
     {
@@ -88,7 +90,8 @@ namespace PokerRangeAPI2.Services
             var mine = db.SolveJobs.AsNoTracking()
                 .Where(j => j.UserId == uid &&
                             (j.Kind == SolveJobKind.Standalone ||
-                             (j.Kind == SolveJobKind.HandHistory && j.Game != SolveJobGame.Nlhe)));
+                             (j.Kind == SolveJobKind.HandHistory &&
+                              (j.Game != SolveJobGame.Nlhe || j.Seats > 2))));
 
             var terminal = SolveJobStatus.Terminal.ToArray();
             usage.OpenJobs = await mine.CountAsync(j => !terminal.Contains(j.Status));
@@ -131,49 +134,60 @@ namespace PokerRangeAPI2.Services
     public static class StandaloneUpload
     {
         public const int MaxLabelChars = 60;
+
+        /// <summary>The name a recorded hand's solve is listed under: its
+        /// seats, last to act first ("BTN vs BB", "BTN vs CO vs BB"). A hand
+        /// has no name of its own, and its players' names stay with the hand.</summary>
+        public static string HandLabel(Spot spot) => string.Join(" vs ", spot.Seats.Reverse().Select(s => s.Seat));
         public const string DefaultLabel = "Custom solve";
 
         public readonly record struct Spot(
-            string OopSeat, string IpSeat, int OopStackChips, int IpStackChips, string Folder);
+            string OopSeat, string IpSeat, int OopStackChips, int IpStackChips, string Folder,
+            (string Seat, int StackChips)[] Seats);
 
         /// <summary>
-        /// Read the two seats off a tree EngineTreeValidator already rebuilt
-        /// (so the shape is known good). The seat labels must be two different
-        /// positions in postflop acting order, OOP first: both watchers
-        /// re-derive OOP and IP from the labels by that order, so labels out
-        /// of it would publish the board with its seats swapped.
+        /// Read the seats off a tree EngineTreeValidator already rebuilt (so
+        /// the shape is known good). The seat labels must be different
+        /// positions in postflop acting order, first to act first: both
+        /// watchers re-derive OOP and IP from a two-seat board's labels by
+        /// that order, so labels out of it would publish the board with its
+        /// seats swapped; and a tree of more seats is read by position, where
+        /// a label twice would be two players with one name. Two seats are
+        /// held to the library's eight positions, more to a nine-handed
+        /// table's (GameTreeCoordinates.MultiwayOrder).
         /// </summary>
         public static bool TryDescribe(JsonObject tree, out Spot spot, out string? error)
         {
             spot = default;
             var players = tree["players"]!.AsArray();
-            var oop = players[0]!["seat"]!.GetValue<string>();
-            var ip = players[1]!["seat"]!.GetValue<string>();
-            var order = GameTreeCoordinates.PostflopOrder;
-            var oopAt = Array.IndexOf(order, oop);
-            var ipAt = Array.IndexOf(order, ip);
-            if (oopAt < 0 || ipAt < 0)
+            var seats = players
+                .Select(p => (Seat: p!["seat"]!.GetValue<string>(), StackChips: p!["stack"]!.GetValue<int>()))
+                .ToArray();
+            var order = seats.Length > 2 ? GameTreeCoordinates.MultiwayOrder : GameTreeCoordinates.PostflopOrder;
+            var at = seats.Select(s => Array.IndexOf(order, s.Seat)).ToArray();
+            if (at.Any(i => i < 0))
             {
                 error = $"players[].seat must each be one of {string.Join(", ", order)}.";
                 return false;
             }
-            if (oopAt >= ipAt)
+            for (var i = 1; i < at.Length; ++i)
             {
-                error = $"players[0] ({oop}) must act before players[1] ({ip}) postflop.";
+                if (at[i - 1] < at[i]) continue;
+                error = $"players[{i - 1}] ({seats[i - 1].Seat}) must act before players[{i}] ({seats[i].Seat}) postflop.";
                 return false;
             }
-
-            var oopStack = players[0]!["stack"]!.GetValue<int>();
-            var ipStack = players[1]!["stack"]!.GetValue<int>();
-            if (oopStack <= 0 || ipStack <= 0)
+            if (seats.Any(s => s.StackChips <= 0))
             {
                 error = "players[].stack must be positive.";
                 return false;
             }
 
             var chipScale = tree["chip_scale"]!.GetValue<double>();
-            spot = new Spot(oop, ip, oopStack, ipStack,
-                GameTreeCoordinates.SyntheticFolder(oop, oopStack / chipScale, ip, ipStack / chipScale));
+            var oop = seats[0];
+            var ip = seats[^1];
+            spot = new Spot(oop.Seat, ip.Seat, oop.StackChips, ip.StackChips,
+                GameTreeCoordinates.SyntheticFolder(seats.Select(s => (s.Seat, s.StackChips / chipScale))),
+                seats);
             error = null;
             return true;
         }

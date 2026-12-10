@@ -20,7 +20,8 @@ import { handSolveHrefs, readHandSolves, type HandSolveRow } from "@/lib/solver/
  *     server-side, and the link is the board's deep link on /solutions.
  *   - A Pot-Limit Omaha hand has no library entry: it is read on
  *     /solutions/plo under its job's id, which GET /api/solvejobs/hands maps
- *     the caller's hands to.
+ *     the caller's hands to. So is a hold'em hand of three or more players,
+ *     on /solutions/multiway.
  *
  * A hand appears here exactly when its solution is openable. Errors are
  * swallowed, each source on its own: the map is a silent enhancement (a

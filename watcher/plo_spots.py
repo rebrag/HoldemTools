@@ -66,6 +66,14 @@ three agree through tests/fixtures/plo_published.json and
 plo_turn_published.json, which this module's tests write and the backend's
 read.
 
+A No-Limit Hold'em flop of THREE OR MORE seats is published the flop tree's
+way, under the same prefix and the same keys (2026-12-10): the schema-4 bundles
+a heads-up board is published as are keyed OOP / IP, and `engine spot` reads
+any seat count. What differs is the documents a decision has (`requests_for`):
+a hold'em range is 1,326 hands at most, so every decision gets its whole range
+and the page builds its 13x13 grid from that; there are no top-hands
+documents to ask for.
+
 Pure apart from the `spot` callable it is handed: no Azure, no subprocess.
 """
 
@@ -111,6 +119,10 @@ _LINE_RE = re.compile(r"^([A-Za-z0-9.]{1,12}(-[A-Za-z0-9.]{1,12}){0,15})?$")
 _CARD_RE = re.compile(r"^[2-9TJQKA][shdc]$")
 _DRY_RUN_TREE_RE = re.compile(r"tree:\s*\d+\s*nodes\s*\((\d+)\s*decision")
 _DRY_RUN_CELLS_RE = re.compile(r"abstraction:\s*(\d+)\s*storage cells")
+_DRY_RUN_STREETS_RE = re.compile(r"streets:\s*at most (\d+) flop, (\d+) turn, (\d+) river")
+#: The games a solve is published for, as an artifact's metadata names them.
+PLO = "plo"
+NLHE = "nlhe"
 #: Every card, in the order a turn tree's rivers are walked and listed.
 DECK: Tuple[str, ...] = tuple(r + s for r in "23456789TJQKA" for s in "cdhs")
 
@@ -135,9 +147,29 @@ RANGE_REQUEST: Tuple[str, str, Optional[int], Optional[float]] = (RANGE_DOCUMENT
 MAX_RANGE_DECISIONS = 60
 
 
-def requests_for(with_range: bool) -> Tuple[Tuple[str, str, Optional[int], Optional[float]], ...]:
-    """The documents one decision is asked for."""
+#: A hold'em decision: the tree, the seats' report and the whole range, which
+#: is what the page draws its grid from. No top-hands documents.
+NLHE_REQUESTS: Tuple[Tuple[str, str, Optional[int], Optional[float]], ...] = (
+    ("next-actions", "next-actions", None, None),
+    ("players", "players", None, None),
+    RANGE_REQUEST,
+)
+#: "Every decision", as a range budget.
+ALL_RANGES = 1 << 30
+
+
+def requests_for(with_range: bool, game: Optional[str] = None,
+                 ) -> Tuple[Tuple[str, str, Optional[int], Optional[float]], ...]:
+    """The documents one decision is asked for. A hold'em decision always has
+    its whole range; a Pot-Limit Omaha one has it when the walk's budget says."""
+    if game == NLHE:
+        return NLHE_REQUESTS
     return REQUESTS + (RANGE_REQUEST,) if with_range else REQUESTS
+
+
+def documents_of(game: Optional[str]) -> Tuple[str, ...]:
+    """The names of the documents every decision of a game's solve has."""
+    return tuple(name for name, _, _, _ in requests_for(False, game))
 
 
 class _RangeBudget:
@@ -159,9 +191,10 @@ class _RangeBudget:
         return frozenset(chosen)
 
 
-def _read_group(batch: "BatchFn", spots: List["Spot"], ranged: frozenset) -> List[Dict[str, bytes]]:
+def _read_group(batch: "BatchFn", spots: List["Spot"], ranged: frozenset,
+                game: Optional[str] = None) -> List[Dict[str, bytes]]:
     """One batch: every document of `spots`, {document name: bytes} a spot."""
-    plan = [(where, requests_for(where in ranged)) for where in spots]
+    plan = [(where, requests_for(where in ranged, game)) for where in spots]
     asks: List[SpotAsk] = [(response, where, limit, weight)
                            for where, requests in plan for _, response, limit, weight in requests]
     printed = batch(asks)
@@ -288,6 +321,16 @@ def cells_in_dry_run(text: str) -> Optional[int]:
     or a solve with no abstraction)."""
     m = _DRY_RUN_CELLS_RE.search(text or "")
     return int(m.group(1)) if m else None
+
+
+def streets_in_dry_run(text: str) -> Optional[Dict[str, int]]:
+    """The most decisions any one street of the tree holds between two deals,
+    by street, as `engine dry-run` prints them ("streets: at most 33 flop, 33
+    turn, 33 river decisions between two deals"). It is what `walk_street`
+    will be asked to publish at once, known before anything is solved. None
+    from an engine that does not print the line."""
+    m = _DRY_RUN_STREETS_RE.search(text or "")
+    return {"flop": int(m.group(1)), "turn": int(m.group(2)), "river": int(m.group(3))} if m else None
 
 
 def board_cards(board: Any) -> List[str]:
@@ -461,14 +504,17 @@ def street_child(where: Spot, code: str) -> Spot:
 
 
 def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
-                workers: int = 4, packed: bool = False, ranges: int = 0) -> Dict[str, Dict[str, bytes]]:
+                workers: int = 4, packed: bool = False, ranges: int = 0,
+                game: Optional[str] = None) -> Dict[str, Dict[str, bytes]]:
     """Every decision of ONE street of a flop tree, {key: {document name:
     bytes}}, breadth first from `start`, the street's first decision (the
     root for the flop; the decision after a dealt card for a turn or a
     river). An action that ends the street or the hand is not followed: what
     lies past a deal is published when its card is dealt. Each breadth-first
     level is read as `walk` reads one, a slice a process. `ranges` is `walk`'s:
-    the first that many decisions of the street also get the whole range."""
+    the first that many decisions of the street also get the whole range.
+    `game` picks the documents a decision has (`requests_for`); a hold'em
+    street's decisions all get their range, whatever `ranges` says."""
     street = start.street()
     budget = _RangeBudget(ranges)
     ranged: frozenset = frozenset()
@@ -488,7 +534,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
         return docs, tree
 
     def group(spots: List[Spot]) -> List[Tuple[Dict[str, bytes], Dict[str, Any]]]:
-        return [finish(where, docs) for where, docs in zip(spots, _read_group(batch, spots, ranged))]
+        return [finish(where, docs) for where, docs in zip(spots, _read_group(batch, spots, ranged, game))]
 
     out: Dict[str, Dict[str, bytes]] = {}
     level = [start]
@@ -497,7 +543,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
             if len(out) + len(level) > max_decisions:
                 raise SpotWalkError(
                     f"the {street} has more than {max_decisions} decisions, which is more than this "
-                    "worker publishes at once for one Pot-Limit Omaha street; use fewer bet sizes or raises")
+                    "worker publishes at once for one street; use fewer bet sizes or raises")
             ranged = budget.take(level, lambda where: True)
             n = min(max(1, workers), len(level))
             bounds = [len(level) * i // n for i in range(n + 1)]
@@ -522,8 +568,11 @@ def street_request(obj: Any) -> Optional[Spot]:
     "plo", "job_id", "flop_actions", "turn_card", "turn_actions",
     "river_card"}: the flop line and turn card name a turn; the turn line and
     river card after them name a river. Every value is held to a line's or a
-    card's alphabet, since each becomes an engine argument."""
-    if not isinstance(obj, dict) or obj.get("kind") != "plo":
+    card's alphabet, since each becomes an engine argument. `kind` is "plo"
+    for a Pot-Limit Omaha solve and "spots" for any other solve published
+    this way (STREET_REQUEST_KINDS); the two are read alike, since what the
+    solve is comes from its own solve.json."""
+    if not isinstance(obj, dict) or obj.get("kind") not in STREET_REQUEST_KINDS:
         return None
     def text(key: str) -> str:
         value = obj.get(key) or ""
@@ -536,6 +585,10 @@ def street_request(obj: Any) -> Optional[Spot]:
     if not _LINE_RE.match(turn) or not turn or not _CARD_RE.match(river_card) or river_card == turn_card:
         return None
     return Spot(flop=flop, turn_card=turn_card, turn=turn, card=river_card)
+
+
+#: The `kind` of a queue message that asks for a street (`street_request`).
+STREET_REQUEST_KINDS = ("plo", "spots")
 
 
 def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str, Any],
@@ -554,17 +607,20 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
     `presets` are the seats that were solved with a range preset, as
     range_presets.resolve reports them: the config beside them knows such a
     seat's range only as a file (`@file:ranges/{sha}.txt`), so this is what
-    says which range it was, and the API names it on the solve's list row."""
+    says which range it was, and the API names it on the solve's list row.
+    A hold'em solve has no top-hands documents, so its `hand_limits` is empty
+    and it has no `weight_from`."""
+    strategies = any(name.startswith("solutions-") for name in documents_of(metadata.get("game")))
+    documents: Dict[str, Any] = {"hand_limits": list(HAND_LIMITS) if strategies else []}
+    if strategies:
+        documents["weight_from"] = WEIGHT_FROM
+    documents["lines"] = [line or ROOT_LINE for line in lines]
     record: Dict[str, Any] = {
         "layout": LAYOUT,
         "game": metadata.get("game"),
         "metadata": metadata,
         "config": config,
-        "documents": {
-            "hand_limits": list(HAND_LIMITS),
-            "weight_from": WEIGHT_FROM,
-            "lines": [line or ROOT_LINE for line in lines],
-        },
+        "documents": documents,
         "engine_version": metadata.get("solver_version"),
         "engine_build": metadata.get("engine_build"),
         "solved_utc": solved_utc,

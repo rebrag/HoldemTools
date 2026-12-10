@@ -29,7 +29,9 @@ constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 constexpr std::uint8_t kDecision = 0, kChance = 1, kTerminal = 2;
 constexpr std::uint8_t kFold = 1, kCheckCall = 2, kBet = 3;
 constexpr std::uint8_t kShowdown = 2;
-constexpr int kSeats = 2;
+// A node record carries nine seats' commitments, which is the engine's own
+// ceiling (kMaxSeats).
+constexpr std::size_t kMaxSpotSeats = 9;
 
 // Every set of one to four cards, numbered densely: each size has its own
 // block, and inside it a set's place is the combinatorial number system's
@@ -439,7 +441,8 @@ class SpotView {
     universe_ = hand_universe_kind(meta);
     scale_ = meta.value("chip_scale", 1.0);
     if (!(scale_ > 0.0)) scale_ = 1.0;
-    for (int s = 0; s < kSeats; ++s) {
+    num_seats_ = static_cast<int>(meta.at("seats").size());
+    for (int s = 0; s < num_seats_; ++s) {
       const std::size_t at = static_cast<std::size_t>(s);
       seats_.push_back(meta.at("seats")[at].get<std::string>());
       stacks_.push_back(meta.at("stacks")[at].get<std::int64_t>());
@@ -479,23 +482,18 @@ class SpotView {
   void validate() const {
     const json& meta = reader_.metadata();
     const auto refuse = [](const std::string& why) {
-      throw std::runtime_error("spot needs a heads-up artifact with real cards: " + why);
+      throw std::runtime_error("spot needs an artifact of two to nine seats with real cards: " + why);
     };
-    if (reader_.hand_dicts().size() != static_cast<std::size_t>(kSeats)) {
-      refuse(std::to_string(reader_.hand_dicts().size()) + " seats");
-    }
+    const std::size_t seats = reader_.hand_dicts().size();
+    if (seats < 2 || seats > kMaxSpotSeats) refuse(std::to_string(seats) + " seats");
     if (!has_cards(hand_universe_kind(meta))) {
       refuse("hand universe is '" + meta.value("hand_universe", "") + "'");
     }
     // A bucketed export (a sampled flop) is read per hand through its maps;
     // it has no per-hand EVs, and every EV field below is then null rather
     // than a zero that reads as a number.
-    if (!meta.contains("seats") || meta.at("seats").size() != static_cast<std::size_t>(kSeats)) {
-      refuse("no seat labels");
-    }
-    if (!meta.contains("stacks") || meta.at("stacks").size() != static_cast<std::size_t>(kSeats)) {
-      refuse("no per-seat stacks");
-    }
+    if (!meta.contains("seats") || meta.at("seats").size() != seats) refuse("no seat labels");
+    if (!meta.contains("stacks") || meta.at("stacks").size() != seats) refuse("no per-seat stacks");
     if (records_.empty() || records_[0].kind != kDecision) refuse("no root decision");
   }
 
@@ -512,8 +510,12 @@ class SpotView {
     return at;
   }
 
+  // What a seat has to have in to stay in the hand: the most any seat has
+  // committed. (A folded seat's commitment never exceeds it.)
   std::int64_t level(const ArtifactNodeRecord& n) const {
-    return std::max<std::int64_t>(n.commit[0], n.commit[1]);
+    std::int64_t most = n.commit[0];
+    for (int s = 1; s < num_seats_; ++s) most = std::max<std::int64_t>(most, n.commit[s]);
+    return most;
   }
 
   ActionInfo describe(std::uint32_t parent, std::uint32_t child) const {
@@ -522,7 +524,7 @@ class SpotView {
     const std::size_t a = p.actor;
     const ArtifactNodeRecord& start = rec(street_start(parent));
     const std::int64_t to_call = level(p) - p.commit[a];
-    const bool street_has_bet = level(p) > std::max<std::int64_t>(start.commit[0], start.commit[1]);
+    const bool street_has_bet = level(p) > level(start);
 
     ActionInfo info;
     info.child = child;
@@ -713,7 +715,8 @@ class SpotView {
     const ArtifactNodeRecord& start = rec(street_start(node_));
     json out;
     out["position"] = seats_[s];
-    out["relative_postflop_position"] = seat == 0 ? "OOP" : "IP";
+    // OURS past two seats: first to act, last to act, and everybody between.
+    out["relative_postflop_position"] = seat == 0 ? "OOP" : seat == num_seats_ - 1 ? "IP" : "MP";
     out["is_folded"] = folded(seat);
     out["is_active"] = n.actor == seat;
     // `stack` is the stack at the root of this tree, which for a postflop
@@ -728,10 +731,13 @@ class SpotView {
     const ArtifactNodeRecord& n = rec(node_);
     const ArtifactNodeRecord& start = rec(street_start(node_));
     const std::size_t a = n.actor;
-    const std::int64_t to_call = level(n) - n.commit[a];
+    // What the seat pays to stay in: the bet it faces, or all it has left
+    // when that is less (a short stack calls all-in for less).
+    const std::int64_t to_call =
+        std::min<std::int64_t>(level(n) - n.commit[a], stacks_[a] - n.commit[a]);
     json out;
     json players = json::array();
-    for (int s = 0; s < kSeats; ++s) players.push_back(player_json(s));
+    for (int s = 0; s < num_seats_; ++s) players.push_back(player_json(s));
     out["players"] = std::move(players);
     out["current_street"] = {{"type", street_type(n.street)},
                              {"start_pot", money_fixed(units(start.pot))},
@@ -742,8 +748,7 @@ class SpotView {
     std::string board;
     for (Card c : board_) board += card_to_string(c);
     out["board"] = board;
-    out["bet_display_name"] =
-        level(n) > std::max<std::int64_t>(start.commit[0], start.commit[1]) ? "RAISE" : "BET";
+    out["bet_display_name"] = level(n) > level(start) ? "RAISE" : "BET";
     return out;
   }
 
@@ -922,7 +927,25 @@ class SpotView {
   // (opponent mass holding every card of a subset, signed by the subset's
   // size), so it is one pass over each range whatever the hand size - no
   // hand-against-hand loop, which at 178,365 PLO hands a side would not end.
+  //
+  // Past two seats it is the PRODUCT of that weight over every other seat
+  // (folded ones too: they still hold cards). That leaves out the other
+  // seats' cards colliding with each other, so it is exact heads-up and an
+  // approximation of the weight beyond - and only a weight: the EVs it
+  // averages are each row's own.
   std::vector<double> matchups(const ArtifactNodeData& data, int seat) const {
+    const ArtifactSeatData& mine = data.seats[static_cast<std::size_t>(seat)];
+    std::vector<double> out(mine.idx.size(), 1.0);
+    for (int other = 0; other < num_seats_; ++other) {
+      if (other == seat) continue;
+      const std::vector<double> facing = matchups(data, seat, other);
+      // Heads-up this is `1.0 * facing`, which is `facing` to the bit.
+      for (std::size_t i = 0; i < out.size(); ++i) out[i] *= facing[i];
+    }
+    return out;
+  }
+
+  std::vector<double> matchups(const ArtifactNodeData& data, int seat, int against) const {
     const auto cards_of = [&](int s, std::uint32_t position, int out[4]) {
       const std::uint64_t mask =
           hand_mask(universe_, reader_.hand_dicts()[static_cast<std::size_t>(s)][position]);
@@ -932,7 +955,7 @@ class SpotView {
       }
       return n;
     };
-    const ArtifactSeatData& other = data.seats[static_cast<std::size_t>(1 - seat)];
+    const ArtifactSeatData& other = data.seats[static_cast<std::size_t>(against)];
     static const CardSubsets subsets;
     double total = 0.0;
     // Card subset -> opponent mass holding all of it, and whether any
@@ -946,7 +969,7 @@ class SpotView {
     for (std::size_t i = 0; i < other.idx.size(); ++i) {
       const double w = other.reach[i];
       total += w;
-      const int n = cards_of(1 - seat, other.idx[i], cards);
+      const int n = cards_of(against, other.idx[i], cards);
       for (int subset = 1; subset < (1 << n); ++subset) {
         const std::size_t at = subsets.index(cards, n, subset, size);
         holding[at] += w;
@@ -1089,9 +1112,9 @@ class SpotView {
     // seat holds it AND how much of the opponent's range it can face, which
     // is the weighting under which the two seats' EVs add up to the pot.
     // Over the hands that have an EV: on a per-hand export all of them.
-    std::optional<double> seat_ev[kSeats];
-    double seat_combos[kSeats] = {0.0, 0.0};
-    for (int s = 0; s < kSeats; ++s) {
+    std::vector<std::optional<double>> seat_ev(static_cast<std::size_t>(num_seats_));
+    std::vector<double> seat_combos(static_cast<std::size_t>(num_seats_), 0.0);
+    for (int s = 0; s < num_seats_; ++s) {
       const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
       const std::int64_t committed = rec(node_).commit[s];
       const std::vector<double> facing = matchups(data, s);
@@ -1110,24 +1133,30 @@ class SpotView {
       if (deals > 0.0 && has_ev_) seat_ev[s] = ev_mass / deals;
     }
     if (row_ev_) {
-      // Row EVs are the actor's alone. The other seat's is what the pot leaves:
-      // every deal's payoffs sum to the pot, so the two seats' EVs do. Neither
-      // is shown where too few deals reached the node for a mean.
-      seat_ev[1 - actor].reset();
-      if (data.ev_node_weight * row_ev_deals_ < kMinSeatEvDeals) seat_ev[actor].reset();
-      if (seat_ev[actor]) seat_ev[1 - actor] = units(rec(node_).pot) - *seat_ev[actor];
+      // Row EVs are the actor's alone. Heads-up the other seat's is what the
+      // pot leaves: every deal's payoffs sum to the pot, so the two seats' EVs
+      // do. Past two seats the pot's remainder is shared among the others in a
+      // proportion nothing here knows, so theirs stay null. None is shown
+      // where too few deals reached the node for a mean.
+      const std::size_t a = static_cast<std::size_t>(actor);
+      for (std::size_t s = 0; s < seat_ev.size(); ++s) {
+        if (s != a) seat_ev[s].reset();
+      }
+      if (data.ev_node_weight * row_ev_deals_ < kMinSeatEvDeals) seat_ev[a].reset();
+      if (num_seats_ == 2 && seat_ev[a]) seat_ev[1 - a] = units(rec(node_).pot) - *seat_ev[a];
     }
 
     json report = json::array();
-    for (int s = 0; s < kSeats; ++s) {
+    for (int s = 0; s < num_seats_; ++s) {
       const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(s)];
       const std::int64_t committed = rec(node_).commit[s];
       const std::size_t hands = seat.idx.size();
-      const double combos = seat_combos[s];
+      const double combos = seat_combos[static_cast<std::size_t>(s)];
       json entry;
       entry["player"] = player_json(s);
       entry["num_combos"] = combos;
-      entry["ev"] = seat_ev[s] ? json(*seat_ev[s]) : json(nullptr);
+      entry["ev"] = seat_ev[static_cast<std::size_t>(s)] ? json(*seat_ev[static_cast<std::size_t>(s)])
+                                                          : json(nullptr);
       entry["single_cards"] = json::array();
       entry["ev_data"] = json::array();
       entry["ev_diff_stats"] = nullptr;
@@ -1377,6 +1406,7 @@ class SpotView {
   const std::vector<ArtifactNodeRecord>& records_;
   HandUniverseKind universe_ = HandUniverseKind::Toy;
   double scale_ = 1.0;
+  int num_seats_ = 2;
   std::vector<std::string> seats_;
   std::vector<std::int64_t> stacks_;
   std::vector<Card> root_board_;  // the artifact's own board

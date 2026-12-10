@@ -91,6 +91,20 @@ export interface GameSolveTarget {
   targetExploitablePct: number | null;
   /** By the street a tree starts on, where that differs from the game's. */
   perStreet: StreetSolveSettings[];
+  /** How a tree of more players than two is solved, where the game has such
+   *  trees and solves them another way (a hold'em flop of three or more is
+   *  sampled, not solved to an accuracy). Null when the worker named none. */
+  multiway: MultiwaySolveSettings | null;
+}
+
+/** A tree of `minSeats` players or more: a number of sampled deals and a time
+ *  budget, with no accuracy target. */
+export interface MultiwaySolveSettings {
+  minSeats: number;
+  deals: number | null;
+  maxSeconds: number | null;
+  core: string | null;
+  abstraction: string | null;
 }
 
 /** How a tree that starts on one street is solved. Either an accuracy target,
@@ -175,7 +189,19 @@ function readPerGame(raw: unknown): GameSolveTarget[] {
         abstraction: str(s?.abstraction),
       });
     }
-    out.push({ game, targetExploitablePct: num(obj(value)?.targetExploitablePct), perStreet });
+    const m = obj(obj(value)?.multiway);
+    const minSeats = num(m?.minSeats);
+    const multiway: MultiwaySolveSettings | null =
+      m && minSeats != null && (num(m.deals) != null || num(m.maxSeconds) != null)
+        ? {
+            minSeats,
+            deals: num(m.deals),
+            maxSeconds: num(m.maxSeconds),
+            core: str(m.core),
+            abstraction: str(m.abstraction),
+          }
+        : null;
+    out.push({ game, targetExploitablePct: num(obj(value)?.targetExploitablePct), perStreet, multiway });
   }
   return out;
 }
@@ -358,6 +384,38 @@ const countText = (n: number): string => {
   return Math.round(n).toLocaleString("en-US");
 };
 
+/** How a sampled solve is run, in a sentence. `deals` is the most a solve is
+ *  given: the worker asks for fewer on a smaller tree, and a worker from
+ *  before that rule runs exactly this many. */
+function sampledSettingsText(deals: number | null, maxSeconds: number | null): string | null {
+  const parts: string[] = [];
+  if (deals != null) parts.push(`as many sampled deals as its tree calls for, at most ${countText(deals)}`);
+  if (maxSeconds != null) parts.push(`${Math.max(1, Math.round(maxSeconds / 60))} min`);
+  if (parts.length === 0) return null;
+  return (
+    `A solve runs ${parts.join(", or ")}${parts.length > 1 ? ", whichever comes first," : ""} ` +
+    "with similar hands grouped. Its accuracy is not measured on each solve."
+  );
+}
+
+/** How the worker solves a tree of this game with this many players, where
+ *  that is not the way it solves the game heads-up. */
+export function multiwaySolveSettings(
+  caps: SolverCapabilities,
+  gameId: string,
+  players: number
+): MultiwaySolveSettings | null {
+  const own = caps.solve?.perGame.find((g) => g.game === gameId)?.multiway ?? null;
+  return own && players >= own.minSeats ? own : null;
+}
+
+/** The same for a tree of this many players, or null when the worker said
+ *  nothing about one. */
+export function multiwaySettingsText(caps: SolverCapabilities, gameId: string, players: number): string | null {
+  const own = multiwaySolveSettings(caps, gameId, players);
+  return own ? sampledSettingsText(own.deals, own.maxSeconds) : null;
+}
+
 /** "A solve stops at 0.2% of the pot or after 30 min." - the worker's own
  *  settings for the game and street in play, or null when it reported none.
  *  Never a promise about one solve. */
@@ -368,14 +426,7 @@ export function solveSettingsText(
 ): string | null {
   const sampled = streetSolveSettings(caps, gameId, streetId);
   if (sampled && sampled.targetExploitablePct == null && sampled.deals != null) {
-    // `deals` is the most a solve is given: the worker asks for fewer on a
-    // smaller tree, and a worker from before that rule runs exactly this many.
-    const parts = [`as many sampled deals as its tree calls for, at most ${countText(sampled.deals)}`];
-    if (sampled.maxSeconds != null) parts.push(`${Math.max(1, Math.round(sampled.maxSeconds / 60))} min`);
-    return (
-      `A solve runs ${parts.join(", or ")}, whichever comes first, ` +
-      "with similar hands grouped. Its accuracy is not measured on each solve."
-    );
+    return sampledSettingsText(sampled.deals, sampled.maxSeconds);
   }
   const target = solveTargetPct(caps, gameId, streetId);
   const timeout = caps.solve?.timeoutSeconds;

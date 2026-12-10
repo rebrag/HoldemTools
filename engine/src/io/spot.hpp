@@ -9,7 +9,7 @@
 
 namespace engine {
 
-// `engine spot`: ONE decision point of a heads-up artifact, as JSON in the
+// `engine spot`: ONE decision point of an artifact of two to nine seats, as JSON in the
 // shape GTO Wizard's API serves a spot in (docs/reference/gtowizard-api/ in
 // the monorepo holds captured samples; engine/README.md lists field by field
 // what is the same, what is ours and what is left out).
@@ -31,8 +31,10 @@ namespace engine {
 // big blinds for a tree built in big blinds). `RAI` is accepted on input for
 // the all-in size.
 //
-// Refuses (std::runtime_error) anything but a two-seat, per-hand export with
-// real cards and per-hand EVs.
+// Refuses (std::runtime_error) an artifact without real cards, seat labels
+// and per-seat stacks. Past two seats the documents carry a player per seat
+// (OOP, MP, IP by acting order); what a third seat changes is in
+// engine/README.md.
 enum class SpotResponse {
   NextActions,  // GET  /v4/game-points/next-actions/   - the tree, no strategy
   Solution,     // POST /v4/solutions/plo/              - strategy and the top hands per action

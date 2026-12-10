@@ -10,7 +10,10 @@
 // board in the Solution Library); extractPloHandSolve is the Pot-Limit Omaha
 // hand (a flop solve read on /solutions/plo, see lib/solver/ploHandSolve.ts).
 // Both read the same flop spot (flopSpotOf) and the same observed bet sizes,
-// so they cannot disagree about who was in the hand or what was bet. A game
+// so they cannot disagree about who was in the hand or what was bet.
+// extractMultiwayHandSolve is the hold'em hand that reached the flop with
+// three or more players (read on /solutions/multiway, see
+// lib/solver/multiwayHandSolve.ts): the same seat walk, with every seat kept. A game
 // with no solver (five-card Omaha, "Other") is offered nothing: handSolveGame
 // is where that is decided.
 //
@@ -32,6 +35,12 @@ import {
 import { getDefaultRange, type PreflopRole } from "@/lib/solver/defaultRanges";
 import type { SeatMeta } from "@/lib/solver/uploadGameTree";
 import { ploDraftFromHand, type ObservedSize } from "@/lib/solver/ploHandSolve";
+import {
+  MULTIWAY_MAX_SEATS,
+  multiwayDraftFromHand,
+  multiwaySeatsValid,
+  type MultiwayDraft,
+} from "@/lib/solver/multiwayHandSolve";
 import type { PloDraft } from "@/lib/solver/ploStandalone";
 import type { PresetWant } from "@/lib/solver/rangePresets";
 import type { Position } from "@/lib/solver/standaloneSolve";
@@ -142,9 +151,15 @@ const preflopRoleOf = (
 /** Walk the recorded postflop actions and report the first bet and the first
  *  raise each of the two seats made on each street, as a percent of the pot in
  *  the solver's convention. What a tree does with them is its own business:
- *  deriveSizes below for the hold'em panel, ploSizesFromHand for Omaha. */
-const observeSizes = (engine: Engine, oopIdx: number, ipIdx: number): ObservedSize[] => {
+ *  deriveSizes below for the hold'em panel, ploSizesFromHand for Omaha.
+ *
+ *  `ipIdx` may be several seats: past two players a tree has one set of sizes
+ *  for the first seat to act and one for everybody else, so every other seat
+ *  is the "ip" role and the first of them to bet or raise a street is the
+ *  size reported. */
+const observeSizes = (engine: Engine, oopIdx: number, ipIdx: number | number[]): ObservedSize[] => {
   const observed: ObservedSize[] = [];
+  const others = new Set(typeof ipIdx === "number" ? [ipIdx] : ipIdx);
 
   // Aggressor of the previous street decides whether an OOP turn/river lead
   // is a donk bet (into the aggressor) or a regular bet.
@@ -163,13 +178,14 @@ const observeSizes = (engine: Engine, oopIdx: number, ipIdx: number): ObservedSi
     const street = streetKey(s);
 
     for (const a of acts) {
-      const role = a.player === oopIdx ? "oop" : a.player === ipIdx ? "ip" : null;
+      const role = a.player === oopIdx ? "oop" : others.has(a.player) ? "ip" : null;
       const prev = commit[a.player] ?? 0;
 
       if (a.kind === "bet") {
         if (role && !firstBetDone[role]) {
           firstBetDone[role] = true;
-          const donk = role === "oop" && s >= 2 && prevStreetAggressor === ipIdx;
+          const donk =
+            role === "oop" && s >= 2 && prevStreetAggressor !== null && others.has(prevStreetAggressor);
           observed.push({
             street,
             role,
@@ -504,4 +520,95 @@ export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
     bigBlind: bb,
     wants: { oop: want(oopRole, oopPos, ipPos), ip: want(ipRole, ipPos, oopPos) },
   };
+}
+
+/** One seat of a multiway flop: who it is in the hand, and its position as
+ *  the solve names it. */
+export interface MultiwaySeatInfo extends FlopPlayerInfo {
+  role: PreflopRole;
+}
+
+export type MultiwayHandSolveExtract =
+  | { eligible: false; reason: HandSolveIneligible | "not-multiway" | "seats" }
+  | {
+      eligible: true;
+      /** Who saw the flop, first to act first. */
+      players: MultiwaySeatInfo[];
+      /** The flop solve the offer opens on (lib/solver/multiwayHandSolve.ts):
+       *  the hand's flop and pot and each player's own stack in big blinds,
+       *  the hand's bet sizes written into the default tree, and a range per
+       *  player by how it entered the pot. */
+      draft: MultiwayDraft;
+      /** Whether the hand's flop was entered; when it was, it is the board the
+       *  solve is of. */
+      boardKnown: boolean;
+      /** The hand's big blind in its own money. */
+      bigBlind: number;
+    };
+
+/** How many players saw the flop, or 0 before there is one: what the recorder
+ *  asks the solver's capabilities about. */
+export const flopPlayerCount = (engine: Engine | null): number =>
+  engine && engine.reached >= 1 ? (engine.streetMeta[1]?.players ?? 0) : 0;
+
+/**
+ * A recorded hold'em hand that reached the flop with three or more players, as
+ * a flop solve. Every seat that saw the flop is in the tree, in the order they
+ * act, under the position the recorder gave it: those are distinct and already
+ * in acting order, which is what the API holds a tree's seats to. No seat
+ * metadata: the solve is published without names or hole cards.
+ */
+export function extractMultiwayHandSolve(args: HandSolveArgs): MultiwayHandSolveExtract {
+  const { engine, history, board, buttonSeat } = args;
+  const bb = engine.bb || 1;
+
+  if (engine.allInStreet === 0) return { eligible: false, reason: "allin-preflop" };
+  if (engine.reached < 1) return { eligible: false, reason: "no-flop" };
+  if ((engine.streetMeta[1]?.players ?? 0) < 3) return { eligible: false, reason: "not-multiway" };
+
+  const flopSnap = history.find((h) => h.street === 1) ?? (engine.street === 1 ? engine : null);
+  if (!flopSnap) return { eligible: false, reason: "no-flop-snapshot" };
+
+  // The seat walk flopSpotOf does, with every live seat kept.
+  const players = flopSnap.players;
+  const n = players.length;
+  const btnIdx = players.findIndex((p) => p.seat === buttonSeat);
+  const live: number[] = [];
+  for (let step = 1; step <= n; step++) {
+    const i = ((btnIdx >= 0 ? btnIdx : n - 1) + step) % n;
+    if (!players[i].folded) live.push(i);
+  }
+  if (live.length < 3) return { eligible: false, reason: "not-multiway" };
+  if (live.length > MULTIWAY_MAX_SEATS || !multiwaySeatsValid(live.map((i) => players[i].pos))) {
+    return { eligible: false, reason: "seats" };
+  }
+  // With one stack or none behind there is no decision left to solve.
+  if (live.filter((i) => players[i].stack > 0).length < 2) return { eligible: false, reason: "allin-preflop" };
+
+  const flopFromBoard = board.slice(0, 3);
+  const flopCards = flopFromBoard.every((c): c is string => !!c) ? ([...flopFromBoard] as string[]) : [];
+
+  const seats: MultiwaySeatInfo[] = live.map((i) => {
+    // The chart a seat's range starts from is looked up under the solver's
+    // name for the position; the tree keeps the recorder's.
+    const chartPos = mapHHPosToSolver(players[i].pos, n);
+    return {
+      ...flopPlayerInfo(players, i, players[i].pos),
+      role: preflopRoleOf(engine.streetActions[0], i, chartPos),
+    };
+  });
+
+  const draft = multiwayDraftFromHand({
+    seats: seats.map((s) => ({
+      position: s.solverPos,
+      stackMoney: s.flopStack,
+      range: getDefaultRange(mapHHPosToSolver(s.hhPos, n), s.role),
+    })),
+    flopCards,
+    potMoney: engine.streetMeta[1].potStart,
+    bigBlind: bb,
+    observed: observeSizes(engine, live[0], live.slice(1)),
+  });
+
+  return { eligible: true, players: seats, draft, boardKnown: flopCards.length === 3, bigBlind: bb };
 }

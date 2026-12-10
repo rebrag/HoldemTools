@@ -139,7 +139,10 @@ namespace PokerRangeAPI2.Services
         ///
         /// A hold'em hand heads-up to the flop is not here: it is a board in
         /// the library, may be solved by PioSOLVER, and was offered before
-        /// there were capabilities to ask.
+        /// there were capabilities to ask. A hold'em hand of THREE OR MORE
+        /// players is: it is solved as documents on htsolver's sampled core,
+        /// so the hold'em entry lists seat counts from three up, and its API
+        /// reason is MultiwaySolves.Refusal.
         /// </summary>
         public sealed class HandHistoryOffers
         {
@@ -182,6 +185,28 @@ namespace PokerRangeAPI2.Services
             /// Omaha turn is solved less far than a river, because it is
             /// hundreds of times the work.</summary>
             public Dictionary<string, StreetSolveSettings> PerStreet { get; set; } = new();
+
+            /// <summary>How a tree of three or more seats is solved, where the
+            /// game has such trees (hold'em): a number of sampled deals under
+            /// a time budget, with no accuracy target. Null from a worker that
+            /// carries none.</summary>
+            public MultiwaySolveSettings? Multiway { get; set; }
+        }
+
+        public sealed class MultiwaySolveSettings
+        {
+            /// <summary>The fewest seats this applies to (three).</summary>
+            public int MinSeats { get; set; } = 3;
+
+            /// <summary>The most deals a solve runs; a small tree runs fewer.</summary>
+            public long? Deals { get; set; }
+
+            /// <summary>The solve's time budget in seconds. A solve that
+            /// reaches it stops and is published with what it has.</summary>
+            public double? MaxSeconds { get; set; }
+
+            public string? Core { get; set; }
+            public string? Abstraction { get; set; }
         }
 
         public sealed class StreetSolveSettings
@@ -256,6 +281,13 @@ namespace PokerRangeAPI2.Services
             public Dictionary<string, HashSet<string>> EngineStreets = new(StringComparer.Ordinal);
             public Dictionary<string, HashSet<string>> EngineStreetsAnyCore = new(StringComparer.Ordinal);
 
+            // engine.spot.seats: the seat counts `engine spot` reads a solve
+            // back for, a decision at a time. A tree of three or more seats is
+            // published only that way, so an engine that solves one and cannot
+            // read it back cannot carry it. An engine from before the key
+            // reads two.
+            public HashSet<int> SpotSeats = new() { 2 };
+
             public HashSet<string> Games = new(StringComparer.Ordinal);
             public HashSet<int> Players = new();
             public HashSet<string> Streets = new(StringComparer.Ordinal);
@@ -288,9 +320,11 @@ namespace PokerRangeAPI2.Services
         /// would not. The only part of the answer that depends on who asks.</param>
         /// <param name="ploHandRefusal">The same for a recorded hand's
         /// Pot-Limit Omaha solve (PloSolves.Refusal for kind handHistory).</param>
+        /// <param name="multiwayRefusal">The same for a recorded hold'em hand
+        /// of three or more players (MultiwaySolves.Refusal).</param>
         public static Response Build(
             IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
-            string? ploRefusal = null, string? ploHandRefusal = null)
+            string? ploRefusal = null, string? ploHandRefusal = null, string? multiwayRefusal = null)
         {
             var response = new Response
             {
@@ -310,7 +344,8 @@ namespace PokerRangeAPI2.Services
                     new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason);
                 response.HandHistory = BuildHandHistory(BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null,
-                    ploHandRefusal ?? PloSolves.HandSolverReason));
+                    ploHandRefusal ?? PloSolves.HandSolverReason,
+                    hand: true, multiwayRefusal: multiwayRefusal ?? MultiwaySolves.SolverReason));
                 // PioSOLVER reads no preset (and solves no game that has one).
                 response.RangePresets = BuildRangePresets(new List<Worker>(), PloSolves.SolverReason);
                 return response;
@@ -355,7 +390,8 @@ namespace PokerRangeAPI2.Services
 
             response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal);
             response.HandHistory = BuildHandHistory(
-                BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploHandRefusal));
+                BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploHandRefusal,
+                    hand: true, multiwayRefusal: multiwayRefusal));
             response.RangePresets = BuildRangePresets(usable, response.UnavailableReason);
             return response;
         }
@@ -409,8 +445,14 @@ namespace PokerRangeAPI2.Services
             return offer.Enabled ? null : offer.Reason;
         }
 
-        /// <summary>The games whose recorded hands are solved as documents.</summary>
-        private static readonly string[] HandDocumentGames = { SolveJobGame.Plo };
+        /// <summary>The games whose recorded hands are solved as documents,
+        /// and the fewest players at the flop for which they are: every
+        /// Pot-Limit Omaha hand, and a hold'em hand of three or more.</summary>
+        private static readonly (string Game, int MinSeats)[] HandDocumentGames =
+        {
+            (SolveJobGame.Nlhe, 3),
+            (SolveJobGame.Plo, 2),
+        };
 
         /// <summary>The street a recorded hand's solve starts on.</summary>
         private const string HandStartStreet = "flop";
@@ -431,8 +473,10 @@ namespace PokerRangeAPI2.Services
             }
 
             var offers = new HandHistoryOffers();
-            foreach (var game in games.Where(g => HandDocumentGames.Contains(g.Id)))
+            foreach (var game in games)
             {
+                var documents = HandDocumentGames.FirstOrDefault(d => d.Game == game.Id);
+                if (documents.Game == null) continue;
                 var flop = game.StartingStreets.FirstOrDefault(s => s.Id == HandStartStreet);
                 // What rules out every seat count of the game, if anything.
                 Option? above = !game.Enabled ? game : flop is { Enabled: false } ? flop : null;
@@ -440,6 +484,7 @@ namespace PokerRangeAPI2.Services
                 var hand = new HandGameOption { Id = game.Id, Label = game.Label };
                 foreach (var seats in game.Players)
                 {
+                    if (int.TryParse(seats.Id, out var n) && n < documents.MinSeats) continue;
                     var option = new Option { Id = seats.Id, Label = seats.Label };
                     if (flop == null)
                     {
@@ -474,8 +519,13 @@ namespace PokerRangeAPI2.Services
         /// The options. With several workers a job may be claimed by any of
         /// them, so a value counts as supported only when every one supports it.
         /// </summary>
+        /// <param name="hand">The options for a RECORDED HAND rather than
+        /// for /solver: the upload takes more seats from a hand
+        /// (EngineTreeValidator.Limits.MaxHandPlayers), and a hold'em hand of
+        /// three or more answers to <paramref name="multiwayRefusal"/>.</param>
         private static List<GameOption> BuildGames(
-            List<Worker> workers, bool applyWorkerLayers, string? unavailableReason, string? ploRefusal)
+            List<Worker> workers, bool applyWorkerLayers, string? unavailableReason, string? ploRefusal,
+            bool hand = false, string? multiwayRefusal = null)
         {
             // Candidates: named games first, then anything a layer mentions
             // that has a postflop tree to build (the engine also lists its toy
@@ -517,6 +567,8 @@ namespace PokerRangeAPI2.Services
                 // Seat counts: every count any layer names for this game.
                 var seatCounts = new SortedSet<int>();
                 if (accepted != null) seatCounts.Add(api.Players);
+                if (accepted != null && hand)
+                    for (var n = api.Players; n <= api.MaxHandPlayers; ++n) seatCounts.Add(n);
                 foreach (var w in workers)
                 {
                     if (w.EngineSeatsAnyCore.TryGetValue(id, out var any)) seatCounts.UnionWith(any);
@@ -525,15 +577,28 @@ namespace PokerRangeAPI2.Services
                 foreach (var n in seatCounts.Where(n => n >= 2 && n <= 23))
                 {
                     var seats = new Option { Id = n.ToString(), Label = n == 2 ? "Heads-up" : $"{n} players" };
+                    // The API's part. From /solver it is the one seat count
+                    // every path takes; from a recorded hand it is the hand's
+                    // range of seat counts and, for hold'em past two seats,
+                    // whether multiway solves are open to this caller.
+                    var takesHand = api.TakesHandPlayers(n);
+                    var multiwayClosed = hand && id == SolveJobGame.Nlhe && n > 2 ? multiwayRefusal : null;
+                    bool Solves(Worker w) => w.EngineSeats.TryGetValue(id, out var s) && s.Contains(n);
                     Restrict(seats, applyWorkerLayers, workers, unavailableReason,
-                        engine: w => w.EngineSeats.TryGetValue(id, out var s) && s.Contains(n),
-                        engineReason: w => w.EngineSeatsAnyCore.TryGetValue(id, out var any) && any.Contains(n)
-                            ? $"The solver engine{Version(w)} solves {n}-player {label} only on a core this queue does not run."
-                            : $"The solver engine{Version(w)} does not solve {n}-player {label}.",
+                        // A tree past two seats is read back by `engine spot`
+                        // or not at all, so solving one is half of carrying it.
+                        engine: w => Solves(w) && (n <= 2 || w.SpotSeats.Contains(n)),
+                        engineReason: w => Solves(w)
+                            ? $"The solver engine{Version(w)} solves {n}-player {label} but cannot read one back a decision at a time."
+                            : w.EngineSeatsAnyCore.TryGetValue(id, out var any) && any.Contains(n)
+                                ? $"The solver engine{Version(w)} solves {n}-player {label} only on a core this queue does not run."
+                                : $"The solver engine{Version(w)} does not solve {n}-player {label}.",
                         worker: w => w.PlayersOf(id).Allowed.Contains(n),
                         workerReason: w => w.PlayersOf(id).Reason ?? "The solver worker's pipeline does not carry this many players.",
-                        apiOk: n == api.Players,
-                        apiReason: api.PlayersReason);
+                        apiOk: hand ? takesHand && multiwayClosed == null : n == api.Players,
+                        apiReason: !hand ? api.PlayersReason
+                            : takesHand ? multiwayClosed ?? api.PlayersReason
+                            : api.HandPlayersReason ?? api.PlayersReason);
                     game.Players.Add(seats);
                 }
 
@@ -674,6 +739,8 @@ namespace PokerRangeAPI2.Services
                 worker.EngineVersion = Text(identity["version"], 40);
                 worker.EngineBuild = Text(identity["build"], 64);
             }
+            if (engine["spot"] is JsonObject spot && Ints(spot["seats"]) is { Count: > 0 } spotSeats)
+                worker.SpotSeats = spotSeats;
 
             // The cores the pipeline runs: its own list, or a game's where the
             // game names one (pipeline.per_game[g].cores - the sampled core
@@ -779,7 +846,20 @@ namespace PokerRangeAPI2.Services
                                     game.PerStreet[street] = settings;
                             }
                         }
-                        if (game.TargetExploitablePct != null || game.PerStreet.Count > 0)
+                        if (own["multiway"] is JsonObject multiway)
+                        {
+                            var settings = new MultiwaySolveSettings
+                            {
+                                MinSeats = Int(multiway["min_seats"]) is int min && min > 2 ? min : 3,
+                                Deals = Positive(multiway["deals"]) is double deals && deals < 1e15
+                                    ? (long)deals : null,
+                                MaxSeconds = Positive(multiway["max_seconds"]),
+                                Core = Id(multiway["core"]),
+                                Abstraction = Id(multiway["abstraction"]),
+                            };
+                            if (settings.Deals != null) game.Multiway = settings;
+                        }
+                        if (game.TargetExploitablePct != null || game.PerStreet.Count > 0 || game.Multiway != null)
                             worker.GameSolve[name] = game;
                     }
                 }

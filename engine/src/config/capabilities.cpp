@@ -152,6 +152,11 @@ json capabilities() {
   }
 
   doc["games"] = std::move(games);
+
+  // `engine spot` reads a decision of an artifact with this many seats
+  // (io/spot.cpp). It is the reader's limit, not a core's: a worker that
+  // publishes a solve as spot documents needs both to hold the seat count.
+  doc["spot"] = {{"seats", seat_range(2, kMaxSeats)}};
   return doc;
 }
 

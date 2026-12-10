@@ -35,6 +35,10 @@ namespace engine {
 // reader from before the key - one that pairs the game's streets with the
 // seats of the core it runs - reads exactly what it read before. That is why
 // adding the key was not a bump.
+//
+// Beside the games: `spot.seats`, the seat counts `engine spot` reads a
+// decision of (2026-12-10; it was two only, and a document from before the
+// key means two). Also additive.
 inline constexpr int kCapabilitiesSchema = 1;
 
 // Every value `game` may take.

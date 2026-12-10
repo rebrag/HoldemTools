@@ -220,6 +220,92 @@ TEST_CASE("row EVs are the game's: a fold is the chips put in, and the root's me
   CHECK(std::abs(mean - br.ev[root.actor]) < 0.01 * static_cast<double>(config.pot));
 }
 
+TEST_CASE("a row a hundred million visits old still takes every deal") {
+  // The master's sums are floats that grow with the square of the deal count
+  // (the fold's linear weight), so after N visits one more visit is 2/N of
+  // the row's sum - under half an ulp past about 2^24 visits. Folded one log
+  // entry at a time, such a row stopped moving: on a three-way flop at 1.43
+  // billion deals a narrow range's root row weights came out 46% short, its
+  // row EVs 1.85 times too big, and its strategy sums had stopped following
+  // the solve. The rows above the first deal are the ones every deal visits,
+  // so the pinned walk keeps their sums per lane and the master takes one
+  // addition a cell a batch (SampledCfrSolver::fold_hot).
+  //
+  // A hundred million real visits are minutes, so the state is made instead:
+  // a short solve's sums scaled to what 1.43 billion deals would have left,
+  // restored at that deal count, and run on. The six root rows of a seat
+  // holding only aces take every deal.
+  SolveConfig config = river_config();
+  config.players[0].range = "AA";
+  NlhePostflopGame game(config);
+  SampledConfig sc = pinned_cfg(true);
+  sc.batch = 4096;
+  const std::uint64_t kBatches = 50;
+  const std::uint64_t kDeals = kBatches * sc.batch;
+  const std::uint64_t kLate = 350000ull * sc.batch;  // 1,433,600,000 deals in
+
+  const PublicTree& tree = game.tree();
+  const Node& root = tree[tree.root()];
+  REQUIRE(root.kind == NodeKind::Decision);
+  REQUIRE(root.actor == 0);
+
+  // Every deal's weight reaches the root twice: as the row's EV weight on the
+  // actor's own walk, and as the row's strategy weight (over its actions) on
+  // the other seat's.
+  const auto root_strategy_weight = [&](const SampledCfrSolver& s) {
+    const std::uint32_t group = s.indexer().group(root.decision_index);
+    std::vector<float> ev, weight;
+    REQUIRE(s.bucket_action_ev(group, ev, weight));
+    const std::size_t cells = weight.size() * root.num_children;
+    const std::size_t first = s.indexer().group_offset[group];
+    double total = 0.0;
+    for (std::size_t c = 0; c < cells; ++c) {
+      total += static_cast<double>(s.store()[2 * (first + c) + 1]);
+    }
+    return total;
+  };
+  // What kDeals deals after `from` fold in, for a mean deal weight of one.
+  const auto linear_weight = [&](std::uint64_t from) {
+    double total = 0.0;
+    for (std::uint64_t b = 1; b <= kBatches; ++b) {
+      total += static_cast<double>(static_cast<float>(static_cast<double>(from + b * sc.batch))) *
+               static_cast<double>(sc.batch);
+    }
+    return total;
+  };
+
+  SampledCfrSolver early(game, game, sc, 8);
+  early.run(kDeals);
+  const double mean_weight = early.row_ev_total() / linear_weight(0);
+  REQUIRE(mean_weight > 0.0);
+  CHECK(root_strategy_weight(early) == doctest::Approx(early.row_ev_total()).epsilon(1e-3));
+
+  const double ratio = static_cast<double>(kLate) / static_cast<double>(kDeals);
+  const double scale = ratio * ratio;
+  std::vector<float> store = early.store();
+  std::vector<float> ev_store = early.ev_store();
+  for (std::size_t i = 1; i < store.size(); i += 2) {
+    store[i] = static_cast<float>(static_cast<double>(store[i]) * scale);
+  }
+  for (float& v : ev_store) v = static_cast<float>(static_cast<double>(v) * scale);
+
+  SampledCfrSolver late(game, game, sc, 8);
+  late.restore(kLate, store, ev_store, early.frozen_seats(), early.frozen_rows());
+  const double ev_before = late.row_ev_total();
+  const double strategy_before = root_strategy_weight(late);
+  late.run(kDeals);
+  const double expected = mean_weight * linear_weight(kLate);
+  const double ev_added = late.row_ev_total() - ev_before;
+  const double strategy_added = root_strategy_weight(late) - strategy_before;
+  MESSAGE("root rows " << kLate << " deals in: " << kDeals << " more should add " << expected
+                       << "; the row weights took " << ev_added << ", the strategy sums "
+                       << strategy_added << " (one deal is "
+                       << static_cast<double>(kLate) * mean_weight / (ev_before / 6.0)
+                       << " of a row's sum)");
+  CHECK(ev_added == doctest::Approx(expected).epsilon(0.01));
+  CHECK(strategy_added == doctest::Approx(expected).epsilon(0.01));
+}
+
 TEST_CASE("row EVs agree with the exact per-hand EVs of the average profile, node by node") {
   // Without an abstraction a row is a hand, so each row's EVs can be held to
   // the exact pass's (the per-hand export of the same solve): the same
@@ -301,7 +387,11 @@ TEST_CASE("row EVs agree with the exact per-hand EVs of the average profile, nod
 }
 
 TEST_CASE("row EVs: the estimator bounds the EV log and counts the second store") {
-  const SolveConfig config = river_config();
+  // A turn tree: the root street's rows are kept as per-lane sums and never
+  // enter a log (SampledCfrSolver::fold_hot), so a tree needs a deal for its
+  // log to hold anything.
+  SolveConfig config = river_config();
+  config.board = "9c 5d Jc 7s";
   NlhePostflopGame game(config);
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
     SampledConfig c = pinned_cfg(true);

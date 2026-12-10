@@ -46,4 +46,17 @@ struct PublicTree {
   void finalize();
 };
 
+// The most decision nodes any ONE street holds between two deals, by street:
+// the decisions from the root, or from a dealt card, down to the next deal or
+// the end of the hand. It is what a reader that takes a tree a street at a
+// time has to read at once (`engine dry-run` prints it; the worker publishes a
+// flop tree's later streets one deal at a time). A street the tree never
+// plays is 0.
+struct StreetDecisions {
+  std::uint32_t flop = 0;
+  std::uint32_t turn = 0;
+  std::uint32_t river = 0;
+};
+StreetDecisions max_street_decisions(const PublicTree& tree);
+
 }  // namespace engine

@@ -30,7 +30,7 @@ const char* usage() {
          "                   [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]\n"
          "                   [--limit N] [--weight-from W] [--show-zero-action-combos]\n"
          "                   [--compact] [--out <path>]\n"
-         "                                  one decision of a heads-up artifact in GTO Wizard's response\n"
+         "                                  one decision of an artifact (2-9 seats) in GTO Wizard's response\n"
          "                                  shapes: next-actions = the tree there, plo = strategy and the\n"
          "                                  top --limit hands per action, players = the range report;\n"
          "                                  range (ours) = the acting seat's whole range in columns, with\n"

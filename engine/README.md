@@ -18,7 +18,9 @@ Currently implemented: heads-up NLHE **river** solving in Nash mode, validated a
 # Windows: always build through the wrapper (bootstraps MSVC + CMake + Ninja).
 ./build.ps1 -Test
 
-# Estimate memory without solving.
+# Estimate memory without solving. Also prints the tree's size (`tree: N nodes (D decision, ...)`)
+# and, for a postflop tree, the longest street (`streets: at most F flop, T turn, R river
+# decisions between two deals`), which a worker that publishes a tree one street at a time reads.
 ./build/engine.exe dry-run configs/example_river_hu.json
 
 # Solve and write the artifact.
@@ -102,10 +104,18 @@ engine spot <file.hta> --response next-actions|plo|players|range
 engine spot <file.hta> --batch <requests.json> --out-dir <dir> [--compact]
 ```
 
-One decision of a heads-up artifact, as JSON in the shapes GTO Wizard's API serves a spot in.
+One decision of an artifact of two to nine seats, as JSON in the shapes GTO Wizard's API serves a spot in.
 The captured samples it was written against are in the monorepo at `docs/reference/gtowizard-api/`.
 It exists for two reasons: a PLO node is too big to ship whole (a full-range river is up to 178,365 hands a seat), so something has to select and aggregate where the artifact is; and a client written against their API then reads ours.
 Hold'em artifacts answer it too, with two-card hand names.
+
+**Past two seats (2026-12-10)** the documents are the heads-up ones with a player per seat, and `engine capabilities` says how many it reads under `spot.seats`.
+`game.players` lists the seats in acting order, `relative_postflop_position` `OOP` for the first, `IP` for the last and `MP` for every seat between.
+A fold ends the hand only when one seat is left, the bet to match is the most ANY seat has in, and a short stack calls all-in for less.
+`players_report[].ev` is every seat's on an exact (per-hand) artifact, where the seats' EVs come to the pot only approximately: the weight behind a hand leaves out the other seats' cards colliding with each other, about two percent of a pot in the test's three-way river.
+On a bucketed artifact with row EVs, which is how three seats and more are solved for the product, it is the seat to act's alone and `null` for everybody else: the solve keeps a value for a row at the decisions its own seat makes, and nothing for a seat that is waiting.
+A hold'em `range` document has `hand_chars: 4` and `classes: null` (hand types are PLO's), and is small enough - 1,326 hands at most - to be the strategy document itself, which is what the htsolver worker publishes for a multiway flop (`next-actions`, `players`, `range`; the monorepo `CLAUDE.md`, "A multiway hold'em flop").
+`tests/test_spot_multiway.cpp` holds all of it; the heads-up documents are byte for byte what they were.
 
 A spot is addressed by its **line**, not a node id: one dash-joined string of action codes per street, plus the board when the line crosses a deal.
 

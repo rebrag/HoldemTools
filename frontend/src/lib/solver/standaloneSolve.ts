@@ -183,6 +183,11 @@ export const isOpenJob = (job: Pick<SolveJobDto, "status">): boolean =>
 /** A Pot-Limit Omaha job: read on /solutions/plo rather than in the Solution Library. */
 export const isPloJob = (job: Pick<SolveJobDto, "game">): boolean => job.game === "plo";
 
+/** A hold'em job of three or more players: read on /solutions/multiway, a
+ *  decision at a time, as a PLO job is. */
+export const isMultiwayJob = (job: Pick<SolveJobDto, "game"> & Partial<Pick<SolveJobDto, "seats">>): boolean =>
+  !isPloJob(job) && (job.seats ?? 2) > 2;
+
 /**
  * Whether a job has something to open yet.
  *
@@ -192,9 +197,10 @@ export const isPloJob = (job: Pick<SolveJobDto, "game">): boolean => job.game ==
  * once all of them are there, which is Done.
  */
 export const isViewable = (
-  job: Pick<SolveJobDto, "status" | "resultStacks" | "resultNodeName" | "board" | "game">
+  job: Pick<SolveJobDto, "status" | "resultStacks" | "resultNodeName" | "board" | "game"> &
+    Partial<Pick<SolveJobDto, "seats">>
 ): boolean =>
-  isPloJob(job)
+  isPloJob(job) || isMultiwayJob(job)
     ? job.status === "Done"
     : (job.status === "Uploading" || job.status === "Done") &&
       !!job.resultStacks &&
@@ -206,10 +212,12 @@ export const isViewable = (
  *  job's. */
 export const jobSolutionUrl = (
   job: Pick<SolveJobDto, "resultStacks" | "resultNodeName" | "board"> &
-    Partial<Pick<SolveJobDto, "id" | "game">>
+    Partial<Pick<SolveJobDto, "id" | "game" | "seats">>
 ): string =>
   job.game === "plo" && job.id
     ? `/solutions/plo?solve=${encodeURIComponent(job.id)}`
+    : (job.seats ?? 2) > 2 && job.id
+    ? `/solutions/multiway?solve=${encodeURIComponent(job.id)}`
     : `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
 
 /** What a job row says about where the job is. */
