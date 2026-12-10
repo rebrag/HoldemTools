@@ -65,136 +65,120 @@
           "reason": null
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "3",
           "label": "3 players",
-          "enabled": false,
-          "restrictedBy": [
-            "api"
-          ],
-          "reasons": [
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
-            }
-          ],
-          "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "4",
           "label": "4 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "5",
           "label": "5 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "6",
           "label": "6 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "7",
           "label": "7 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "8",
           "label": "8 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "9",
           "label": "9 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
@@ -268,76 +252,66 @@
           "reason": null
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "3",
           "label": "3 players",
-          "enabled": false,
-          "restrictedBy": [
-            "api"
-          ],
-          "reasons": [
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
-            }
-          ],
-          "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "4",
           "label": "4 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "5",
           "label": "5 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
         },
         {
+          "startsOn": [
+            "flop"
+          ],
           "id": "6",
           "label": "6 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
-            "api"
+            "worker"
           ],
           "reasons": [
             {
               "layer": "worker",
               "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
           "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."

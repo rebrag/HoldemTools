@@ -191,16 +191,85 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public async Task ItComesFromARecordedHand_AndFromNowhereElse()
+        public async Task ItComesFromSolverOrFromARecordedHand_AndSaysWhich()
         {
             using var db = NewDb();
-            foreach (var kind in new[] { "standalone", "sim", null })
+            // A kind left out would be inferred as a sim line's, the one kind
+            // that is shared between users, and a sim line has no third seat.
+            foreach (var kind in new[] { "sim", null })
             {
                 var result = (await Post(db, MultiwayUpload(kind: kind, handId: null), Config(MultiwayOn))).Result;
                 var refused = Assert.IsType<BadRequestObjectResult>(result);
+                Assert.Contains("/solver", (string)refused.Value!);
                 Assert.Contains("recorded hand", (string)refused.Value!);
             }
             Assert.Empty(db.SolveJobs);
+        }
+
+        [Fact]
+        public async Task AThreeWayTreeFromSolver_IsAStandaloneDocumentsJob_UnderTheNameItsAuthorTyped()
+        {
+            using var db = DbWithHand();
+            var request = MultiwayUpload(kind: "standalone");
+            request.Label = "  BTN open,   two callers ";
+            var (result, job, blobs) = await Post(db, request, Config(MultiwayOn));
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobKind.Standalone, job!.Kind);
+            Assert.Equal(SolveJobGame.Nlhe, job.Game);
+            Assert.Equal(3, job.Seats);
+            Assert.True(SolveJobGame.IsDocuments(job.Game, job.Seats));
+            Assert.Equal(SolveJobSolver.HtSolver, job.Solver);
+            // Placed from the tree like a hand's, named by its author, and
+            // never linked to a hand whatever the body carried.
+            Assert.Equal(MultiwayBoard, job.Board);
+            Assert.Equal("20BB_25CO_30BTN", job.Folder);
+            Assert.Equal("BTN open, two callers", job.Label);
+            Assert.Null(job.HandHistoryId);
+            var blob = JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!;
+            Assert.Equal("", blob["Text"]!.GetValue<string>());
+            Assert.Equal(MultiwayTree().ToJsonString(), blob["EngineTree"]!.ToJsonString());
+
+            // The same switch as a hand's, with the same answer.
+            using var other = NewDb();
+            var closed = Refused((await Post(other, MultiwayUpload(kind: "standalone", handId: null), Config())).Result);
+            Assert.Equal((403, MultiwaySolves.CodeOff, MultiwaySolves.OffReason), closed);
+            // And the same budget of long solves: one open at a time.
+            Assert.Equal(429, Assert.IsType<ObjectResult>(
+                (await Post(db, MultiwayUpload(kind: "standalone", handId: null), Config(MultiwayOn))).Result).StatusCode);
+        }
+
+        /// <summary>
+        /// The upload /solver emits for its default three-player hold'em
+        /// flop (frontend/e2e/fixtures/solver-multiway-upload.json, written by
+        /// e2e/solver-multiway.spec.ts from the page itself), posted as the
+        /// browser posts it. The worker's suite composes the sampled solve
+        /// from the same tree and runs the real engine's dry-run over it.
+        /// </summary>
+        [Fact]
+        public async Task TheSolverPagesOwnMultiwayUpload_IsAccepted_AndStoredAsItWasSent()
+        {
+            var body = System.IO.File.ReadAllText("Fixtures/frontend/solver-multiway-upload.json");
+            var request = JsonSerializer.Deserialize<GameTreeUploadRequest>(
+                body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.Equal("standalone", request.Kind);
+            Assert.Null(request.Seats);
+            Assert.True(string.IsNullOrEmpty(request.Text));
+
+            using var db = NewDb();
+            var (result, job, blobs) = await Post(db, request, Config(MultiwayOn));
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobGame.Nlhe, job!.Game);
+            Assert.Equal(3, job.Seats);
+            Assert.Equal(SolveJobKind.Standalone, job.Kind);
+            Assert.Equal(SolveJobSolver.HtSolver, job.Solver);
+            Assert.Equal("97SB_97BB_97BTN", job.Folder);
+            Assert.Equal(request.Label, job.Label);
+            var blob = JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!;
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(body)!["engineTree"], blob["EngineTree"]));
+            Assert.Equal(new[] { "flop", "turn", "river" },
+                blob["EngineTree"]!["bet_sizing"]!.AsObject().Select(kv => kv.Key).OrderBy(StreetOrder));
         }
 
         [Fact]

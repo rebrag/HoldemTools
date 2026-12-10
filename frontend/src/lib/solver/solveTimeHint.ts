@@ -45,15 +45,18 @@ export const solveTimeHint = (solver?: SolverKind, typicalSeconds?: number | nul
 
 /**
  * The same promise for a job of a given game, or null when there is none to
- * make. The fallbacks above were measured on hold'em flops. A Pot-Limit Omaha
- * river is a different tree on different ranges, so until the API has measured
- * solves of that game nothing is said about how long one takes.
+ * make. The fallbacks above were measured on heads-up hold'em flops. A
+ * Pot-Limit Omaha river is a different tree on different ranges, and a flop of
+ * three or more players a different solve altogether, so until the API has
+ * measured solves of that kind nothing is said about how long one takes.
  */
 export const gameSolveTimeHint = (
   game: string | null | undefined,
   solver?: SolverKind,
-  typicalSeconds?: number | null
+  typicalSeconds?: number | null,
+  seats?: number | null
 ): string | null =>
-  game === "plo" && !(typeof typicalSeconds === "number" && Number.isFinite(typicalSeconds) && typicalSeconds > 0)
+  (game === "plo" || (seats ?? 2) > 2) &&
+  !(typeof typicalSeconds === "number" && Number.isFinite(typicalSeconds) && typicalSeconds > 0)
     ? null
     : solveTimeHint(solver, typicalSeconds);

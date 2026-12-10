@@ -84,6 +84,12 @@
          frontend/e2e/hand-history-plo-multiway-solve.spec.ts. PloMultiwaySolveTests posts it. -->
     <None Include="..\..\frontend\e2e\fixtures\handhistory-plo-multiway-upload.json"
           Link="Fixtures\frontend\handhistory-plo-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And what /solver emits for its default three-player flop of each game, written by
+         frontend/e2e/solver-multiway.spec.ts. MultiwaySolveTests and PloMultiwaySolveTests post them. -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-multiway-upload.json"
+          Link="Fixtures\frontend\solver-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\solver-plo-multiway-upload.json"
+          Link="Fixtures\frontend\solver-plo-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Range presets. The catalogue as the page gets it is written by
          RangePresetTests and drives the frontend's preset specs; the job a
          preset upload becomes is written by PloPresetSolveTests and run by

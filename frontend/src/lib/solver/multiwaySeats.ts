@@ -45,3 +45,59 @@ export function multiwaySeatsValid(positions: readonly string[], max: number = M
   }
   return true;
 }
+
+/* ---------- seats picked by hand (/solver) ---------- */
+
+/** Which seat a table gains first and loses last: the blinds and the button,
+ *  then the seats before the button, latest first. */
+const SEAT_PREFERENCE: readonly string[] = ["BB", "BTN", "SB", "CO", "HJ", "LJ", "MP", "UTG2", "UTG1", "UTG"];
+
+/**
+ * `positions` grown or cut to `count` seats, in acting order. A seat that
+ * stays keeps its position; the ones added are the likeliest still free, and
+ * the ones dropped the least likely. `choices` is the list a seat may be
+ * picked from, in acting order.
+ */
+export function seatsForCount(positions: readonly string[], count: number, choices: readonly string[]): string[] {
+  const rank = (p: string) => {
+    const at = SEAT_PREFERENCE.indexOf(p);
+    return at < 0 ? SEAT_PREFERENCE.length : at;
+  };
+  const seats = [...new Set(positions.filter((p) => choices.includes(p)))];
+  const wanted = Math.max(0, Math.min(count, choices.length));
+  while (seats.length > wanted) {
+    const drop = seats.reduce((worst, p) => (rank(p) >= rank(worst) ? p : worst));
+    seats.splice(seats.indexOf(drop), 1);
+  }
+  const free = choices.filter((p) => !seats.includes(p)).sort((a, b) => rank(a) - rank(b));
+  while (seats.length < wanted && free.length > 0) seats.push(free.shift()!);
+  return seats.sort((a, b) => choices.indexOf(a) - choices.indexOf(b));
+}
+
+/** The positions seat `index` of `count` may take: any that leaves a position
+ *  for each seat before it and each seat after it. */
+export const seatChoicesAt = (count: number, index: number, choices: readonly string[]): string[] =>
+  choices.slice(index, choices.length - (count - 1 - index));
+
+/**
+ * `positions` with seat `index` moved to `position`. The seats stay in acting
+ * order: one the move runs into is pushed along, the ones after it forward and
+ * the ones before it back. `position` is one of seatChoicesAt's, which is what
+ * leaves them room.
+ */
+export function withSeatAt(
+  positions: readonly string[],
+  index: number,
+  position: string,
+  choices: readonly string[]
+): string[] {
+  const at = positions.map((p) => choices.indexOf(p));
+  const to = choices.indexOf(position);
+  if (to < 0 || index < 0 || index >= at.length) return [...positions];
+  at[index] = to;
+  for (let i = index + 1; i < at.length; i++) if (at[i] <= at[i - 1]) at[i] = at[i - 1] + 1;
+  for (let i = index - 1; i >= 0; i--) if (at[i] >= at[i + 1]) at[i] = at[i + 1] - 1;
+  // Out of room either way: the move was not one of the seat's choices.
+  if (at.some((i) => i < 0 || i >= choices.length)) return [...positions];
+  return at.map((i) => choices[i]);
+}

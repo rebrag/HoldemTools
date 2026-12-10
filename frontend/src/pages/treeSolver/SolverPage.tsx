@@ -25,6 +25,14 @@
 // the game switches the form and keeps both drafts. Either way the upload goes
 // through the same SolveJobs path as every other solve.
 //
+// The Players control picks between two trees of each game. Heads-up is the
+// one above. Three or more players is a flop solved another way and read
+// another way (a decision at a time, on /solutions/multiway or /solutions/plo),
+// so each game keeps a second draft for it: the same forms draw it with a
+// range and a stack a seat, and it is the draft a recorded hand's multiway
+// offer edits (lib/solver/multiwayStandalone.ts). How many players are on
+// offer is the API's answer, like everything else here.
+//
 // Access: Pro and admin. That is a gate in THIS UI ONLY. A user's tier lives
 // in Firestore and the API has no source for it, so the server-side protection
 // is the standalone limits (one open solve, a daily cap), not the tier - see
@@ -35,6 +43,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Lock } from "lucide-react";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
+import MultiwaySeatFields from "@/components/MultiwaySeatFields";
 import PlayingCard from "@/components/PlayingCard";
 import ProUpsell from "@/components/ProUpsell";
 import TreeBuilding from "@/components/TreeBuilding";
@@ -45,6 +54,8 @@ import { usePageVisible } from "@/hooks/usePageVisible";
 import {
   PAGE_GAMES,
   forPage,
+  forSeatCount,
+  multiwaySettingsText,
   pageBuilds,
   presetsOffered,
   solveSettingsText,
@@ -52,11 +63,30 @@ import {
   type CapabilityOption,
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
+import { multiwayDraftBlocker, multiwayView, withMultiwayView, type MultiwayDraft } from "@/lib/solver/multiwayHandSolve";
+import { seatChoicesAt } from "@/lib/solver/multiwaySeats";
+import {
+  MULTIWAY_MIN_SEATS,
+  MULTIWAY_START,
+  SOLVER_SEATS,
+  buildMultiwayStandaloneUpload,
+  defaultMultiwayStandaloneDraft,
+  defaultPloMultiwayDraft,
+  readMultiwayStandaloneDraft,
+  readPloMultiwayDraft,
+  withMultiwaySeatAt,
+  withMultiwaySeatCount,
+  withPloMultiwaySeatAt,
+  withPloMultiwaySeatCount,
+  withPloPresetsOf,
+  type MultiwayStandaloneDraft,
+} from "@/lib/solver/multiwayStandalone";
 import {
   asPloStreet,
   buildPloUpload,
   defaultPloDraft,
   ploDraftBlocker,
+  ploSeatsOf,
   readPloDraft,
   withKnownPresets,
   withPloStreet,
@@ -106,6 +136,11 @@ const JOBS_POLL_MS = 4_000;
 const DRAFT_KEY = "ht.solver.draft.v1";
 const PLO_DRAFT_KEY = "ht.solver.plo.draft.v1";
 const GAME_KEY = "ht.solver.game.v1";
+/* A tree of three or more players is its own draft in each game, so going to
+   three players and back loses neither. */
+const MULTIWAY_DRAFT_KEY = "ht.solver.multiway.draft.v1";
+const PLO_MULTIWAY_DRAFT_KEY = "ht.solver.plo.multiway.draft.v1";
+const PLAYERS_KEY = "ht.solver.players.v1";
 /** The PLO streets a draft falls back to, quickest first. */
 const PLO_STREET_FALLBACK: readonly string[] = ["river", "turn", "flop"];
 
@@ -147,6 +182,28 @@ function loadPloDraft(): PloDraft {
     return raw ? readPloDraft(JSON.parse(raw)) : defaultPloDraft();
   } catch {
     return defaultPloDraft();
+  }
+}
+
+/** A saved draft read back through its own reader; anything unreadable is a
+ *  fresh one. */
+function loadSaved<T>(key: string, read: (raw: unknown) => T, fresh: () => T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? read(JSON.parse(raw)) : fresh();
+  } catch {
+    return fresh();
+  }
+}
+
+/** The player count the page was last left on. A preference, like the game:
+ *  the capabilities decide whether it is offered. */
+function loadPlayers(): string | null {
+  try {
+    const saved = window.localStorage.getItem(PLAYERS_KEY);
+    return saved && /^\d$/.test(saved) ? saved : null;
+  } catch {
+    return null;
   }
 }
 
@@ -253,7 +310,9 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
   const failed = job.status === "Failed";
   const viewable = isViewable(job);
   const plo = isPloJob(job);
-  const timeHint = open ? gameSolveTimeHint(job.game, job.solver, job.typicalSeconds) : null;
+  // Three or more players: read a decision at a time, like a PLO solve.
+  const seatCount = (job.seats ?? 2) > 2 ? job.seats : null;
+  const timeHint = open ? gameSolveTimeHint(job.game, job.solver, job.typicalSeconds, job.seats) : null;
   // A measurement of THIS solve, shown only while solving: past that the
   // number is final and the row is about the publish.
   const progress = job.status === "Solving" ? solveProgressText(job.progress) : null;
@@ -285,6 +344,14 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
           {plo && (
             <span className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-bold uppercase tracking-wide text-slate-300">
               PLO
+            </span>
+          )}
+          {seatCount && (
+            <span
+              data-testid="solver-job-seats"
+              className="shrink-0 rounded bg-white/10 px-1 text-[9px] font-bold uppercase tracking-wide text-slate-300"
+            >
+              {seatCount} players
             </span>
           )}
         </div>
@@ -374,8 +441,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
 
   const [draft, setDraft] = useState<Draft>(loadDraft);
   const [ploDraft, setPloDraft] = useState<PloDraft>(loadPloDraft);
+  const [mwDraft, setMwDraft] = useState<MultiwayStandaloneDraft>(() =>
+    loadSaved(MULTIWAY_DRAFT_KEY, readMultiwayStandaloneDraft, () => defaultMultiwayStandaloneDraft())
+  );
+  const [ploMwDraft, setPloMwDraft] = useState<PloDraft>(() =>
+    loadSaved(PLO_MULTIWAY_DRAFT_KEY, readPloMultiwayDraft, () => defaultPloMultiwayDraft())
+  );
   const [gameId, setGameId] = useState<string>(loadGame);
-  const [playersId, setPlayersId] = useState<string | null>(null);
+  const [playersId, setPlayersId] = useState<string | null>(loadPlayers);
   const [streetId, setStreetId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -385,7 +458,12 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   /* ---- the drafts: one per game, both kept ---- */
   useEffect(() => save(DRAFT_KEY, JSON.stringify(draft)), [draft]);
   useEffect(() => save(PLO_DRAFT_KEY, JSON.stringify(ploDraft)), [ploDraft]);
+  useEffect(() => save(MULTIWAY_DRAFT_KEY, JSON.stringify(mwDraft)), [mwDraft]);
+  useEffect(() => save(PLO_MULTIWAY_DRAFT_KEY, JSON.stringify(ploMwDraft)), [ploMwDraft]);
   useEffect(() => save(GAME_KEY, gameId), [gameId]);
+  useEffect(() => {
+    if (playersId) save(PLAYERS_KEY, playersId);
+  }, [playersId]);
 
   const setView = (view: TreeBuildingView) => setDraft((d) => ({ ...d, view }));
 
@@ -493,17 +571,33 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     () => (rawGame?.players ?? []).map((p) => forPage(p, pageBuilds(formGame).players)),
     [rawGame, formGame]
   );
-  const streets = useMemo(
-    () => (rawGame?.startingStreets ?? []).map((s) => forPage(s, pageBuilds(formGame).startingStreets)),
-    [rawGame, formGame]
-  );
+  const seatCount =
+    players.find((p) => p.id === playersId && p.enabled) ?? players.find((p) => p.enabled) ?? null;
+  /* How many seats the form on screen has: the count in play, or, while the
+     solver offers none (it is down, or has not answered yet), the count last
+     chosen if this page can draw it - so a draft can be worked on while
+     waiting, as the chosen game's can. */
+  const seatTotal = seatCount
+    ? Number(seatCount.id)
+    : playersId && pageBuilds(formGame).players.includes(playersId)
+    ? Number(playersId)
+    : 2;
+  /* Three or more players: another draft, another solve and another viewer. */
+  const multiway = seatTotal >= MULTIWAY_MIN_SEATS;
+  /* A tree of three or more players starts on the flop, which the API says
+     for the count itself; the other streets a game lists are then drawn off,
+     naming the count. */
+  const streets = useMemo(() => {
+    const own = (rawGame?.startingStreets ?? []).map((s) => forPage(s, pageBuilds(formGame).startingStreets));
+    if (!multiway || !seatCount) return own;
+    const starts = seatCount.startsOn ?? [MULTIWAY_START];
+    return own.map((s) => forSeatCount(s, seatCount, starts));
+  }, [rawGame, formGame, multiway, seatCount]);
   /* The same rule one level down: a hold'em tree starts on the flop and a PLO
      one on the flop, turn or river, so a street chosen for one game is not a
      choice the other has. A PLO draft carries its own (the form is a
      different one for each, and a draft should come back as it was left). */
-  const seatCount =
-    players.find((p) => p.id === playersId && p.enabled) ?? players.find((p) => p.enabled) ?? null;
-  const wantedStreet = isPlo ? ploDraft.street : streetId;
+  const wantedStreet = isPlo ? (multiway ? MULTIWAY_START : ploDraft.street) : streetId;
   /* When the street wanted is off, a PLO draft falls back to the quickest
      street that is on, never to whatever the API lists first: that is the
      flop, a solve of most of an hour. */
@@ -517,13 +611,15 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     null;
   const selectStreet = (id: string) => {
     const plo = asPloStreet(id);
-    if (isPlo && plo) setPloDraft((d) => withPloStreet(d, plo));
-    else setStreetId(id);
+    if (isPlo && plo) {
+      // The heads-up draft's own street. A tree of three has one, the flop.
+      if (!multiway) setPloDraft((d) => withPloStreet(d, plo));
+    } else setStreetId(id);
   };
   /* The PLO spot as it would be solved: the draft, on the street the solver
      can actually start on. They differ only while the draft's own street is
      switched off, and then the draft keeps its choice for the day it is back. */
-  const ploStreet = asPloStreet(street?.id) ?? ploDraft.street;
+  const ploStreet = multiway ? "flop" : (asPloStreet(street?.id) ?? ploDraft.street);
 
   /* ---- range presets: whole preflop ranges a seat may name ----
      Offered only while the running system says a worker resolves them, and
@@ -543,18 +639,45 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     };
   }, [signedIn, isPlo, presetsOn]);
   const ploPresets = presetsOn && presetCatalogue && presetCatalogue.length > 0 ? presetCatalogue : null;
+  /* The stored draft of three or more players with as many seats as the
+     count in play: a seat is added or dropped here, when the count moves, and
+     kept once something is edited. */
+  const ploMwSeated = useMemo(
+    () => (multiway ? withPloMultiwaySeatCount(ploMwDraft, seatTotal) : ploMwDraft),
+    [ploMwDraft, multiway, seatTotal]
+  );
   const ploSpot = useMemo(() => {
+    const known = ploPresets ? new Set(ploPresets.map((p) => p.id)) : null;
+    if (multiway) return withKnownPresets(ploMwSeated, known);
     const onStreet = ploDraft.street === ploStreet ? ploDraft : { ...ploDraft, street: ploStreet };
-    return withKnownPresets(onStreet, ploPresets ? new Set(ploPresets.map((p) => p.id)) : null);
-  }, [ploDraft, ploStreet, ploPresets]);
+    return withKnownPresets(onStreet, known);
+  }, [ploDraft, ploMwSeated, multiway, ploStreet, ploPresets]);
+  /* Hold'em's, the same way. */
+  const mwTree = useMemo(
+    () => (multiway ? withMultiwaySeatCount(mwDraft.tree, seatTotal) : mwDraft.tree),
+    [mwDraft.tree, multiway, seatTotal]
+  );
+  const setMwTree = (tree: MultiwayDraft) => setMwDraft((d) => ({ ...d, tree }));
 
   /* ---- the tree ---- */
   const { view } = draft;
   const seats = isPlo ? ploDraft.seats : draft.seats;
-  const label = isPlo ? ploDraft.label : draft.label;
-  const setLabel = (next: string) =>
-    isPlo ? setPloDraft((d) => ({ ...d, label: next })) : setDraft((d) => ({ ...d, label: next }));
+  const label = isPlo ? (multiway ? ploMwDraft.label : ploDraft.label) : multiway ? mwDraft.label : draft.label;
+  const setLabel = (next: string) => {
+    if (isPlo && multiway) setPloMwDraft((d) => ({ ...d, label: next }));
+    else if (isPlo) setPloDraft((d) => ({ ...d, label: next }));
+    else if (multiway) setMwDraft((d) => ({ ...d, label: next }));
+    else setDraft((d) => ({ ...d, label: next }));
+  };
   const moveSeat = isPlo ? setPloSeat : setSeat;
+  /* The seats of a tree of three or more, first to act first, and a seat of
+     it moved. A hold'em seat's untouched starting range follows the seat; a
+     PLO range is typed for the spot and stays. */
+  const mwPositions = isPlo ? ploSeatsOf(ploMwSeated).map((s) => s.seat) : mwTree.seats.map((s) => s.position);
+  const moveMultiwaySeat = (index: number, position: string) =>
+    isPlo
+      ? setPloMwDraft(withPloMultiwaySeatAt(ploMwSeated, index, position))
+      : setMwTree(withMultiwaySeatAt(mwTree, index, position));
   const flopCards = useMemo(() => parseBoardCards(view.board), [view.board]);
   const issues = useMemo(() => inspectTreeView(view, { requireLeadSizePerStreet: true }), [view]);
   const potChips = Math.round(Number(view.pot) * BASE.carry.chipScale);
@@ -576,6 +699,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     ? limits.refusal
     : isPlo
     ? ploDraftBlocker(ploSpot)
+    : multiway
+    ? multiwayDraftBlocker(mwTree)
     : flopCards.length !== 3 || new Set(flopCards).size !== 3
     ? "Pick the three flop cards."
     : Object.keys(view.oopRange).length === 0 || Object.keys(view.ipRange).length === 0
@@ -601,18 +726,28 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
       let body;
       if (isPlo) {
         body = buildPloUpload(ploSpot).body;
+      } else if (multiway) {
+        body = buildMultiwayStandaloneUpload(mwTree, label).body;
       } else {
         const { params, boardCards } = mergeTreeParams(BASE.carry, view);
         body = buildStandaloneUpload({ params, flopCards: boardCards, seats, label }).body;
       }
       const result = await uploadGameTree(body);
-      // Measured, or for hold'em the measured fallback; for a PLO street
-      // with no history yet there is no figure, and none is made up.
-      const hint = gameSolveTimeHint(isPlo ? "plo" : "nlhe", result.solver, result.typicalSeconds);
+      // Measured, or for heads-up hold'em the measured fallback; for a PLO
+      // street or a flop of three with no history yet there is no figure, and
+      // none is made up.
+      const hint = gameSolveTimeHint(
+        isPlo ? "plo" : "nlhe",
+        result.solver,
+        result.typicalSeconds,
+        multiway ? seatTotal : 2
+      );
       const took = hint ? ` (${hint})` : "";
       setNotice(
         isPlo
           ? `Queued. It will be listed below, and opens on the PLO page when it is done${took}.`
+          : multiway
+          ? `Queued. It will be listed below, and opens a decision at a time when it is done${took}.`
           : `Queued. It will be listed below and in your Solution Library${took}.`
       );
       await refreshJobs();
@@ -683,7 +818,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     );
   }
 
-  const settingsText = caps ? solveSettingsText(caps, formGame, street?.id) : null;
+  // A tree of three or more is solved to a number of deals, whatever the
+  // street's own figure is heads-up; where the worker named none, nothing is
+  // printed rather than the heads-up target.
+  const settingsText = !caps
+    ? null
+    : multiway
+    ? multiwaySettingsText(caps, formGame, seatTotal)
+    : solveSettingsText(caps, formGame, street?.id);
   const limitText = !limits
     ? null
     : limits.unlimited
@@ -737,7 +879,9 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 value={label}
                 maxLength={MAX_LABEL_CHARS}
                 placeholder={
-                  !isPlo
+                  multiway
+                    ? "e.g. BTN opens, both blinds call"
+                    : !isPlo
                     ? "e.g. BTN vs BB, single-raised pot"
                     : ploStreet === "flop"
                     ? "e.g. BTN vs BB, single-raised pot"
@@ -781,6 +925,28 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
                 Positions
               </div>
+              {multiway ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300" data-testid="solver-seats">
+                  {mwPositions.map((position, i) => (
+                    <React.Fragment key={i}>
+                      {i > 0 && <span className="text-slate-500">{i === 1 ? "acts first, then" : "then"}</span>}
+                      <select
+                        aria-label={`Seat ${i + 1} of ${mwPositions.length}, in the order they act`}
+                        value={position}
+                        onChange={(e) => moveMultiwaySeat(i, e.target.value)}
+                        data-testid={`solver-seat-${i}`}
+                        className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
+                      >
+                        {seatChoicesAt(mwPositions.length, i, SOLVER_SEATS).map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </React.Fragment>
+                  ))}
+                </div>
+              ) : (
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <select
                   aria-label="Out of position"
@@ -808,6 +974,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                   ))}
                 </select>
               </div>
+              )}
             </div>
           </div>
 
@@ -815,24 +982,75 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
             {isPlo ? (
               <PloTreeForm
                 // Remounted per street, so the card picker opens on a board
-                // that the new street leaves a card short.
-                key={ploStreet}
+                // that the new street leaves a card short; and per tree, since
+                // three players are another draft with another board.
+                key={multiway ? "multiway" : ploStreet}
                 value={ploSpot}
                 // The form never moves the street; the draft keeps its own.
                 // Nor does it drop a preset it was not shown: while presets
                 // are off, the draft keeps the ones it named.
                 onChange={(next) =>
-                  setPloDraft({
-                    ...next,
-                    street: ploDraft.street,
-                    ...(ploPresets ? {} : { oopPreset: ploDraft.oopPreset, ipPreset: ploDraft.ipPreset }),
-                  })
+                  multiway
+                    ? setPloMwDraft(ploPresets ? next : withPloPresetsOf(next, ploMwSeated))
+                    : setPloDraft({
+                        ...next,
+                        street: ploDraft.street,
+                        ...(ploPresets ? {} : { oopPreset: ploDraft.oopPreset, ipPreset: ploDraft.ipPreset }),
+                      })
                 }
                 presets={ploPresets}
                 disabled={busy}
               />
+            ) : multiway ? (
+              <>
+                <TreeBuilding
+                  key="multiway"
+                  value={multiwayView(mwTree)}
+                  onChange={(next) => setMwTree(withMultiwayView(mwTree, next))}
+                  disabled={busy}
+                  boardMaxCards={3}
+                  boardVariant="slots"
+                  boardParse="strict"
+                  seatLabels={mwPositions}
+                  sizingLabels={{
+                    oop: `First to act (${mwPositions[0]})`,
+                    ip: `Everybody else (${mwPositions.slice(1).join(", ")})`,
+                  }}
+                  hideStacks
+                  moneyLabel="bb"
+                  rangeCodec={pioRangeCodec}
+                  headerSlot={
+                    <MultiwaySeatFields
+                      seats={mwTree.seats}
+                      raisesAfterBet={mwTree.raisesAfterBet}
+                      disabled={busy}
+                      onStack={(index, stack) =>
+                        setMwTree({
+                          ...mwTree,
+                          seats: mwTree.seats.map((s, i) => (i === index ? { ...s, stack } : s)),
+                        })
+                      }
+                      onRaises={(raisesAfterBet) => setMwTree({ ...mwTree, raisesAfterBet })}
+                      testIdPrefix="solver-multiway"
+                    />
+                  }
+                />
+                <p
+                  data-testid="solver-multiway-note"
+                  className="mt-3 rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
+                >
+                  Bet sizes are for two groups, not for each player: {mwPositions[0]}, who acts first, and
+                  everybody else. That is how the solver reads a tree of three or more players. The tree starts
+                  small, with one bet size a street, because every seat multiplies it and the solve is a number
+                  of sampled deals under a time budget: a bigger tree is a rougher answer in the same time, and
+                  one that is too big is refused before it is solved. The ranges are starting charts for an open
+                  and its callers. The flop is ready when the solve is; each turn and river is worked out the
+                  first time you deal its card.
+                </p>
+              </>
             ) : (
               <TreeBuilding
+                key="heads-up"
                 value={view}
                 onChange={setView}
                 disabled={busy}

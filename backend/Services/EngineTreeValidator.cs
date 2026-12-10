@@ -36,26 +36,26 @@ namespace PokerRangeAPI2.Services
         public sealed record Limits(
             string Game, int Players, IReadOnlyList<Limits.Start> Starts,
             string PlayersReason, string BoardReason,
-            int MaxHandPlayers = 2, string? HandPlayersReason = null)
+            int MaxPlayers = 2)
         {
             /// <summary>A street a tree may start on, and the board that says so.</summary>
             public sealed record Start(string Street, int BoardCards);
 
             // `Players` is what every path takes: /solver, a sim line, a hand
-            // that was heads-up to the flop. A RECORDED HAND may have more,
-            // up to MaxHandPlayers: a hold'em flop of three or more seats is
-            // solved on htsolver's sampled core and published as per-decision
-            // documents (SolveJobGame.IsDocuments), which have a player per
-            // seat where the library's bundles have OOP and IP.
+            // that was heads-up to the flop. A tree typed in on /solver or
+            // read from a RECORDED HAND may have more, up to MaxPlayers: a
+            // hold'em flop of three or more seats is solved on htsolver's
+            // sampled core and published as per-decision documents
+            // (SolveJobGame.IsDocuments), which have a player per seat where
+            // the library's bundles have OOP and IP. A sim line never has:
+            // which kinds may is the upload's to say (GameTreesController).
             public static readonly Limits Nlhe = new(
                 Game: "nlhe",
                 Players: 2,
                 Starts: new[] { new Start("flop", 3) },
-                PlayersReason: "The site's upload accepts exactly two players from this page; " +
-                               "three or more are solved from a recorded hand.",
+                PlayersReason: "The site's upload accepts a No-Limit Hold'em tree of two to nine players.",
                 BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.",
-                MaxHandPlayers: 9,
-                HandPlayersReason: "The site's upload accepts a recorded hand of two to nine players.");
+                MaxPlayers: 9);
 
             // A river or a turn is published one decision at a time when it is
             // solved, a turn's rivers once for each card that can come. A flop
@@ -63,29 +63,25 @@ namespace PokerRangeAPI2.Services
             // solved and each later street when its card is first dealt
             // (PloPublished, "on demand").
             //
-            // A recorded hand may have three to six players at the FLOP: the
-            // engine deals a Pot-Limit Omaha flop to six seats on its sampled
-            // core, and a turn or a river to two (MultiwayStart).
+            // A tree may have three to six players at the FLOP: the engine
+            // deals a Pot-Limit Omaha flop to six seats on its sampled core,
+            // and a turn or a river to two (MultiwayStart).
             public static readonly Limits Plo = new(
                 Game: "plo",
                 Players: 2,
                 Starts: new[] { new Start("flop", 3), new Start("turn", 4), new Start("river", 5) },
-                PlayersReason: "The site's upload accepts exactly two players from this page; " +
-                               "three or more are solved from a recorded hand.",
+                PlayersReason: "The site's upload accepts a Pot-Limit Omaha tree of two to six players.",
                 BoardReason: "The site's upload accepts a three-card (flop), four-card (turn) or five-card " +
                              "(river) board only for Pot-Limit Omaha.",
-                MaxHandPlayers: 6,
-                HandPlayersReason: "The site's upload accepts a recorded Pot-Limit Omaha hand of two to six players.");
+                MaxPlayers: 6);
 
             /// <summary>The one street a tree of more than <see cref="Players"/>
             /// seats starts on, in every game that has such trees.</summary>
             public const string MultiwayStart = "flop";
 
-            /// <summary>Whether a tree of this many seats is accepted on some path.</summary>
-            public bool TakesPlayers(int n) => n == Players || (n > Players && n <= MaxHandPlayers);
-
-            /// <summary>Whether a recorded hand of this many seats is accepted.</summary>
-            public bool TakesHandPlayers(int n) => n >= Players && n <= Math.Max(Players, MaxHandPlayers);
+            /// <summary>Whether a tree of this many seats is accepted: from
+            /// /solver and from a recorded hand alike.</summary>
+            public bool TakesPlayers(int n) => n >= Players && n <= Math.Max(Players, MaxPlayers);
 
             /// <summary>The start a board of this many cards is, or null.</summary>
             public Start? StartFor(int boardCards) => Starts.FirstOrDefault(s => s.BoardCards == boardCards);
@@ -296,8 +292,8 @@ namespace PokerRangeAPI2.Services
         private static JsonArray Players(JsonElement value, Limits limits, Regex rangeAlphabet, bool presets)
         {
             if (value.ValueKind != JsonValueKind.Array || !limits.TakesPlayers(value.GetArrayLength()))
-                throw new Invalid(limits.MaxHandPlayers > limits.Players
-                    ? $"engineTree.players must hold {limits.Players} to {limits.MaxHandPlayers} players (first to act first)."
+                throw new Invalid(limits.MaxPlayers > limits.Players
+                    ? $"engineTree.players must hold {limits.Players} to {limits.MaxPlayers} players (first to act first)."
                     : $"engineTree.players must hold exactly {limits.Players} players (OOP first).");
             var outPlayers = new JsonArray();
             var i = 0;

@@ -98,8 +98,8 @@ export interface PloDraft {
   oopPreset?: string;
   ipPreset?: string;
   /** The seats between OOP and IP, in the order they act: a tree of three or
-   *  more players, which only a recorded hand's flop is (/solver builds
-   *  heads-up trees). Absent or empty: heads-up. With them the tree is read
+   *  more players, which is a flop from a recorded hand or from /solver's
+   *  three-player draft (multiwayStandalone.ts). Absent or empty: heads-up. With them the tree is read
    *  differently in three ways: the seats are named by the recorder's
    *  positions, every seat has its own stack (`stacks`), and the sizes are
    *  for two groups - `oop` is the seat that acts first, `ip` every other

@@ -12,11 +12,11 @@
 // everybody else, not per player, and the ranges are charts picked by how each
 // player entered the pot.
 import { useState } from "react";
+import MultiwaySeatFields from "@/components/MultiwaySeatFields";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import TreeBuilding from "@/components/TreeBuilding";
 import { pioRangeCodec } from "@/lib/solver/rangeTokens";
 import {
-  MULTIWAY_RAISE_CHOICES,
   multiwayDraftBlocker,
   multiwayView,
   withMultiwayView,
@@ -38,10 +38,6 @@ interface MultiwaySolveModalProps {
   onConfirm: (draft: MultiwayDraft) => void;
   onClose: () => void;
 }
-
-const inputCls =
-  "w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none disabled:opacity-50";
-const labelCls = "text-[10px] font-semibold uppercase tracking-wide text-slate-400";
 
 const MultiwaySolveModal = ({
   offer,
@@ -67,40 +63,14 @@ const MultiwaySolveModal = ({
   /* What the panel has no box for: each player's own stack, and how many
      raises a street allows. In the panel's own flow, above its fields. */
   const seatFields = (
-    <div className="flex flex-wrap items-end gap-2" data-testid="multiway-hand-stacks">
-      {draft.seats.map((seat, i) => (
-        <label key={seat.position} className="flex w-[4.75rem] flex-col gap-1">
-          <span className={labelCls}>{seat.position} (bb)</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={seat.stack}
-            disabled={busy}
-            onChange={(e) => setStack(i, e.target.value)}
-            aria-label={`${seat.position} stack behind, in big blinds`}
-            className={inputCls}
-          />
-        </label>
-      ))}
-      <label className="flex w-36 flex-col gap-1">
-        <span className={labelCls} title="How many times a street's opening bet can be raised and re-raised.">
-          Raises after a bet
-        </span>
-        <select
-          value={draft.raisesAfterBet}
-          disabled={busy}
-          onChange={(e) => setDraft((d) => ({ ...d, raisesAfterBet: e.target.value }))}
-          data-testid="multiway-hand-raises"
-          className={inputCls}
-        >
-          {MULTIWAY_RAISE_CHOICES.map((n) => (
-            <option key={n} value={n}>
-              {n === "0" ? "None" : n}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+    <MultiwaySeatFields
+      seats={draft.seats}
+      raisesAfterBet={draft.raisesAfterBet}
+      disabled={busy}
+      onStack={setStack}
+      onRaises={(raisesAfterBet) => setDraft((d) => ({ ...d, raisesAfterBet }))}
+      testIdPrefix="multiway-hand"
+    />
   );
 
   return (

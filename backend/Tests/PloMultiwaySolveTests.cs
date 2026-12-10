@@ -127,19 +127,64 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
-        public async Task AThirdPloSeat_ComesFromARecordedHand_AndFromNowhereElse()
+        public async Task AThirdPloSeat_ComesFromSolverOrFromARecordedHand_AndSaysWhich()
         {
             using var db = NewDb();
             var config = Config(SwitchOn, MultiwayOn);
-            // /solver builds heads-up Omaha trees.
-            var standalone = Assert.IsType<BadRequestObjectResult>(
-                (await Post(db, PloMultiwayUpload(kind: "standalone", handId: null), config)).Result);
-            Assert.Contains("three or more players is solved from a recorded hand", (string)standalone.Value!);
-            // And an Omaha tree states its kind, whatever its seats.
+            // An Omaha tree states its kind, whatever its seats.
             foreach (var kind in new[] { "sim", null })
                 Assert.IsType<BadRequestObjectResult>(
                     (await Post(db, PloMultiwayUpload(kind: kind, handId: null), config)).Result);
             Assert.Empty(db.SolveJobs);
+
+            // From /solver it is a standalone job under the name typed there,
+            // and it answers to the multiway switch as a hand's does.
+            var typed = PloMultiwayUpload(kind: "standalone", handId: null);
+            typed.Label = "Three-way single-raised pot";
+            var (result, job, _) = await Post(db, typed, config);
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobKind.Standalone, job!.Kind);
+            Assert.Equal(SolveJobGame.Plo, job.Game);
+            Assert.Equal(3, job.Seats);
+            Assert.Equal("Three-way single-raised pot", job.Label);
+            Assert.Equal("20BB_25CO_30BTN", job.Folder);
+
+            using var other = NewDb();
+            var noSeats = Refused(
+                (await Post(other, PloMultiwayUpload(kind: "standalone", handId: null), Config(SwitchOn))).Result);
+            Assert.Equal((403, MultiwaySolves.CodeOff, MultiwaySolves.OffReason), noSeats);
+            // The hand-history switch is a hand's, not this page's.
+            Assert.IsType<OkObjectResult>((await Post(other, PloMultiwayUpload(kind: "standalone", handId: null),
+                Config(SwitchOn, MultiwayOn, (PloSolves.HandHistoryKey, "false")))).Result);
+        }
+
+        /// <summary>
+        /// The upload /solver emits for its default three-player Pot-Limit
+        /// Omaha flop (frontend/e2e/fixtures/solver-plo-multiway-upload.json,
+        /// written by e2e/solver-multiway.spec.ts from the page itself),
+        /// posted as the browser posts it. The worker's suite composes the
+        /// sampled solve from the same tree and dry-runs it on the real engine.
+        /// </summary>
+        [Fact]
+        public async Task TheSolverPagesOwnPloMultiwayUpload_IsAccepted_AndStoredAsItWasSent()
+        {
+            var body = System.IO.File.ReadAllText("Fixtures/frontend/solver-plo-multiway-upload.json");
+            var request = JsonSerializer.Deserialize<GameTreeUploadRequest>(
+                body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.Equal("standalone", request.Kind);
+            Assert.True(string.IsNullOrEmpty(request.Text));
+
+            using var db = NewDb();
+            var (result, job, blobs) = await Post(db, request, Config(SwitchOn, MultiwayOn));
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobGame.Plo, job!.Game);
+            Assert.Equal(3, job.Seats);
+            Assert.Equal(SolveJobKind.Standalone, job.Kind);
+            Assert.Equal("97SB_97BB_97BTN", job.Folder);
+            Assert.Equal(request.Label, job.Label);
+            var blob = JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!;
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(body)!["engineTree"], blob["EngineTree"]));
         }
 
         [Fact]

@@ -1,0 +1,103 @@
+{
+ "kind": "standalone",
+ "label": "Three-way single-raised pot",
+ "folder": "",
+ "line": [],
+ "actingPos": "",
+ "isICM": false,
+ "text": "",
+ "alivePositions": [],
+ "engineTree": {
+  "schema": 1,
+  "game": "plo",
+  "board": "Kh 9h 4c",
+  "pot": 900,
+  "chip_scale": 100,
+  "players": [
+   {
+    "seat": "SB",
+    "stack": 9700,
+    "range": "AA,KK,QQ,JJ,TT,99,88,Axx,Kxx:KQ,Kxx:KJ,xxyy:AK,xxyy:KQ,xxyy:QJ,xxyy:JT,xxyy:T9,xxyy:98,xxyy:87,AKQ,KQJ,QJT,JT9,T98:xx,987:xx"
+   },
+   {
+    "seat": "BB",
+    "stack": 9700,
+    "range": "AA,KK,QQ,JJ,TT,99,88,Axx,Kxx:KQ,Kxx:KJ,xxyy:AK,xxyy:KQ,xxyy:QJ,xxyy:JT,xxyy:T9,xxyy:98,xxyy:87,AKQ,KQJ,QJT,JT9,T98:xx,987:xx"
+   },
+   {
+    "seat": "BTN",
+    "stack": 9700,
+    "range": "AA,KK,QQ,JJ,TT,99,88,77,Axx,Kxx:RR,Kxx:KQ,Kxx:KJ,xxyy:AK,xxyy:KQ,xxyy:QJ,xxyy:JT,xxyy:T9,xxyy:98,xxyy:87,xxyy:76,AKQ,AKJ,KQJ,QJT,JT9,T98,987,876:xx"
+   }
+  ],
+  "bet_sizing": {
+   "flop": {
+    "oop": {
+     "bets": [
+      50
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      50
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 2
+   },
+   "turn": {
+    "oop": {
+     "bets": [
+      66
+     ],
+     "donks": [
+      66
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      66
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 1
+   },
+   "river": {
+    "oop": {
+     "bets": [
+      66
+     ],
+     "donks": [
+      66
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "ip": {
+     "bets": [
+      66
+     ],
+     "raises": [
+      100
+     ]
+    },
+    "allin_threshold": 0.6,
+    "max_raises": 1
+   }
+  },
+  "preflop_aggressor": "none"
+ }
+}

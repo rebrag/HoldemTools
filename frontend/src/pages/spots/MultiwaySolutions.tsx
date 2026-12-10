@@ -67,8 +67,8 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4">
     <h1 className="text-xl font-extrabold tracking-tight text-white">Multiway Solutions</h1>
     <p className="mb-4 text-sm text-emerald-50/80">
-      Hold'em flops of three or more players, solved from your recorded hands. Follow a line and read the strategy at
-      each decision.
+      Hold'em flops of three or more players, solved from your recorded hands or built on the Solver page. Follow a
+      line and read the strategy at each decision.
     </p>
     {children}
   </div>
@@ -205,7 +205,8 @@ const MultiwaySolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           <p className="text-base font-semibold text-white">No solved multiway flops yet</p>
           <p className="mt-2 text-sm text-slate-300">
             Record a hold'em hand that reaches the flop with three or more players. When the solver can take it, the
-            hand is offered a solve as soon as it is saved, and the solution shows up here.
+            hand is offered a solve as soon as it is saved, and the solution shows up here. Or build the flop yourself
+            on the Solver page, with three players picked.
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Link

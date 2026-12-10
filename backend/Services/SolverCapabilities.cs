@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using PokerRangeAPI2.Models;
 
@@ -257,8 +258,24 @@ namespace PokerRangeAPI2.Services
         public sealed class GameOption : Option
         {
             /// <summary>Seat counts for this game; Id is the count as text.</summary>
-            public List<Option> Players { get; set; } = new();
+            public List<SeatOption> Players { get; set; } = new();
             public List<Option> StartingStreets { get; set; } = new();
+        }
+
+        /// <summary>A seat count of a game.</summary>
+        public sealed class SeatOption : Option
+        {
+            /// <summary>
+            /// The streets a tree of this many seats may start on, where that
+            /// is not every street the game lists: a tree of three or more
+            /// players starts on the flop (EngineTreeValidator.Limits
+            /// .MultiwayStart), while a heads-up Pot-Limit Omaha tree may
+            /// start on the turn or the river too. Null for a count that takes
+            /// every street. Additive: a client from before it never sees a
+            /// third seat enabled on /solver's block, so it has nothing to ask.
+            /// </summary>
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public List<string>? StartsOn { get; set; }
         }
 
         // -------------------------------------------------------- parsed report
@@ -321,8 +338,8 @@ namespace PokerRangeAPI2.Services
         /// would not. The only part of the answer that depends on who asks.</param>
         /// <param name="ploHandRefusal">The same for a recorded hand's
         /// Pot-Limit Omaha solve (PloSolves.Refusal for kind handHistory).</param>
-        /// <param name="multiwayRefusal">The same for a recorded hand of three
-        /// or more players, of either game (MultiwaySolves.Refusal).</param>
+        /// <param name="multiwayRefusal">The same for a tree of three or more
+        /// players, of either game and from either page (MultiwaySolves.Refusal).</param>
         public static Response Build(
             IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
             string? ploRefusal = null, string? ploHandRefusal = null, string? multiwayRefusal = null)
@@ -342,11 +359,12 @@ namespace PokerRangeAPI2.Services
                 // holds whoever asks and whatever the caller was told.
                 response.Available = true;
                 response.Games = BuildGames(
-                    new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason);
+                    new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason,
+                    multiwayRefusal ?? MultiwaySolves.SolverReason);
                 response.HandHistory = BuildHandHistory(BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null,
                     ploHandRefusal ?? PloSolves.HandSolverReason,
-                    hand: true, multiwayRefusal: multiwayRefusal ?? MultiwaySolves.SolverReason));
+                    multiwayRefusal ?? MultiwaySolves.SolverReason));
                 // PioSOLVER reads no preset (and solves no game that has one).
                 response.RangePresets = BuildRangePresets(new List<Worker>(), PloSolves.SolverReason);
                 return response;
@@ -389,10 +407,11 @@ namespace PokerRangeAPI2.Services
                 };
             }
 
-            response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal);
+            response.Games = BuildGames(
+                usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal, multiwayRefusal);
             response.HandHistory = BuildHandHistory(
                 BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploHandRefusal,
-                    hand: true, multiwayRefusal: multiwayRefusal));
+                    multiwayRefusal));
             response.RangePresets = BuildRangePresets(usable, response.UnavailableReason);
             return response;
         }
@@ -520,13 +539,15 @@ namespace PokerRangeAPI2.Services
         /// The options. With several workers a job may be claimed by any of
         /// them, so a value counts as supported only when every one supports it.
         /// </summary>
-        /// <param name="hand">The options for a RECORDED HAND rather than
-        /// for /solver: the upload takes more seats from a hand
-        /// (EngineTreeValidator.Limits.MaxHandPlayers), and a hold'em hand of
-        /// three or more answers to <paramref name="multiwayRefusal"/>.</param>
+        /// <param name="ploRefusal">Why the upload would refuse this caller a
+        /// Pot-Limit Omaha tree. The one thing that differs between /solver's
+        /// options and a recorded hand's: a hand's solve has a switch of its
+        /// own, so the two are built with two refusals.</param>
+        /// <param name="multiwayRefusal">Why it would refuse a tree of three
+        /// or more players, of either game and from either page.</param>
         private static List<GameOption> BuildGames(
             List<Worker> workers, bool applyWorkerLayers, string? unavailableReason, string? ploRefusal,
-            bool hand = false, string? multiwayRefusal = null)
+            string? multiwayRefusal = null)
         {
             // Candidates: named games first, then anything a layer mentions
             // that has a postflop tree to build (the engine also lists its toy
@@ -567,9 +588,8 @@ namespace PokerRangeAPI2.Services
 
                 // Seat counts: every count any layer names for this game.
                 var seatCounts = new SortedSet<int>();
-                if (accepted != null) seatCounts.Add(api.Players);
-                if (accepted != null && hand)
-                    for (var n = api.Players; n <= api.MaxHandPlayers; ++n) seatCounts.Add(n);
+                if (accepted != null)
+                    for (var n = api.Players; n <= Math.Max(api.Players, api.MaxPlayers); ++n) seatCounts.Add(n);
                 foreach (var w in workers)
                 {
                     if (w.EngineSeatsAnyCore.TryGetValue(id, out var any)) seatCounts.UnionWith(any);
@@ -577,13 +597,22 @@ namespace PokerRangeAPI2.Services
                 }
                 foreach (var n in seatCounts.Where(n => n >= 2 && n <= 23))
                 {
-                    var seats = new Option { Id = n.ToString(), Label = n == 2 ? "Heads-up" : $"{n} players" };
-                    // The API's part. From /solver it is the one seat count
-                    // every path takes; from a recorded hand it is the hand's
-                    // range of seat counts and, for hold'em past two seats,
-                    // whether multiway solves are open to this caller.
-                    var takesHand = api.TakesHandPlayers(n);
-                    var multiwayClosed = hand && n > 2 ? multiwayRefusal : null;
+                    var seats = new SeatOption
+                    {
+                        Id = n.ToString(),
+                        Label = n == 2 ? "Heads-up" : $"{n} players",
+                        // Past two seats a tree starts on the flop, whatever
+                        // other streets the game starts a heads-up tree on.
+                        StartsOn = n > api.Players
+                            ? new List<string> { EngineTreeValidator.Limits.MultiwayStart }
+                            : null,
+                    };
+                    // The API's part: the upload's range of seat counts and,
+                    // past two seats, whether multiway solves are open to this
+                    // caller. It is one answer for /solver and for a recorded
+                    // hand, because it is one solve.
+                    var takes = api.TakesPlayers(n);
+                    var multiwayClosed = n > 2 ? multiwayRefusal : null;
                     bool Solves(Worker w) => w.EngineSeats.TryGetValue(id, out var s) && s.Contains(n);
                     Restrict(seats, applyWorkerLayers, workers, unavailableReason,
                         // A tree past two seats is read back by `engine spot`
@@ -596,10 +625,8 @@ namespace PokerRangeAPI2.Services
                                 : $"The solver engine{Version(w)} does not solve {n}-player {label}.",
                         worker: w => w.PlayersOf(id).Allowed.Contains(n),
                         workerReason: w => w.PlayersOf(id).Reason ?? "The solver worker's pipeline does not carry this many players.",
-                        apiOk: hand ? takesHand && multiwayClosed == null : n == api.Players,
-                        apiReason: !hand ? api.PlayersReason
-                            : takesHand ? multiwayClosed ?? api.PlayersReason
-                            : api.HandPlayersReason ?? api.PlayersReason);
+                        apiOk: takes && multiwayClosed == null,
+                        apiReason: takes ? multiwayClosed ?? api.PlayersReason : api.PlayersReason);
                     game.Players.Add(seats);
                 }
 
