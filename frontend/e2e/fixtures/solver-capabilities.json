@@ -43,7 +43,13 @@
             "abstraction": "monker_plo"
           }
         },
-        "multiway": null
+        "multiway": {
+          "minSeats": 3,
+          "deals": 1500000000,
+          "maxSeconds": 2700,
+          "core": "sampled",
+          "abstraction": "monker_plo"
+        }
       }
     }
   },
@@ -260,6 +266,81 @@
           "restrictedBy": [],
           "reasons": [],
           "reason": null
+        },
+        {
+          "id": "3",
+          "label": "3 players",
+          "enabled": false,
+          "restrictedBy": [
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+            }
+          ],
+          "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+        },
+        {
+          "id": "4",
+          "label": "4 players",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+            }
+          ],
+          "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+        },
+        {
+          "id": "5",
+          "label": "5 players",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+            }
+          ],
+          "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+        },
+        {
+          "id": "6",
+          "label": "6 players",
+          "enabled": false,
+          "restrictedBy": [
+            "worker",
+            "api"
+          ],
+          "reasons": [
+            {
+              "layer": "worker",
+              "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+            },
+            {
+              "layer": "api",
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
+            }
+          ],
+          "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
         }
       ],
       "startingStreets": [
@@ -415,6 +496,59 @@
             "restrictedBy": [],
             "reasons": [],
             "reason": null
+          },
+          {
+            "id": "3",
+            "label": "3 players",
+            "enabled": true,
+            "restrictedBy": [],
+            "reasons": [],
+            "reason": null
+          },
+          {
+            "id": "4",
+            "label": "4 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "5",
+            "label": "5 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "6",
+            "label": "6 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a Pot-Limit Omaha tree heads-up, and a flop with more seats up to the seat count this worker has been measured at."
           }
         ],
         "id": "plo",

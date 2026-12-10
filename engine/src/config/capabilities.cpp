@@ -117,7 +117,8 @@ json capabilities() {
       {"tree_options", {{"action_set", json::array({"jam_fold"})}}},
   };
 
-  // Pot-Limit Omaha, heads-up. A turn or a river on the vectorized core,
+  // Pot-Limit Omaha. Heads-up everywhere, and two to kMaxPloSeats players on
+  // a flop, which is the sampled core's. A turn or a river on the vectorized core,
   // exact (every four-card hand its own row, under every river card); a flop
   // on the sampled core only, over hand classes or buckets with the pinned
   // hero, since 1,176 runouts of the same per-hand state is terabytes on the
@@ -130,7 +131,8 @@ json capabilities() {
   games["plo"] = {
       {"cores",
        {{"vectorized", {{"seats", seat_range(2, 2)}}},
-        {"sampled", {{"seats", seat_range(2, 2)}, {"starting_streets", json::array({"flop"})}}}}},
+        {"sampled",
+         {{"seats", seat_range(2, kMaxPloSeats)}, {"starting_streets", json::array({"flop"})}}}}},
       {"starting_streets", json::array({"turn", "river"})},
       {"tree_options",
        {{"street", string_array(street_sizing_keys())},

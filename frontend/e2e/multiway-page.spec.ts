@@ -158,8 +158,8 @@ test.describe("a solved three-way flop", () => {
     // The grid is hold'em's own: 169 cells, the range's classes coloured.
     await expect(page.getByTestId("hand-cell")).toHaveCount(169);
     // What the seat does with its whole range, from the range document.
-    await expect(actionPanel(page, "Check")).toContainText("77.1%");
-    await expect(actionPanel(page, "Bet 4.29bb")).toContainText("22.9%");
+    await expect(actionPanel(page, "Check")).toContainText("73.2%");
+    await expect(actionPanel(page, "Bet 4.29bb")).toContainText("26.8%");
 
     // The breakdown opens on a hand without being asked, combo by combo.
     await expect(page.getByTestId("multiway-breakdown-hand")).toContainText("combo by combo");
@@ -175,7 +175,7 @@ test.describe("a solved three-way flop", () => {
 
     // Three seats; past two players only the seat to act has an EV.
     await expect(page.getByTestId("plo-report-seat")).toHaveCount(3);
-    await expect(seat(page, "BB").getByTestId("plo-report-ev")).toContainText("3.40");
+    await expect(seat(page, "BB").getByTestId("plo-report-ev")).toContainText("3.39");
     await expect(seat(page, "CO").getByTestId("plo-report-ev")).toHaveCount(0);
     await expect(seat(page, "BTN").getByTestId("plo-report-ev")).toHaveCount(0);
 
@@ -192,12 +192,12 @@ test.describe("a solved three-way flop", () => {
     await actionPanel(page, "Check").click();
     await expect(page.getByTestId("multiway-acting")).toContainText("CO's strategy");
     expect(param(page, "flop_actions")).toBe("X");
-    await expect(actionPanel(page, "Bet 4.29bb")).toContainText("64.8%");
+    await expect(actionPanel(page, "Bet 4.29bb")).toContainText("66.5%");
 
     await actionPanel(page, "Check").click();
     await expect(page.getByTestId("multiway-acting")).toContainText("BTN's strategy");
     expect(param(page, "flop_actions")).toBe("X-X");
-    await expect(actionPanel(page, "Check")).toContainText("96.4%");
+    await expect(actionPanel(page, "Check")).toContainText("96.1%");
 
     // The line strip goes back to a choice, as it does on the PLO page.
     await page.locator('[data-testid="plo-line-step"][data-step="1"]').click({ position: { x: 12, y: 7 } });
@@ -208,8 +208,8 @@ test.describe("a solved three-way flop", () => {
   test("a bet is faced by the next seat: fold or call, in the site's colours", async ({ page }) => {
     await open(page, { url: `/solutions/multiway?solve=${SOLVE}&flop_actions=R4.29` });
     await expect(page.getByTestId("multiway-acting")).toContainText("CO's strategy");
-    await expect(actionPanel(page, "Fold")).toContainText("37.4%");
-    await expect(actionPanel(page, "Call")).toContainText("62.6%");
+    await expect(actionPanel(page, "Fold")).toContainText("35.7%");
+    await expect(actionPanel(page, "Call")).toContainText("64.3%");
   });
 
   test("a hand in the grid opens its combos, and stays open until unpinned", async ({ page }, testInfo) => {
@@ -240,7 +240,7 @@ test.describe("a solved three-way flop", () => {
 
     await expect(page.getByTestId("multiway-acting")).toContainText("BB's strategy");
     await expect(pending).toHaveCount(0);
-    await expect(actionPanel(page, "Check")).toContainText("56.4%");
+    await expect(actionPanel(page, "Check")).toContainText("54.8%");
     const asked = calls.filter((c) => c.path.endsWith("/api/spots/next-actions") && c.query.board === `${BOARD}5h`);
     expect(asked.length).toBeGreaterThanOrEqual(2);
     expect(asked[0].query).toEqual({
@@ -326,7 +326,7 @@ test.describe("the range document as a grid (holdemGrid.ts)", () => {
     const view = buildHoldemView(doc, actions, ["Ks", "7d", "2c"]);
     expect(view.labels).toEqual(["Check", "Bet 4.29bb"]);
     expect(view.combos).toBeCloseTo(23, 6);
-    expect(view.totals.map((t) => Number((100 * t.frequency).toFixed(1)))).toEqual([77.1, 22.9]);
+    expect(view.totals.map((t) => Number((100 * t.frequency).toFixed(1)))).toEqual([73.2, 26.8]);
     expect(view.totals.reduce((s, t) => s + t.combos, 0)).toBeCloseTo(view.combos, 6);
     for (const cell of view.grid) {
       const sum = Object.values(cell.actions).reduce((s, f) => s + f, 0);

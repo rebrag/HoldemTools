@@ -62,13 +62,24 @@ namespace PokerRangeAPI2.Services
             // is too many decisions for that: its flop is published when it is
             // solved and each later street when its card is first dealt
             // (PloPublished, "on demand").
+            //
+            // A recorded hand may have three to six players at the FLOP: the
+            // engine deals a Pot-Limit Omaha flop to six seats on its sampled
+            // core, and a turn or a river to two (MultiwayStart).
             public static readonly Limits Plo = new(
                 Game: "plo",
                 Players: 2,
                 Starts: new[] { new Start("flop", 3), new Start("turn", 4), new Start("river", 5) },
-                PlayersReason: "The site's upload accepts exactly two players.",
+                PlayersReason: "The site's upload accepts exactly two players from this page; " +
+                               "three or more are solved from a recorded hand.",
                 BoardReason: "The site's upload accepts a three-card (flop), four-card (turn) or five-card " +
-                             "(river) board only for Pot-Limit Omaha.");
+                             "(river) board only for Pot-Limit Omaha.",
+                MaxHandPlayers: 6,
+                HandPlayersReason: "The site's upload accepts a recorded Pot-Limit Omaha hand of two to six players.");
+
+            /// <summary>The one street a tree of more than <see cref="Players"/>
+            /// seats starts on, in every game that has such trees.</summary>
+            public const string MultiwayStart = "flop";
 
             /// <summary>Whether a tree of this many seats is accepted on some path.</summary>
             public bool TakesPlayers(int n) => n == Players || (n > Players && n <= MaxHandPlayers);
@@ -197,7 +208,7 @@ namespace PokerRangeAPI2.Services
             var plo = limits == Limits.Plo;
             // A tree of three or more seats has no Pio text either (PioSOLVER
             // builds heads-up trees only), so its board is its own.
-            var multiway = !plo && SeatsOf(tree) > limits.Players;
+            var multiway = SeatsOf(tree) > limits.Players;
 
             outTree["board"] = Board(
                 Required(props, "board", ""), expectedBoard, limits, matchText: !plo && !multiway);
@@ -212,19 +223,26 @@ namespace PokerRangeAPI2.Services
 
             outTree["players"] = Players(
                 Required(props, "players", ""), limits, plo ? PloRangeRe : RangeRe, presets: plo);
-            if (plo)
+            if (plo && !multiway)
             {
                 // The engine's heads-up PLO showdown assumes one effective
                 // stack, and says so at load; said here it is a 400, not a
-                // failed job.
+                // failed job. Three or more seats are paid in layers (side
+                // pots), so each keeps its own.
                 var stacks = outTree["players"]!.AsArray().Select(p => p!["stack"]!.GetValue<int>()).ToArray();
                 if (stacks.Distinct().Count() != 1)
-                    throw new Invalid("engineTree.players must have equal stacks for Pot-Limit Omaha.");
+                    throw new Invalid("engineTree.players must have equal stacks for heads-up Pot-Limit Omaha.");
             }
             // A tree sizes the street it starts on and every one after it: a
             // river tree has no earlier street to size, a turn tree has one and
             // a flop tree all three.
             var start = limits.StartFor(outTree["board"]!.GetValue<string>().Split(' ').Length)!;
+            // Hold'em starts nowhere else; Pot-Limit Omaha's turn and river
+            // are heads-up in the engine, which would fail the job at load.
+            if (multiway && start.Street != Limits.MultiwayStart)
+                throw new Invalid(
+                    "engineTree.players: a tree of three or more players starts on the flop " +
+                    "(a three-card board).");
             outTree["bet_sizing"] = BetSizing(
                 Required(props, "bet_sizing", ""),
                 plo ? Streets.SkipWhile(s => s != start.Street).ToArray() : Streets);

@@ -1447,6 +1447,37 @@ A first version that hashed and summed every cell of the log was right and 28% s
 On the re-run the job's first seat reads 3.43bb against the EV pass's 3.18bb; that remainder is the difference between the mean of the iterates' values and the value of the average strategy, about half the exploitability on every tree it was measured on (`engine/CLAUDE.md`, the measurement at the end).
 The three pinned digests moved, and so did the bits of every sampled PLO flop, whose root rows are summed the same way now.
 
+**Three-way hold'em flops: what more memory buys, and a row a hand on the flop (2026-12-10).**
+The job above peaked at 3.4 GB on a machine with 256, so the question was whether a finer layout turns memory into accuracy inside the worker's 45 minutes.
+Four layouts on the no-raise tree of the table above (751,280 decisions), each to 1.4 billion deals with the exact three-seat best response every 350 million.
+They ran two at a time, a socket each, beside other work, so the ratings are at equal deals and the times are not a measurement.
+A `0` is a row a hand, which `abstraction.flop: 0` asks for beside the preset.
+
+| flop / turn / river | cells | estimate / peak | artifact | 350M | 700M | 1.05B | 1.4B |
+|---|---|---|---|---|---|---|---|
+| 30 / 30 / 30 (`monker`, the worker's) | 44.96M | 1.13 / 1.13 GB | 495 MB | 2.95 | 2.56 | 2.43 | 2.32 |
+| 0 / 30 / 30 | 44.97M | 1.13 / 1.14 GB | 495 MB | 2.53 | 2.03 | 1.84 | 1.74 |
+| 0 / 60 / 100 | 148.8M | 2.68 / 2.72 GB | 1.26 GB | 2.68 | 2.00 | 1.74 | 1.62 |
+| 0 / 0 / 400 | 592.2M | 9.29 / 9.49 GB | 4.35 GB | 2.75 | 1.99 | 1.73 | 1.59 |
+
+The bucketed flop is where the 30 / 30 / 30 layout stops: it falls 0.12 points over its last 350 million deals where the per-hand flop falls 0.10 from a level 0.6 lower.
+A row a hand on the flop costs 8,880 cells of 45 million, because a hold'em range is at most 1,326 hands and the flop is a few dozen decisions.
+Finer turn and river rows are behind at 350 million deals, level at 700 million and 0.11 to 0.15 points ahead at 1.4 billion, for 2.4 and 8 times the memory: more memory is a slow lever here, and it would want a longer budget before it paid.
+
+The per-hand flop on the recorder's default tree (one raise after a bet, 137.3M cells), one socket and nothing else on it:
+
+| flop / turn / river | deals | exploitable, % of pot | solver seconds | deals/s | estimate / peak |
+|---|---|---|---|---|---|
+| 30 / 30 / 30 (the rows above) | 1.34B | 4.34 to 4.55 | 2,674 to 2,751 | 487k to 501k | 3.23 / 3.25 GB |
+| 0 / 30 / 30 | 447M / 893M / 1.34B | 4.28 / 3.34 / 2.99 | 1,080 / 2,160 / 3,242 | 413k | 3.25 / 3.34 GB |
+
+At a third of the deals it is level with the bucketed flop's whole run, and at equal solver time (2,160 s against 2,700) it is a point of the pot better.
+It deals 17% slower: the root street's rows are the ones each lane sums in double for the batch (`fold_hot`, above), and there are 490 of them at the root where there were 120.
+So the worker's 2,700 s carry about 1.1 billion of this tree's 1.37 billion deals, about 3.2% by the table, and the job is published with the deals it ran.
+The worker's `NLHE_MULTIWAY_SAMPLED` asks for `flop: 0` now; `engine spot` reads such an artifact unchanged, and at the root the acting seat's 490 hands have 55 distinct strategies and an EV each, where the bucketed flop gave 14 and 50.
+The estimate is 90 MB under the peak on this layout (the peak includes the rating, which the worker does not run).
+Not done: the per-hand root street's deal rate, finer turn and river rows at a budget long enough to pay for them, both sockets on one solve, and a row a hand on a PLO flop (`docs/plo-plan.md`, "A flop of three players").
+
 ### Work-based forking, and the parallel export encode. Landed 2026-11-22.
 
 **A flop solve was not bound by memory. It had stopped forking.**

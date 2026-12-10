@@ -64,6 +64,20 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `handHistory` entry for hold'em at that seat count, and the recorder asks for it only once
   a hold'em hand has three players at the flop, so a heads-up hand makes no request. The
   result is not a library board: it opens on `/solutions/multiway`.
+- A Pot-Limit Omaha hand with THREE OR MORE players at the flop is offered a solve in that same
+  `PloSolveModal`, not in a second form. `solveBridge.ts` `extractPloHandSolve` hands such a
+  hand to `extractPloMultiway`, and the draft is still a `PloDraft`: `seats.oop` is the first
+  seat to act and `seats.ip` the last, `mid` holds the seats between them (each a range or a
+  preset) and `stacks` one stack a seat in acting order, read only when `mid` has seats
+  (`ploSeatsOf`, `withPloSeat`, `ploIsMultiway` in `ploStandalone.ts`; `ploMultiwayDraftFromHand`
+  in `ploHandSolve.ts`). `PloTreeForm` then draws a range box and a stack a seat, names the
+  seats by their positions, and labels the sizes "First to act" and "Everyone else", which is
+  how the engine reads a tree's two sizing keys. The seat order and its check are
+  `src/lib/solver/multiwaySeats.ts`, shared with hold'em's multiway draft so neither file
+  imports the other. The offer is the capabilities response's `handHistory` verdict for
+  `plo` at that seat count. `/solver`'s own PLO form stays heads-up (`PAGE_BUILDS.plo.players`),
+  and the result opens on `/solutions/plo`, which says under the seats' table why only the
+  seat to act has an EV past two seats.
 - A PLO seat's range is typed or a **preset**: a whole preflop-solver range the upload names by
   id (`PloDraft.oopPreset` / `ipPreset`; the monorepo `CLAUDE.md`, "Range presets"). The
   Typed | Preset control in `PloTreeForm` is drawn only when the page passes it presets, which

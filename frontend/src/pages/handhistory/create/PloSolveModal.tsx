@@ -14,10 +14,14 @@
 // pickPreset) and the modal names it; a seat with no preset to fit, and every
 // seat when there is no catalogue, starts on a stand-in and the modal says
 // that it is rough.
+//
+// A hand that went to the flop with three or more players opens the same
+// form with a range and a stack per seat (offer.mid; the draft's `mid` and
+// `stacks`), and the modal says who is in it in the order they act.
 import { useMemo, useState } from "react";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import PloTreeForm from "@/pages/treeSolver/PloTreeForm";
-import { ploDraftBlocker, type PloDraft } from "@/lib/solver/ploStandalone";
+import { ploDraftBlocker, withPloSeat, type PloDraft } from "@/lib/solver/ploStandalone";
 import { pickPreset, presetWidth, type RangePreset } from "@/lib/solver/rangePresets";
 import type { PloHandSolveExtract } from "./solveBridge";
 
@@ -28,8 +32,9 @@ interface PloSolveModalProps {
   /** The range presets a seat may start from, or null when there are none to
    *  offer. Read when the modal opens. */
   presets?: readonly RangePreset[] | null;
-  /** How the worker solves a PLO flop, in its own words (solveSettingsText),
-   *  or null when it reported nothing. */
+  /** How the worker solves this PLO flop, in its own words (solveSettingsText,
+   *  or multiwaySettingsText past two players), or null when it reported
+   *  nothing. */
   settingsText: string | null;
   busy: boolean;
   /** Success message shown after the upload lands (parent closes shortly after). */
@@ -58,23 +63,30 @@ const PloSolveModal = ({
     () => ({
       oop: presets ? pickPreset(presets, offer.wants.oop) : null,
       ip: presets ? pickPreset(presets, offer.wants.ip) : null,
+      mid: offer.wants.mid.map((want) => (presets ? pickPreset(presets, want) : null)),
     }),
     [presets, offer.wants]
   );
   // Initialized once per mount; the parent mounts this modal fresh per hand.
   // A seat with a pick starts on it. Its stand-in stays in the draft as the
   // typed range, which is what switching the seat to "Typed" shows.
-  const [draft, setDraft] = useState<PloDraft>(() => ({
-    ...offer.draft,
-    ...(picks.oop ? { oopPreset: picks.oop.id } : {}),
-    ...(picks.ip ? { ipPreset: picks.ip.id } : {}),
-  }));
+  const [draft, setDraft] = useState<PloDraft>(() =>
+    picks.mid.reduce<PloDraft>(
+      (d, pick, index) => (pick ? withPloSeat(d, { slot: "mid", index }, { preset: pick.id }) : d),
+      {
+        ...offer.draft,
+        ...(picks.oop ? { oopPreset: picks.oop.id } : {}),
+        ...(picks.ip ? { ipPreset: picks.ip.id } : {}),
+      }
+    )
+  );
+  // Everyone in the hand's flop, first to act first.
+  const everyone = [offer.oop, ...offer.mid, offer.ip];
+  const multiway = offer.mid.length > 0;
   const picked = (
-    [
-      [offer.oop, picks.oop],
-      [offer.ip, picks.ip],
-    ] as const
+    [[offer.oop, picks.oop], ...offer.mid.map((p, i) => [p, picks.mid[i]] as const), [offer.ip, picks.ip]] as const
   ).flatMap(([player, preset]) => (preset ? [{ player, preset }] : []));
+  const unpicked = everyone.length - picked.length;
 
   const blocker = ploDraftBlocker(draft);
   const canConfirm = !busy && !notice && blocker === null;
@@ -93,18 +105,30 @@ const PloSolveModal = ({
       <>
         <div className="px-4 pt-2 sm:pt-4" data-testid="plo-hand-solve">
           <h2 className="text-base font-semibold">Solve this flop · Pot-Limit Omaha</h2>
-          <p className="mb-2 text-xs text-gray-400">
-            {who(offer.oop)} (OOP) against {who(offer.ip)} (IP), with the pot and the shorter stack
-            from the hand, in big blinds. Every field but the flop is editable.
-          </p>
+          {multiway ? (
+            <p className="mb-2 text-xs text-gray-400" data-testid="plo-hand-seats">
+              {everyone.map(who).join(", ")}: the {everyone.length} players who saw the flop, first to act
+              first, with the pot and each player&apos;s own stack from the hand, in big blinds. Every
+              field but the flop is editable.
+            </p>
+          ) : (
+            <p className="mb-2 text-xs text-gray-400">
+              {who(offer.oop)} (OOP) against {who(offer.ip)} (IP), with the pot and the shorter stack
+              from the hand, in big blinds. Every field but the flop is editable.
+            </p>
+          )}
           {picked.length > 0 && (
             <p
               data-testid="plo-hand-presets-note"
               className="mb-2 rounded-lg border border-slate-700 bg-slate-950/40 px-2.5 py-2 text-[11px] leading-snug text-slate-300"
             >
-              {picked.length === 2 ? "The ranges are" : "One range is a"} preflop-solver{" "}
-              {picked.length === 2 ? "presets" : "preset"}, picked by seat and by how each player
-              entered the pot:{" "}
+              {unpicked === 0
+                ? "The ranges are"
+                : picked.length === 1
+                  ? "One range is a"
+                  : `${picked.length} of the ranges are`}{" "}
+              preflop-solver {picked.length === 1 ? "preset" : "presets"}, picked by seat and by how each
+              player entered the pot:{" "}
               {picked.map(({ player, preset }, i) => (
                 <span key={player.solverPos}>
                   {i > 0 && ", "}
@@ -115,16 +139,18 @@ const PloSolveModal = ({
               . Pick another, or switch a seat to Typed to write its range yourself.
             </p>
           )}
-          {picked.length < 2 && (
+          {unpicked > 0 && (
             <p
               data-testid="plo-hand-ranges-note"
               className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-100"
             >
               {picked.length === 0
                 ? "The ranges are rough stand-ins, chosen by how each player entered the pot: "
-                : "The other range is a rough stand-in, chosen by how the player entered the pot: "}
+                : unpicked === 1
+                  ? "The other range is a rough stand-in, chosen by how the player entered the pot: "
+                  : "The other ranges are rough stand-ins, chosen by how each player entered the pot: "}
               about 46% of hands for the raiser, 42% for a caller, every hand in a limped pot.{" "}
-              {picked.length === 0 ? "They are not solved preflop ranges" : "It is not a solved preflop range"}
+              {unpicked > 1 ? "They are not solved preflop ranges" : "It is not a solved preflop range"}
               , and the solution is only as good as they are, so narrow them to what these players
               would really hold.
             </p>
@@ -138,7 +164,7 @@ const PloSolveModal = ({
             disabled={busy}
             lockBoard={offer.boardKnown}
             presets={presets}
-            suggested={{ oop: picks.oop?.id, ip: picks.ip?.id }}
+            suggested={{ oop: picks.oop?.id, ip: picks.ip?.id, mid: picks.mid.map((p) => p?.id) }}
           />
         </div>
 

@@ -136,7 +136,18 @@ test.describe("reading the API's capabilities response", () => {
     // runs for it - a flop.
     const plo = game("plo");
     expect(plo).toMatchObject({ label: "Pot-Limit Omaha", enabled: true, restrictedBy: [] });
-    expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([["2", true]]);
+    // Heads-up from this page. Three to six players are a flop the engine
+    // solves, drawn off here: the site takes them from a recorded hand only.
+    expect(plo.players.map((p) => [p.id, p.enabled])).toEqual([
+      ["2", true],
+      ["3", false],
+      ["4", false],
+      ["5", false],
+      ["6", false],
+    ]);
+    expect(plo.players[1].restrictedBy).toEqual(["api"]);
+    expect(plo.players[1].reason).toContain("three or more are solved from a recorded hand");
+    expect(plo.players[2].restrictedBy).toEqual(["worker", "api"]);
     expect(plo.startingStreets.map((s) => [s.id, s.enabled, s.restrictedBy])).toEqual([
       ["flop", true, []],
       ["turn", true, []],
@@ -210,14 +221,27 @@ test.describe("reading the API's capabilities response", () => {
   });
 
   test("a recorded hand is offered what the API says a hand can be solved as", () => {
-    // Today: a Pot-Limit Omaha hand that was heads-up to the flop, and a
-    // hold'em hand with three or more players there. Heads-up hold'em is not
-    // asked here - its offer predates capabilities.
+    // Today: a Pot-Limit Omaha hand that was heads-up or three-handed to the
+    // flop, and a hold'em hand with three players there. Heads-up hold'em is
+    // not asked here - its offer predates capabilities.
     expect(caps.handHistory.map((g) => [g.id, g.enabled, g.players.map((p) => p.id)])).toEqual([
       ["nlhe", true, ["3", "4", "5", "6", "7", "8", "9"]],
-      ["plo", true, ["2"]],
+      ["plo", true, ["2", "3", "4", "5", "6"]],
     ]);
     expect(handSolveOffer(caps, "plo", 2)).toMatchObject({ id: "2", enabled: true });
+    // Omaha's third seat is on as hold'em's is, and its fourth waits on the worker.
+    expect(handSolveOffer(caps, "plo", 3)).toMatchObject({ id: "3", enabled: true });
+    expect(handSolveOffer(caps, "plo", 4)).toMatchObject({ id: "4", enabled: false, restrictedBy: ["worker"] });
+    expect(handSolveOffer(caps, "plo", 7)).toBeNull();
+    // A three-way PLO flop takes the multiway figures, on Omaha's own buckets.
+    expect(multiwaySolveSettings(caps, "plo", 3)).toEqual({
+      minSeats: 3,
+      deals: 1_500_000_000,
+      maxSeconds: 2700,
+      core: "sampled",
+      abstraction: "monker_plo",
+    });
+    expect(multiwaySolveSettings(caps, "plo", 2)).toBeNull();
     // Three players are on; four are named and off until the worker takes them.
     expect(handSolveOffer(caps, "nlhe", 3)).toMatchObject({ id: "3", enabled: true });
     expect(handSolveOffer(caps, "nlhe", 4)).toMatchObject({ id: "4", enabled: false, restrictedBy: ["worker"] });
@@ -230,11 +254,9 @@ test.describe("reading the API's capabilities response", () => {
       abstraction: "monker",
     });
     expect(multiwaySolveSettings(caps, "nlhe", 2)).toBeNull();
-    expect(multiwaySolveSettings(caps, "plo", 3)).toBeNull();
     expect(multiwaySettingsText(caps, "nlhe", 3)).toContain("at most 1.5 billion");
     // Anything the API did not name is no offer: more players, another game,
     // a name borrowed from Object.
-    expect(handSolveOffer(caps, "plo", 3)).toBeNull();
     expect(handSolveOffer(caps, "plo5", 2)).toBeNull();
     expect(handSolveOffer(caps, "nlhe", 2)).toBeNull();
     expect(handSolveOffer(caps, "constructor", 2)).toBeNull();

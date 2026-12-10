@@ -89,7 +89,9 @@ namespace HoldemToolsAPI.Tests
             Assert.True(multiway.MaxSeconds > 0);
             Assert.Equal("sampled", multiway.Core);
             Assert.Equal("monker", multiway.Abstraction);
-            Assert.Null(ploSolve.Value.Multiway);
+            // Omaha's trees of three or more seats: the same figures on its own buckets.
+            Assert.Equal(multiway.Deals, ploSolve.Value.Multiway!.Deals);
+            Assert.Equal("monker_plo", ploSolve.Value.Multiway.Abstraction);
             Assert.Equal(0.02, ploSolve.Value.TargetExploitablePct);
             Assert.Equal(new[] { "turn", "flop" }, ploSolve.Value.PerStreet.Keys);
             Assert.Equal(0.1, ploSolve.Value.PerStreet["turn"].TargetExploitablePct);
@@ -149,10 +151,14 @@ namespace HoldemToolsAPI.Tests
             Assert.True(plo.Enabled);
             Assert.Empty(plo.RestrictedBy);
 
-            // Heads-up only; the sampled core's empty seat list adds no count
-            // of its own.
-            Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
+            // Heads-up from this page. The sampled core deals a flop to six
+            // seats, so those counts are listed, off: the upload takes a
+            // third seat from a recorded hand only.
+            Assert.Equal(new[] { "2", "3", "4", "5", "6" }, plo.Players.Select(p => p.Id));
+            Assert.Equal(new[] { "2" }, plo.Players.Where(p => p.Enabled).Select(p => p.Id));
             Assert.True(Seats(r, "plo", 2).Enabled);
+            Assert.Equal(new[] { "api" }, Seats(r, "plo", 3).RestrictedBy);
+            Assert.Contains("recorded hand", Seats(r, "plo", 3).Reason);
 
             // A flop (on the sampled core), a turn or a river. Every layer
             // carries all three, so none is restricted; a turn and a river
@@ -260,8 +266,44 @@ namespace HoldemToolsAPI.Tests
             Assert.Empty(plo.RestrictedBy);
             // One verdict per number of players at the flop, the game's and
             // the flop's already folded into it.
-            Assert.Equal(new[] { "2" }, plo.Players.Select(p => p.Id));
+            Assert.Equal(new[] { "2", "3", "4", "5", "6" }, plo.Players.Select(p => p.Id));
             Assert.True(HandSeats(r, "plo", 2).Enabled);
+        }
+
+        [Fact]
+        public void ARecordedPloHand_IsOfferedAFlopSolve_ThreeHanded_AndNoFurtherYet()
+        {
+            var r = Build(Row(Report()));
+
+            var three = HandSeats(r, "plo", 3);
+            Assert.True(three.Enabled);
+            Assert.Equal("3 players", three.Label);
+            // Four the worker does not carry yet; the engine and the upload do.
+            var four = HandSeats(r, "plo", 4);
+            Assert.False(four.Enabled);
+            Assert.Equal(new[] { "worker" }, four.RestrictedBy);
+
+            // The multiway switch closes the third seat and leaves heads-up alone.
+            var closed = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver,
+                multiwayRefusal: MultiwaySolves.OffReason);
+            Assert.Equal(new[] { "api" }, HandSeats(closed, "plo", 3).RestrictedBy);
+            Assert.Equal(MultiwaySolves.OffReason, HandSeats(closed, "plo", 3).Reason);
+            Assert.True(HandSeats(closed, "plo", 2).Enabled);
+            Assert.True(closed.HandHistory.Games.Single(g => g.Id == "plo").Enabled);
+
+            // An engine from before three-seat Omaha: its sampled core is heads-up.
+            var oldEngine = Report();
+            oldEngine["engine"]!["games"]!["plo"]!["cores"]!["sampled"]!["seats"] = new JsonArray(2);
+            var unsolved = HandSeats(Build(Row(oldEngine)), "plo", 3);
+            Assert.Contains("engine", unsolved.RestrictedBy);
+            Assert.Contains("does not solve 3-player", unsolved.Reason);
+
+            // A worker from before it: its Omaha is heads-up.
+            var oldWorker = Report();
+            oldWorker["pipeline"]!["per_game"]!["plo"]!["players"]!["allowed"] = new JsonArray(2);
+            var behind = HandSeats(Build(Row(oldWorker)), "plo", 3);
+            Assert.Equal(new[] { "worker" }, behind.RestrictedBy);
         }
 
         [Fact]
@@ -311,8 +353,8 @@ namespace HoldemToolsAPI.Tests
         [Fact]
         public void AMultiwayHand_IsOff_ForACallerTheSwitchKeepsOut_AndWhenALayerIsBehind()
         {
-            // The API's own refusal (MultiwaySolves.Refusal), and only for
-            // hold'em past two seats: Omaha's verdict is untouched.
+            // The API's own refusal (MultiwaySolves.Refusal), and only past
+            // two seats: a heads-up Omaha hand's verdict is untouched.
             var closed = SolverCapabilities.Build(
                 new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver,
                 multiwayRefusal: MultiwaySolves.OffReason);
@@ -428,9 +470,9 @@ namespace HoldemToolsAPI.Tests
             var today = Build(Row(Report()));
             Assert.Equal(new[] { "flop", "turn", "river" }, Game(today, "plo").StartingStreets.Select(s => s.Id));
             Assert.All(Game(today, "plo").StartingStreets, s => Assert.True(s.Enabled, s.Id));
-            // The sampled core takes more seats in hold'em; that says nothing
-            // about Omaha, whose sampled core is heads-up.
-            Assert.DoesNotContain(Game(today, "plo").Players, p => p.Id == "3");
+            // The sampled core deals an Omaha flop to more seats; this page
+            // builds heads-up trees, so a third seat is listed and off.
+            Assert.False(Seats(today, "plo", 3).Enabled);
 
             // A worker that does not run the sampled core for PLO (one from
             // before the per-game cores) leaves the flop off, and says the

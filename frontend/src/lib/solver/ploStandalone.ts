@@ -28,6 +28,7 @@ import {
   seatsValid,
   type StandaloneSeats,
 } from "./standaloneSolve";
+import { PLO_MULTIWAY_MAX_SEATS, multiwaySeatsValid } from "./multiwaySeats";
 import type { UploadGameTreeBody } from "./uploadGameTree";
 
 /** The streets this form can start a tree on, in the order they are played. */
@@ -68,6 +69,15 @@ export interface PloFlopSizes {
   river: PloStreetSizes;
 }
 
+/** A seat between OOP and IP on a tree of three or more players. */
+export interface PloMidSeat {
+  /** The seat's position (multiwaySeats.ts MULTIWAY_ORDER). */
+  seat: string;
+  range: string;
+  /** A range preset for the seat, as `oopPreset` is for OOP. */
+  preset?: string;
+}
+
 /** The form's state, as typed. Money is in big blinds. */
 export interface PloDraft {
   label: string;
@@ -87,6 +97,18 @@ export interface PloDraft {
    *  what an upload carries - so the upload names it and the worker fetches it. */
   oopPreset?: string;
   ipPreset?: string;
+  /** The seats between OOP and IP, in the order they act: a tree of three or
+   *  more players, which only a recorded hand's flop is (/solver builds
+   *  heads-up trees). Absent or empty: heads-up. With them the tree is read
+   *  differently in three ways: the seats are named by the recorder's
+   *  positions, every seat has its own stack (`stacks`), and the sizes are
+   *  for two groups - `oop` is the seat that acts first, `ip` every other
+   *  seat - which is how the engine reads a tree's two sizing keys. */
+  mid?: PloMidSeat[];
+  /** A stack a seat on such a tree, first to act first (OOP, the seats
+   *  between, IP). Past two seats the engine pays side pots, so the short
+   *  stack is not everybody's. Heads-up the two share `stack`. */
+  stacks?: string[];
   /** The river's sizing. These three keys are a draft's oldest, from when a
    *  river was the only tree; they keep their names so a saved draft reads. */
   oop: PloSeatSizes;
@@ -176,6 +198,76 @@ export const defaultPloDraft = (): PloDraft => ({
     },
   },
 });
+
+/** One seat of a draft's tree, whichever keys hold it. */
+export interface PloSeatOfDraft {
+  /** "oop" and "ip" are the first and the last to act; "mid" with `index`
+   *  is one between them. */
+  slot: "oop" | "ip" | "mid";
+  index: number;
+  seat: string;
+  range: string;
+  preset: string | undefined;
+  /** The seat's own stack as typed: `stack` heads-up. */
+  stack: string;
+}
+
+/** Whether a draft is a tree of three or more players. */
+export const ploIsMultiway = (draft: PloDraft): boolean => (draft.mid?.length ?? 0) > 0;
+
+/** A draft's seats in the order they act. */
+export function ploSeatsOf(draft: PloDraft): PloSeatOfDraft[] {
+  const mid = draft.mid ?? [];
+  const own = (at: number) => (mid.length > 0 ? (draft.stacks?.[at] ?? "") : draft.stack);
+  return [
+    { slot: "oop", index: 0, seat: draft.seats.oop, range: draft.oopRange, preset: draft.oopPreset, stack: own(0) },
+    ...mid.map(
+      (m, i): PloSeatOfDraft => ({
+        slot: "mid",
+        index: i,
+        seat: m.seat,
+        range: m.range,
+        preset: m.preset,
+        stack: own(i + 1),
+      })
+    ),
+    {
+      slot: "ip",
+      index: 0,
+      seat: draft.seats.ip,
+      range: draft.ipRange,
+      preset: draft.ipPreset,
+      stack: own(mid.length + 1),
+    },
+  ];
+}
+
+/** A draft with one seat's range, or its preset, replaced. `preset`
+ *  undefined leaves the preset alone; null takes it off. */
+export function withPloSeat(
+  draft: PloDraft,
+  at: Pick<PloSeatOfDraft, "slot" | "index">,
+  next: { range?: string; preset?: string | null }
+): PloDraft {
+  const out: PloDraft = { ...draft };
+  if (at.slot === "mid") {
+    out.mid = (draft.mid ?? []).map((m, i) => {
+      if (i !== at.index) return m;
+      const seat: PloMidSeat = { ...m };
+      if (next.range !== undefined) seat.range = next.range;
+      if (next.preset === null) delete seat.preset;
+      else if (next.preset !== undefined) seat.preset = next.preset;
+      return seat;
+    });
+    return out;
+  }
+  const rangeKey = at.slot === "oop" ? "oopRange" : "ipRange";
+  const presetKey = at.slot === "oop" ? "oopPreset" : "ipPreset";
+  if (next.range !== undefined) out[rangeKey] = next.range;
+  if (next.preset === null) delete out[presetKey];
+  else if (next.preset !== undefined) out[presetKey] = next.preset;
+  return out;
+}
 
 /** The cards a board string names, in order, repeats and all. */
 export const ploBoardCards = (board: string): string[] =>
@@ -272,10 +364,15 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
         ? "Pick the four board cards: the flop and the turn."
         : "Pick the five board cards.";
   }
-  for (const [seat, range, preset] of [
-    [draft.seats.oop, draft.oopRange, draft.oopPreset],
-    [draft.seats.ip, draft.ipRange, draft.ipPreset],
-  ] as const) {
+  const seats = ploSeatsOf(draft);
+  const multiway = ploIsMultiway(draft);
+  if (multiway) {
+    if (draft.street !== "flop") return "Three or more players are solved from the flop.";
+    if (!multiwaySeatsValid(seats.map((s) => s.seat), PLO_MULTIWAY_MAX_SEATS)) {
+      return `The seats are not three to ${PLO_MULTIWAY_MAX_SEATS} positions in acting order.`;
+    }
+  }
+  for (const { seat, range, preset } of seats) {
     // A preset is the seat's range; the typed text is not sent.
     if (preset) continue;
     const problem = ploRangeProblem(range);
@@ -283,8 +380,12 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
   }
   const pot = chips(draft.pot);
   if (!(Number.isFinite(pot) && pot > 0)) return "The pot has to be more than zero.";
-  const stack = chips(draft.stack);
-  if (!(Number.isFinite(stack) && stack > 0)) return "The stacks have to be more than zero.";
+  for (const { seat, stack: typed } of multiway ? seats : seats.slice(0, 1)) {
+    const stack = chips(typed);
+    if (!(Number.isFinite(stack) && stack > 0)) {
+      return multiway ? `${seat}'s stack has to be more than zero.` : "The stacks have to be more than zero.";
+    }
+  }
   const streets = ploStreetsFrom(draft.street).map((s) => ploStreetSizes(draft, s));
   const leads = ploStreetsFrom(draft.street)
     .filter((s) => ploOffersLead(draft.street, s))
@@ -354,13 +455,14 @@ export interface PloUpload {
  * the reason they are in buildStandaloneUpload: the API derives them.
  */
 export function buildPloUpload(draft: PloDraft): PloUpload {
-  if (!seatsValid(draft.seats)) {
+  // Three or more seats are named by the recorder's positions, and the
+  // blocker holds them to their own order.
+  if (!ploIsMultiway(draft) && !seatsValid(draft.seats)) {
     throw new Error(`${draft.seats.oop} does not act before ${draft.seats.ip} after the flop.`);
   }
   const blocker = ploDraftBlocker(draft);
   if (blocker) throw new Error(blocker);
 
-  const stack = chips(draft.stack);
   // In the engine's key order. A lead is sent only where the form offers one
   // and something is typed: no `donks` is the engine's "OOP never leads".
   const seat = (s: PloSeatSizes, lead: boolean): PloSeatSizing => {
@@ -380,18 +482,19 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
       max_raises: engineMaxRaises(sizes.maxRaises),
     };
   };
-  const player = (seat: string, range: string, preset: string | undefined): PloEnginePlayer =>
-    preset ? { seat, stack, preset } : { seat, stack, range: range.trim() };
+  const player = ({ seat, range, preset, stack: typed }: PloSeatOfDraft): PloEnginePlayer => {
+    const stack = chips(typed);
+    return preset ? { seat, stack, preset } : { seat, stack, range: range.trim() };
+  };
   const engineTree: PloEngineTree = {
     schema: 1,
     game: "plo",
     board: ploBoardCards(draft.board).join(" "),
     pot: chips(draft.pot),
     chip_scale: STANDALONE_CHIP_SCALE,
-    players: [
-      player(draft.seats.oop, draft.oopRange, draft.oopPreset),
-      player(draft.seats.ip, draft.ipRange, draft.ipPreset),
-    ],
+    // First to act first. Past two seats the first reads `oop` below and
+    // every other seat `ip`.
+    players: ploSeatsOf(draft).map(player),
     // In the order the streets are played. A river tree has no turn key at
     // all: the API holds an upload to exactly the streets its board plays.
     bet_sizing:
@@ -434,8 +537,18 @@ export function withKnownPresets(draft: PloDraft, known: ReadonlySet<string> | n
   const keep = (id: string | undefined) => (id && known?.has(id) ? id : undefined);
   const oop = keep(draft.oopPreset);
   const ip = keep(draft.ipPreset);
-  if (oop === draft.oopPreset && ip === draft.ipPreset) return draft;
+  const mid = draft.mid ?? [];
+  const midKept = mid.every((m) => keep(m.preset) === m.preset);
+  if (oop === draft.oopPreset && ip === draft.ipPreset && midKept) return draft;
   const rest: PloDraft = { ...draft };
+  if (!midKept) {
+    rest.mid = mid.map((m) => {
+      if (keep(m.preset) === m.preset) return m;
+      const seat = { ...m };
+      delete seat.preset;
+      return seat;
+    });
+  }
   delete rest.oopPreset;
   delete rest.ipPreset;
   return { ...rest, ...(oop ? { oopPreset: oop } : {}), ...(ip ? { ipPreset: ip } : {}) };

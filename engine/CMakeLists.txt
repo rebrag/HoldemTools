@@ -197,6 +197,7 @@ add_executable(engine_tests
   tests/test_plo_river.cpp
   tests/test_plo_turn.cpp
   tests/test_plo_flop.cpp
+  tests/test_plo_multiway.cpp
   tests/test_plo_artifact.cpp
   tests/test_spot.cpp
   tests/test_spot_multiway.cpp

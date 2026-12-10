@@ -13,6 +13,11 @@
 // form does share with the panel is borrowed rather than rebuilt: the board
 // slots and card picker, and the panel's input and button styles.
 //
+// A draft with seats between OOP and IP (a recorded hand's flop of three or
+// more players; /solver builds none) is drawn by the same form: a range box
+// and a stack per seat, and the two sizing blocks named for what they are
+// there, the seat that acts first and everybody else.
+//
 // Purely a view of a PloDraft: what a draft means, what blocks it and what it
 // uploads live in lib/solver/ploStandalone.ts.
 import React, { useMemo, useState } from "react";
@@ -27,13 +32,17 @@ import {
   defaultPloDraft,
   ploBoardCards,
   ploBoardCount,
+  ploIsMultiway,
   ploOffersLead,
   ploRangeProblem,
+  ploSeatsOf,
   ploSizes,
   ploStreetSizes,
   ploStreetsFrom,
+  withPloSeat,
   withPloStreetSizes,
   type PloDraft,
+  type PloSeatOfDraft,
   type PloSeatSizes,
   type PloStreet,
 } from "@/lib/solver/ploStandalone";
@@ -124,8 +133,9 @@ export interface PloTreeFormProps {
    *  that resolves one): every range is then typed, as it always was. */
   presets?: readonly RangePreset[] | null;
   /** The preset each seat starts on when it is switched to one: a recorded
-   *  hand's pick for the seat. Without it, the first in the list. */
-  suggested?: { oop?: string; ip?: string };
+   *  hand's pick for the seat. Without it, the first in the list. `mid` is
+   *  the seats between OOP and IP, in order. */
+  suggested?: { oop?: string; ip?: string; mid?: (string | undefined)[] };
 }
 
 const modeCls = (on: boolean) =>
@@ -163,29 +173,29 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
     if (next.length === boardCount) setPickerOpen(false);
   };
 
-  const rangeBox = (role: "oop" | "ip") => {
-    const key = role === "oop" ? "oopRange" : "ipRange";
-    const seat = value.seats[role];
-    const text = value[key];
+  const multiway = ploIsMultiway(value);
+  const seatsOfTree = ploSeatsOf(value);
+
+  const rangeBox = (at: PloSeatOfDraft) => {
+    // "oop" and "ip", as the boxes were always called; a seat between them
+    // is "mid-0", "mid-1".
+    const role = at.slot === "mid" ? `mid-${at.index}` : at.slot;
+    const seat = at.seat;
+    const text = at.range;
     // An empty box is not painted red: the line beside the button says it
     // needs a range. Red is for something typed that cannot be sent.
     const invalid = text.trim().length > 0 && ploRangeProblem(text) !== null;
-    const presetKey = role === "oop" ? "oopPreset" : "ipPreset";
     // A preset the list does not hold is not shown as one: the seat reads as
     // typed, which is also what the page would send.
-    const chosen = offered?.find((p) => p.id === value[presetKey]) ?? null;
-    const setPreset = (id: string | undefined) => {
-      const next = { ...value };
-      if (id) next[presetKey] = id;
-      else delete next[presetKey];
-      onChange(next);
-    };
+    const chosen = offered?.find((p) => p.id === at.preset) ?? null;
+    const setPreset = (id: string | undefined) => onChange(withPloSeat(value, at, { preset: id ?? null }));
+    const suggestion = at.slot === "mid" ? suggested?.mid?.[at.index] : suggested?.[at.slot];
     const labelId = `plo-range-label-${role}`;
     return (
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1" key={role}>
         <div className="flex min-h-[1.375rem] items-center justify-between gap-2">
           <span className={labelCls} id={labelId}>
-            {seat} ({role === "oop" ? "OOP" : "IP"}) range
+            {multiway ? `${seat} range` : `${seat} (${at.slot === "oop" ? "OOP" : "IP"}) range`}
           </span>
           {offered && (
             <div
@@ -207,10 +217,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
                 type="button"
                 disabled={disabled}
                 aria-pressed={!!chosen}
-                onClick={() =>
-                  chosen ||
-                  setPreset((offered.find((p) => p.id === suggested?.[role]) ?? offered[0]).id)
-                }
+                onClick={() => chosen || setPreset((offered.find((p) => p.id === suggestion) ?? offered[0]).id)}
                 data-testid={`plo-range-mode-${role}-preset`}
                 className={`${modeCls(!!chosen)} border-l border-slate-700`}
               >
@@ -248,7 +255,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
             autoCorrect="off"
             disabled={disabled}
             placeholder="* for every hand, or e.g. AA, KK:xxyy, AKQJ"
-            onChange={(e) => set(key, e.target.value)}
+            onChange={(e) => onChange(withPloSeat(value, at, { range: e.target.value }))}
             aria-invalid={invalid}
             aria-labelledby={labelId}
             data-testid={`plo-range-${role}`}
@@ -268,7 +275,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   const sizeBlock = (street: PloStreet, role: "oop" | "ip") => {
     const all = ploStreetSizes(value, street);
     const sizes = all[role];
-    const seat = value.seats[role];
+    // Past two seats the two blocks are groups, not seats: the engine reads
+    // the first for the seat that acts first and the second for the rest.
+    const seat = !multiway ? value.seats[role] : role === "oop" ? `First to act (${value.seats.oop})` : "Everyone else";
     const setSizes = (next: PloSeatSizes) =>
       onChange(withPloStreetSizes(value, street, { ...all, [role]: next }));
     const placeholder = ploStreetSizes(defaults, street)[role];
@@ -276,7 +285,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
     return (
       <fieldset className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
         <legend className={`${labelCls} px-1`}>
-          {seat} ({role === "oop" ? "OOP" : "IP"}) {street}
+          {multiway ? `${seat} · ${street}` : `${seat} (${role === "oop" ? "OOP" : "IP"}) ${street}`}
         </legend>
         <div className="grid gap-1.5">
           <SizeBox
@@ -436,20 +445,51 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               className={`${inputCls} tabular-nums`}
             />
           </label>
-          <label className="flex w-24 flex-col gap-1">
-            <span className={labelCls}>Stacks (bb)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.stack}
-              disabled={disabled}
-              onChange={(e) => set("stack", e.target.value)}
-              data-testid="plo-stack"
-              className={`${inputCls} tabular-nums`}
-            />
-          </label>
+          {!multiway && (
+            <label className="flex w-24 flex-col gap-1">
+              <span className={labelCls}>Stacks (bb)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={value.stack}
+                disabled={disabled}
+                onChange={(e) => set("stack", e.target.value)}
+                data-testid="plo-stack"
+                className={`${inputCls} tabular-nums`}
+              />
+            </label>
+          )}
         </div>
       </div>
+
+      {/* Past two seats every seat has its own stack: the deeper ones can
+          still play for a side pot once the short one is in. */}
+      {multiway && (
+        <div className="flex flex-wrap items-end gap-2" data-testid="plo-seat-stacks">
+          {seatsOfTree.map((s, i) => (
+            <label key={`${s.seat}-${i}`} className="flex w-24 flex-col gap-1">
+              <span className={labelCls}>{s.seat} stack (bb)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={s.stack}
+                disabled={disabled}
+                onChange={(e) =>
+                  set(
+                    "stacks",
+                    seatsOfTree.map((o, j) => (j === i ? e.target.value : o.stack))
+                  )
+                }
+                data-testid={`plo-stack-${i}`}
+                className={`${inputCls} tabular-nums`}
+              />
+            </label>
+          ))}
+          <p className="min-w-0 flex-1 basis-48 text-[11px] leading-snug text-slate-500">
+            What each player had behind when the flop was dealt, first to act first.
+          </p>
+        </div>
+      )}
 
       {pickerOpen && !lockBoard && (
         <div className="max-h-[160px] overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/40 p-1.5 animate-in fade-in duration-150">
@@ -474,6 +514,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               : "Ranges are typed: there are 270,725 Omaha hands, so there is no grid to paint."}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
+            {!multiway && (
             <button
               type="button"
               onClick={() => {
@@ -494,14 +535,14 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
                 ⇄
               </span>
             </button>
+            )}
             <InfoButton title="PLO range syntax" label="Syntax" size="sm">
               <RangeSyntax />
             </InfoButton>
           </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {rangeBox("oop")}
-          {rangeBox("ip")}
+        <div className={`grid gap-2 ${seatsOfTree.length > 2 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2"}`}>
+          {seatsOfTree.map((s) => rangeBox(s))}
         </div>
       </div>
 
@@ -522,7 +563,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
           {Math.round(PLO_ALLIN_THRESHOLD * 100)}% of the stack or more goes all-in, where the pot
           allows one.
           {value.street === "flop" &&
-            " A lead is OOP betting into the player who bet the street before; leave it empty and OOP checks to them."}
+            (multiway
+              ? " A lead is the first seat betting into a player who bet the street before; leave it empty and it checks to them."
+              : " A lead is OOP betting into the player who bet the street before; leave it empty and OOP checks to them.")}
         </p>
       </div>
 
@@ -538,7 +581,22 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
         </p>
       )}
 
-      {value.street === "flop" && (
+      {value.street === "flop" && multiway && (
+        <p
+          data-testid="plo-multiway-note"
+          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
+        >
+          Bet sizes are for two groups, not for each player: the seat that acts first, and
+          everybody else. That is how the solver reads a tree of three or more players. The tree
+          starts small - one bet size a street, and a raise on the flop only - because every seat
+          multiplies it, and the solve is a number of sampled deals under a time budget, with
+          similar hands grouped: a bigger tree is a rougher answer in the same time. The flop is
+          ready when the solve is; each turn and river is worked out the first time you deal its
+          card.
+        </p>
+      )}
+
+      {value.street === "flop" && !multiway && (
         <p
           data-testid="plo-flop-note"
           className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
