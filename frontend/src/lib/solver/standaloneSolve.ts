@@ -177,7 +177,7 @@ const OPEN_STATUSES: ReadonlySet<string> = new Set([
   "Uploading",
 ]);
 
-export const isOpenJob = (job: Pick<SolveJobDto, "status">): boolean =>
+export const isOpenJob = (job: { status: string }): boolean =>
   OPEN_STATUSES.has(job.status);
 
 /** A Pot-Limit Omaha job: read on /solutions/plo rather than in the Solution Library. */

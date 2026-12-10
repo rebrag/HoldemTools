@@ -4,7 +4,7 @@
 // solve that is not a board in the solved-flops library (a Pot-Limit Omaha
 // hand, or a hold'em hand of three or more players), and where each opens. Pure and import-light, so the specs load it
 // without the API client; the fetch is in hooks/useHandSolutions.ts.
-import { jobSolutionUrl } from "./standaloneSolve";
+import { isOpenJob, jobSolutionUrl } from "./standaloneSolve";
 
 export interface HandSolveRow {
   handHistoryId: number;
@@ -48,6 +48,25 @@ export function readHandSolves(raw: unknown): HandSolveRow[] {
  * neither gets a link: a "View solution" button that leads to an empty page is
  * worse than none.
  */
+/** Where a hand's solve is followed while it runs: /solver lists it, with
+ *  how long it has been going, beside the solves queued there. */
+export const HAND_SOLVE_PROGRESS_URL = "/solver";
+
+/**
+ * The hands whose solve is queued or running. The API sends one row a hand and
+ * prefers a finished solve, so a hand here has nothing to open yet; it gets a
+ * "being solved" link to where the solve is followed instead of no sign at all
+ * that anything was queued. A failed solve is not here: its row on /solver
+ * says why, and a hand that wore the failure for good would be noise.
+ */
+export function handSolvesInFlight(rows: HandSolveRow[]): Record<number, true> {
+  const open: Record<number, true> = {};
+  for (const row of rows) {
+    if (isOpenJob(row)) open[row.handHistoryId] = true;
+  }
+  return open;
+}
+
 export function handSolveHrefs(rows: HandSolveRow[]): Record<number, string> {
   const hrefs: Record<number, string> = {};
   for (const row of rows) {

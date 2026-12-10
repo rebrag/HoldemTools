@@ -200,6 +200,40 @@ namespace HoldemToolsAPI.Tests
         }
 
         [Fact]
+        public async Task ItIsFollowedOnTheSolverPagesList_WhereAHandsLibraryBoardIsNot()
+        {
+            using var db = DbWithHand();
+            // A hold'em hand heads-up to the flop: a library board, with its
+            // own pending card on /solutions.
+            db.SolveJobs.Add(new SolveJob
+            {
+                Id = Guid.NewGuid(), UserId = Owner, BlobPath = $"gametrees/{Guid.NewGuid():N}.json",
+                Folder = "750SB_2000BTN", LineKey = "Root", ActingPos = "BTN", Board = "QhJhTh",
+                Kind = SolveJobKind.HandHistory, HasSeatMeta = true, Game = SolveJobGame.Nlhe,
+                Solver = SolveJobSolver.Pio, Status = SolveJobStatus.Queued, CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            var (_, job, _) = await Post(db, HandUpload());
+
+            var controller = new SolveJobsController(db, Config()) { ControllerContext = Context(Owner) };
+            var body = Assert.IsType<SolveJobsController.StandaloneJobsResponse>(
+                Assert.IsType<OkObjectResult>(await controller.GetMyStandaloneJobs()).Value);
+
+            // The one long solve, said to be a hand's and which hand.
+            var row = Assert.Single(body.Jobs);
+            Assert.Equal(job!.Id, row.Id);
+            Assert.Equal((SolveJobKind.HandHistory, SolveJobGame.Plo), (row.Kind, row.Game));
+            Assert.Equal(HandId, row.HandHistoryId);
+            Assert.False(string.IsNullOrWhiteSpace(row.Label));
+            // And it is the open solve the limits count.
+            Assert.Equal(1, body.Limits.OpenJobs);
+
+            var nobody = new SolveJobsController(db, Config()) { ControllerContext = Context("user-2") };
+            Assert.Empty(Assert.IsType<SolveJobsController.StandaloneJobsResponse>(
+                Assert.IsType<OkObjectResult>(await nobody.GetMyStandaloneJobs()).Value).Jobs);
+        }
+
+        [Fact]
         public async Task TheSwitches_CloseItByName()
         {
             using var db = NewDb();

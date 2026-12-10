@@ -28,6 +28,9 @@ type HandRowProps = {
   /** Deep link to this hand's solved board on /solutions, or null when the
    *  hand has no solution. A plain string so React.memo stays effective. */
   solutionHref: string | null;
+  /** Where the hand's queued or running solve is followed, or null. A plain
+   *  string for the same reason. */
+  solvingHref: string | null;
   expanded: boolean;
   onToggleExpand: (key: string) => void;
   onDelete: (row: ToolRow) => void;
@@ -41,6 +44,7 @@ type HandRowProps = {
 const HandRow: React.FC<HandRowProps> = ({
   row,
   solutionHref,
+  solvingHref,
   expanded,
   onToggleExpand,
   onDelete,
@@ -65,6 +69,7 @@ const HandRow: React.FC<HandRowProps> = ({
       }
       shareToken={row.server?.shareToken ?? null}
       solutionHref={solutionHref}
+      solvingHref={solvingHref}
       shareId={
         row.replayable && !row.isLocal && !row.synthetic && row.server
           ? row.server.id

@@ -1299,7 +1299,7 @@ const CreateHandHistory: React.FC<Props> = ({
         gameSolveTimeHint("plo", result.solver, result.typicalSeconds) ??
         (ploMaxMinutes != null ? `it can take up to ${ploMaxMinutes} min` : null);
       setSolveNotice(
-        `Solve queued${hint ? ` (${hint})` : ""}. When it is done this hand links to it from your hand list, and it is listed on the PLO Solutions page.`
+        `Solve queued${hint ? ` (${hint})` : ""}. Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list, and it is listed on the PLO Solutions page.`
       );
       window.setTimeout(finishSolveFlow, 3200);
     } catch (e: unknown) {
@@ -1336,7 +1336,7 @@ const CreateHandHistory: React.FC<Props> = ({
           : null;
       const hint = measured ?? (mwMaxMinutes != null ? `it can take up to ${mwMaxMinutes} min` : null);
       setSolveNotice(
-        `Solve queued${hint ? ` (${hint})` : ""}. When it is done this hand links to it from your hand list.`
+        `Solve queued${hint ? ` (${hint})` : ""}. Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list.`
       );
       window.setTimeout(finishSolveFlow, 3200);
     } catch (e: unknown) {

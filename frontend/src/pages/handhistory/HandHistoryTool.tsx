@@ -7,7 +7,8 @@ import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { authedFetch } from "@/lib/api";
 import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
-import useHandSolutions from "@/hooks/useHandSolutions";
+import { useHandSolves } from "@/hooks/useHandSolutions";
+import { HAND_SOLVE_PROGRESS_URL } from "@/lib/solver/handSolves";
 import useNoOverscroll from "@/hooks/useNoOverscroll";
 import HandHistorySecondaryNav from "./HandHistorySecondaryNav";
 import HandRow from "./HandRow";
@@ -127,8 +128,9 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
     });
   }, [playersSignedIn, playersLoading, knownPlayers, filters.playerIds, setFilters]);
 
-  // Which saved hands have a solved board, for the "view solution" button.
-  const solutionHrefByHandId = useHandSolutions(Boolean(user));
+  // Which saved hands have a solved board, for the "view solution" button,
+  // and which have a solve still queued or running, for the sign that one is.
+  const { hrefs: solutionHrefByHandId, inFlight: solvingByHandId } = useHandSolves(Boolean(user));
 
   // Local (signed-out) store. When signed in these are migrated to the server
   // and cleared (see the migration effect below).
@@ -577,6 +579,9 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
                     key={row.key}
                     row={row}
                     solutionHref={solutionHref ?? null}
+                    solvingHref={
+                      row.server && solvingByHandId[row.server.id] ? HAND_SOLVE_PROGRESS_URL : null
+                    }
                     expanded={expandedKey === row.key}
                     onToggleExpand={toggleExpand}
                     onDelete={handleDelete}
