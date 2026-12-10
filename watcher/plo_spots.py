@@ -541,7 +541,8 @@ def street_request(obj: Any) -> Optional[Spot]:
 def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str, Any],
                  watcher_id: str, solved_utc: str, street: Optional[str] = None,
                  artifact: Optional[str] = None,
-                 ranges: Optional[List[str]] = None) -> Dict[str, Any]:
+                 ranges: Optional[List[str]] = None,
+                 presets: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """solve.json: what the API lists the solve from (the artifact's own
     metadata, which is all that is left of the artifact once the documents are
     up) and what the documents beside it were asked with. `lines` are the
@@ -549,7 +550,11 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
     kept beside the documents: its `lines` are the flop's alone, and the
     streets after it are published on demand (`walk_street`). `ranges` are
     the keys of the decisions that also have the whole-range document; the
-    key is absent from a solve with none (an engine from before it)."""
+    key is absent from a solve with none (an engine from before it).
+    `presets` are the seats that were solved with a range preset, as
+    range_presets.resolve reports them: the config beside them knows such a
+    seat's range only as a file (`@file:ranges/{sha}.txt`), so this is what
+    says which range it was, and the API names it on the solve's list row."""
     record: Dict[str, Any] = {
         "layout": LAYOUT,
         "game": metadata.get("game"),
@@ -567,6 +572,8 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
     }
     if ranges:
         record["documents"]["ranges"] = [key or ROOT_LINE for key in ranges]
+    if presets:
+        record["presets"] = [dict(p) for p in presets]
     if street:
         record["street"] = street
     if artifact:

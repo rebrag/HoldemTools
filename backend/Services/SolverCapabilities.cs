@@ -106,7 +106,27 @@ namespace PokerRangeAPI2.Services
             /// hand recorder reads as "offer nothing".
             /// </summary>
             public HandHistoryOffers HandHistory { get; set; } = new();
+
+            /// <summary>
+            /// The games whose solves may name a range preset instead of
+            /// carrying a typed range (Services/RangePresets.cs). It is the
+            /// WORKER that reads a preset, so a game is on only when every
+            /// worker a job could land on says it does. Additive, like the
+            /// block above: an API from before it sends none and the page
+            /// offers typed ranges only.
+            /// </summary>
+            public RangePresetOffers RangePresets { get; set; } = new();
         }
+
+        public sealed class RangePresetOffers
+        {
+            public List<Option> Games { get; set; } = new();
+        }
+
+        /// <summary>Said of a worker that does not read presets.</summary>
+        public const string PresetWorkerReason =
+            "The solver worker is from before range presets, so a solve has to carry a typed range " +
+            "until it is updated.";
 
         /// <summary>
         /// The recorder's question, answered whole: "may a hand of this game
@@ -248,6 +268,10 @@ namespace PokerRangeAPI2.Services
             public Dictionary<string, (HashSet<int> Allowed, string? Reason)> GamePlayers = new(StringComparer.Ordinal);
             public Dictionary<string, (HashSet<string> Allowed, string? Reason)> GameStreets = new(StringComparer.Ordinal);
 
+            // pipeline.range_presets.games: the games whose jobs may name a
+            // range preset. Absent from a worker that predates presets.
+            public HashSet<string> PresetGames = new(StringComparer.Ordinal);
+
             public (HashSet<int> Allowed, string? Reason) PlayersOf(string game) =>
                 GamePlayers.TryGetValue(game, out var own) ? own : (Players, PlayersReason);
 
@@ -287,6 +311,8 @@ namespace PokerRangeAPI2.Services
                 response.HandHistory = BuildHandHistory(BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null,
                     ploHandRefusal ?? PloSolves.HandSolverReason));
+                // PioSOLVER reads no preset (and solves no game that has one).
+                response.RangePresets = BuildRangePresets(new List<Worker>(), PloSolves.SolverReason);
                 return response;
             }
 
@@ -330,7 +356,57 @@ namespace PokerRangeAPI2.Services
             response.Games = BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploRefusal);
             response.HandHistory = BuildHandHistory(
                 BuildGames(usable, applyWorkerLayers: true, response.UnavailableReason, ploHandRefusal));
+            response.RangePresets = BuildRangePresets(usable, response.UnavailableReason);
             return response;
+        }
+
+        /// <summary>
+        /// Whether a solve of each game that has presets may name one: only
+        /// when there is a worker, and every worker reads them. Whether the
+        /// game itself can be solved is <see cref="Response.Games"/>'s answer;
+        /// this is only about how its ranges may be given.
+        /// </summary>
+        private static RangePresetOffers BuildRangePresets(List<Worker> workers, string? unavailableReason)
+        {
+            var offers = new RangePresetOffers();
+            foreach (var game in Services.RangePresets.Games)
+            {
+                var option = new Option
+                {
+                    Id = game,
+                    Label = KnownGames.FirstOrDefault(g => g.Id == game).Label ?? game,
+                };
+                var why = workers.Count == 0
+                    ? unavailableReason ?? "No solver worker has reported in yet."
+                    : workers.All(w => w.PresetGames.Contains(game)) ? null : PresetWorkerReason;
+                if (why != null)
+                {
+                    option.RestrictedBy.Add(LayerWorker);
+                    option.Reasons.Add(new LayerReason { Layer = LayerWorker, Reason = why });
+                    option.Reason = why;
+                }
+                option.Enabled = why == null;
+                offers.Games.Add(option);
+            }
+            return offers;
+        }
+
+        /// <summary>
+        /// Why an upload that names a range preset of <paramref name="game"/>
+        /// cannot be taken now, or null. An upload is otherwise accepted
+        /// whatever the worker says (the worker refuses what it cannot carry,
+        /// by name); a preset is the exception, because a worker from before
+        /// presets would not refuse the job - it would fail it on a tree with
+        /// no range in it.
+        /// </summary>
+        public static string? PresetRefusal(
+            IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
+            string game)
+        {
+            var offer = Build(rows, now, staleAfterSeconds, standaloneSolver)
+                .RangePresets.Games.FirstOrDefault(g => g.Id == game);
+            if (offer == null) return "There are no range presets for this game.";
+            return offer.Enabled ? null : offer.Reason;
         }
 
         /// <summary>The games whose recorded hands are solved as documents.</summary>
@@ -668,6 +744,9 @@ namespace PokerRangeAPI2.Services
                         worker.GameStreets[name] = Allowed(own["starting_streets"], Strings);
                 }
             }
+
+            if (pipeline["range_presets"] is JsonObject rangePresets)
+                worker.PresetGames = Strings(rangePresets["games"]);
 
             if (pipeline["solve"] is JsonObject solve)
             {

@@ -35,6 +35,7 @@ const MultiwaySolver = lazy(routeImports["/multiway"]);
 // The Pot-Limit Omaha half of Solutions: a solved spot from /solver, one
 // decision at a time.
 const PloSolutions = lazy(routeImports["/solutions/plo"]);
+const PloRangePresets = lazy(routeImports["/admin/plo-ranges"]);
 import { DEV_AUTH_BYPASS, useDevAuthUser } from "@/lib/devAuth";
 import "./index.css";
 
@@ -186,6 +187,7 @@ function App() {
             <Route path="/compare" element={<SolverCompare />} />
             <Route path="/multiway" element={<MultiwaySolver />} />
             <Route path="/plo" element={<PloRedirect />} />
+            <Route path="/admin/plo-ranges" element={<PloRangePresets user={effectiveUser} />} />
             {/* Any other URL. A new route above also needs its entry in
                 lib/seo/pages.ts and vercel.json, or the deployed site answers
                 it with a 404 (e2e/seo-pages.spec.ts checks all three). */}

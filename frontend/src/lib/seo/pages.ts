@@ -101,6 +101,7 @@ export const UNINDEXED_ROUTES: readonly string[] = [
   "/private",
   "/compare",
   "/multiway",
+  "/admin/plo-ranges",
   "/plo",
   "/hand-history/advanced",
   "/hand-history/players",

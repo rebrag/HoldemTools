@@ -37,6 +37,7 @@ import {
   type PloSeatSizes,
   type PloStreet,
 } from "@/lib/solver/ploStandalone";
+import { presetOptionLabel, presetTags, type RangePreset } from "@/lib/solver/rangePresets";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
 const invalidCls = "border-red-500/70 focus:border-red-500 focus:ring-red-500/40";
@@ -118,9 +119,29 @@ export interface PloTreeFormProps {
    *  nothing about it can be changed, since a solve of another board would not
    *  be a solve of that hand. */
   lockBoard?: boolean;
+  /** The range presets a seat may name instead of typing a range, or null
+   *  when there are none to offer (no catalogue, nothing in it, or no worker
+   *  that resolves one): every range is then typed, as it always was. */
+  presets?: readonly RangePreset[] | null;
+  /** The preset each seat starts on when it is switched to one: a recorded
+   *  hand's pick for the seat. Without it, the first in the list. */
+  suggested?: { oop?: string; ip?: string };
 }
 
-const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled, lockBoard }) => {
+const modeCls = (on: boolean) =>
+  `px-2 py-0.5 text-[10px] font-medium transition-colors ${
+    on ? "bg-emerald-600 text-white" : "bg-slate-900 text-slate-300 hover:bg-slate-800"
+  }`;
+
+const PloTreeForm: React.FC<PloTreeFormProps> = ({
+  value,
+  onChange,
+  disabled,
+  lockBoard,
+  presets,
+  suggested,
+}) => {
+  const offered = presets && presets.length > 0 ? presets : null;
   const board = useMemo(() => ploBoardCards(value.board), [value.board]);
   const used = useMemo(() => new Set(board), [board]);
   const boardCount = ploBoardCount(value.street);
@@ -149,25 +170,92 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled, lo
     // An empty box is not painted red: the line beside the button says it
     // needs a range. Red is for something typed that cannot be sent.
     const invalid = text.trim().length > 0 && ploRangeProblem(text) !== null;
+    const presetKey = role === "oop" ? "oopPreset" : "ipPreset";
+    // A preset the list does not hold is not shown as one: the seat reads as
+    // typed, which is also what the page would send.
+    const chosen = offered?.find((p) => p.id === value[presetKey]) ?? null;
+    const setPreset = (id: string | undefined) => {
+      const next = { ...value };
+      if (id) next[presetKey] = id;
+      else delete next[presetKey];
+      onChange(next);
+    };
+    const labelId = `plo-range-label-${role}`;
     return (
-      <label className="flex min-w-0 flex-col gap-1">
-        <span className={labelCls}>
-          {seat} ({role === "oop" ? "OOP" : "IP"}) range
-        </span>
-        <textarea
-          value={text}
-          rows={3}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          disabled={disabled}
-          placeholder="* for every hand, or e.g. AA, KK:xxyy, AKQJ"
-          onChange={(e) => set(key, e.target.value)}
-          aria-invalid={invalid}
-          data-testid={`plo-range-${role}`}
-          className={`${inputCls} min-h-[4.5rem] resize-y font-mono leading-snug ${invalid ? invalidCls : ""}`}
-        />
-      </label>
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-h-[1.375rem] items-center justify-between gap-2">
+          <span className={labelCls} id={labelId}>
+            {seat} ({role === "oop" ? "OOP" : "IP"}) range
+          </span>
+          {offered && (
+            <div
+              role="group"
+              aria-label={`${seat} range: typed or a preset`}
+              className="inline-flex shrink-0 overflow-hidden rounded-md border border-slate-700"
+            >
+              <button
+                type="button"
+                disabled={disabled}
+                aria-pressed={!chosen}
+                onClick={() => setPreset(undefined)}
+                data-testid={`plo-range-mode-${role}-typed`}
+                className={modeCls(!chosen)}
+              >
+                Typed
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-pressed={!!chosen}
+                onClick={() =>
+                  chosen ||
+                  setPreset((offered.find((p) => p.id === suggested?.[role]) ?? offered[0]).id)
+                }
+                data-testid={`plo-range-mode-${role}-preset`}
+                className={`${modeCls(!!chosen)} border-l border-slate-700`}
+              >
+                Preset
+              </button>
+            </div>
+          )}
+        </div>
+        {chosen && offered ? (
+          <div className="flex min-h-[4.5rem] flex-col justify-center gap-1 rounded-md border border-slate-700 bg-slate-950/40 p-2">
+            <select
+              value={chosen.id}
+              disabled={disabled}
+              onChange={(e) => setPreset(e.target.value)}
+              aria-labelledby={labelId}
+              data-testid={`plo-preset-${role}`}
+              className="h-8 w-full min-w-0 rounded-md border border-slate-700 bg-slate-950/60 px-1.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
+            >
+              {offered.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {presetOptionLabel(p)}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] leading-snug text-slate-400" data-testid={`plo-preset-${role}-detail`}>
+              {presetTags(chosen)} · {chosen.hands.toLocaleString("en-US")} hands, from a preflop solver.
+            </p>
+          </div>
+        ) : (
+          <textarea
+            value={text}
+            rows={3}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            disabled={disabled}
+            placeholder="* for every hand, or e.g. AA, KK:xxyy, AKQJ"
+            onChange={(e) => set(key, e.target.value)}
+            aria-invalid={invalid}
+            aria-labelledby={labelId}
+            data-testid={`plo-range-${role}`}
+            className={`${inputCls} min-h-[4.5rem] resize-y font-mono leading-snug ${invalid ? invalidCls : ""}`}
+          />
+        )}
+      </div>
     );
   };
 
@@ -381,12 +469,22 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({ value, onChange, disabled, lo
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-[11px] text-slate-400">
-            Ranges are typed: there are 270,725 Omaha hands, so there is no grid to paint.
+            {offered
+              ? "Type a range, or pick a preset: a whole preflop range out of a solver."
+              : "Ranges are typed: there are 270,725 Omaha hands, so there is no grid to paint."}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onChange({ ...value, oopRange: value.ipRange, ipRange: value.oopRange })}
+              onClick={() => {
+                // The presets go with the ranges they stand for.
+                const next = { ...value, oopRange: value.ipRange, ipRange: value.oopRange };
+                delete next.oopPreset;
+                delete next.ipPreset;
+                if (value.ipPreset) next.oopPreset = value.ipPreset;
+                if (value.oopPreset) next.ipPreset = value.oopPreset;
+                onChange(next);
+              }}
               disabled={disabled}
               className={buttonCls}
               title="Swap the two ranges"

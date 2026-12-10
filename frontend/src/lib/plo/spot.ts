@@ -156,7 +156,15 @@ export interface PloSolve {
   game: string;
   board: string;
   pot: string;
-  players: { position: string; stack?: string; range?: string; num_hands?: number }[];
+  /** A seat solved with a range preset has `preset` in place of `range`:
+   *  its range is tens of thousands of hands, so the row names it. */
+  players: {
+    position: string;
+    stack?: string;
+    range?: string;
+    preset?: { id?: string | null; name?: string | null };
+    num_hands?: number;
+  }[];
   iterations: number;
   exploitable_pct_pot: number | null;
   decision_node_count: number | null;

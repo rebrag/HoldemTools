@@ -155,6 +155,11 @@ builder.Services.AddSingleton<PokerRangeAPI2.Services.EngineSpotLibrary>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.IPloSolveStore,
     PokerRangeAPI2.Services.AdlsPloSolveStore>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.PloSolveLibrary>();
+// The catalogue of preflop range presets an upload may name instead of
+// carrying a range (Services/RangePresets.cs). No storage is "no presets".
+builder.Services.AddSingleton<PokerRangeAPI2.Services.IRangePresetStore,
+    PokerRangeAPI2.Services.AzureRangePresetStore>();
+builder.Services.AddSingleton<PokerRangeAPI2.Services.RangePresets>();
 // A street of a published PLO flop solve that nobody has dealt yet is asked of
 // the htsolver worker on its node-request queue. Resolved on first use: an
 // instance with no storage has no flop solve to ask about.

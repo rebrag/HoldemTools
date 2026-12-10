@@ -98,7 +98,16 @@ const Details: React.FC<{ solve: PloSolve }> = ({ solve }) => {
               )}
             </dt>
             <dd className="mt-1 break-words rounded-lg border border-white/10 bg-slate-950/50 px-2.5 py-2 font-mono text-xs text-slate-200">
-              {p.range === "*" ? "every hand" : (p.range ?? "-")}
+              {p.preset ? (
+                // A whole preflop range, named rather than written out.
+                <span className="font-sans" data-testid="plo-range-preset">
+                  Preset: {p.preset.name ?? "a range that is no longer in the catalogue"}
+                </span>
+              ) : p.range === "*" ? (
+                "every hand"
+              ) : (
+                (p.range ?? "-")
+              )}
             </dd>
           </div>
         ))}

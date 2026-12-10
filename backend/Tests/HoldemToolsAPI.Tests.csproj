@@ -67,6 +67,21 @@
          frontend/e2e/hand-history-plo-solve.spec.ts. PloHandSolveTests posts it. -->
     <None Include="..\..\frontend\e2e\fixtures\handhistory-plo-upload.json"
           Link="Fixtures\frontend\handhistory-plo-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Range presets. The catalogue as the page gets it is written by
+         RangePresetTests and drives the frontend's preset specs; the job a
+         preset upload becomes is written by PloPresetSolveTests and run by
+         the worker's suite (watcher/tests/test_range_presets.py). Both are
+         regenerated with UPDATE_FIXTURES=1 dotnet test. -->
+    <None Include="..\..\frontend\e2e\fixtures\range-presets.json"
+          Link="Fixtures\frontend\range-presets.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\watcher\tests\fixtures\plo_preset_job.json"
+          Link="Fixtures\watcher\plo_preset_job.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Two whole MonkerSolver ranges the site already ships (the equity
+         calculator deals from them), which the range reader is held to. -->
+    <None Include="..\..\frontend\src\data\ploOpenRangeCSV.txt"
+          Link="Fixtures\frontend\ploOpenRangeCSV.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\src\data\ploCallRangeCSV.txt"
+          Link="Fixtures\frontend\ploCallRangeCSV.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

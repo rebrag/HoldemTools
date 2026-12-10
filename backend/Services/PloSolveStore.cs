@@ -547,6 +547,42 @@ namespace PokerRangeAPI2.Services
         /// gave it. Null when nothing readable is published under the job,
         /// which leaves it out of the list rather than failing the list.
         /// </summary>
+        /// <summary>
+        /// Say which seats were solved with a range preset. The worker hands
+        /// the engine a preset as a file (`@file:ranges/{sha}.txt`), which is
+        /// all the artifact's own config knows of it, and records beside the
+        /// metadata which preset each such seat had (solve.json `presets`).
+        /// The row then carries `preset: { id, name }` for the seat and no
+        /// `range`: a file path is nothing a person can read.
+        /// </summary>
+        private static void NamePresets(JsonObject summary, JsonElement solveJson)
+        {
+            if (summary["players"] is not JsonArray players) return;
+            var named = solveJson.TryGetProperty("presets", out var p) && p.ValueKind == JsonValueKind.Array
+                ? p.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).ToList()
+                : new System.Collections.Generic.List<JsonElement>();
+            static string? Text(JsonElement e, string key, int max) =>
+                e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String &&
+                v.GetString() is { Length: > 0 } s
+                    ? (s.Length <= max ? s : s[..max])
+                    : null;
+
+            foreach (var player in players.OfType<JsonObject>())
+            {
+                var range = player["range"] is JsonValue rv && rv.TryGetValue<string>(out var r) ? r : null;
+                if (range == null || !range.StartsWith("@file:", StringComparison.Ordinal)) continue;
+                player.Remove("range");
+                var seat = player["position"] is JsonValue sv && sv.TryGetValue<string>(out var s) ? s : null;
+                var preset = named.FirstOrDefault(e => Text(e, "seat", 16) == seat);
+                if (preset.ValueKind != JsonValueKind.Object) continue;
+                player["preset"] = new JsonObject
+                {
+                    ["id"] = Text(preset, "id", 32),
+                    ["name"] = Text(preset, "name", RangePresets.MaxNameChars),
+                };
+            }
+        }
+
         public async Task<JsonObject?> SummaryAsync(SolveJob job, CancellationToken ct)
         {
             if (!_summaries.TryGetValue(job.Id, out var summary))
@@ -561,6 +597,7 @@ namespace PokerRangeAPI2.Services
                     summary = EngineSpotLibrary.SummaryFromMetadata(
                         job.Id.ToString("D"), meta, handCounts: null,
                         solvedAt: job.CompletedAtUtc?.UtcDateTime ?? job.CreatedAtUtc.UtcDateTime, sizeBytes: null);
+                    NamePresets(summary, doc.RootElement);
                 }
                 catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
                 {

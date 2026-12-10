@@ -49,6 +49,7 @@
     { "source": "/course/:sectionId", "destination": "/app.html" },
     { "source": "/private", "destination": "/app.html" },
     { "source": "/compare", "destination": "/app.html" },
-    { "source": "/multiway", "destination": "/app.html" }
+    { "source": "/multiway", "destination": "/app.html" },
+    { "source": "/admin/plo-ranges", "destination": "/app.html" }
   ]
 }

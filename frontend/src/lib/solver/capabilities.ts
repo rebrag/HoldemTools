@@ -61,6 +61,11 @@ export interface SolverCapabilities {
    *  this response describes (handSolveOffer below). Empty from an API older
    *  than the key, which the recorder reads as "offer nothing". */
   handHistory: HandGameCapability[];
+  /** The games whose trees may name a range preset in place of a typed range
+   *  (rangePresets.ts), each enabled only while every live worker resolves
+   *  them. Empty from an API older than the key, which the form reads as
+   *  "ranges are typed". */
+  rangePresets: CapabilityOption[];
 }
 
 /** One game's answer for a recorded hand. Each seat count is already the whole
@@ -185,6 +190,7 @@ export const unavailableCapabilities = (reason: string): SolverCapabilities => (
   lastSeenUtc: null,
   games: [],
   handHistory: [],
+  rangePresets: [],
 });
 
 /**
@@ -240,8 +246,13 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
     lastSeenUtc: str(o.lastSeenUtc),
     games,
     handHistory,
+    rangePresets: readOptions(obj(o.rangePresets)?.games),
   };
 }
+
+/** Whether a tree of this game may name a range preset right now. */
+export const presetsOffered = (caps: SolverCapabilities | null, gameId: string): boolean =>
+  !!caps && caps.available && caps.rangePresets.some((g) => g.id === gameId && g.enabled);
 
 /**
  * Whether a recorded hand of this game that reached the flop with this many

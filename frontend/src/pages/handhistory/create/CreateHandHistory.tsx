@@ -58,11 +58,14 @@ import { UploadGameTreeError, solverOverride, uploadGameTree } from "@/lib/solve
 import { fetchSolveJob, gameSolveTimeHint, solveTimeHint } from "@/lib/solver/solveJobs";
 import {
   handSolveOffer,
+  presetsOffered,
   solveSettingsText,
   streetSolveSettings,
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
 import { fetchSolverCapabilities } from "@/lib/solver/solverApi";
+import type { RangePreset } from "@/lib/solver/rangePresets";
+import { fetchRangePresets } from "@/lib/solver/rangePresetsApi";
 import { buildPloHandUpload } from "@/lib/solver/ploHandSolve";
 import type { PloDraft } from "@/lib/solver/ploStandalone";
 import {
@@ -374,6 +377,9 @@ const CreateHandHistory: React.FC<Props> = ({
   // What the running solver can take, asked once a PLO hand is under way.
   // Null until it answers, and a hand that finishes first is offered nothing.
   const [ploCaps, setPloCaps] = useState<SolverCapabilities | null>(null);
+  // The preflop range presets a PLO solve may start from, asked once the
+  // capabilities say the worker resolves them. Null: the ranges are typed.
+  const [ploPresets, setPloPresets] = useState<RangePreset[] | null>(null);
   // Whether the auto-save was told to leave navigation to the solve flow. An
   // offer that only becomes possible after a save that was not told so (the
   // capabilities answer arriving late) is not made: that save navigates away.
@@ -1101,6 +1107,18 @@ const CreateHandHistory: React.FC<Props> = ({
     };
   }, [solveOffered, handGame, handStarted]);
 
+  const ploPresetsOn = presetsOffered(ploCaps, "plo");
+  useEffect(() => {
+    if (!solveOffered || handGame !== "plo" || !ploPresetsOn) return;
+    let live = true;
+    void fetchRangePresets("plo").then((c) => {
+      if (live) setPloPresets(c && c.presets.length > 0 ? c.presets : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [solveOffered, handGame, ploPresetsOn]);
+
   const ploExtract = useMemo(() => {
     if (!solveOffered || handGame !== "plo") return null;
     if (!ploCaps || !handSolveOffer(ploCaps, "plo", 2)?.enabled) return null;
@@ -1477,6 +1495,7 @@ const CreateHandHistory: React.FC<Props> = ({
       {ploOffer && (
         <PloSolveModal
           offer={ploOffer}
+          presets={ploPresetsOn ? ploPresets : null}
           settingsText={ploSettingsText}
           busy={solveBusy}
           notice={solveNotice}

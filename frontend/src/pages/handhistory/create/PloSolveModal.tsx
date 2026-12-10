@@ -8,18 +8,26 @@
 // definition of what a PLO tree is; this file owns only the chrome and the
 // confirm gate. What the draft holds when it opens, and why, is
 // lib/solver/ploHandSolve.ts. Two things are said here that /solver does not
-// have to say: the board is the hand's and stays put, and the ranges are
-// stand-ins by how each player entered the pot, not solved preflop ranges.
-import { useState } from "react";
+// have to say: the board is the hand's and stays put, and where each range
+// came from. With a catalogue of range presets, each seat starts on the one
+// picked for how that player entered the pot (lib/solver/rangePresets.ts
+// pickPreset) and the modal names it; a seat with no preset to fit, and every
+// seat when there is no catalogue, starts on a stand-in and the modal says
+// that it is rough.
+import { useMemo, useState } from "react";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import PloTreeForm from "@/pages/treeSolver/PloTreeForm";
 import { ploDraftBlocker, type PloDraft } from "@/lib/solver/ploStandalone";
+import { pickPreset, presetWidth, type RangePreset } from "@/lib/solver/rangePresets";
 import type { PloHandSolveExtract } from "./solveBridge";
 
 type PloHandOffer = Extract<PloHandSolveExtract, { eligible: true }>;
 
 interface PloSolveModalProps {
   offer: PloHandOffer;
+  /** The range presets a seat may start from, or null when there are none to
+   *  offer. Read when the modal opens. */
+  presets?: readonly RangePreset[] | null;
   /** How the worker solves a PLO flop, in its own words (solveSettingsText),
    *  or null when it reported nothing. */
   settingsText: string | null;
@@ -37,6 +45,7 @@ const who = (p: PloHandOffer["oop"]): string =>
 
 const PloSolveModal = ({
   offer,
+  presets,
   settingsText,
   busy,
   notice,
@@ -44,8 +53,28 @@ const PloSolveModal = ({
   onConfirm,
   onClose,
 }: PloSolveModalProps) => {
+  // The preset for each seat, by how the player entered the pot.
+  const picks = useMemo(
+    () => ({
+      oop: presets ? pickPreset(presets, offer.wants.oop) : null,
+      ip: presets ? pickPreset(presets, offer.wants.ip) : null,
+    }),
+    [presets, offer.wants]
+  );
   // Initialized once per mount; the parent mounts this modal fresh per hand.
-  const [draft, setDraft] = useState<PloDraft>(offer.draft);
+  // A seat with a pick starts on it. Its stand-in stays in the draft as the
+  // typed range, which is what switching the seat to "Typed" shows.
+  const [draft, setDraft] = useState<PloDraft>(() => ({
+    ...offer.draft,
+    ...(picks.oop ? { oopPreset: picks.oop.id } : {}),
+    ...(picks.ip ? { ipPreset: picks.ip.id } : {}),
+  }));
+  const picked = (
+    [
+      [offer.oop, picks.oop],
+      [offer.ip, picks.ip],
+    ] as const
+  ).flatMap(([player, preset]) => (preset ? [{ player, preset }] : []));
 
   const blocker = ploDraftBlocker(draft);
   const canConfirm = !busy && !notice && blocker === null;
@@ -68,19 +97,49 @@ const PloSolveModal = ({
             {who(offer.oop)} (OOP) against {who(offer.ip)} (IP), with the pot and the shorter stack
             from the hand, in big blinds. Every field but the flop is editable.
           </p>
-          <p
-            data-testid="plo-hand-ranges-note"
-            className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-100"
-          >
-            The ranges are rough stand-ins, chosen by how each player entered the pot: about 46% of
-            hands for the raiser, 42% for a caller, every hand in a limped pot. They are not solved
-            preflop ranges, and the solution is only as good as they are, so narrow them to what
-            these players would really hold.
-          </p>
+          {picked.length > 0 && (
+            <p
+              data-testid="plo-hand-presets-note"
+              className="mb-2 rounded-lg border border-slate-700 bg-slate-950/40 px-2.5 py-2 text-[11px] leading-snug text-slate-300"
+            >
+              {picked.length === 2 ? "The ranges are" : "One range is a"} preflop-solver{" "}
+              {picked.length === 2 ? "presets" : "preset"}, picked by seat and by how each player
+              entered the pot:{" "}
+              {picked.map(({ player, preset }, i) => (
+                <span key={player.solverPos}>
+                  {i > 0 && ", "}
+                  {player.solverPos} <span className="font-semibold text-slate-100">{preset.name}</span>{" "}
+                  ({presetWidth(preset)})
+                </span>
+              ))}
+              . Pick another, or switch a seat to Typed to write its range yourself.
+            </p>
+          )}
+          {picked.length < 2 && (
+            <p
+              data-testid="plo-hand-ranges-note"
+              className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-100"
+            >
+              {picked.length === 0
+                ? "The ranges are rough stand-ins, chosen by how each player entered the pot: "
+                : "The other range is a rough stand-in, chosen by how the player entered the pot: "}
+              about 46% of hands for the raiser, 42% for a caller, every hand in a limped pot.{" "}
+              {picked.length === 0 ? "They are not solved preflop ranges" : "It is not a solved preflop range"}
+              , and the solution is only as good as they are, so narrow them to what these players
+              would really hold.
+            </p>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pb-2">
-          <PloTreeForm value={draft} onChange={setDraft} disabled={busy} lockBoard={offer.boardKnown} />
+          <PloTreeForm
+            value={draft}
+            onChange={setDraft}
+            disabled={busy}
+            lockBoard={offer.boardKnown}
+            presets={presets}
+            suggested={{ oop: picks.oop?.id, ip: picks.ip?.id }}
+          />
         </div>
 
         {/* Footer - pinned to the sheet's bottom edge on mobile, so pad for
