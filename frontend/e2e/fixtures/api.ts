@@ -72,6 +72,8 @@ export type ApiStub = {
   gameTrees: unknown[];
   /** Bodies POSTed to /api/handhistory, when the spec gave a `savedHandId`. */
   savedHands: unknown[];
+  /** Every write to api/ranges/presets (a check, a save, a retag, a delete). */
+  presetCalls: PresetCall[];
 };
 
 /**
@@ -86,6 +88,16 @@ export type SolverFixture = {
   standalone?: unknown | (() => unknown);
   /** POST /api/gametrees: the response, or a status and body to refuse with. */
   upload?: { status?: number; body: unknown };
+};
+
+/** One write to api/ranges/presets, as a spec sees it. */
+export type PresetCall = {
+  method: string;
+  /** The preset's id, for a PUT or a DELETE. */
+  id: string | null;
+  /** POST ?dryRun=true: read the paste, store nothing. */
+  dryRun: boolean;
+  body: unknown;
 };
 
 /** A roster row for /api/players. Only identity is required; the rest takes
@@ -166,6 +178,13 @@ export async function stubSolverApi(
     handSolves?: unknown[];
     /** The id POST /api/handhistory answers a saved hand with. */
     savedHandId?: number;
+    /** GET /api/ranges/presets: the catalogue of preflop range presets. A
+     *  function is re-evaluated per request. The default is a catalogue with
+     *  nothing in it, on which every form reads as it did before presets. */
+    rangePresets?: unknown | (() => unknown);
+    /** What a write to api/ranges/presets is answered with (every write is
+     *  recorded in `presetCalls`). Default: 200 `{ok: true}`. */
+    presetWrite?: (call: PresetCall) => { status?: number; body: unknown };
   } = {}
 ): Promise<ApiStub> {
   const unhandled: string[] = [];
@@ -173,6 +192,7 @@ export async function stubSolverApi(
   const hidden: SolutionRefFixture[] = [];
   const nodeRequests: unknown[] = [];
   const gameTrees: unknown[] = [];
+  const presetCalls: PresetCall[] = [];
   const players: PlayerRow[] = (opts.players ?? []).map((p) => ({
     id: p.id,
     name: p.name,
@@ -270,6 +290,32 @@ export async function stubSolverApi(
 
     if (pathname.endsWith("/api/plo/solves")) return json({ solves: opts.ploSolves ?? [] });
 
+    /* Range presets. The list is answered for every spec, empty unless it
+       names one; a write is recorded and answered as the spec says. */
+    const preset = pathname.match(/\/api\/ranges\/presets(?:\/([^/]+))?$/);
+    if (preset) {
+      const request = route.request();
+      if (request.method() === "GET") {
+        const body = opts.rangePresets;
+        return json(
+          body === undefined
+            ? { game: "plo", canEdit: false, roles: [], positions: [], presets: [] }
+            : typeof body === "function"
+              ? (body as () => unknown)()
+              : body
+        );
+      }
+      const call: PresetCall = {
+        method: request.method(),
+        id: preset[1] ? decodeURIComponent(preset[1]) : null,
+        dryRun: new URL(request.url()).searchParams.get("dryRun") === "true",
+        body: request.method() === "DELETE" ? null : request.postDataJSON(),
+      };
+      presetCalls.push(call);
+      const answer = opts.presetWrite?.(call) ?? { body: { ok: true } };
+      return route.fulfill({ status: answer.status ?? 200, json: answer.body });
+    }
+
     /* Hiding a solved board. The stub records the calls so a spec can assert
        what was sent; the library removes the row optimistically, so nothing
        has to be served back. */
@@ -346,5 +392,5 @@ export async function stubSolverApi(
     return route.fulfill({ status: 404, json: { error: "unstubbed" } });
   });
 
-  return { unhandled, hidden, nodeRequests, players, gameTrees, savedHands };
+  return { unhandled, hidden, nodeRequests, players, gameTrees, savedHands, presetCalls };
 }

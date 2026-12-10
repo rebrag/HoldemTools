@@ -293,7 +293,8 @@ def test_any_other_failure_is_swallowed_too(http, response):
 
 def test_module_states_its_limits_in_one_table():
     # The names the API reads; renaming one is a contract change.
-    assert set(PIPELINE_LIMITS) == {"schema", "cores", "games", "players", "starting_streets", "per_game"}
+    assert set(PIPELINE_LIMITS) == {"schema", "cores", "games", "players", "starting_streets", "per_game",
+                                    "range_presets"}
     # The top level is No-Limit Hold'em's, which is what an API from before
     # `per_game` reads for every game it lets through.
     assert PIPELINE_LIMITS["starting_streets"]["allowed"] == ["flop"]

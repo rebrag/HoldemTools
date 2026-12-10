@@ -94,6 +94,11 @@ namespace PokerRangeAPI2.Services
         private static readonly string[] TopKeys =
             { "schema", "game", "board", "pot", "chip_scale", "players", "bet_sizing", "preflop_aggressor" };
         private static readonly string[] PlayerKeys = { "seat", "stack", "range" };
+        // A Pot-Limit Omaha seat may name a range preset instead of carrying
+        // its range: a preflop solver's range written out is a megabyte, far
+        // past MaxRangeChars, so the upload names it and the worker fetches it
+        // (Services/RangePresets.cs). Hold'em ranges fit, and have no presets.
+        private static readonly string[] PloPlayerKeys = { "seat", "stack", "range", "preset" };
         private static readonly string[] Streets = { "flop", "turn", "river" };
         private static readonly string[] StreetKeys =
             { "oop", "ip", "allin_threshold", "max_raises", "add_allin_max_pot_ratio", "merge_similar_pct" };
@@ -176,7 +181,8 @@ namespace PokerRangeAPI2.Services
                     $"engineTree.chip_scale {chipScale} disagrees with the upload's chip scale {expectedChipScale}.");
             outTree["chip_scale"] = expectedChipScale;
 
-            outTree["players"] = Players(Required(props, "players", ""), limits, plo ? PloRangeRe : RangeRe);
+            outTree["players"] = Players(
+                Required(props, "players", ""), limits, plo ? PloRangeRe : RangeRe, presets: plo);
             if (plo)
             {
                 // The engine's heads-up PLO showdown assumes one effective
@@ -230,7 +236,17 @@ namespace PokerRangeAPI2.Services
             return string.Join(" ", cards);
         }
 
-        private static JsonArray Players(JsonElement value, Limits limits, Regex rangeAlphabet)
+        /// <summary>The ids of the range presets a validated tree names, in
+        /// seat order, for the upload to resolve.</summary>
+        public static IEnumerable<string> PresetIds(JsonObject tree) =>
+            (tree["players"] as JsonArray ?? new JsonArray())
+                .Select(p => p?["preset"])
+                .OfType<JsonValue>()
+                .Select(v => v.TryGetValue<string>(out var id) ? id : null)
+                .Where(id => id != null)
+                .Select(id => id!);
+
+        private static JsonArray Players(JsonElement value, Limits limits, Regex rangeAlphabet, bool presets)
         {
             if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != limits.Players)
                 throw new Invalid(
@@ -240,13 +256,27 @@ namespace PokerRangeAPI2.Services
             foreach (var p in value.EnumerateArray())
             {
                 var path = $"players[{i++}]";
-                var props = Properties(p, path, PlayerKeys);
+                var props = Properties(p, path, presets ? PloPlayerKeys : PlayerKeys);
 
                 var seat = Str(Required(props, "seat", path), $"{path}.seat");
                 if (!SeatRe.IsMatch(seat))
                     throw new Invalid($"engineTree.{path}.seat must match [A-Za-z0-9+]{{1,8}}.");
 
                 var stack = Int(Required(props, "stack", path), $"{path}.stack", 0, 1_000_000_000);
+
+                if (props.TryGetValue("preset", out var named))
+                {
+                    // One or the other: a seat with both would be two ranges.
+                    if (props.ContainsKey("range"))
+                        throw new Invalid($"engineTree.{path} has both a range and a preset; send one.");
+                    var id = Str(named, $"{path}.preset");
+                    if (!RangePresets.IdRe.IsMatch(id))
+                        throw new Invalid($"engineTree.{path}.preset is not a preset id.");
+                    // Whether there is such a preset is the upload's to say:
+                    // it reads the catalogue, and this stays pure.
+                    outPlayers.Add(new JsonObject { ["seat"] = seat, ["stack"] = stack, ["preset"] = id });
+                    continue;
+                }
 
                 var range = Str(Required(props, "range", path), $"{path}.range");
                 if (range.Length > MaxRangeChars)

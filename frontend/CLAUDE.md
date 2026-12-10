@@ -54,6 +54,16 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `solveBridge.ts` reads the hand; `src/lib/solver/ploHandSolve.ts` turns it into a draft and
   an upload and stays free of the API client. Whether a PLO hand is offered at all comes from
   the capabilities response's `handHistory` block (`handSolveOffer`), never from this build.
+- A PLO seat's range is typed or a **preset**: a whole preflop-solver range the upload names by
+  id (`PloDraft.oopPreset` / `ipPreset`; the monorepo `CLAUDE.md`, "Range presets"). The
+  Typed | Preset control in `PloTreeForm` is drawn only when the page passes it presets, which
+  it does only while the capabilities response offers them (`presetsOffered`) and the
+  catalogue is not empty. `src/lib/solver/rangePresets.ts` (the catalogue's reader and
+  `pickPreset`, which chooses a seat's preset for a recorded hand) is pure, like the other
+  logic files; the fetchers are `rangePresetsApi.ts`. `src/pages/admin/PloRangePresets.tsx`
+  (`/admin/plo-ranges`, URL-only) is where an admin pastes ranges in; it parses nothing, the
+  API reads the text. Specs get the catalogue from `stubSolverApi`'s `rangePresets` (empty by
+  default, so a spec that names none sees every form as it was).
 - `src/pages/plo/` is the PLO half of Solutions (`/solutions/plo`; `/plo` redirects to it): a
   dashboard that never scrolls from 1024px wide (solve box and line strip, a column of hands
   per action, the table and range report beside them) and a stacked, scrolling page below

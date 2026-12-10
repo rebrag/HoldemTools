@@ -87,6 +87,7 @@ Hand-history uploads also carry an optional `Seats` list (pos, name, flop-time s
 | `ht_solve_watcher.py` | The headless htsolver worker for the SolveJobs queue (see below). No Pio, no GUI. |
 | `ht_bundles.py` | The one adapter from `engine dump-streets` to `extraction.py`'s builders; also `python ht_bundles.py export` for local viewing. |
 | `plo_spots.py` | How a solved Pot-Limit Omaha river is published: the walk over its decisions, the documents asked of `engine spot` at each, and the storage layout the API serves them from. Pure apart from the `spot` callable it is handed. |
+| `range_presets.py` | A PLO seat that names a range preset instead of carrying a range: fetch the range by its hash, check it, cache it, and hand the engine an `@file:` range. Pure apart from the file-system client it is given. |
 | `engine_proc.py` | engine.exe child-process helpers (streamed output, deadline, cooperative stop, CPU affinity) shared by both htsolver watchers. |
 | `requirements-ht.txt` | Pio-free dependencies for the htsolver worker and the test suite. |
 | `deploy/` | Putting the htsolver worker on a Windows Server box: `install.ps1`, `update.ps1`, `bench.ps1` and the runbook (`deploy/README.md`). |
@@ -161,6 +162,12 @@ Nothing else is written: no manifest, no index entry, no kept artifact (there is
 A tree with more than `plo_spots.MAX_DECISIONS` decisions (`MAX_TURN_DECISIONS` when it starts on the turn) is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
 The layout is a contract with `backend/Services/PloSolveStore.cs`, pinned by `tests/fixtures/plo_published.json` (real engine output through this code; the backend suite serves from it). Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py`.
 A turn has its own, `tests/fixtures/plo_turn_published.json`, which keeps the rivers of two cards; the same command writes both, and `-k turn` only that one.
+
+A PLO player in the job's tree is `{seat, stack, range}` or `{seat, stack, preset: {id, sha256, name, hands, combos}}`: a whole preflop-solver range, too large to travel in an upload, that the API resolved from its catalogue when the job was queued.
+Before the solve config is composed, `range_presets.resolve` downloads `rangepresets/plo/ranges/{sha256}.txt.gz`, checks that the text hashes to its name and holds nothing but hands and weights, keeps it under `{work_dir}/range-presets/` (a range never changes under its hash, so the cache is never stale), writes `ranges/{sha256}.txt` into the run directory and replaces the player with `"range": "@file:ranges/{sha256}.txt"`, which the engine has always read relative to its config.
+A preset that cannot be fetched or does not check fails the job before anything is solved, and `solve.json` records which presets a solve used under `presets`.
+The worker says it does this in its report (`PIPELINE_LIMITS["range_presets"]`), and the API takes a preset upload only while every live worker says so.
+`tests/fixtures/plo_preset_job.json` is the job the API stores for such an upload, with its two range blobs, written by the backend suite (`PloPresetSolveTests`) and solved here by `tests/test_range_presets.py`.
 
 A PLO **flop** is solved on the sampled core (`PLO_FLOP_SAMPLED`: the pinned hero, external sampling, `monker_plo` buckets, the bucketed export) to a number of deals that follows the tree or to `HT_PLO_FLOP_MAX_SECONDS`, whichever comes first; it has no accuracy target and reports no running accuracy.
 The deals are `HT_PLO_FLOP_DEALS_PER_CELL` (40) for each storage cell the engine's dry run reports (`plo_spots.cells_in_dry_run`, `Settings.plo_flop_deals_for`), never fewer than `HT_PLO_FLOP_MIN_DEALS` and never more than `HT_PLO_FLOP_DEALS`: the config is composed at the cap and rewritten once the dry run has said how large the tree is, and an engine that prints no cell count is solved to the cap.

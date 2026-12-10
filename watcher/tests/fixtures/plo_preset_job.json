@@ -1,0 +1,96 @@
+{
+  "blob": {
+    "Folder": "80BB_80BTN",
+    "Line": [
+      "Root"
+    ],
+    "ActingPos": "BTN",
+    "IsICM": false,
+    "Text": "",
+    "AlivePositions": [
+      "BB",
+      "BTN"
+    ],
+    "Seats": [
+      {
+        "Pos": "BB",
+        "Name": "BB",
+        "StackChips": 8000,
+        "Folded": false,
+        "Hero": false,
+        "Cards": null
+      },
+      {
+        "Pos": "BTN",
+        "Name": "BTN",
+        "StackChips": 8000,
+        "Folded": false,
+        "Hero": false,
+        "Cards": null
+      }
+    ],
+    "BigBlind": null,
+    "ChipScale": null,
+    "Solver": "htsolver",
+    "EngineTree": {
+      "schema": 1,
+      "game": "plo",
+      "board": "Ah Kd 7c 4s 2d",
+      "pot": 2000,
+      "chip_scale": 100,
+      "players": [
+        {
+          "seat": "BB",
+          "stack": 8000,
+          "preset": {
+            "id": "preset00000004",
+            "sha256": "8d27e48ddabe4862e4e7b6764afa9b40bee07959676538c67483de8efbcf5dd7",
+            "name": "Loose call RFI",
+            "hands": 6,
+            "combos": 4.45
+          }
+        },
+        {
+          "seat": "BTN",
+          "stack": 8000,
+          "preset": {
+            "id": "preset00000002",
+            "sha256": "8f3d09dfc2bbdcbf6208da84910a77f421f4c79bdfec6ef277e8e71a8d334f25",
+            "name": "Raise 23%",
+            "hands": 5,
+            "combos": 3.5
+          }
+        }
+      ],
+      "bet_sizing": {
+        "river": {
+          "oop": {
+            "bets": [
+              50,
+              100
+            ],
+            "raises": [
+              100
+            ]
+          },
+          "ip": {
+            "bets": [
+              50,
+              100
+            ],
+            "raises": [
+              100
+            ]
+          },
+          "allin_threshold": 0.6,
+          "max_raises": 2
+        }
+      },
+      "preflop_aggressor": "none"
+    }
+  },
+  "ranges": {
+    "rangepresets/plo/ranges/8d27e48ddabe4862e4e7b6764afa9b40bee07959676538c67483de8efbcf5dd7.txt.gz": "AdAcQdQc:0.05,KsKd3s2s,KsKc7h7d,QhQcTsTd:0.8,7c6c5c4c:0.6,6h6d5s3s",
+    "rangepresets/plo/ranges/8f3d09dfc2bbdcbf6208da84910a77f421f4c79bdfec6ef277e8e71a8d334f25.txt.gz": "AsAh3s2s,AsAdKsKh,QsQdJsJd:0.75,JhTh9h8h:0.25,Tc9c8c7s:0.5"
+  }
+}

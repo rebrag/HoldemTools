@@ -88,6 +88,52 @@ namespace HoldemToolsAPI.Tests
         }
     }
 
+    /// <summary>
+    /// The range-preset blobs in memory. The index has real ETag semantics,
+    /// as <see cref="InMemoryEngineIndexBlobStore"/> does, and
+    /// <see cref="BeforeWrite"/> slips a competing writer in before a write.
+    /// </summary>
+    public sealed class InMemoryRangePresetStore : IRangePresetStore
+    {
+        private int _version;
+        public bool Available { get; set; } = true;
+        public string? IndexJson { get; private set; }
+        public string? ETag => IndexJson == null ? null : $"\"v{_version}\"";
+        public Dictionary<string, byte[]> Blobs { get; } = new();
+        public int Conflicts { get; private set; }
+        public System.Action<InMemoryRangePresetStore>? BeforeWrite { get; set; }
+
+        public Task<(string? Json, string? ETag)> ReadIndexAsync(string game, CancellationToken ct) =>
+            Task.FromResult((IndexJson, ETag));
+
+        public Task<bool> TryWriteIndexAsync(string game, string json, string? etag, CancellationToken ct)
+        {
+            var hook = BeforeWrite;
+            BeforeWrite = null;
+            hook?.Invoke(this);
+            if (etag == null ? IndexJson != null : etag != ETag)
+            {
+                Conflicts++;
+                return Task.FromResult(false);
+            }
+            SetIndex(json);
+            return Task.FromResult(true);
+        }
+
+        public Task WriteBlobAsync(string path, byte[] bytes, CancellationToken ct)
+        {
+            Blobs[path] = bytes;
+            return Task.CompletedTask;
+        }
+
+        /// <summary>An unconditional write, as another writer would make it.</summary>
+        public void SetIndex(string json)
+        {
+            IndexJson = json;
+            _version++;
+        }
+    }
+
     public sealed class FakeNodeRequestStore : INodeRequestStore
     {
         /// <summary>The solver each manifest names, keyed "stacks/node/board"; absent = no manifest.</summary>

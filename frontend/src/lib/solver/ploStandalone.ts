@@ -80,6 +80,13 @@ export interface PloDraft {
   stack: string;
   oopRange: string;
   ipRange: string;
+  /** A range preset chosen for a seat, by its id in the catalogue
+   *  (rangePresets.ts). Set: the seat's range is the preset's, and the typed
+   *  text above is kept but not sent, so going back to typing loses nothing.
+   *  A preset is a whole preflop range - tens of thousands of hands, far past
+   *  what an upload carries - so the upload names it and the worker fetches it. */
+  oopPreset?: string;
+  ipPreset?: string;
   /** The river's sizing. These three keys are a draft's oldest, from when a
    *  river was the only tree; they keep their names so a saved draft reads. */
   oop: PloSeatSizes;
@@ -265,10 +272,12 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
         ? "Pick the four board cards: the flop and the turn."
         : "Pick the five board cards.";
   }
-  for (const [seat, range] of [
-    [draft.seats.oop, draft.oopRange],
-    [draft.seats.ip, draft.ipRange],
+  for (const [seat, range, preset] of [
+    [draft.seats.oop, draft.oopRange, draft.oopPreset],
+    [draft.seats.ip, draft.ipRange, draft.ipPreset],
   ] as const) {
+    // A preset is the seat's range; the typed text is not sent.
+    if (preset) continue;
     const problem = ploRangeProblem(range);
     if (problem) return `${seat} ${problem}`;
   }
@@ -314,6 +323,12 @@ export interface PloStreetSizing {
   max_raises: number;
 }
 
+/** A seat of the tree: its range typed out, or the id of a range preset
+ *  (never both; the API refuses a seat with the two). */
+export type PloEnginePlayer =
+  | { seat: string; stack: number; range: string }
+  | { seat: string; stack: number; preset: string };
+
 /** htsolver's tree block for a PLO flop, turn or river: the contract the API
  *  whitelists. `bet_sizing` holds the starting street and those after it. */
 export interface PloEngineTree {
@@ -322,7 +337,7 @@ export interface PloEngineTree {
   board: string;
   pot: number;
   chip_scale: number;
-  players: { seat: string; stack: number; range: string }[];
+  players: PloEnginePlayer[];
   bet_sizing: { flop?: PloStreetSizing; turn?: PloStreetSizing; river: PloStreetSizing };
   preflop_aggressor: "none";
 }
@@ -365,6 +380,8 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
       max_raises: engineMaxRaises(sizes.maxRaises),
     };
   };
+  const player = (seat: string, range: string, preset: string | undefined): PloEnginePlayer =>
+    preset ? { seat, stack, preset } : { seat, stack, range: range.trim() };
   const engineTree: PloEngineTree = {
     schema: 1,
     game: "plo",
@@ -372,8 +389,8 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
     pot: chips(draft.pot),
     chip_scale: STANDALONE_CHIP_SCALE,
     players: [
-      { seat: draft.seats.oop, stack, range: draft.oopRange.trim() },
-      { seat: draft.seats.ip, stack, range: draft.ipRange.trim() },
+      player(draft.seats.oop, draft.oopRange, draft.oopPreset),
+      player(draft.seats.ip, draft.ipRange, draft.ipPreset),
     ],
     // In the order the streets are played. A river tree has no turn key at
     // all: the API holds an upload to exactly the streets its board plays.
@@ -400,6 +417,28 @@ export function buildPloUpload(draft: PloDraft): PloUpload {
       engineTree,
     },
   };
+}
+
+/** A preset id as the API mints and accepts one (RangePresets.IdRe). */
+const presetId = (v: unknown): string | undefined =>
+  typeof v === "string" && /^[a-z0-9]{8,32}$/.test(v) ? v : undefined;
+
+/**
+ * A draft holding only presets that can be sent: `known` is the ids in the
+ * catalogue, or null when presets are not offered at all (no worker that
+ * resolves them, an API from before them, a catalogue that did not load). A
+ * seat whose preset is gone goes back to its typed range, which the draft
+ * kept. The same draft comes back when there is nothing to drop.
+ */
+export function withKnownPresets(draft: PloDraft, known: ReadonlySet<string> | null): PloDraft {
+  const keep = (id: string | undefined) => (id && known?.has(id) ? id : undefined);
+  const oop = keep(draft.oopPreset);
+  const ip = keep(draft.ipPreset);
+  if (oop === draft.oopPreset && ip === draft.ipPreset) return draft;
+  const rest: PloDraft = { ...draft };
+  delete rest.oopPreset;
+  delete rest.ipPreset;
+  return { ...rest, ...(oop ? { oopPreset: oop } : {}), ...(ip ? { ipPreset: ip } : {}) };
 }
 
 /** A saved draft read back: anything missing or malformed takes its default,
@@ -443,6 +482,8 @@ export function readPloDraft(raw: unknown): PloDraft {
     stack: text(o.stack, base.stack),
     oopRange: text(o.oopRange, base.oopRange),
     ipRange: text(o.ipRange, base.ipRange),
+    ...(presetId(o.oopPreset) ? { oopPreset: presetId(o.oopPreset) } : {}),
+    ...(presetId(o.ipPreset) ? { ipPreset: presetId(o.ipPreset) } : {}),
     oop: sizes(o.oop, base.oop),
     ip: sizes(o.ip, base.ip),
     maxRaises: raises(o.maxRaises, base.maxRaises),

@@ -24,11 +24,17 @@ namespace PokerRangeAPI2.Controllers
         private readonly AppDbContext _db;
         private readonly IGameTreeBlobStore _blobs;
 
-        public GameTreesController(IConfiguration configuration, AppDbContext db, IGameTreeBlobStore blobs)
+        private readonly RangePresets? _presets;
+
+        // The catalogue is optional so the suites that never name a preset
+        // build this as they always did; DI always supplies it.
+        public GameTreesController(
+            IConfiguration configuration, AppDbContext db, IGameTreeBlobStore blobs, RangePresets? presets = null)
         {
             _config = configuration;
             _db = db;
             _blobs = blobs;
+            _presets = presets;
         }
 
         // --------------------------------------------------------------------
@@ -197,6 +203,8 @@ namespace PokerRangeAPI2.Controllers
                 // so neither the switch nor an admin's override is consulted.
                 solver = SolveJobSolver.HtSolver;
                 board = string.Concat(engineTree!["board"]!.GetValue<string>().Split(' '));
+                if (await ResolvePresetsAsync(engineTree, now) is { } presetRefusal)
+                    return presetRefusal;
             }
             else
             {
@@ -271,6 +279,60 @@ namespace PokerRangeAPI2.Controllers
                 kind = job.Kind, label = job.Label, game = job.Game,
                 resultStacks = job.ResultStacks, resultNodeName = job.ResultNodeName, board = job.Board,
             });
+        }
+
+        /// <summary>
+        /// Turn each range preset a validated tree names into the range it IS:
+        /// `preset: "id"` becomes `preset: { id, sha256, name, hands, combos }`,
+        /// the SHA-256 being what the worker fetches the range by. The job is
+        /// thereby tied to the range as it was when it was queued, so a preset
+        /// that is edited or deleted afterwards changes nothing about it.
+        /// Returns the refusal, or null when the tree is ready to store (a
+        /// tree that names no preset always is).
+        /// </summary>
+        private async Task<IActionResult?> ResolvePresetsAsync(JsonObject engineTree, DateTimeOffset now)
+        {
+            if (!EngineTreeValidator.PresetIds(engineTree).Any()) return null;
+
+            var game = engineTree["game"]!.GetValue<string>();
+            if (_presets == null || !_presets.Available)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                    new { error = "Range presets are not available on this instance.", code = "preset_unavailable" });
+
+            foreach (var player in engineTree["players"]!.AsArray().OfType<JsonObject>())
+            {
+                if (player["preset"] is not JsonValue named || !named.TryGetValue<string>(out var id)) continue;
+                var preset = await _presets.FindAsync(game, id, HttpContext?.RequestAborted ?? default);
+                if (preset == null)
+                    return StatusCode(StatusCodes.Status400BadRequest, new
+                    {
+                        error = $"The range preset chosen for {player["seat"]!.GetValue<string>()} is no longer " +
+                                "in the catalogue. Pick another, or type the range.",
+                        code = "preset_unknown",
+                    });
+                player["preset"] = new JsonObject
+                {
+                    ["id"] = preset.Id,
+                    ["sha256"] = preset.Sha256,
+                    ["name"] = preset.Name,
+                    ["hands"] = preset.Hands,
+                    ["combos"] = preset.Combos,
+                };
+            }
+
+            // Last, so a preset that is gone is said before a worker that is
+            // behind: the first is the caller's to fix.
+            var rows = (await _db.SolverWorkerReports.AsNoTracking().ToListAsync())
+                .Select(r => new SolverCapabilities.WorkerRow(r.WatcherId, r.Solver, r.ReportJson, r.LastSeenUtc));
+            var staleSeconds =
+                int.TryParse(_config[SolverCapabilities.StaleSecondsKey], out var s) && s > 0
+                    ? s
+                    : SolverCapabilities.DefaultStaleSeconds;
+            var standaloneSolver =
+                SolveJobSolver.Normalize(_config[SolverCapabilities.StandaloneSolverKey]) ?? SolveJobSolver.HtSolver;
+            if (SolverCapabilities.PresetRefusal(rows, now, staleSeconds, standaloneSolver, game) is { } why)
+                return StatusCode(StatusCodes.Status409Conflict, new { error = why, code = "preset_worker" });
+            return null;
         }
 
         /// <summary>Chips per bb when an upload carries no chip scale (Pio's bb * 100 convention).</summary>

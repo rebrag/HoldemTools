@@ -33,6 +33,7 @@ import { getDefaultRange, type PreflopRole } from "@/lib/solver/defaultRanges";
 import type { SeatMeta } from "@/lib/solver/uploadGameTree";
 import { ploDraftFromHand, type ObservedSize } from "@/lib/solver/ploHandSolve";
 import type { PloDraft } from "@/lib/solver/ploStandalone";
+import type { PresetWant } from "@/lib/solver/rangePresets";
 import type { Position } from "@/lib/solver/standaloneSolve";
 
 export interface FlopPlayerInfo {
@@ -449,6 +450,10 @@ export type PloHandSolveExtract =
       boardKnown: boolean;
       /** The hand's big blind in its own money. */
       bigBlind: number;
+      /** What each seat needs a range for - how it entered the pot, from
+       *  which seat, against whom, at what table and depth - which is what a
+       *  range preset is picked by (lib/solver/rangePresets.ts pickPreset). */
+      wants: { oop: PresetWant; ip: PresetWant };
     };
 
 /**
@@ -465,15 +470,29 @@ export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
   if (!spot.eligible) return spot;
   const { players, oopIdx, ipIdx, oopPos, ipPos, flopCards } = spot;
 
+  const potMoney = engine.streetMeta[1].potStart;
+  const effectiveStackMoney = Math.min(players[oopIdx].stack, players[ipIdx].stack);
+  const oopRole = preflopRoleOf(engine.streetActions[0], oopIdx, oopPos);
+  const ipRole = preflopRoleOf(engine.streetActions[0], ipIdx, ipPos);
   const draft = ploDraftFromHand({
     seats: { oop: oopPos as Position, ip: ipPos as Position },
     flopCards,
-    potMoney: engine.streetMeta[1].potStart,
-    effectiveStackMoney: Math.min(players[oopIdx].stack, players[ipIdx].stack),
+    potMoney,
+    effectiveStackMoney,
     bigBlind: bb,
-    oopRole: preflopRoleOf(engine.streetActions[0], oopIdx, oopPos),
-    ipRole: preflopRoleOf(engine.streetActions[0], ipIdx, ipPos),
+    oopRole,
+    ipRole,
     observed: observeSizes(engine, oopIdx, ipIdx),
+  });
+  // The depth the hand started at, near enough: what is behind on the flop
+  // plus the half of the pot each of the two put in.
+  const stackBb = Math.round((effectiveStackMoney + potMoney / 2) / bb);
+  const want = (role: PreflopRole, position: string, vsPosition: string): PresetWant => ({
+    role,
+    position,
+    vsPosition,
+    tableSize: players.length,
+    stackBb,
   });
 
   return {
@@ -483,5 +502,6 @@ export function extractPloHandSolve(args: HandSolveArgs): PloHandSolveExtract {
     draft,
     boardKnown: flopCards.length === 3,
     bigBlind: bb,
+    wants: { oop: want(oopRole, oopPos, ipPos), ip: want(ipRole, ipPos, oopPos) },
   };
 }

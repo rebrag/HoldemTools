@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stubSolverApi, type ApiStub } from "./fixtures/api";
 import capabilitiesFixture from "./fixtures/solver-capabilities.json" with { type: "json" };
+import presetCatalogue from "./fixtures/range-presets.json" with { type: "json" };
 
 /**
  * A recorded hand is offered a solve in its own game.
@@ -99,7 +100,9 @@ const capsWithHand = (edit: (caps: Caps) => void) => {
 const open = async (
   page: Page,
   game: "Holdem" | "PLO" | "PLO5",
-  solver: Parameters<typeof stubSolverApi>[1] extends infer O ? (O extends { solver?: infer S } ? S : never) : never
+  solver: Parameters<typeof stubSolverApi>[1] extends infer O ? (O extends { solver?: infer S } ? S : never) : never,
+  /** The catalogue of range presets; without it the API lists none. */
+  rangePresets?: unknown
 ): Promise<ApiStub> => {
   await page.addInitScript((state) => {
     window.localStorage.setItem("ht_dev_signed_in", "true");
@@ -110,7 +113,7 @@ const open = async (
       window.localStorage.setItem("ht_handhistory_draft_v1", JSON.stringify(state));
     }
   }, setup(game));
-  const api = await stubSolverApi(page, { solver, savedHandId: HAND_ID });
+  const api = await stubSolverApi(page, { solver, savedHandId: HAND_ID, rangePresets });
   await page.goto("/hand-history/create");
   await expect(page.getByRole("button", { name: /quick setup/i })).toBeVisible();
   return api;
@@ -208,6 +211,56 @@ test("a Pot-Limit Omaha hand is offered a PLO flop solve, on its own flop, pot a
 
   // Then on to the hand list, as after any saved hand.
   await expect(page).toHaveURL(/\/hand-history$/, { timeout: 10_000 });
+});
+
+test("with range presets, each seat starts on the one that fits how the player came in", async ({ page }) => {
+  api = await open(page, "PLO", { capabilities: capabilitiesFixture, upload: QUEUED }, presetCatalogue);
+  await playTheHand(page);
+  await page.getByRole("button", { name: "Yes, solve it" }).click();
+  const modal = page.getByRole("dialog", { name: "Pot-Limit Omaha flop solve" });
+
+  // The button raised first in and the big blind called: the catalogue has a
+  // raise tagged for the button and a call tagged for the big blind.
+  await expect(modal.getByTestId("plo-preset-ip")).toHaveValue("preset00000002");
+  await expect(modal.getByTestId("plo-preset-oop")).toHaveValue("preset00000004");
+  const note = modal.getByTestId("plo-hand-presets-note");
+  await expect(note).toContainText("preflop-solver presets");
+  await expect(note).toContainText("BB Loose call RFI");
+  await expect(note).toContainText("BTN Raise 23%");
+  // Nothing on screen is a rough stand-in, so nothing says so.
+  await expect(modal.getByTestId("plo-hand-ranges-note")).toHaveCount(0);
+
+  // A seat can still be typed, and starts from the stand-in it would have had.
+  await modal.getByTestId("plo-range-mode-oop-typed").click();
+  await expect(modal.getByTestId("plo-range-oop")).toHaveValue(/^AA,KK,QQ/);
+  // Going back to a preset goes back to the one picked for the seat, not the
+  // first in the list.
+  await modal.getByTestId("plo-range-mode-oop-preset").click();
+  await expect(modal.getByTestId("plo-preset-oop")).toHaveValue("preset00000004");
+
+  await modal.getByTestId("plo-hand-confirm").click();
+  await expect(modal.getByTestId("plo-hand-notice")).toBeVisible();
+  const body = api.gameTrees[0] as { kind: string; engineTree: { players: Record<string, unknown>[] } };
+  expect(body.kind).toBe("handHistory");
+  // Each seat names its preset; no megabyte of hands, and no typed range.
+  expect(body.engineTree.players).toEqual([
+    { seat: "BB", stack: 7700, preset: "preset00000004" },
+    { seat: "BTN", stack: 7700, preset: "preset00000002" },
+  ]);
+});
+
+test("a seat the catalogue has nothing for keeps its stand-in, and the modal says which", async ({ page }) => {
+  // Only raises in the catalogue: nothing a caller's range could be.
+  const raises = { ...presetCatalogue, presets: presetCatalogue.presets.filter((p) => p.role === "open") };
+  api = await open(page, "PLO", { capabilities: capabilitiesFixture, upload: QUEUED }, raises);
+  await playTheHand(page);
+  await page.getByRole("button", { name: "Yes, solve it" }).click();
+  const modal = page.getByRole("dialog", { name: "Pot-Limit Omaha flop solve" });
+
+  await expect(modal.getByTestId("plo-preset-ip")).toHaveValue("preset00000002");
+  await expect(modal.getByTestId("plo-range-oop")).toHaveValue(/^AA,KK,QQ/);
+  await expect(modal.getByTestId("plo-hand-presets-note")).toContainText("One range is a preflop-solver preset");
+  await expect(modal.getByTestId("plo-hand-ranges-note")).toContainText("The other range is a rough stand-in");
 });
 
 test("declining it saves the hand and moves on", async ({ page }) => {

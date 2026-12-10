@@ -46,6 +46,7 @@ import {
   PAGE_GAMES,
   forPage,
   pageBuilds,
+  presetsOffered,
   solveSettingsText,
   whyDisabled,
   type CapabilityOption,
@@ -57,9 +58,12 @@ import {
   defaultPloDraft,
   ploDraftBlocker,
   readPloDraft,
+  withKnownPresets,
   withPloStreet,
   type PloDraft,
 } from "@/lib/solver/ploStandalone";
+import type { RangePreset } from "@/lib/solver/rangePresets";
+import { fetchRangePresets } from "@/lib/solver/rangePresetsApi";
 import { boardToCards } from "@/lib/solver/postflopNode";
 import { pioRangeCodec } from "@/lib/solver/rangeTokens";
 import {
@@ -520,10 +524,29 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
      can actually start on. They differ only while the draft's own street is
      switched off, and then the draft keeps its choice for the day it is back. */
   const ploStreet = asPloStreet(street?.id) ?? ploDraft.street;
-  const ploSpot = useMemo(
-    () => (ploDraft.street === ploStreet ? ploDraft : { ...ploDraft, street: ploStreet }),
-    [ploDraft, ploStreet]
-  );
+
+  /* ---- range presets: whole preflop ranges a seat may name ----
+     Offered only while the running system says a worker resolves them, and
+     only once the catalogue is here and holds something. Until then a seat
+     that names one is shown, checked and sent with its typed range, which the
+     draft keeps; the name itself stays in the draft for when they are back. */
+  const presetsOn = presetsOffered(caps, "plo");
+  const [presetCatalogue, setPresetCatalogue] = useState<RangePreset[] | null>(null);
+  useEffect(() => {
+    if (!signedIn || !isPlo || !presetsOn) return;
+    let cancelled = false;
+    void fetchRangePresets("plo").then((c) => {
+      if (!cancelled) setPresetCatalogue(c?.presets ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, isPlo, presetsOn]);
+  const ploPresets = presetsOn && presetCatalogue && presetCatalogue.length > 0 ? presetCatalogue : null;
+  const ploSpot = useMemo(() => {
+    const onStreet = ploDraft.street === ploStreet ? ploDraft : { ...ploDraft, street: ploStreet };
+    return withKnownPresets(onStreet, ploPresets ? new Set(ploPresets.map((p) => p.id)) : null);
+  }, [ploDraft, ploStreet, ploPresets]);
 
   /* ---- the tree ---- */
   const { view } = draft;
@@ -796,7 +819,16 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 key={ploStreet}
                 value={ploSpot}
                 // The form never moves the street; the draft keeps its own.
-                onChange={(next) => setPloDraft({ ...next, street: ploDraft.street })}
+                // Nor does it drop a preset it was not shown: while presets
+                // are off, the draft keeps the ones it named.
+                onChange={(next) =>
+                  setPloDraft({
+                    ...next,
+                    street: ploDraft.street,
+                    ...(ploPresets ? {} : { oopPreset: ploDraft.oopPreset, ipPreset: ploDraft.ipPreset }),
+                  })
+                }
+                presets={ploPresets}
                 disabled={busy}
               />
             ) : (

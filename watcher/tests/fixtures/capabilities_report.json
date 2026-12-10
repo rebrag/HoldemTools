@@ -235,6 +235,12 @@
     ]
    }
   },
+  "range_presets": {
+   "games": [
+    "plo"
+   ],
+   "reason": "A range preset is a Pot-Limit Omaha range: a hold'em range travels in the upload whole."
+  },
   "solve": {
    "target_exploitable_pct": 0.2,
    "timeout_secs": 1800.0,

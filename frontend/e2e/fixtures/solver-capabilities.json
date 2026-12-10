@@ -340,5 +340,17 @@
         "reason": null
       }
     ]
+  },
+  "rangePresets": {
+    "games": [
+      {
+        "id": "plo",
+        "label": "Pot-Limit Omaha",
+        "enabled": true,
+        "restrictedBy": [],
+        "reasons": [],
+        "reason": null
+      }
+    ]
   }
 }

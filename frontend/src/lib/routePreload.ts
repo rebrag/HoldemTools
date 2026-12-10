@@ -30,6 +30,9 @@ export const routeImports = {
   "/multiway": () => import("@/pages/multiway/MultiwaySolver"),
   // The Pot-Limit Omaha half of Solutions; /plo redirects to it.
   "/solutions/plo": () => import("@/pages/plo/PloSolutions"),
+  // Where preflop ranges are pasted in as presets. URL-only; the API decides
+  // who may change anything there.
+  "/admin/plo-ranges": () => import("@/pages/admin/PloRangePresets"),
 } as const;
 
 export type RoutePath = keyof typeof routeImports;

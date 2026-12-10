@@ -117,6 +117,7 @@ from ht_bundles import (  # noqa: E402
     parse_gametree_blob,
 )
 import plo_spots  # noqa: E402
+import range_presets  # noqa: E402
 from publish import BoardPublisher  # noqa: E402
 
 BASE_PREFIX = "gametrees"
@@ -177,6 +178,16 @@ PIPELINE_LIMITS: Dict[str, Any] = {
             # top-level list, and so does not offer a PLO flop.
             "cores": ["vectorized", "sampled"],
         },
+    },
+    # The games whose jobs may name a range preset in place of a range
+    # (range_presets.py). Additive: an API from before the key ignores it, and
+    # an API that knows it takes a preset upload only once this is reported -
+    # a worker from before presets would fail such a job on a tree with no
+    # range in it, rather than refuse it by name.
+    "range_presets": {
+        "games": ["plo"],
+        "reason": "A range preset is a Pot-Limit Omaha range: a hold'em range travels in the "
+                  "upload whole.",
     },
 }
 # How a PLO flop is solved: the sampled core as engine/docs/plo-plan.md
@@ -626,6 +637,8 @@ def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
     if street not in limits["starting_streets"]["allowed"]:
         return (f"board {engine_tree.get('board')!r} ({cards} cards): "
                 f"{limits['starting_streets']['reason']}")
+    if range_presets.names_preset(engine_tree) and game not in PIPELINE_LIMITS["range_presets"]["games"]:
+        return f"a range preset in a {game!r} tree: {PIPELINE_LIMITS['range_presets']['reason']}"
     return None
 
 
@@ -1192,10 +1205,20 @@ class Worker:
         stacks, node_name, _ = parse_gametree_path(blob_path, BASE_PREFIX)
         stacks, node_name = stacks or "nostacks", node_name or "nonode"
         if tree.get("game") == PLO:
+            # A seat that names a range preset gets its range as a file beside
+            # the config; from here on the tree is an ordinary one.
+            try:
+                tree, presets = range_presets.resolve(
+                    tree, fs=self.fs, run_dir=run_dir,
+                    cache_dir=os.path.join(self.settings.work_dir, "range-presets"))
+            except range_presets.PresetError as e:
+                raise JobFailed(str(e))
+            for used in presets:
+                log(f"  {used['seat']}: range preset {used['name']!r} ({str(used['sha256'])[:12]})")
             if street_of(tree) == "flop":
-                self._solve_and_publish_plo_flop(job_id, tree, run_dir, slot)
+                self._solve_and_publish_plo_flop(job_id, tree, run_dir, slot, presets=presets)
             else:
-                self._solve_and_publish_plo(job_id, tree, run_dir, slot)
+                self._solve_and_publish_plo(job_id, tree, run_dir, slot, presets=presets)
             return {"stacks": stacks, "node_name": node_name, "board": board}, None
         key = self.registry.key(stacks, node_name, board)
         artifact = self.registry.path_for(stacks, node_name, board)
@@ -1261,7 +1284,8 @@ class Worker:
                     "its rivers will re-solve on demand")
         return {"stacks": publisher.stacks, "node_name": publisher.node_name, "board": board}, entry
 
-    def _solve_and_publish_plo(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int) -> None:
+    def _solve_and_publish_plo(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int,
+                               presets: Optional[List[Dict[str, Any]]] = None) -> None:
         """A Pot-Limit Omaha river or turn: solve it, then publish `engine
         spot`'s documents for every decision (plo_spots.py) - a turn's river
         decisions once for each card that can come. Nothing is kept here
@@ -1328,7 +1352,7 @@ class Worker:
                 metadata=metadata, lines=list(spots), config=recorded_config(config),
                 watcher_id=self.settings.watcher_id,
                 solved_utc=datetime.now(timezone.utc).isoformat(),
-                ranges=plo_spots.ranged_keys(spots))
+                ranges=plo_spots.ranged_keys(spots), presets=presets)
             if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                 raise JobFailed("could not upload solve.json (the solve would not be listed)")
             # The time is what HT_UPLOAD_WORKERS is tuned against: each document
@@ -1417,7 +1441,8 @@ class Worker:
                 os.remove(part)
         log(f"  fetched {path} ({os.path.getsize(target) / 1e9:.2f} GB) in {time.perf_counter() - t0:.1f}s")
 
-    def _solve_and_publish_plo_flop(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int) -> None:
+    def _solve_and_publish_plo_flop(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int,
+                                    presets: Optional[List[Dict[str, Any]]] = None) -> None:
         """A Pot-Limit Omaha flop: solved on the sampled core to a number of
         deals, its flop decisions published, and the artifact kept here and
         beside the documents, where the turns and rivers are read from when
@@ -1481,7 +1506,7 @@ class Worker:
                     metadata=metadata, lines=list(spots), config=recorded_config(config),
                     watcher_id=self.settings.watcher_id,
                     solved_utc=datetime.now(timezone.utc).isoformat(), street="flop", artifact=kept,
-                    ranges=plo_spots.ranged_keys(spots))
+                    ranges=plo_spots.ranged_keys(spots), presets=presets)
                 if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                     raise JobFailed("could not upload solve.json (the solve would not be listed)")
                 log(f"  published {len(uploads)} flop document(s) under {plo_spots.solve_base(job_id)} "
