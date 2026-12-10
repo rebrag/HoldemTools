@@ -122,11 +122,11 @@ namespace PokerRangeAPI2.Services
             return File.Exists(path) ? path : null;
         }
 
-        /// <summary>The solves of one game, newest first. Read from each
+        /// <summary>The solves of one game (null: of every game), newest first. Read from each
         /// artifact's own metadata, so nothing here can disagree with the file.
         /// An artifact that cannot be read (half-written, a format this build
         /// does not know) is left out rather than failing the list.</summary>
-        public async Task<JsonArray> ListAsync(string game, CancellationToken ct)
+        public async Task<JsonArray> ListAsync(string? game, CancellationToken ct)
         {
             var list = new List<(DateTime Solved, JsonObject Summary)>();
             if (_root == null) return new JsonArray();
@@ -137,7 +137,8 @@ namespace PokerRangeAPI2.Services
                 var info = new FileInfo(path);
                 var summary = await SummaryAsync(id, path, info, ct);
                 if (summary == null) continue;
-                if (!string.Equals(summary["game"]?.GetValue<string>(), game, StringComparison.Ordinal)) continue;
+                if (game != null &&
+                    !string.Equals(summary["game"]?.GetValue<string>(), game, StringComparison.Ordinal)) continue;
                 list.Add((info.LastWriteTimeUtc, summary));
             }
             var result = new JsonArray();

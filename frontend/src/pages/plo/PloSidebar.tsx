@@ -25,9 +25,16 @@ import { HEADING, PANEL, SplitBar } from "./ploParts";
 
 /* ───────────────────────────── the table ───────────────────────────────── */
 
-/** The two seats, the chips in front of them, the pot and the board. The
- *  hole cards are four backs each: a solved spot has ranges, not hands. */
-export const SpotTable: React.FC<{ game: SpotGame; board: string[]; width?: number }> = ({ game, board, width }) => {
+/** The seats, the chips in front of them, the pot and the board. The hole
+ *  cards are backs - four each, or `holeCards` of them for another game: a
+ *  solved spot has ranges, not hands. */
+export const SpotTable: React.FC<{ game: SpotGame; board: string[]; width?: number; holeCards?: number }> = ({
+  game,
+  board,
+  width,
+  holeCards = 4,
+}) => {
+  const backs = Array<null>(holeCards).fill(null);
   const seats: PokerTableSeatData[] = game.players.map((p) => {
     const bet = Number(p.chips_on_table) || 0;
     return {
@@ -36,7 +43,7 @@ export const SpotTable: React.FC<{ game: SpotGame; board: string[]; width?: numb
       stackText: `${trimAmount(p.current_stack)} bb`,
       committedAmount: bet > 0 ? bet : undefined,
       committedText: bet > 0 ? `${trimAmount(bet)} bb` : undefined,
-      holeCards: p.is_folded ? undefined : [null, null, null, null],
+      holeCards: p.is_folded ? undefined : backs,
       isButton: p.relative_postflop_position === "IP",
       isActive: p.position === game.active_position,
       folded: p.is_folded,

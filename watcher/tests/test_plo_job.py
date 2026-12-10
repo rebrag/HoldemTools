@@ -218,7 +218,7 @@ def test_a_plo_tree_outside_its_own_limits_is_refused_with_plos_reason(tree, lim
 
 
 def test_a_game_without_its_own_entry_is_held_to_the_tables_top_level():
-    assert limits_for("nlhe") == {"players": PIPELINE_LIMITS["players"],
+    assert limits_for("nlhe") == {"players": PIPELINE_LIMITS["per_game"]["nlhe"]["players"],
                                   "starting_streets": PIPELINE_LIMITS["starting_streets"]}
 
 

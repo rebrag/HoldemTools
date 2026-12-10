@@ -17,7 +17,14 @@ const HALVES: { game: Game; label: string; to: "/solutions" | "/solutions/plo"; 
 
 /** `lg` is the switch with room around it: the phone's drawer, where it is a
  *  thing to tap rather than a label that happens to be a link. */
-const GameSwitch: React.FC<{ current: Game; size?: "sm" | "lg" }> = ({ current, size = "sm" }) => {
+const GameSwitch: React.FC<{
+  current: Game;
+  size?: "sm" | "lg";
+  /** The lit half is a link too: for a page that is part of a half without
+   *  being its front page (/solutions/multiway is hold'em, and /solutions is
+   *  still somewhere to go from it). */
+  currentIsLink?: boolean;
+}> = ({ current, size = "sm", currentIsLink = false }) => {
   const half = size === "lg" ? "rounded-md px-3 py-1.5" : "rounded px-1.5 py-0.5";
   return (
     <div
@@ -29,7 +36,18 @@ const GameSwitch: React.FC<{ current: Game; size?: "sm" | "lg" }> = ({ current, 
       data-testid="game-switch"
     >
       {HALVES.map((h) =>
-        h.game === current ? (
+        h.game === current && currentIsLink ? (
+          <Link
+            key={h.game}
+            to={h.to}
+            onPointerEnter={() => preloadRoute(h.to)}
+            onFocus={() => preloadRoute(h.to)}
+            className={`${half} bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60`}
+            data-testid="game-switch-home"
+          >
+            {h.label}
+          </Link>
+        ) : h.game === current ? (
           <span key={h.game} className={`${half} bg-emerald-400/15 text-emerald-200`} aria-current="page">
             {h.label}
           </span>

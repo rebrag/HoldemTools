@@ -679,6 +679,12 @@ int run_solve(const SolveConfig& config, bool dry_run) {
     std::cout << "tree: " << game->tree().size() << " nodes ("
               << game->tree().num_decision_nodes << " decision, "
               << game->tree().num_terminal_nodes << " terminal)\n";
+    if (config.game == "nlhe" || config.game == "plo") {
+      // What a reader that takes the tree a street at a time reads at once.
+      const StreetDecisions streets = max_street_decisions(game->tree());
+      std::cout << "streets: at most " << streets.flop << " flop, " << streets.turn << " turn, "
+                << streets.river << " river decisions between two deals\n";
+    }
     if (config.sampled.enabled && config.sampled.abstraction.enabled) {
       // The storage the buckets produce, without clustering anything.
       const auto* deals = dynamic_cast<const DealGame*>(game.get());

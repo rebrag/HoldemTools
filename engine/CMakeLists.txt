@@ -199,6 +199,7 @@ add_executable(engine_tests
   tests/test_plo_flop.cpp
   tests/test_plo_artifact.cpp
   tests/test_spot.cpp
+  tests/test_spot_multiway.cpp
 )
 target_link_libraries(engine_tests PRIVATE engine_core doctest::doctest)
 # PioViewer-generated tree scripts, committed beside the watcher that uses the

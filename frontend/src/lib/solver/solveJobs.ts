@@ -52,6 +52,10 @@ export type SolveJobDto = {
    *  job is read: a hold'em board in Solutions, a PLO spot on /solutions/plo. Absent
    *  from an API older than Pot-Limit Omaha, where every job is hold'em. */
   game?: string;
+  /** Players in the tree. More than two is a hold'em solve read a decision at
+   *  a time on /solutions/multiway, not a board in the library. Absent from an
+   *  API older than multiway solves, where every hold'em job is heads-up. */
+  seats?: number;
   /** Median claim-to-Done seconds of recent solves of this solver and kind,
    *  measured by the API from the queue's own history. Null when there is no
    *  history yet or the job is finished; absent from an older API. */

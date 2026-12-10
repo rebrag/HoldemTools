@@ -72,7 +72,7 @@ namespace PokerRangeAPI2.Controllers
             var dto = ToDto(job, queuePosition, activeAhead);
             // Only worth a query while someone is waiting on the answer.
             if (!SolveJobStatus.Terminal.Contains(job.Status))
-                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
+                dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board, job.Seats);
 
             Response.Headers.CacheControl = "no-cache";
             return Ok(dto);
@@ -133,7 +133,7 @@ namespace PokerRangeAPI2.Controllers
                 }
                 var dto = ToDto(job, queuePosition, activeAhead: null);
                 if (!SolveJobStatus.Terminal.Contains(job.Status))
-                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board);
+                    dto.TypicalSeconds = await SolveJobTimings.TypicalSecondsAsync(_db, job.Solver, job.Kind, job.Game, job.Board, job.Seats);
                 dtos.Add(dto);
             }
 
@@ -148,7 +148,9 @@ namespace PokerRangeAPI2.Controllers
         // GET api/solvejobs/hands
         // Which of the caller's recorded hands have a solve that is NOT a
         // board in the /solutions library - a Pot-Limit Omaha hand, read on
-        // /solutions/plo under its job's id. A hold'em hand's solve is found
+        // /solutions/plo under its job's id, or a hold'em hand of three or
+        // more players, read on /solutions/multiway (the row's `seats` and
+        // `game` say which). A heads-up hold'em hand's solve is found
         // through the library index (source "handHistory"); these have no
         // index entry, so this is how a hand's "View solution" link finds one.
         // One row per hand: its finished solve if it has one, else its newest.
@@ -164,11 +166,11 @@ namespace PokerRangeAPI2.Controllers
             var jobs = await _db.SolveJobs.AsNoTracking()
                 .Where(j => j.UserId == uid &&
                             j.Kind == SolveJobKind.HandHistory &&
-                            j.Game != SolveJobGame.Nlhe &&
+                            (j.Game != SolveJobGame.Nlhe || j.Seats > 2) &&
                             j.HandHistoryId != null)
                 .OrderByDescending(j => j.CreatedAtUtc)
                 .Take(MaxHandSolves)
-                .Select(j => new { j.Id, j.HandHistoryId, j.Game, j.Status })
+                .Select(j => new { j.Id, j.HandHistoryId, j.Game, j.Seats, j.Status })
                 .ToListAsync();
 
             var rows = jobs
@@ -179,6 +181,7 @@ namespace PokerRangeAPI2.Controllers
                     HandHistoryId = j.HandHistoryId!.Value,
                     JobId = j.Id,
                     Game = j.Game,
+                    Seats = j.Seats,
                     Status = j.Status,
                 })
                 .ToList();
@@ -195,6 +198,7 @@ namespace PokerRangeAPI2.Controllers
             public int HandHistoryId { get; set; }
             public Guid JobId { get; set; }
             public string Game { get; set; } = SolveJobGame.Plo;
+            public int Seats { get; set; } = 2;
             public string Status { get; set; } = "";
         }
 
@@ -211,8 +215,9 @@ namespace PokerRangeAPI2.Controllers
         // a backlog follows the switch (or is pulled back on rollback). A job
         // moves to htsolver only when its upload carried a valid engine tree
         // and it is not ICM - the same eligibility the upload route applies -
-        // and a job moves to pio only when it is hold'em: PioSOLVER has no
-        // Omaha, and a Pot-Limit Omaha job carries no Pio text to solve. The
+        // and a job moves to pio only when it is heads-up hold'em: PioSOLVER
+        // has no Omaha and builds no tree of three players, and neither kind
+        // of job carries any Pio text to solve. The
         // rest are reported as skipped. Claimed and later jobs are never
         // touched: their watcher already owns them.
         // --------------------------------------------------------------------
@@ -237,7 +242,7 @@ namespace PokerRangeAPI2.Controllers
                 .Where(j => j.Solver == from && j.Status == SolveJobStatus.Queued);
             var eligible = toHt
                 ? candidates.Where(j => j.HasEngineTree && !j.IsIcm)
-                : candidates.Where(j => j.Game == SolveJobGame.Nlhe);
+                : candidates.Where(j => j.Game == SolveJobGame.Nlhe && j.Seats <= 2);
 
             int moved;
             if (_db.Database.IsRelational())
@@ -286,6 +291,7 @@ namespace PokerRangeAPI2.Controllers
             Kind = job.Kind,
             Label = job.Label,
             Game = job.Game,
+            Seats = job.Seats,
             QueuePosition = queuePosition,
             ActiveAhead = activeAhead,
             Error = job.Error,
@@ -335,6 +341,9 @@ namespace PokerRangeAPI2.Controllers
             // one in the /solutions library at ResultStacks / ResultNodeName /
             // Board, a Pot-Limit Omaha one on /plo under its own Id.
             public string Game { get; set; } = SolveJobGame.Nlhe;
+            // Two, or the seats of a multiway hold'em job, which is read on
+            // /solutions/multiway under its own Id like a Pot-Limit Omaha one.
+            public int Seats { get; set; } = 2;
             public int? QueuePosition { get; set; }
             public int? ActiveAhead { get; set; }
             // Median claim-to-Done seconds of recent solves of this solver and

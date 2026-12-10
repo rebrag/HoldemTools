@@ -205,9 +205,10 @@ namespace PokerRangeAPI2.Controllers
                 return null;
             if (job.Solver != SolveJobSolver.HtSolver)
                 return null;
-            // A Pot-Limit Omaha job is read on /plo from its own documents; it
-            // has no board in the /solutions library, whatever a report says.
-            if (job.Game != SolveJobGame.Nlhe)
+            // A documents job (Pot-Limit Omaha, or hold'em with more than two
+            // seats) is read from its own documents; it has no board in the
+            // /solutions library, whatever a report says.
+            if (SolveJobGame.IsDocuments(job.Game, job.Seats))
                 return null;
             if (raw.ValueKind != JsonValueKind.Object)
                 return BadRequest("indexEntry must be an object.");

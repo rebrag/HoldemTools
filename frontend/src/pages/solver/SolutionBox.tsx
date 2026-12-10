@@ -34,6 +34,8 @@ export interface SolutionBoxProps {
   game: Game;
   /** Draw the Hold'em | PLO switch. */
   showSwitch: boolean;
+  /** The switch's lit half is a link as well (GameSwitch `currentIsLink`). */
+  switchHome?: boolean;
   /** The solution's name. */
   title: string;
   /** What it is, in a few short facts: "8 players", "23 bb avg". */
@@ -64,6 +66,7 @@ export interface SolutionBoxProps {
 const SolutionBox: React.FC<SolutionBoxProps> = ({
   game,
   showSwitch,
+  switchHome = false,
   title,
   facts,
   note,
@@ -130,7 +133,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-testid="solution-drawer">
               <div className="flex items-center justify-between gap-3 pr-10">
                 <h2 className="text-base font-bold tracking-tight text-white">Solutions</h2>
-                {showSwitch && <GameSwitch current={game} size="lg" />}
+                {showSwitch && <GameSwitch current={game} size="lg" currentIsLink={switchHome} />}
               </div>
 
               <section>
@@ -227,7 +230,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
               </div>
             )}
           </div>
-          {showSwitch && <GameSwitch current={game} />}
+          {showSwitch && <GameSwitch current={game} currentIsLink={switchHome} />}
         </div>
         <div className="mt-0.5 truncate text-[11px] tabular-nums text-slate-400" title={facts.join(" · ")}>
           {facts.join(" · ")}

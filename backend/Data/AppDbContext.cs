@@ -117,6 +117,10 @@ namespace PokerRangeAPI2.Data
                     .HasMaxLength(16)
                     .HasDefaultValue(SolveJobGame.Nlhe);
 
+                // Default 2 in the database too: every row from before the
+                // column, and every row an older API build inserts, is heads-up.
+                entity.Property(e => e.Seats).HasDefaultValue(2);
+
                 entity.HasIndex(e => e.UserId);
 
                 // The stale-claim sweep (Status only).

@@ -93,6 +93,7 @@ export const INDEXED_PAGES: readonly PageMeta[] = [
  */
 export const UNINDEXED_ROUTES: readonly string[] = [
   "/solutions/plo",
+  "/solutions/multiway",
   "/players/:playerId?",
   "/hand-history/edit/:key",
   "/hand-history/replay/:key",

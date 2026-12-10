@@ -226,7 +226,11 @@ TEST_CASE("pinned hero: the 3-way sampled core agrees with the exact core and co
 
 TEST_CASE("pinned hero: the memory estimator's log term bounds what a lane held") {
   for (UpdateScheme update : {UpdateScheme::Chance, UpdateScheme::External}) {
-    const SolveConfig config = multiway_config(3, 200);
+    // A turn tree: the root street's rows are kept as per-lane sums and
+    // never enter a log (SampledCfrSolver::fold_hot), so a tree needs a deal
+    // for its log to hold anything.
+    SolveConfig config = multiway_config(3, 200);
+    config.board = "9c 5d Jc 7s";
     NlhePostflopGame game(config);
     SampledConfig c = cfg(3, 512, 4, HeroMode::Pinned, update);
     c.range_deal = true;

@@ -423,9 +423,15 @@ namespace HoldemToolsAPI.Tests
         [Fact]
         public void Rejects_BadPlayers()
         {
-            var three = ValidTree();
-            three["players"]!.AsArray().Add(new JsonObject { ["seat"] = "BB", ["stack"] = 1, ["range"] = "AA" });
-            AssertRejected(three);
+            // Three to nine players are a tree (a recorded hand's; the upload
+            // decides which kinds may send one). Ten are not, nor is one.
+            var ten = ValidTree();
+            for (var i = 0; i < 8; ++i)
+                ten["players"]!.AsArray().Add(new JsonObject { ["seat"] = "BB", ["stack"] = 1, ["range"] = "AA" });
+            AssertRejected(ten);
+            var one = ValidTree();
+            one["players"]!.AsArray().RemoveAt(1);
+            AssertRejected(one);
 
             var badSeat = ValidTree();
             badSeat["players"]![0]!["seat"] = "S B";

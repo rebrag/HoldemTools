@@ -195,8 +195,13 @@ namespace PokerRangeAPI2.Services
         /// <summary>Why a stored solve cannot answer this query, or null.
         /// Run after EngineSpotLibrary.Validate, which holds the strings to
         /// their patterns.</summary>
-        public static string? Refusal(EngineSpotQuery q)
+        public static string? Refusal(EngineSpotQuery q, string game = SolveJobGame.Plo)
         {
+            // A hold'em solve is published as three documents a decision and
+            // the per-action hand lists are not among them: a hold'em range is
+            // 1,326 hands, so the whole of it is sent and the page lays it out.
+            if (q.Response == "plo" && game != SolveJobGame.Plo)
+                return "a hold'em solve has no per-action hand list; ask for the range (solutions/range)";
             if (q.Response == "plo")
             {
                 if (!HandLimits.Contains(q.Limit ?? EngineSpotLibrary.DefaultLimit))
@@ -454,10 +459,13 @@ namespace PokerRangeAPI2.Services
         public string Start => Base + PloPublished.RootLine;
 
         /// <summary>The queue message that asks the worker for this street
-        /// (watcher/plo_spots.py `street_request` reads it).</summary>
-        public JsonObject Message(Guid jobId) => new()
+        /// (watcher/plo_spots.py `street_request` reads it). The kind is
+        /// "plo" for a Pot-Limit Omaha job, as it always was, so a worker
+        /// from before multiway hold'em still reads those; any other
+        /// documents job says "spots", which such a worker parks.</summary>
+        public JsonObject Message(Guid jobId, string game = SolveJobGame.Plo) => new()
         {
-            ["kind"] = "plo",
+            ["kind"] = game == SolveJobGame.Plo ? "plo" : "spots",
             ["job_id"] = jobId.ToString("D"),
             ["flop_actions"] = FlopActions,
             ["turn_card"] = TurnCard,
@@ -501,7 +509,8 @@ namespace PokerRangeAPI2.Services
 
         /// <summary>Send the street's request unless one went recently. True
         /// when a message was sent. Throws when the queue cannot take it.</summary>
-        public async Task<bool> RequestAsync(Guid jobId, PloStreet street, CancellationToken ct)
+        public async Task<bool> RequestAsync(
+            Guid jobId, PloStreet street, CancellationToken ct, string game = SolveJobGame.Plo)
         {
             var key = $"{jobId:D}/{street.Start}";
             var now = _now();
@@ -509,7 +518,7 @@ namespace PokerRangeAPI2.Services
             _sent[key] = now;
             try
             {
-                await _queue().SendAsync(street.Message(jobId).ToJsonString(), ct);
+                await _queue().SendAsync(street.Message(jobId, game).ToJsonString(), ct);
             }
             catch
             {
@@ -603,7 +612,8 @@ namespace PokerRangeAPI2.Services
                 {
                     return null;
                 }
-                if (!string.Equals(summary["game"]?.GetValue<string>(), SolveJobGame.Plo, StringComparison.Ordinal))
+                // What is published under a job is a solve of the job's game.
+                if (!string.Equals(summary["game"]?.GetValue<string>(), job.Game, StringComparison.Ordinal))
                     return null;
                 if (_summaries.Count >= MaxRemembered) _summaries.Clear();
                 _summaries[job.Id] = summary;

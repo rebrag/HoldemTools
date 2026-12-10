@@ -203,6 +203,11 @@ class SampledCfrSolver final : public StrategySource {
   void reset();
 
  private:
+  // One of the root street's rows a batch touched (fold_hot, below).
+  struct HotRow {
+    std::uint32_t hot;      // the row's first hot cell
+    std::uint32_t actions;
+  };
   struct LogEntry {
     std::uint32_t cell;  // store cell (offset + row*actions + a)
     float regret;
@@ -232,7 +237,7 @@ class SampledCfrSolver final : public StrategySource {
     // cells scattered over the whole store, so a lane keeps one sequential
     // log of {cell, regret delta, strategy delta} entries in append order
     // (a zero-miss store per entry), and the fold partitions it by cell
-    // range once, stably, so shard s applies this lane's entries for its
+    // range once, stably, so shard s reads this lane's entries for its
     // range in append order.
     std::vector<LogEntry> log;
     std::vector<LogEntry> sorted;           // the log partitioned by shard
@@ -244,6 +249,14 @@ class SampledCfrSolver final : public StrategySource {
     std::vector<LogEntry> ev_log;
     std::vector<LogEntry> ev_sorted;
     std::vector<std::size_t> ev_shard_begin;
+    // The root street's rows (fold_hot): this batch's sums per hot cell,
+    // {regret, strategy weight} and, on a row's first cell with row EVs,
+    // {value, weight}; which rows the batch touched, and the list of them.
+    // Every untouched row is zero.
+    std::vector<double> hot;
+    std::vector<double> hot_ev;
+    std::vector<std::uint8_t> hot_seen;
+    std::vector<HotRow> hot_rows;
     std::vector<std::uint32_t> block_of;  // per storage group: arena offset, kNoBlock if untouched
     std::vector<std::uint32_t> touched;   // groups touched this batch, in first-touch order
     // `touched` split by fold shard after the join, so shard s can walk this
@@ -286,13 +299,47 @@ class SampledCfrSolver final : public StrategySource {
                          int chance_depth);
   // Fold the lanes' logs into the master, parallel over cell-range shards,
   // lanes in lane order and entries in append order inside each; with row
-  // EVs on, the EV logs into ev_store_ the same way.
+  // EVs on, the EV logs into ev_store_ the same way. Then the root street's
+  // rows (fold_hot).
   void fold_logs(float weight);
   // One kind of log into one store: `weight` multiplies both of an entry's
   // values (a regret and a strategy weight, or a row's value and its weight).
   void fold_one(float weight, std::vector<LogEntry> Lane::*log,
                 std::vector<LogEntry> Lane::*sorted, std::vector<std::size_t> Lane::*begin,
                 std::vector<float>& target);
+  // THE ROOT STREET'S ROWS ARE SUMMED BEFORE THE MASTER SEES THEM (pinned
+  // hero). The master's sums are floats that grow with the square of the deal
+  // count (the linear weight), so after N visits one more visit is 2/N of a
+  // row's sum, and past about 2^24 visits that is under half an ulp: folded
+  // one log entry at a time, such a row stops moving. The rows above the
+  // first deal are the ones that get there, because every deal of the solve
+  // walks them - measured on a three-way flop at 1.43 billion deals, where a
+  // narrow range's root rows had taken over a hundred million visits each:
+  // the row weights came out 46% short, the row EVs 1.85 times too big, and
+  // the strategy sums had stopped following the solve.
+  //
+  // So those rows never enter a lane's log. A lane keeps their sums for the
+  // batch in double (`Lane::hot`), fold_hot adds the lanes' sums in lane
+  // order, and the master takes ONE float addition a cell a batch - deals /
+  // batch additions over a solve, each thousands of visits wide. Bitwise the
+  // same at any thread count for the reason the log is: a lane's order is its
+  // own, and the lanes are added in lane order. Rows below a deal still go
+  // through the log; a row there takes at most a deal's share of the visits
+  // (a 49th on a hold'em turn), a few million at the worker's deal cap.
+  //
+  // `hot_cells` is how many cells that is - the root street's distinct
+  // storage groups - or 0 when it is more than kMaxHotCells, where the rows
+  // are too many for any of them to be visited that often and the dense
+  // sums would cost more than they save. `hot_bytes` is what the solver
+  // holds for them (the memory estimator's index term counts it).
+  static constexpr std::size_t kMaxHotCells = std::size_t{1} << 20;
+  void fold_hot(float weight);
+
+ public:
+  static std::size_t hot_cells(const Game& game, const InfosetIndexer& indexer);
+  static std::size_t hot_bytes(std::size_t cells, std::size_t lanes, bool row_ev);
+
+ private:
   // The lane's delta block for decision node d, allocating (zeroed, in every
   // arena) on the batch's first touch. Take pointers from it only AFTER a
   // node's descent into its children: a child's first touch can grow the
@@ -391,7 +438,7 @@ class SampledCfrSolver final : public StrategySource {
   // not an algorithm: every value the walk computes is bitwise the same.
   // Terminals still read the full Node (fold payoffs, the showdown).
   struct WalkNode {
-    std::uint64_t aux = 0;          // chance: board_mask
+    std::uint64_t aux = 0;          // chance: board_mask; decision: 1 + its first hot cell, or 0
     std::uint32_t first_child = 0;
     std::uint32_t row_base = 0;     // decision: the node's first store cell
     std::uint32_t map = 0;          // decision: map index, in units of num_hands
@@ -413,6 +460,23 @@ class SampledCfrSolver final : public StrategySource {
     return offset + row * actions + a;
   }
   std::vector<Lane> lanes_;
+  // The root street's rows (fold_hot): how many cells, the store cell each
+  // folds into, and the batch's totals over the lanes.
+  std::size_t hot_cells_ = 0;
+  std::vector<std::uint32_t> hot_cell_;
+  std::vector<double> hot_total_;
+  std::vector<double> hot_ev_total_;
+  std::vector<std::uint8_t> hot_seen_;
+  std::vector<HotRow> hot_rows_;
+  // The lane's sums for one hot row, marked touched on its first visit of
+  // the batch.
+  static double* hot_row(Lane& lane, std::size_t hb, std::uint16_t actions) {
+    if (!lane.hot_seen[hb]) {
+      lane.hot_seen[hb] = 1;
+      lane.hot_rows.push_back({static_cast<std::uint32_t>(hb), actions});
+    }
+    return lane.hot.data() + 2 * hb;
+  }
   // The fold runs in parallel over contiguous GROUP ranges (fold shards),
   // balanced on cells. Shard s adds lanes 0..L-1 in lane order for every
   // group in its range, so per cell the addition order is exactly the

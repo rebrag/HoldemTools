@@ -160,6 +160,22 @@ PIPELINE_LIMITS: Dict[str, Any] = {
     # `limits_for` reads them. The two above stay No-Limit Hold'em's so that an
     # API from before this key (which ignores it) keeps reading what it read.
     "per_game": {
+        # Hold'em past two seats (2026-12-10): a flop of three or more is
+        # solved on the sampled core and published as per-decision documents,
+        # the way a Pot-Limit Omaha flop is, so the game runs both cores and
+        # takes more seats than the table's top level says. The seat list
+        # here is the default ceiling's; `pipeline_limits` writes the one the
+        # worker is set to (HT_NLHE_MAX_SEATS). An API from before this entry
+        # reads the top level for hold'em's seats and still takes two only.
+        "nlhe": {
+            "players": {
+                "allowed": [2, 3],
+                "reason": "This queue carries a hold'em flop heads-up as street bundles and with "
+                          "more seats as per-decision documents, up to the seat count this worker "
+                          "has been measured at.",
+            },
+            "cores": ["vectorized", "sampled"],
+        },
         "plo": {
             "players": {
                 "allowed": [2],
@@ -228,6 +244,36 @@ PLO_FLOP_MIN_DEALS = 20_000_000
 MAX_PLO_FLOP_DECISIONS = 5_000_000
 _STREET_OF_BOARD_CARDS = {3: "flop", 4: "turn", 5: "river"}
 PLO = "plo"
+NLHE = "nlhe"
+# A hold'em flop of this many seats or more is a MULTIWAY one: solved on the
+# sampled core and published as per-decision documents. Two seats stay on the
+# exact core and the schema-4 path, untouched.
+MULTIWAY_MIN_SEATS = 3
+# How a multiway hold'em flop is solved: the sampled core's product path for
+# three seats and more (engine/CLAUDE.md, M8g) - a pinned hero, external
+# sampling, MonkerSolver's bucket layout (30 strength levels by 4 tiers on the
+# flop and the turn, 30 on the river) and a row EV a bucket. Runouts that are
+# the same up to a relabeling of suits share their storage (a two-tone flop
+# has 27M cells where a rainbow one has 45M): exact for ranges that treat
+# those suits alike, and the engine shares nothing where a range does not.
+# The lane count is fixed for the reason a PLO flop's is.
+NLHE_MULTIWAY_SAMPLED: Dict[str, Any] = {
+    "hero": "pinned",
+    "update": "external",
+    "batch": 4096,
+    "lanes": 20,
+    "seed": 1,
+    "abstraction": {"preset": "monker", "board_isomorphism": True},
+    "row_ev": True,
+}
+# The deals a multiway flop is solved to follow its storage cells, as a PLO
+# flop's do, between a floor and HT_MULTIWAY_DEALS.
+MULTIWAY_DEALS_PER_CELL = 10.0
+MULTIWAY_MIN_DEALS = 20_000_000
+# A multiway flop with more decisions than this is refused before it is
+# solved: past it the deals a cell inside the time budget are too few to
+# publish (three seats, one size and one raise a street is 2.1 million).
+MAX_MULTIWAY_DECISIONS = 4_000_000
 # Games the engine has no suit isomorphism for: it refuses the key set true.
 _NO_ISOMORPHISM = frozenset({PLO})
 
@@ -281,11 +327,44 @@ def cores_for(game: str) -> List[str]:
     return list((PIPELINE_LIMITS["per_game"].get(game) or {}).get("cores") or PIPELINE_LIMITS["cores"])
 
 
-def limits_for(game: str) -> Dict[str, Any]:
+def limits_for(game: str, table: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One game's seat-count and starting-street limits: its own entry under
-    `per_game` where it has one, the table's top level otherwise."""
-    own = PIPELINE_LIMITS["per_game"].get(game) or {}
-    return {key: own.get(key) or PIPELINE_LIMITS[key] for key in ("players", "starting_streets")}
+    `per_game` where it has one, the table's top level otherwise. `table` is
+    PIPELINE_LIMITS or a worker's own reading of it (`pipeline_limits`)."""
+    table = PIPELINE_LIMITS if table is None else table
+    own = table["per_game"].get(game) or {}
+    return {key: own.get(key) or table[key] for key in ("players", "starting_streets")}
+
+
+def pipeline_limits(nlhe_max_seats: int) -> Dict[str, Any]:
+    """PIPELINE_LIMITS as one worker carries it: the table, with hold'em's
+    seat counts running up to the worker's own ceiling (HT_NLHE_MAX_SEATS;
+    never below heads-up, never above the engine's nine)."""
+    table = copy.deepcopy(PIPELINE_LIMITS)
+    top = max(2, min(9, int(nlhe_max_seats)))
+    table["per_game"][NLHE]["players"]["allowed"] = list(range(2, top + 1))
+    return table
+
+
+def seats_of(engine_tree: Mapping[str, Any]) -> int:
+    players = engine_tree.get("players")
+    return len(players) if isinstance(players, list) else 0
+
+
+def is_multiway(engine_tree: Mapping[str, Any]) -> bool:
+    """A hold'em tree of three or more seats: the sampled core and the
+    document path, where heads-up is the exact core and street bundles."""
+    return (engine_tree.get("game") or NLHE) == NLHE and seats_of(engine_tree) >= MULTIWAY_MIN_SEATS
+
+
+def spot_seats(engine_doc: Optional[Mapping[str, Any]]) -> List[int]:
+    """The seat counts this engine's `spot` reads, from its capabilities
+    document: `spot.seats`, or two for a build from before the key."""
+    spot = (engine_doc or {}).get("spot") if isinstance(engine_doc, Mapping) else None
+    seats = spot.get("seats") if isinstance(spot, Mapping) else None
+    if isinstance(seats, list) and all(isinstance(n, int) and not isinstance(n, bool) for n in seats):
+        return list(seats)
+    return [2]
 
 
 def log(msg: str) -> None:
@@ -349,6 +428,15 @@ class Settings:
     # 0 solves every flop to plo_flop_deals.
     plo_flop_deals_per_cell: float = PLO_FLOP_DEALS_PER_CELL
     plo_flop_min_deals: int = PLO_FLOP_MIN_DEALS
+    # A hold'em flop of three or more seats: the most seats this worker takes
+    # (three until four and more are measured on it), the most deals one is
+    # solved to, the time budget that stops it sooner, and the deals a storage
+    # cell below that cap.
+    nlhe_max_seats: int = 3
+    multiway_deals: int = 1_500_000_000
+    multiway_max_seconds: float = 2700.0
+    multiway_deals_per_cell: float = MULTIWAY_DEALS_PER_CELL
+    multiway_min_deals: int = MULTIWAY_MIN_DEALS
     max_iterations: int = 2000
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
@@ -400,6 +488,11 @@ class Settings:
             plo_flop_deals_per_cell=_env_float(env, "HT_PLO_FLOP_DEALS_PER_CELL", PLO_FLOP_DEALS_PER_CELL),
             plo_flop_min_deals=_env_int(env, "HT_PLO_FLOP_MIN_DEALS", PLO_FLOP_MIN_DEALS),
             plo_flop_max_seconds=_env_float(env, "HT_PLO_FLOP_MAX_SECONDS", 2700.0),
+            nlhe_max_seats=_env_int(env, "HT_NLHE_MAX_SEATS", 3),
+            multiway_deals=_env_int(env, "HT_MULTIWAY_DEALS", 1_500_000_000),
+            multiway_max_seconds=_env_float(env, "HT_MULTIWAY_MAX_SECONDS", 2700.0),
+            multiway_deals_per_cell=_env_float(env, "HT_MULTIWAY_DEALS_PER_CELL", MULTIWAY_DEALS_PER_CELL),
+            multiway_min_deals=_env_int(env, "HT_MULTIWAY_MIN_DEALS", MULTIWAY_MIN_DEALS),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
@@ -428,17 +521,25 @@ class Settings:
         """The deals a PLO flop of `cells` storage cells is solved to: in
         proportion to its size, in whole batches, between the floor and
         plo_flop_deals. A tree whose size is not known gets plo_flop_deals."""
-        cap = int(self.plo_flop_deals)
-        if not cells or cells <= 0 or self.plo_flop_deals_per_cell <= 0:
-            return cap
-        batch = int(PLO_FLOP_SAMPLED["batch"])
-        want = max(int(self.plo_flop_min_deals), math.ceil(cells * self.plo_flop_deals_per_cell))
-        return min(cap, -(-want // batch) * batch)
+        return _deals_for(cells, cap=self.plo_flop_deals, per_cell=self.plo_flop_deals_per_cell,
+                          floor=self.plo_flop_min_deals, batch=int(PLO_FLOP_SAMPLED["batch"]))
+
+    def multiway_deals_for(self, cells: Optional[int]) -> int:
+        """The same for a multiway hold'em flop, from its own figures."""
+        return _deals_for(cells, cap=self.multiway_deals, per_cell=self.multiway_deals_per_cell,
+                          floor=self.multiway_min_deals, batch=int(NLHE_MULTIWAY_SAMPLED["batch"]))
 
     def plo_flop_kill_secs(self) -> float:
         """The kill ceiling of a PLO flop solve: its budget, plus the setup,
         the sampled EV pass and the export that follow it."""
         return self.plo_flop_max_seconds + 900.0
+
+    def multiway_kill_secs(self) -> float:
+        return self.multiway_max_seconds + 900.0
+
+    def limits(self) -> Dict[str, Any]:
+        """The pipeline's limits as this worker carries them."""
+        return pipeline_limits(self.nlhe_max_seats)
 
     def engine_max_seconds(self) -> float:
         """The engine's own time budget: the kill ceiling minus a margin to
@@ -467,6 +568,17 @@ class Settings:
         return int(self.solve_timeout_secs + 900)
 
 
+def _deals_for(cells: Optional[int], *, cap: int, per_cell: float, floor: int, batch: int) -> int:
+    """The deals a sampled flop of `cells` storage cells is solved to: in
+    proportion to its size, in whole batches, between the floor and the cap.
+    A tree whose size is not known, or a per-cell figure of 0, gets the cap."""
+    cap = int(cap)
+    if not cells or cells <= 0 or per_cell <= 0:
+        return cap
+    want = max(int(floor), math.ceil(cells * per_cell))
+    return min(cap, -(-want // batch) * batch)
+
+
 # =========================
 # Solve config (pure)
 # =========================
@@ -488,6 +600,9 @@ def compose_solve_config(
     game = cfg.get("game") or "nlhe"
     if game == PLO and street_of(cfg) == "flop":
         return _compose_plo_flop_config(cfg, artifact_path=artifact_path, settings=settings,
+                                        threads=threads, stop_file=stop_file)
+    if is_multiway(cfg):
+        return _compose_multiway_config(cfg, artifact_path=artifact_path, settings=settings,
                                         threads=threads, stop_file=stop_file)
     cfg["algorithm"] = {"update": "dcfr", "recalc": {"enabled": True}}
     if game in _NO_ISOMORPHISM:
@@ -532,6 +647,31 @@ def _compose_plo_flop_config(cfg: Dict[str, Any], *, artifact_path: str, setting
         budget["stop_file"] = stop_file.replace("\\", "/")
     cfg["budget"] = budget
     cfg["memory_limit_gb"] = settings.memory_limit_for(PLO)
+    cfg["threads"] = settings.threads if threads is None else threads
+    cfg["output"] = {"path": artifact_path.replace("\\", "/"), "export": "bucketed"}
+    return cfg
+
+
+def _compose_multiway_config(cfg: Dict[str, Any], *, artifact_path: str, settings: "Settings",
+                             threads: Optional[int], stop_file: Optional[str]) -> Dict[str, Any]:
+    """A hold'em flop of three or more seats: the sampled core, solved to a
+    number of deals with no accuracy target, exported per bucket. Past three
+    seats there is no exact best response to stop on at all, and at three it
+    costs as long as the solve."""
+    # The engine has no suit isomorphism past two seats and refuses the key
+    # set true; the sampled core reads storage directly either way.
+    cfg["isomorphism"] = False
+    cfg["algorithm"] = {"family": "sampled", "sampled": copy.deepcopy(NLHE_MULTIWAY_SAMPLED)}
+    budget: Dict[str, Any] = {
+        "iterations": int(settings.multiway_deals),
+        "checkpoint_every": PLO_FLOP_PRINT_EVERY,
+        "best_response": False,
+        "max_seconds": float(settings.multiway_max_seconds),
+    }
+    if stop_file:
+        budget["stop_file"] = stop_file.replace("\\", "/")
+    cfg["budget"] = budget
+    cfg["memory_limit_gb"] = settings.memory_limit_for(NLHE)
     cfg["threads"] = settings.threads if threads is None else threads
     cfg["output"] = {"path": artifact_path.replace("\\", "/"), "export": "bucketed"}
     return cfg
@@ -620,16 +760,16 @@ def convergence_shortfall(metadata: Dict[str, Any]) -> Optional[str]:
             f"short of the {target}% target")
 
 
-def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
+def pipeline_refusal(engine_tree: Dict[str, Any], table: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Why this pipeline cannot carry a tree, or None when it can. Read off
-    PIPELINE_LIMITS, so the refusal a job gets is the reason the API was told.
-    Pure."""
+    PIPELINE_LIMITS (or `table`, a worker's own reading of it), so the refusal
+    a job gets is the reason the API was told. Pure."""
+    table = PIPELINE_LIMITS if table is None else table
     game = engine_tree.get("game") or "nlhe"
-    if game not in PIPELINE_LIMITS["games"]["allowed"]:
-        return f"game {game!r}: {PIPELINE_LIMITS['games']['reason']}"
-    limits = limits_for(game)
-    players = engine_tree.get("players")
-    seats = len(players) if isinstance(players, list) else 0
+    if game not in table["games"]["allowed"]:
+        return f"game {game!r}: {table['games']['reason']}"
+    limits = limits_for(game, table)
+    seats = seats_of(engine_tree)
     if seats not in limits["players"]["allowed"]:
         return f"{seats} players: {limits['players']['reason']}"
     cards = len(str(engine_tree.get("board") or "").split())
@@ -637,8 +777,8 @@ def pipeline_refusal(engine_tree: Dict[str, Any]) -> Optional[str]:
     if street not in limits["starting_streets"]["allowed"]:
         return (f"board {engine_tree.get('board')!r} ({cards} cards): "
                 f"{limits['starting_streets']['reason']}")
-    if range_presets.names_preset(engine_tree) and game not in PIPELINE_LIMITS["range_presets"]["games"]:
-        return f"a range preset in a {game!r} tree: {PIPELINE_LIMITS['range_presets']['reason']}"
+    if range_presets.names_preset(engine_tree) and game not in table["range_presets"]["games"]:
+        return f"a range preset in a {game!r} tree: {table['range_presets']['reason']}"
     return None
 
 
@@ -657,12 +797,24 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
         "solver": SOLVER,
         "engine": copy.deepcopy(engine_doc) if isinstance(engine_doc, dict) else None,
         "pipeline": {
-            **copy.deepcopy(PIPELINE_LIMITS),
+            **settings.limits(),
             "solve": {
                 "target_exploitable_pct": settings.accuracy_pot_pct,
                 "timeout_secs": settings.solve_timeout_secs,
                 "slots": settings.solve_slots,
-                "per_game": {PLO: {
+                "per_game": {NLHE: {
+                    # Heads-up hold'em is the top level's. Three seats and
+                    # more are solved another way, said here: to a number of
+                    # deals inside a time budget, with no accuracy target.
+                    "multiway": {
+                        "min_seats": MULTIWAY_MIN_SEATS,
+                        "target_exploitable_pct": None,
+                        "deals": int(settings.multiway_deals),
+                        "max_seconds": float(settings.multiway_max_seconds),
+                        "core": "sampled",
+                        "abstraction": NLHE_MULTIWAY_SAMPLED["abstraction"]["preset"],
+                    },
+                }, PLO: {
                     "target_exploitable_pct": settings.accuracy_for(PLO),
                     "per_street": {
                         "turn": {"target_exploitable_pct": settings.accuracy_for(PLO, "turn")},
@@ -965,13 +1117,14 @@ _GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 
 
 def is_plo_request(content: str) -> bool:
-    """Whether a queue message is a PLO street request (`kind: "plo"`), which
-    shares the htsolver queue with hold'em's river requests."""
+    """Whether a queue message asks for a street of a solve published as
+    documents (`kind: "plo"`, or `"spots"` for a multiway hold'em one), which
+    share the htsolver queue with heads-up hold'em's river requests."""
     try:
         obj = json.loads(content)
     except ValueError:
         return False
-    return isinstance(obj, dict) and obj.get("kind") == "plo"
+    return isinstance(obj, dict) and obj.get("kind") in plo_spots.STREET_REQUEST_KINDS
 
 
 def parse_plo_request(content: str) -> Optional[Dict[str, Any]]:
@@ -1198,12 +1351,20 @@ class Worker:
                 "the gametree has no engine tree (it was uploaded by a client that predates "
                 "htsolver solves), so htsolver cannot solve it"
             )
-        refusal = pipeline_refusal(tree)
+        refusal = pipeline_refusal(tree, self.settings.limits())
         if refusal:
             raise JobFailed(f"this worker cannot carry the tree ({refusal})")
         board = board_from_tree(tree)
         stacks, node_name, _ = parse_gametree_path(blob_path, BASE_PREFIX)
         stacks, node_name = stacks or "nostacks", node_name or "nonode"
+        if is_multiway(tree):
+            # Read back with `engine spot`, which has to take the seat count.
+            if seats_of(tree) not in spot_seats(self.engine_capabilities()):
+                raise JobFailed(
+                    f"this worker's engine build reads back a solve of two seats only, so it cannot "
+                    f"publish one of {seats_of(tree)}; the engine needs updating")
+            self._solve_and_publish_sampled_flop(job_id, tree, run_dir, slot, game=NLHE)
+            return {"stacks": stacks, "node_name": node_name, "board": board}, None
         if tree.get("game") == PLO:
             # A seat that names a range preset gets its range as a file beside
             # the config; from here on the tree is an ordinary one.
@@ -1216,7 +1377,7 @@ class Worker:
             for used in presets:
                 log(f"  {used['seat']}: range preset {used['name']!r} ({str(used['sha256'])[:12]})")
             if street_of(tree) == "flop":
-                self._solve_and_publish_plo_flop(job_id, tree, run_dir, slot, presets=presets)
+                self._solve_and_publish_sampled_flop(job_id, tree, run_dir, slot, game=PLO, presets=presets)
             else:
                 self._solve_and_publish_plo(job_id, tree, run_dir, slot, presets=presets)
             return {"stacks": stacks, "node_name": node_name, "board": board}, None
@@ -1362,9 +1523,12 @@ class Worker:
                 f"({self.settings.upload_workers} uploader(s))")
 
     # --- Pot-Limit Omaha helpers ------------------------------------------
-    def _range_budget(self) -> int:
+    def _range_budget(self, game: str = PLO) -> int:
         """How many decisions of a walk get the whole-range document: the
-        setting, or none on an engine from before the response."""
+        setting, or none on an engine from before the response. A hold'em
+        decision always has its range (plo_spots.requests_for)."""
+        if game == NLHE:
+            return plo_spots.ALL_RANGES
         if self.settings.plo_range_decisions <= 0 or not self.engine.spot_has_range():
             return 0
         return self.settings.plo_range_decisions
@@ -1441,17 +1605,25 @@ class Worker:
                 os.remove(part)
         log(f"  fetched {path} ({os.path.getsize(target) / 1e9:.2f} GB) in {time.perf_counter() - t0:.1f}s")
 
-    def _solve_and_publish_plo_flop(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int,
-                                    presets: Optional[List[Dict[str, Any]]] = None) -> None:
-        """A Pot-Limit Omaha flop: solved on the sampled core to a number of
-        deals, its flop decisions published, and the artifact kept here and
-        beside the documents, where the turns and rivers are read from when
-        somebody deals their card (handle_plo_request). solve.json goes up
-        last, since it is what lists the solve."""
+    def _solve_and_publish_sampled_flop(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int,
+                                        *, game: str,
+                                        presets: Optional[List[Dict[str, Any]]] = None) -> None:
+        """A flop solved on the sampled core - a Pot-Limit Omaha one, or a
+        hold'em one of three or more seats: solved to a number of deals, its
+        flop decisions published, and the artifact kept here and beside the
+        documents, where the turns and rivers are read from when somebody
+        deals their card (handle_plo_request). solve.json goes up last, since
+        it is what lists the solve. `game` picks the figures (the deals, the
+        budget, the tree's ceiling) and the documents a decision has; the
+        artifact is kept under the game's name and the job's id."""
+        name = "Pot-Limit Omaha" if game == PLO else "multiway hold'em"
+        max_decisions = MAX_PLO_FLOP_DECISIONS if game == PLO else MAX_MULTIWAY_DECISIONS
+        deals_for = self.settings.plo_flop_deals_for if game == PLO else self.settings.multiway_deals_for
+        kill_secs = self.settings.plo_flop_kill_secs() if game == PLO else self.settings.multiway_kill_secs()
         board = board_from_tree(tree)
         own_board = plo_spots.board_cards(tree.get("board"))
-        key = self.registry.key(PLO, job_id, board)
-        artifact = self.registry.path_for(PLO, job_id, board)
+        key = self.registry.key(game, job_id, board)
+        artifact = self.registry.path_for(game, job_id, board)
         with self.registry.pinned(key), self.artifact_lock(key):
             config = compose_solve_config(
                 tree, artifact_path=artifact, settings=self.settings,
@@ -1463,13 +1635,23 @@ class Worker:
             if not ok:
                 raise JobFailed(f"the engine refused this tree: {message}")
             decisions = plo_spots.decisions_in_dry_run(printed)
-            if decisions is not None and decisions > MAX_PLO_FLOP_DECISIONS:
+            if decisions is not None and decisions > max_decisions:
                 raise JobFailed(
-                    f"the tree has {decisions} decisions, and this worker solves a Pot-Limit Omaha flop "
-                    f"of at most {MAX_PLO_FLOP_DECISIONS}; use fewer bet sizes or raises")
+                    f"the tree has {decisions} decisions, and this worker solves a {name} flop "
+                    f"of at most {max_decisions}; use fewer bet sizes or raises")
+            # A street is published whole, the flop now and each later one
+            # when its card is dealt: one too long to publish is refused here
+            # rather than after the solve (an engine from before the line
+            # prints none, and the walk then says so itself).
+            streets = plo_spots.streets_in_dry_run(printed) or {}
+            longest = max(streets, key=lambda s: streets[s]) if streets else None
+            if longest and streets[longest] > plo_spots.MAX_STREET_DECISIONS:
+                raise JobFailed(
+                    f"the {longest} has up to {streets[longest]} decisions, and this worker publishes "
+                    f"at most {plo_spots.MAX_STREET_DECISIONS} for one street; use fewer bet sizes or raises")
             # The deals follow the tree's size, which only the dry run knows.
             cells = plo_spots.cells_in_dry_run(printed)
-            deals = self.settings.plo_flop_deals_for(cells)
+            deals = deals_for(cells)
             if deals != config["budget"]["iterations"]:
                 config["budget"]["iterations"] = deals
                 config_path = self._write_config(run_dir, config)
@@ -1478,13 +1660,13 @@ class Worker:
             self.api.report(job_id, status="Solving")
             with self.api.Heartbeat(job_id):
                 t0 = time.perf_counter()
-                self._solve(config_path, artifact, slot, timeout=self.settings.plo_flop_kill_secs())
+                self._solve(config_path, artifact, slot, timeout=kill_secs)
                 log(f"  solved in {time.perf_counter() - t0:.1f}s")
 
                 self.api.report(job_id, status="Extracting")
                 metadata = self.engine.artifact_metadata(artifact)
-                if metadata.get("game") != PLO:
-                    raise JobFailed(f"the solved artifact is a {metadata.get('game')!r} one, not Pot-Limit Omaha")
+                if metadata.get("game") != game:
+                    raise JobFailed(f"the solved artifact is a {metadata.get('game')!r} one, not a {game!r} one")
                 deals, asked = metadata.get("iterations"), metadata.get("requested_iterations")
                 if isinstance(deals, int) and isinstance(asked, int) and deals < asked:
                     log(f"  stopped at {deals} of {asked} deals ({(metadata.get('solved') or {}).get('stopped_reason')}); "
@@ -1493,7 +1675,7 @@ class Worker:
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), plo_spots.Spot(),
                                                   workers=max(1, self.settings.spot_workers), packed=True,
-                                                  ranges=self._range_budget())
+                                                  ranges=self._range_budget(game), game=game)
                 except plo_spots.SpotWalkError as e:
                     raise JobFailed(str(e))
                 log(f"  read the flop's {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
@@ -1511,13 +1693,15 @@ class Worker:
                     raise JobFailed("could not upload solve.json (the solve would not be listed)")
                 log(f"  published {len(uploads)} flop document(s) under {plo_spots.solve_base(job_id)} "
                     f"in {time.perf_counter() - t_upload:.1f}s; turns and rivers on demand")
-            self.registry.touch(PLO, job_id, board)
+            self.registry.touch(game, job_id, board)
         for evicted in self.registry.enforce_budget():
             log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
                 "it is fetched again or re-solved when next asked for")
 
     def handle_plo_request(self, req: Dict[str, Any]) -> None:
-        """Publish one street of a PLO flop solve: every decision of the turn
+        """Publish one street of a flop solve that was published as documents
+        (a Pot-Limit Omaha flop, or a multiway hold'em one; the solve's own
+        solve.json says which): every decision of the turn
         after a flop line and its card, or of the river after a turn line and
         its card, then the street's block.json. Raises on a transient failure
         (storage) so the message redelivers; a street that cannot be read
@@ -1538,11 +1722,14 @@ class Worker:
             self._refuse_street(marker, f"{' '.join(dealt)} cannot be dealt on {''.join(own_board)}")
             return
         board = "".join(own_board)
-        key = self.registry.key(PLO, job_id, board)
+        # The game the solve is of: what its artifact is kept under and which
+        # documents a decision has. A record from before the key is PLO's.
+        game = record.get("game") if record.get("game") in (PLO, NLHE) else PLO
+        key = self.registry.key(game, job_id, board)
         with self.registry.pinned(key), self.artifact_lock(key):
-            artifact = self.registry.lookup(PLO, job_id, board)
+            artifact = self.registry.lookup(game, job_id, board)
             if artifact is None:
-                artifact = self.registry.path_for(PLO, job_id, board)
+                artifact = self.registry.path_for(game, job_id, board)
                 self._fetch_artifact(record["artifact"], artifact)
             run_dir = self._run_dir(f"plo-{abs(hash((job_id, plo_spots.key_of(start)))) % 10**10}")
             try:
@@ -1550,7 +1737,7 @@ class Worker:
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), start,
                                                   workers=max(1, self.settings.spot_workers), packed=True,
-                                                  ranges=self._range_budget())
+                                                  ranges=self._range_budget(game), game=game)
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     self._refuse_street(marker, str(e))
                     return
@@ -1564,7 +1751,7 @@ class Worker:
                     f"{time.perf_counter() - t0:.1f}s")
             finally:
                 shutil.rmtree(run_dir, ignore_errors=True)
-            self.registry.touch(PLO, job_id, board)
+            self.registry.touch(game, job_id, board)
         self.registry.enforce_budget()
 
     def _refuse_street(self, marker: str, reason: str) -> None:

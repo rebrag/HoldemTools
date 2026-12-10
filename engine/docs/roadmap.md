@@ -1424,6 +1424,29 @@ What no longer needs doing is the thing this milestone started from: the vectori
 The deadline slice is paced by the measured rate (`SlicePacer`) because a fixed 250k-iteration slice was half an hour on the vectorized hero and a quarter second on the pinned one.
 `engine plan` predicts the rates from this tree's constants and is a factor-of-two estimate; the recorded rates here are the truth it is calibrated to.
 
+**Three-way hold'em flops at the worker's settings, and the root rows that stopped moving (2026-12-10).**
+The htsolver worker solves a recorded three-way flop on this core (`monker` buckets, runouts shared, row EVs, the bucketed export) to ten deals a storage cell or 2,700 s.
+Measured on the server (2 x Xeon E5-2630 v4, twenty threads pinned to one socket) on BB / CO / BTN with chart ranges, `Ks 7d 2c`, pot 10bb, 97.5bb behind, one bet size a street; each rating is the exact three-seat best response.
+
+| tree | decisions | cells | deals | deals a cell | exploitable, % of pot | deals/s | estimate / peak |
+|---|---|---|---|---|---|---|---|
+| no raise after a bet | 751,280 | 45.0M | 43.6M / 125.6M / 287.5M | 1.0 / 2.8 / 6.4 | 6.83 / 4.24 / 3.07 | 674k | 1.12 GB / 1.11 GB |
+| one raise | 2,091,108 | 137.3M | 149.9M / 445.3M | 1.1 / 3.2 | 8.53 / 5.42 | 495k | 3.22 GB / 3.25 GB |
+| one raise, per-visit fold | | | 1.34B | 9.8 | 4.55 | 501k | 3.24 GB peak |
+| one raise, root street summed | | | 1.34B | 9.8 | 4.34 | 487k | 3.23 GB / 3.25 GB |
+
+A rating costs 68 s on the first tree and 230 to 280 s on the second; the sampled EV pass is 60 s and the bucketed export 19 s, and the second tree's artifact is 1.50 GB.
+The estimate is level with the peak on the larger tree, not above it: about 20 MB of the solve is uncounted there.
+
+The first run of a real job at 1.43 billion deals printed the first seat's EV as 5.89bb where the sampled EV pass over the same artifact gave 3.18bb.
+Short runs of the same spot agreed (3.26 against 3.16 at 60 million deals), which ruled out the stacks and the range weights, and the cause was the fold: the master's sums are floats under the linear weight, so a row's sum after N visits is about N^2 / 2 visits' worth and one more visit is 2/N of it.
+A simulation of one row's weight sum in float against double gives the ratio 1.001 at 2 million visits, 0.984 at 10 million, 1.04 at 30 million, 0.84 at 60 million, 0.42 at 120 million and 0.21 at 240 million.
+That job's first seat held 134 combos, so its handful of root rows had each taken over a hundred million; the row weight was 46% short and the EV 1.85 times too large, and the strategy sums of those rows, which are the same kind of sum, had all but stopped.
+The fix keeps the root street's rows out of the per-visit log: each lane sums them in double for the batch and the master takes one addition a cell a batch (`fold_hot`; `engine/CLAUDE.md` has the invariant and `tests/test_row_ev.cpp` the test, which fails on the old fold).
+A first version that hashed and summed every cell of the log was right and 28% slower, since one fold shard holds every deal's root-street entries.
+On the re-run the job's first seat reads 3.43bb against the EV pass's 3.18bb; that remainder is the difference between the mean of the iterates' values and the value of the average strategy, about half the exploitability on every tree it was measured on (`engine/CLAUDE.md`, the measurement at the end).
+The three pinned digests moved, and so did the bits of every sampled PLO flop, whose root rows are summed the same way now.
+
 ### Work-based forking, and the parallel export encode. Landed 2026-11-22.
 
 **A flop solve was not bound by memory. It had stopped forking.**

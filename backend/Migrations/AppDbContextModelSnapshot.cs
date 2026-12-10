@@ -583,6 +583,11 @@ namespace GTOLiteAPI.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("Seats")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(2);
+
                     b.Property<string>("Solver")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

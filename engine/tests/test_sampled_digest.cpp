@@ -179,10 +179,15 @@ constexpr std::uint64_t kFlop = 0xcd513ade07d95f3aULL;
 // as it stood before it moved to its own compact tree: external sampling on
 // Leduc and on the hold'em flop above, and a bucketed PLO flop (levels and
 // tiers, so the hand->row maps and the chance nodes' child index are both
-// read).
-constexpr std::uint64_t kPinnedLeduc = 0x7c6ed45ca24a6a7eULL;
-constexpr std::uint64_t kPinnedFlop = 0xe5f2d80110b3f6e0ULL;
-constexpr std::uint64_t kPinnedPloFlop = 0x4b2e86ac2afa0a55ULL;
+// read). RE-RECORDED 2026-12-10 when the pinned walk began keeping the root
+// street's rows as per-lane sums and folding each of their cells once a batch
+// (SampledCfrSolver::fold_hot says why): the same sums, rounded once a batch
+// where they were rounded per visit. Rows below the first deal still go
+// through the log, entry by entry, and the five digests above are the
+// vectorized hero's block fold, which did not change.
+constexpr std::uint64_t kPinnedLeduc = 0x39b69435845bf8bcULL;
+constexpr std::uint64_t kPinnedFlop = 0xb2c42d4a90612620ULL;
+constexpr std::uint64_t kPinnedPloFlop = 0x1da4932f29202758ULL;
 
 SampledConfig pinned(std::uint64_t seed, std::uint32_t batch, std::uint32_t lanes) {
   SampledConfig c = sampled(seed, batch, lanes);

@@ -55,6 +55,15 @@ namespace PokerRangeAPI2.Models
         // carries its default, No-Limit Hold'em, which is what every such row was.
         public string Game { get; set; } = SolveJobGame.Nlhe;
 
+        // How many seats the tree has. Two for every sim and standalone job
+        // and for every row from before the column (its default). Three or
+        // more is a MULTIWAY hold'em flop from a recorded hand, and like the
+        // game it decides what a finished job is: the library's street
+        // bundles are keyed OOP / IP, so a tree of three seats is published
+        // as per-decision documents instead, the way a Pot-Limit Omaha one
+        // is, and read on /solutions/multiway (SolveJobGame.IsDocuments).
+        public int Seats { get; set; } = 2;
+
         // The recorded hand this solve came from, when it came from one. Set
         // only after the uploader is confirmed to own that hand, so it is safe
         // to hand back to the library as a replay link. Null for solver-page
@@ -138,6 +147,16 @@ namespace PokerRangeAPI2.Models
     {
         public const string Nlhe = "nlhe";
         public const string Plo = "plo";
+
+        /// <summary>
+        /// Whether a job of this game and seat count is published as
+        /// per-decision documents under plosolutions/{id}/ rather than as a
+        /// board in the /solutions library: every Pot-Limit Omaha job, and a
+        /// hold'em one of three or more seats. Such a job has no Pio text, is
+        /// solved by htsolver or not at all, is never shared, and is read by
+        /// its id.
+        /// </summary>
+        public static bool IsDocuments(string? game, int seats) => game == Plo || seats > 2;
     }
 
     public static class SolveJobSolver

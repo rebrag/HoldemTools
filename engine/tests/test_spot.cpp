@@ -809,7 +809,7 @@ TEST_CASE("spot refuses a line it cannot follow, and says where it stopped") {
   const std::string path = (std::filesystem::temp_directory_path() / "engine_spot_kuhn.hta").string();
   LocalStore store;
   write_artifact(store, path, kuhn, solver, config, stats);
-  CHECK(contains(error_of(path, SpotOptions{}), "spot needs a heads-up artifact with real cards"));
+  CHECK(contains(error_of(path, SpotOptions{}), "spot needs an artifact of two to nine seats with real cards"));
 }
 
 // The whole-range document against the two it has to agree with: every

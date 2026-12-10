@@ -14,6 +14,17 @@
     "targetExploitablePct": 0.2,
     "timeoutSeconds": 1800,
     "perGame": {
+      "nlhe": {
+        "targetExploitablePct": null,
+        "perStreet": {},
+        "multiway": {
+          "minSeats": 3,
+          "deals": 1500000000,
+          "maxSeconds": 2700,
+          "core": "sampled",
+          "abstraction": "monker"
+        }
+      },
       "plo": {
         "targetExploitablePct": 0.02,
         "perStreet": {
@@ -31,7 +42,8 @@
             "core": "sampled",
             "abstraction": "monker_plo"
           }
-        }
+        },
+        "multiway": null
       }
     }
   },
@@ -51,170 +63,135 @@
           "label": "3 players",
           "enabled": false,
           "restrictedBy": [
-            "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
-            },
-            {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+          "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
         },
         {
           "id": "4",
           "label": "4 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 4-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 4-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
           "id": "5",
           "label": "5 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 5-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 5-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
           "id": "6",
           "label": "6 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 6-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 6-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
           "id": "7",
           "label": "7 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 7-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 7-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
           "id": "8",
           "label": "8 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 8-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 8-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         },
         {
           "id": "9",
           "label": "9 players",
           "enabled": false,
           "restrictedBy": [
-            "engine",
             "worker",
             "api"
           ],
           "reasons": [
             {
-              "layer": "engine",
-              "reason": "The solver engine (0.1.0) solves 9-player No-Limit Hold\u0027em only on a core this queue does not run."
-            },
-            {
               "layer": "worker",
-              "reason": "Solutions are published as schema-4 street bundles, which are keyed OOP / IP, so this queue carries heads-up trees only."
+              "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
             },
             {
               "layer": "api",
-              "reason": "The site\u0027s upload accepts exactly two players."
+              "reason": "The site\u0027s upload accepts exactly two players from this page; three or more are solved from a recorded hand."
             }
           ],
-          "reason": "The solver engine (0.1.0) solves 9-player No-Limit Hold\u0027em only on a core this queue does not run."
+          "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
         }
       ],
       "startingStreets": [
@@ -321,6 +298,114 @@
   ],
   "handHistory": {
     "games": [
+      {
+        "players": [
+          {
+            "id": "3",
+            "label": "3 players",
+            "enabled": true,
+            "restrictedBy": [],
+            "reasons": [],
+            "reason": null
+          },
+          {
+            "id": "4",
+            "label": "4 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "5",
+            "label": "5 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "6",
+            "label": "6 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "7",
+            "label": "7 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "8",
+            "label": "8 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          },
+          {
+            "id": "9",
+            "label": "9 players",
+            "enabled": false,
+            "restrictedBy": [
+              "worker"
+            ],
+            "reasons": [
+              {
+                "layer": "worker",
+                "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+              }
+            ],
+            "reason": "This queue carries a hold\u0027em flop heads-up as street bundles and with more seats as per-decision documents, up to the seat count this worker has been measured at."
+          }
+        ],
+        "id": "nlhe",
+        "label": "No-Limit Hold\u0027em",
+        "enabled": true,
+        "restrictedBy": [],
+        "reasons": [],
+        "reason": null
+      },
       {
         "players": [
           {

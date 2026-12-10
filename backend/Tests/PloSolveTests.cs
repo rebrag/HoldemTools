@@ -417,6 +417,33 @@ namespace HoldemToolsAPI.Tests
             Assert.Null(indexBlob.Json);
         }
 
+        [Fact]
+        public async Task AWorkersIndexEntry_IsNotWrittenForAMultiwayHoldemJob()
+        {
+            // The same rule for the other kind of documents job: a hold'em
+            // flop of three seats has no board in the library either.
+            using var db = NewDb();
+            var (_, job, _) = await Post(db, MultiwayUpload(), Config(MultiwayOn));
+            job!.Status = SolveJobStatus.Uploading;
+            job.WatcherId = "m13001";
+            await db.SaveChangesAsync();
+
+            var indexBlob = new InMemoryEngineIndexBlobStore();
+            var index = new EngineSolutionsIndex(indexBlob, new MemoryCache(new MemoryCacheOptions()));
+            var watcher = new SolveJobsWatcherController(db, Config(MultiwayOn), index);
+            var report = new SolveJobReportRequest
+            {
+                WatcherId = "m13001",
+                Status = SolveJobStatus.Done,
+                IndexEntry = JsonDocument.Parse("""{"stacks":"x","node_name":"y","board":"Ks7d2c"}""").RootElement,
+            };
+            Assert.IsType<OkObjectResult>(await watcher.Report(job.Id, report));
+
+            Assert.Equal(SolveJobStatus.Done, db.SolveJobs.Single().Status);
+            Assert.Equal(0, indexBlob.Writes);
+            Assert.Null(indexBlob.Json);
+        }
+
         // ================================================================
         // Reading a published solve
         // ================================================================

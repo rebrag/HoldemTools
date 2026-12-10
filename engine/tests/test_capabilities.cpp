@@ -175,6 +175,14 @@ TEST_CASE("capabilities: the document names this build") {
   CHECK(doc.dump() == capabilities().dump());
 }
 
+TEST_CASE("capabilities: engine spot reads every seat count a tree can have") {
+  // tests/test_spot_multiway.cpp reads a three-seat artifact; the ceiling is
+  // the node record's nine commitments.
+  const json seats = capabilities().at("spot").at("seats");
+  REQUIRE(seats.size() == static_cast<std::size_t>(kMaxSeats - 1));
+  for (int s = 2; s <= kMaxSeats; ++s) CHECK(seats[static_cast<std::size_t>(s - 2)] == s);
+}
+
 TEST_CASE("capabilities: the game list is exactly what the parser takes") {
   const json doc = capabilities();
   std::set<std::string> listed;

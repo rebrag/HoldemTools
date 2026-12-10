@@ -101,7 +101,7 @@ def test_a_flop_is_solved_on_the_sampled_core_to_a_number_of_deals(tmp_path):
 def test_a_flop_is_inside_the_pipeline_and_its_core_is_reported():
     assert pipeline_refusal(PLO_FLOP_TREE) is None
     assert cores_for("plo") == ["vectorized", "sampled"]
-    assert cores_for("nlhe") == ["vectorized"]
+    assert cores_for("nlhe") == ["vectorized", "sampled"]
 
 
 def test_the_report_says_how_a_flop_is_solved(tmp_path):

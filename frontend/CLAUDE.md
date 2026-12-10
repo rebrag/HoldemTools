@@ -54,6 +54,16 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `solveBridge.ts` reads the hand; `src/lib/solver/ploHandSolve.ts` turns it into a draft and
   an upload and stays free of the API client. Whether a PLO hand is offered at all comes from
   the capabilities response's `handHistory` block (`handSolveOffer`), never from this build.
+- A hold'em hand with THREE OR MORE players at the flop is offered a multiway solve
+  (`MultiwaySolveModal.tsx`): the shared `TreeBuilding` panel with a range card and a stack per
+  seat (`seatLabels`, `sizingLabels`, `hideStacks`; the stacks and "Raises after a bet" are in
+  the modal's `headerSlot`). Bet sizes are for two groups, the seat that acts first and
+  everybody else, because that is how the engine reads a tree. `solveBridge.ts`
+  `extractMultiwayHandSolve` reads the hand; `src/lib/solver/multiwayHandSolve.ts` is the draft
+  and the upload (pure, no API client). The offer comes from the capabilities response's
+  `handHistory` entry for hold'em at that seat count, and the recorder asks for it only once
+  a hold'em hand has three players at the flop, so a heads-up hand makes no request. The
+  result is not a library board: it opens on `/solutions/multiway`.
 - A PLO seat's range is typed or a **preset**: a whole preflop-solver range the upload names by
   id (`PloDraft.oopPreset` / `ipPreset`; the monorepo `CLAUDE.md`, "Range presets"). The
   Typed | Preset control in `PloTreeForm` is drawn only when the page passes it presets, which
@@ -83,6 +93,17 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are
   published when first dealt, so the page treats a 202 (`PloPendingError`) as "being worked
   out" and asks again; see the monorepo `CLAUDE.md`.
+
+- `src/pages/spots/MultiwaySolutions.tsx` is `/solutions/multiway`: a solved hold'em flop of
+  three or more players, walked the way a PLO flop is. The walk is shared, not copied:
+  `pages/plo/useSpotWalk.ts` (the address in the URL, the documents, the 202 polling) and
+  `spotApi({ base, game })` in `lib/plo/ploApi.ts` serve both pages, as do `PloSolveBox`
+  (`game="holdem"`), `PloLine`, `SpotTable` (`holeCards`) and `SpotInterludes.tsx`. What differs
+  is what a decision draws: hold'em has a 13x13 grid, so the page asks for the acting seat's
+  whole `range` document (it IS the strategy; there is no top-hands document) and
+  `src/lib/spots/holdemGrid.ts` rolls it up to the 169 classes for `DecisionMatrix`,
+  `ActionSummary` and `HandBreakdown`. It talks to `api/spots`, never `api/plo`. Same layout
+  rule as the PLO page: a CSS dashboard from 1024px, stacked below.
 
 ## The solution box and the line strip (both halves of Solutions)
 - `src/pages/solver/SolutionBox.tsx` is the frame at the head of the line strip on `/solutions`

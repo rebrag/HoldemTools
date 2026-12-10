@@ -330,7 +330,9 @@ test.describe("when the running system cannot solve a PLO hand, none is offered"
       capsWithHand((caps) => {
         const reason = "Pot-Limit Omaha solves are not open to every account yet.";
         const off = { enabled: false, restrictedBy: ["api"], reasons: [{ layer: "api", reason }], reason };
-        const hand = (caps.handHistory as { games: { players: object[] }[] }).games[0];
+        const hand = (caps.handHistory as { games: { id: string; players: object[] }[] }).games.find(
+          (g) => g.id === "plo"
+        )!;
         Object.assign(hand, off);
         hand.players = hand.players.map((p) => ({ ...p, ...off }));
       }),

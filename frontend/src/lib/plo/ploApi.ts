@@ -80,38 +80,23 @@ export type SolvesResult =
   | { state: "off" }
   | { state: "error"; message: string };
 
-/** GET api/plo/solves. Resolves - never rejects - with what to show. */
-export async function fetchPloSolves(): Promise<SolvesResult> {
-  let res: Response;
-  try {
-    res = await authedFetch("/api/plo/solves");
-  } catch {
-    return { state: "error", message: "The solved spots could not be loaded. Check your connection." };
-  }
-  if (res.status === 404) return { state: "off" };
-  if (!res.ok) return { state: "error", message: `The solved spots could not be loaded (${res.status}).` };
-  try {
-    const body = (await res.json()) as { solves?: PloSolve[] };
-    return { state: "ok", solves: Array.isArray(body.solves) ? body.solves : [] };
-  } catch {
-    return { state: "error", message: "The solved spots could not be read." };
-  }
+/** Whose documents a client reads: `api/plo` (Pot-Limit Omaha solves) or
+ *  `api/spots` (any solve that is read a decision at a time, which is also
+ *  where a hold'em solve of three or more players is). The two are one
+ *  controller on the server and one client here. */
+export interface SpotApiOptions {
+  base: "/api/plo" | "/api/spots";
+  /** Only the solves of this game are listed (`api/spots` lists every game). */
+  game?: string;
 }
 
-/** GET api/plo/next-actions: who is to act, the pot, and the actions there are. */
-export async function fetchNextActions(address: SpotAddress, signal?: AbortSignal): Promise<NextActionsResponse> {
-  const params = new URLSearchParams({
-    solve: address.solve,
-    flop_actions: address.flop_actions,
-    turn_actions: address.turn_actions,
-    river_actions: address.river_actions,
-    board: address.board,
-  });
-  const res = await authedFetch(`/api/plo/next-actions?${params.toString()}`, { signal });
-  // 202 is inside `ok`: it is asked about first.
-  if (res.status === 202) return pending(res);
-  if (!res.ok) return fail(res, "This spot");
-  return (await res.json()) as NextActionsResponse;
+export interface SpotApi {
+  fetchSolves(): Promise<SolvesResult>;
+  fetchNextActions(address: SpotAddress, signal?: AbortSignal): Promise<NextActionsResponse>;
+  fetchSolution(address: SpotAddress, options: SolutionOptions, signal?: AbortSignal): Promise<SolutionResponse>;
+  fetchPlayers(address: SpotAddress, signal?: AbortSignal): Promise<PlayersResponse>;
+  fetchRange(address: SpotAddress, signal?: AbortSignal): Promise<RangeResponse | null>;
+  fetchRangeOrWait(address: SpotAddress, signal?: AbortSignal): Promise<RangeResponse>;
 }
 
 export interface SolutionOptions {
@@ -120,50 +105,105 @@ export interface SolutionOptions {
   show_zero_action_combos: boolean;
 }
 
-/** POST api/plo/solutions: each action's frequency and its top `limit` hands. */
-export async function fetchSolution(
-  address: SpotAddress,
-  options: SolutionOptions,
-  signal?: AbortSignal
-): Promise<SolutionResponse> {
-  const res = await authedFetch("/api/plo/solutions", {
-    method: "POST",
-    body: JSON.stringify({ ...address, ...options }),
-    signal,
-  });
-  if (res.status === 202) return pending(res);
-  if (!res.ok) return fail(res, "This spot's strategy");
-  return (await res.json()) as SolutionResponse;
+export function spotApi({ base, game }: SpotApiOptions): SpotApi {
+  return {
+    /** GET {base}/solves. Resolves - never rejects - with what to show. */
+    async fetchSolves() {
+      let res: Response;
+      try {
+        res = await authedFetch(`${base}/solves${game ? `?game=${encodeURIComponent(game)}` : ""}`);
+      } catch {
+        return { state: "error", message: "The solved spots could not be loaded. Check your connection." };
+      }
+      if (res.status === 404) return { state: "off" };
+      if (!res.ok) return { state: "error", message: `The solved spots could not be loaded (${res.status}).` };
+      try {
+        const body = (await res.json()) as { solves?: PloSolve[] };
+        return { state: "ok", solves: Array.isArray(body.solves) ? body.solves : [] };
+      } catch {
+        return { state: "error", message: "The solved spots could not be read." };
+      }
+    },
+
+    /** GET {base}/next-actions: who is to act, the pot, and the actions there are. */
+    async fetchNextActions(address, signal) {
+      const params = new URLSearchParams({
+        solve: address.solve,
+        flop_actions: address.flop_actions,
+        turn_actions: address.turn_actions,
+        river_actions: address.river_actions,
+        board: address.board,
+      });
+      const res = await authedFetch(`${base}/next-actions?${params.toString()}`, { signal });
+      // 202 is inside `ok`: it is asked about first.
+      if (res.status === 202) return pending(res);
+      if (!res.ok) return fail(res, "This spot");
+      return (await res.json()) as NextActionsResponse;
+    },
+
+    /** POST {base}/solutions: each action's frequency and its top `limit` hands. */
+    async fetchSolution(address, options, signal) {
+      const res = await authedFetch(`${base}/solutions`, {
+        method: "POST",
+        body: JSON.stringify({ ...address, ...options }),
+        signal,
+      });
+      if (res.status === 202) return pending(res);
+      if (!res.ok) return fail(res, "This spot's strategy");
+      return (await res.json()) as SolutionResponse;
+    },
+
+    /** POST {base}/solutions/players: the range report for each seat. */
+    async fetchPlayers(address, signal) {
+      const res = await authedFetch(`${base}/solutions/players`, {
+        method: "POST",
+        body: JSON.stringify({ ...address, acting_player_only: true }),
+        signal,
+      });
+      if (res.status === 202) return pending(res);
+      if (!res.ok) return fail(res, "This spot's range report");
+      return (await res.json()) as PlayersResponse;
+    },
+
+    /**
+     * POST {base}/solutions/range: the acting seat's whole range, which a typed
+     * search is evaluated over (lib/plo/range.ts). Ours, not theirs.
+     *
+     * Resolves with null where the decision has no such document, which is not a
+     * failure: a solve published before the hand search has none, nor has a river
+     * of a solve that starts on the turn, and an API from before the route answers
+     * 404 as well. The page then filters by the hand types the range report lists.
+     */
+    async fetchRange(address, signal) {
+      const res = await authedFetch(`${base}/solutions/range`, {
+        method: "POST",
+        body: JSON.stringify(address),
+        signal,
+      });
+      if (res.status === 404 || res.status === 202) return null;
+      if (!res.ok) return fail(res, "This spot's range");
+      return (await res.json()) as RangeResponse;
+    },
+
+    /**
+     * The same document where it IS the strategy: a hold'em range is 1,326
+     * hands at most, so a multiway hold'em solve publishes the whole range at
+     * every decision and no per-action hand list. There a street still being
+     * worked out is a wait (202), and a decision without the document is a
+     * failure, not a fallback.
+     */
+    async fetchRangeOrWait(address, signal) {
+      const res = await authedFetch(`${base}/solutions/range`, {
+        method: "POST",
+        body: JSON.stringify(address),
+        signal,
+      });
+      if (res.status === 202) return pending(res);
+      if (!res.ok) return fail(res, "This spot's strategy");
+      return (await res.json()) as RangeResponse;
+    },
+  };
 }
 
-/** POST api/plo/solutions/players: the range report for each seat. */
-export async function fetchPlayers(address: SpotAddress, signal?: AbortSignal): Promise<PlayersResponse> {
-  const res = await authedFetch("/api/plo/solutions/players", {
-    method: "POST",
-    body: JSON.stringify({ ...address, acting_player_only: true }),
-    signal,
-  });
-  if (res.status === 202) return pending(res);
-  if (!res.ok) return fail(res, "This spot's range report");
-  return (await res.json()) as PlayersResponse;
-}
-
-/**
- * POST api/plo/solutions/range: the acting seat's whole range, which a typed
- * search is evaluated over (lib/plo/range.ts). Ours, not theirs.
- *
- * Resolves with null where the decision has no such document, which is not a
- * failure: a solve published before the hand search has none, nor has a river
- * of a solve that starts on the turn, and an API from before the route answers
- * 404 as well. The page then filters by the hand types the range report lists.
- */
-export async function fetchRange(address: SpotAddress, signal?: AbortSignal): Promise<RangeResponse | null> {
-  const res = await authedFetch("/api/plo/solutions/range", {
-    method: "POST",
-    body: JSON.stringify(address),
-    signal,
-  });
-  if (res.status === 404 || res.status === 202) return null;
-  if (!res.ok) return fail(res, "This spot's range");
-  return (await res.json()) as RangeResponse;
-}
+/** api/plo: what /solutions/plo reads. */
+export const ploApi: SpotApi = spotApi({ base: "/api/plo" });

@@ -52,20 +52,30 @@ namespace PokerRangeAPI2.Services
         /// shape on the same core for the same number of deals, so their times
         /// are one history; splitting it would leave a recorded hand with no
         /// figure until three of them had been solved.
+        ///
+        /// The seat count is part of the population as well. A hold'em flop of
+        /// three players is a sampled solve of most of an hour and one of two
+        /// an exact solve of a few minutes; and four players are a bigger tree
+        /// than three. So a job of three or more seats is measured only with
+        /// jobs of exactly as many (of any kind: they all come from recorded
+        /// hands today), and a heads-up one never counts them.
         /// </summary>
         public static async Task<int?> TypicalSecondsAsync(
-            AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe, string? board = null)
+            AppDbContext db, string solver, string kind, string game = SolveJobGame.Nlhe, string? board = null,
+            int seats = 2)
         {
+            var multiway = seats > 2;
             // Cards are two characters each on the row ("AhKd7c4s").
             var boardChars = game == SolveJobGame.Plo && !string.IsNullOrEmpty(board) ? board.Length : 0;
             // A row from an API build that predates the Kind column says 'sim'
             // whatever it was; seat metadata is what told a recorded hand from
             // a sim then, so it still decides between those two.
             var wantsSeatMeta = kind != SolveJobKind.Sim;
-            var anyKind = game != SolveJobGame.Nlhe;
+            var anyKind = game != SolveJobGame.Nlhe || multiway;
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
                             j.Game == game &&
+                            (multiway ? j.Seats == seats : j.Seats <= 2) &&
                             (boardChars == 0 || (j.Board != null && j.Board.Length == boardChars)) &&
                             (anyKind ||
                              ((j.Kind == kind ||

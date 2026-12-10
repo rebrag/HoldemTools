@@ -46,53 +46,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { Link, useSearchParams } from "react-router-dom";
-import { usePageVisible } from "@/hooks/usePageVisible";
 import useElementSize from "@/hooks/useElementSize";
 import useWindowDimensions from "@/hooks/useWindowDimensions";
-import CardPicker from "@/components/CardPicker";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
-import {
-  fetchNextActions,
-  fetchPlayers,
-  fetchPloSolves,
-  fetchRange,
-  fetchSolution,
-  PloPendingError,
-  type SolvesResult,
-} from "@/lib/plo/ploApi";
+import { ploApi, PloPendingError } from "@/lib/plo/ploApi";
 import { HandSearchError, compileSearch, searchSyntaxError } from "@/lib/plo/handSearch";
 import { decodeRange, searchSolutions, type DecodedRange } from "@/lib/plo/range";
 import { nextOrder, sortListed, type HandOrder, type SortField } from "@/lib/plo/handOrder";
 import {
-  RIVER_BOARD_CARDS,
   actionLabel,
-  addressKey,
-  addressTrail,
   appendAction,
   appendDeal,
   boardCards,
   dealtCards,
   gameAfter,
-  lineSteps,
   mostPlayed,
-  readAddress,
   readFilter,
   flatCategories,
   filterSolutions,
   rootAddress,
   streetOfBoard,
   writeAddress,
-  type NextActionsResponse,
-  type PlayersResponse,
-  type PloSolve,
   type ActionSolution,
   type SolutionResponse,
   type SpotAction,
-  type SpotAddress,
   type SpotGame,
 } from "@/lib/plo/spot";
 import PloLine from "./PloLine";
+import { DealCard, Pending } from "./SpotInterludes";
+import { openingGame, useSpotPending, useSpotWalk, type Loaded } from "./useSpotWalk";
 import PloSolveBox from "./PloSolveBox";
 import { SOLUTION_BOX_W } from "@/pages/solver/SolutionBox";
 import { RangeReport, ReportPanel, SeatTable, SpotTable, ToAct } from "./PloSidebar";
@@ -146,126 +129,33 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-/** A line that ended a street, waiting for the card that opens the next one.
- *  Every card that can come was solved, so any of them can be asked for. */
-const DealCard: React.FC<{
-  /** The cards already out: the solve's board and anything dealt so far. */
-  board: string[];
-  /** The action that ended the street, when its decision has loaded. */
-  after: SpotAction | undefined;
-  onDeal: (card: string) => void;
-}> = ({ board, after, onDeal }) => {
-  const used = useMemo(() => new Set(board), [board]);
-  const street = streetOfBoard(board.length + 1).toLowerCase();
-  return (
-    <div className="mx-auto grid w-full max-w-3xl gap-2 animate-in fade-in duration-200" data-testid="plo-deal">
-      <div>
-        <div className={HEADING}>Deal the {street}</div>
-        <p className="mt-1 text-sm text-slate-300">
-          {after ? `${after.position} ${actionLabel(after).toLowerCase()}s, and the betting is over. ` : ""}
-          Pick the {street} card: every card that can come was solved, so each has its own strategy.
-        </p>
-      </div>
-      <div className="rounded-lg border border-white/10 bg-slate-950/40 p-1.5">
-        <CardPicker
-          used={used}
-          onPick={(card) => {
-            if (!used.has(card)) onDeal(card);
-          }}
-          size="sm"
-          fitToWidth
-          cardWidth="100%"
-          gapPx={3}
-          className="mx-auto inline-grid w-full"
-        />
-      </div>
-    </div>
-  );
-};
-
-/** A decision the solver is still working out, while the page waits for it. */
-const Pending: React.FC<{ message: string; gaveUp: boolean; onRetry: () => void }> = ({
-  message,
-  gaveUp,
-  onRetry,
-}) => (
-  <div className="flex items-start gap-3 animate-in fade-in duration-200" data-testid="plo-pending" role="status">
-    {!gaveUp && <LoadingIndicator variant="ring" size={18} className="mt-0.5 shrink-0 text-emerald-300" />}
-    <div className="min-w-0 text-sm text-slate-300">
-      {gaveUp ? (
-        <>
-          <p>This street is taking longer than it should: the solver may be busy with another solve.</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            data-testid="plo-pending-retry"
-            className="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-400/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            Ask again
-          </button>
-        </>
-      ) : (
-        <p>{message}</p>
-      )}
-    </div>
-  </div>
-);
-
-/** The table before any document has said how it stands: the solve's own
- *  seats and pot, nothing bet, nobody to act. */
-function openingGame(solve: PloSolve): SpotGame {
-  return {
-    players: solve.players.map((p, i) => ({
-      position: p.position,
-      stack: p.stack ?? "0",
-      current_stack: p.stack ?? "0",
-      chips_on_table: "0",
-      is_active: false,
-      is_folded: false,
-      relative_postflop_position: i === solve.players.length - 1 ? "IP" : "OOP",
-    })),
-    current_street: { type: streetOfBoard(boardCards(solve.board).length).toUpperCase(), start_pot: solve.pot, end_pot: solve.pot },
-    pot: solve.pot,
-    pot_odds: "0",
-    active_position: "",
-    board: solve.board,
-    bet_display_name: "BET",
-  };
-}
-
 /* ───────────────────────────── the page ────────────────────────────────── */
 
-type Loaded<T> = { key: string; data?: T; error?: string };
-
-/** A decision the API answered with a 202: the solver is publishing its
- *  street. `since` is when the page first heard so, for this decision. */
-type PendingState = { key: string; message: string; retryAfterMs: number; since: number; asked: number };
-
-/** How long the page keeps asking before it says so and waits to be told to
- *  ask again. A street takes about ten seconds; a worker that has to fetch the
- *  solve first, or is busy, takes longer, but not this long. */
-const PENDING_GIVE_UP_MS = 3 * 60_000;
 
 const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   const signedIn = !!user;
   const [searchParams, setSearchParams] = useSearchParams();
   const [showLogin, setShowLogin] = useState(false);
 
-  const address = useMemo(() => readAddress(searchParams), [searchParams]);
-  const key = addressKey(address);
   /* The search: an expression of the hand search (`AKT`, `AA:$ds`, `>SET`; a
      category's `filter_syntax` is one), kept in the URL beside the spot so a
      searched decision is a link too. It stays on as the line is walked -
      studying how sets play means following them down. */
   const filter = useMemo(() => readFilter(searchParams), [searchParams]);
-  const go = useCallback(
-    (next: SpotAddress, replace = false) => {
-      const params = writeAddress(next);
+  const keepFilter = useCallback(
+    (params: URLSearchParams) => {
       if (filter) params.set("filter", filter);
-      setSearchParams(params, { replace });
     },
-    [setSearchParams, filter]
+    [filter]
   );
+
+  /* The walk itself - which solve is open, the line in the URL, the tree
+     document of every decision from the root to here, the range report, a
+     line waiting for its card, a street the solver is still working out - is
+     useSpotWalk's, shared with /solutions/multiway. */
+  const walk = useSpotWalk({ signedIn, api: ploApi, decorate: keepFilter });
+  const { address, key, go, solves, solve, ownCards, trail, waiting, before, closing, tree, report, markPending, retry } =
+    walk;
   const setFilter = useCallback(
     (syntax: string | null) => {
       const params = writeAddress(address);
@@ -275,127 +165,16 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
     [setSearchParams, address]
   );
 
-  /* The solved spots there are. */
-  const [solves, setSolves] = useState<SolvesResult | null>(null);
-  useEffect(() => {
-    if (!signedIn) return;
-    let alive = true;
-    void fetchPloSolves().then((result) => {
-      if (alive) setSolves(result);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [signedIn]);
-
-  const list = solves?.state === "ok" ? solves.solves : null;
-  const solve = list?.find((s) => s.id === address.solve) ?? null;
-  // No spot named, or one that is not there: open the newest.
-  useEffect(() => {
-    if (list && list.length > 0 && !solve) go(rootAddress(list[0].id), true);
-  }, [list, solve, go]);
-
-  /* A street still being worked out: every request for this decision says so
-     (202), and the page asks again until it is there. `retry` is what the
-     three requests below re-run on. Never while the tab is hidden, and not
-     past PENDING_GIVE_UP_MS, so a page left open does no work. */
-  const visible = usePageVisible();
-  const [pending, setPending] = useState<PendingState | null>(null);
-  const [retry, setRetry] = useState(0);
-  const markPending = useCallback((forKey: string, e: PloPendingError) => {
-    setPending((p) =>
-      p?.key === forKey
-        ? { ...p, message: e.message, retryAfterMs: e.retryAfterMs, asked: p.asked + 1 }
-        : { key: forKey, message: e.message, retryAfterMs: e.retryAfterMs, since: Date.now(), asked: 1 }
-    );
-  }, []);
-  const [gaveUp, setGaveUp] = useState<string | null>(null);
-  // A wait belongs to the decision it was for: leaving it starts over.
-  useEffect(() => {
-    setPending(null);
-    setGaveUp(null);
-  }, [key]);
-  const askAgain = () => {
-    setGaveUp(null);
-    setPending(null);
-    setRetry((r) => r + 1);
-  };
-
-  /* The tree: one small document per decision from the root to here, kept, so
-     the line strip can name every action taken and going back costs nothing. */
-  const trailCache = useRef(new Map<string, NextActionsResponse>());
-  const trailFailed = useRef(new Set<string>());
-  const [, setTrailVersion] = useState(0);
-  const [treeError, setTreeError] = useState<Loaded<never> | null>(null);
-  // Where the solve's own board ends and the line's dealt cards begin.
-  const ownCards = solve ? boardCards(solve.board).length : RIVER_BOARD_CARDS;
-  const steps = useMemo(() => lineSteps(address, ownCards), [key, ownCards]); // eslint-disable-line react-hooks/exhaustive-deps
-  const trailAddresses = useMemo(() => addressTrail(address, ownCards), [key, ownCards]); // eslint-disable-line react-hooks/exhaustive-deps
-  const trail = trailAddresses.map((a) => trailCache.current.get(addressKey(a)));
-
-  /* Is this line waiting for a card? Only an action before the river can end
-     a street, and whether this one did is the decision before it's to say
-     (`next_street`). Until that decision has loaded the answer is not known,
-     and nothing is asked of the line itself: there is no decision at a line
-     that is waiting for its card, and the API would say so. */
-  const lastStep = steps[steps.length - 1];
-  const mayDeal = lastStep?.kind === "action" && lastStep.street !== "river_actions";
-  const before = mayDeal ? trail[trail.length - 2] : undefined;
-  const beforeFailed = mayDeal && trailFailed.current.has(addressKey(trailAddresses[trailAddresses.length - 2]));
-  const closing =
-    lastStep?.kind === "action"
-      ? before?.next_actions.available_actions.find((a) => a.action.code === lastStep.code)?.action
-      : undefined;
-  const waiting: "no" | "yes" | "unknown" = !mayDeal
-    ? "no"
-    : before
-    ? closing?.next_street
-      ? "yes"
-      : "no"
-    : beforeFailed
-    ? "no"
-    : "unknown";
-
-  useEffect(() => {
-    if (!signedIn || !solve) return;
-    const controller = new AbortController();
-    trailAddresses.forEach((step, n) => {
-      // A line with its card still to come is not a decision: the one inside
-      // the trail (the step after it is the deal), or the line itself.
-      if (steps[n]?.kind === "deal") return;
-      if (n === trailAddresses.length - 1 && waiting !== "no") return;
-      const stepKey = addressKey(step);
-      if (trailCache.current.has(stepKey)) return;
-      fetchNextActions(step, controller.signal)
-        .then((doc) => {
-          trailCache.current.set(stepKey, doc);
-          setTrailVersion((v) => v + 1);
-        })
-        .catch((e: unknown) => {
-          if (controller.signal.aborted) return;
-          // Not a failure: asked again on the next retry, which re-runs this.
-          if (e instanceof PloPendingError) return markPending(key, e);
-          trailFailed.current.add(stepKey);
-          setTrailVersion((v) => v + 1);
-          // Only the decision being looked at fails the page; an earlier one
-          // just leaves its step showing the action's code.
-          if (stepKey === key) setTreeError({ key, error: e instanceof Error ? e.message : "This spot could not be loaded." });
-        });
-    });
-    return () => controller.abort();
-  }, [signedIn, solve, trailAddresses, steps, key, waiting, retry, markPending]);
-  const tree = waiting === "no" ? trail[trail.length - 1] : undefined;
-
-  /* The strategy and the range report for the decision being looked at. */
+  /* The strategy for the decision being looked at. */
   const [limit, setLimit] = useState(HAND_LIMIT);
   const [solution, setSolution] = useState<Loaded<SolutionResponse> | null>(null);
-  const [players, setPlayers] = useState<Loaded<PlayersResponse> | null>(null);
   useEffect(() => setLimit(HAND_LIMIT), [key]);
   useEffect(() => {
     if (!signedIn || !solve || waiting !== "no") return;
     const controller = new AbortController();
     const solutionKey = `${key}#${limit}`;
-    fetchSolution(address, { limit, weight_from: WEIGHT_FROM, show_zero_action_combos: false }, controller.signal)
+    ploApi
+      .fetchSolution(address, { limit, weight_from: WEIGHT_FROM, show_zero_action_combos: false }, controller.signal)
       .then((data) => setSolution({ key: solutionKey, data }))
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
@@ -404,23 +183,10 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       });
     return () => controller.abort();
   }, [signedIn, solve, key, limit, waiting, retry]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!signedIn || !solve || waiting !== "no") return;
-    const controller = new AbortController();
-    fetchPlayers(address, controller.signal)
-      .then((data) => setPlayers({ key, data }))
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return;
-        if (e instanceof PloPendingError) return markPending(key, e);
-        setPlayers({ key, error: e instanceof Error ? e.message : "The range report could not be loaded." });
-      });
-    return () => controller.abort();
-  }, [signedIn, solve, key, waiting, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A response belongs to the decision it was asked for. The strategy of the
   // decision just left stays on screen under a new limit, never under a new line.
   const strategy = solution?.key.startsWith(`${key}#`) ? solution : null;
-  const report = players?.key === key ? players : null;
   const actions = strategy?.data?.action_solutions ?? null;
 
   /* The whole range of the seat to act, which a typed search runs over here in
@@ -452,7 +218,8 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       return;
     }
     const controller = new AbortController();
-    fetchRange(address, controller.signal)
+    ploApi
+      .fetchRange(address, controller.signal)
       .then((doc) => {
         const range = doc ? decodeRange(doc) : null;
         cache.set(key, range);
@@ -502,17 +269,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
 
   /* Still waiting while any of the three documents is: the three requests ask
      one street, and a 202 to one can come just before the street lands. */
-  const pendingHere =
-    pending?.key === key && !(tree && strategy?.data && report?.data) ? pending : null;
-  useEffect(() => {
-    if (!pendingHere || !visible || gaveUp === key) return;
-    if (Date.now() - pendingHere.since > PENDING_GIVE_UP_MS) {
-      setGaveUp(key);
-      return;
-    }
-    const id = window.setTimeout(() => setRetry((r) => r + 1), pendingHere.retryAfterMs);
-    return () => window.clearTimeout(id);
-  }, [pendingHere, visible, gaveUp, key]);
+  const pendingHere = useSpotPending(walk, !!(tree && strategy?.data && report?.data));
 
   const [picked, setPicked] = useState<{ key: string; code: string } | null>(null);
   const selected = (picked?.key === key ? picked.code : null) ?? (actions ? mostPlayed(actions) : null);
@@ -612,7 +369,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
     );
   }
 
-  const failed = treeError?.key === key ? treeError.error : null;
+  const failed = walk.failed;
   const ownBoard = boardCards(solve.board);
   const dealt = dealtCards(address, ownCards);
   const cardsOut = [...ownBoard, ...dealt];
@@ -741,7 +498,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
     waiting === "yes" ? (
       <DealCard board={cardsOut} after={closing} onDeal={(card) => go(appendDeal(address, solve.board, card))} />
     ) : waitingForSolver && pendingHere ? (
-      <Pending message={pendingHere.message} gaveUp={gaveUp === key} onRetry={askAgain} />
+      <Pending message={pendingHere.message} gaveUp={walk.gaveUp} onRetry={walk.askAgain} />
     ) : failed ? (
       <div className="text-sm text-rose-200" data-testid="plo-spot-error" role="alert">
         <p>{failed}</p>

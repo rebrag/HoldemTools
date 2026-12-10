@@ -30,6 +30,8 @@ export const routeImports = {
   "/multiway": () => import("@/pages/multiway/MultiwaySolver"),
   // The Pot-Limit Omaha half of Solutions; /plo redirects to it.
   "/solutions/plo": () => import("@/pages/plo/PloSolutions"),
+  // A hold'em flop of three or more players, read a decision at a time.
+  "/solutions/multiway": () => import("@/pages/spots/MultiwaySolutions"),
   // Where preflop ranges are pasted in as presets. URL-only; the API decides
   // who may change anything there.
   "/admin/plo-ranges": () => import("@/pages/admin/PloRangePresets"),

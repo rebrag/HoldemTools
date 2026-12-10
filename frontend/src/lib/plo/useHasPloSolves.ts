@@ -12,7 +12,7 @@
 // asks again from this browser; a no, an API from before the feature and a
 // failed request all read as no and are asked again on the next load.
 import { useEffect, useState } from "react";
-import { fetchPloSolves } from "./ploApi";
+import { ploApi } from "./ploApi";
 
 const KEY = (uid: string) => `ht.plo.hasSolves:${uid}`;
 
@@ -30,7 +30,7 @@ const asked = new Map<string, Promise<boolean>>();
 function ask(uid: string): Promise<boolean> {
   let pending = asked.get(uid);
   if (!pending) {
-    pending = fetchPloSolves().then((result) => {
+    pending = ploApi.fetchSolves().then((result) => {
       const has = result.state === "ok" && result.solves.length > 0;
       if (has) {
         try {

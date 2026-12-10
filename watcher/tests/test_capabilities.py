@@ -52,6 +52,9 @@ def _tree(**overrides):
 
 
 THREE_PLAYERS = ENGINE_TREE["players"] + [{"seat": "BB", "stack": 400, "range": "AA"}]
+# One seat more than a worker takes until it has been measured with more
+# (HT_NLHE_MAX_SEATS, three by default; tests/test_multiway.py).
+FOUR_PLAYERS = THREE_PLAYERS + [{"seat": "CO", "stack": 400, "range": "KK"}]
 
 
 # ------------------------------------------------------------- the limits
@@ -61,7 +64,7 @@ def test_the_tree_the_site_sends_is_inside_the_limits():
 
 
 @pytest.mark.parametrize("tree, limit", [
-    (_tree(players=THREE_PLAYERS), "players"),
+    (_tree(players=FOUR_PLAYERS), "players"),
     (_tree(players=ENGINE_TREE["players"][:1]), "players"),
     (_tree(board="8d 4c 2c Th"), "starting_streets"),
     (_tree(board="8d 4c 2c Th 5s"), "starting_streets"),
@@ -73,15 +76,17 @@ def test_the_tree_the_site_sends_is_inside_the_limits():
 def test_a_tree_outside_a_limit_is_refused_with_that_limits_own_reason(tree, limit):
     refusal = pipeline_refusal(tree)
     assert refusal is not None
-    # The reason a job is failed with is the reason the API was given.
-    assert PIPELINE_LIMITS[limit]["reason"] in refusal
+    # The reason a job is failed with is the reason the API was given: the
+    # game's own where it has limits of its own, the table's otherwise.
+    stated = PIPELINE_LIMITS[limit] if limit == "games" else limits_for(tree.get("game") or "nlhe")[limit]
+    assert stated["reason"] in refusal
 
 
 def test_a_job_outside_the_limits_fails_before_the_engine_is_asked(tmp_path):
     worker, fs = _worker(tmp_path)
-    worker.process_job(_job(fs, gametree_blob(EngineTree=_tree(players=THREE_PLAYERS))))
+    worker.process_job(_job(fs, gametree_blob(EngineTree=_tree(players=FOUR_PLAYERS))))
     assert worker.api.statuses() == ["Failed"]
-    assert PIPELINE_LIMITS["players"]["reason"] in worker.api.reports[-1]["error"]
+    assert limits_for("nlhe")["players"]["reason"] in worker.api.reports[-1]["error"]
     assert worker.engine.calls == []
 
 
@@ -127,7 +132,11 @@ def test_the_report_carries_the_engine_document_verbatim_beside_the_limits(tmp_p
         assert report["pipeline"][key] == value
     assert report["pipeline"]["solve"] == {
         "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1,
-        "per_game": {"plo": {"target_exploitable_pct": 0.02,
+        "per_game": {"nlhe": {"multiway": {"min_seats": 3, "target_exploitable_pct": None,
+                                           "deals": settings.multiway_deals,
+                                           "max_seconds": settings.multiway_max_seconds,
+                                           "core": "sampled", "abstraction": "monker"}},
+                     "plo": {"target_exploitable_pct": 0.02,
                              "per_street": {"turn": {"target_exploitable_pct": 0.1},
                                             "flop": {"target_exploitable_pct": None, "deals": 1_000_000_000,
                                                       "max_seconds": 2700.0, "core": "sampled",
@@ -298,5 +307,8 @@ def test_module_states_its_limits_in_one_table():
     # The top level is No-Limit Hold'em's, which is what an API from before
     # `per_game` reads for every game it lets through.
     assert PIPELINE_LIMITS["starting_streets"]["allowed"] == ["flop"]
-    assert "nlhe" not in PIPELINE_LIMITS["per_game"]
+    # ... and stays heads-up on the exact core: hold'em's own entry is where
+    # its third seat and its second core are, so that API still reads two.
+    assert PIPELINE_LIMITS["players"]["allowed"] == [2] and PIPELINE_LIMITS["cores"] == ["vectorized"]
+    assert set(PIPELINE_LIMITS["per_game"]["nlhe"]) == {"players", "cores"}
     assert ht_solve_watcher.PIPELINE_LIMITS["schema"] == 1

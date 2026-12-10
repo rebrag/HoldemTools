@@ -46,6 +46,8 @@ import {
   PAGE_GAMES,
   forPage,
   handSolveOffer,
+  multiwaySettingsText,
+  multiwaySolveSettings,
   layerList,
   pageBuilds,
   readCapabilities,
@@ -143,11 +145,16 @@ test.describe("reading the API's capabilities response", () => {
   });
 
   test("everything ruled out says which layers rule it out, and why", () => {
-    // The engine already solves three seats; the pipeline and the upload do not carry them.
+    // The engine and the worker both carry three seats now, as a recorded
+    // hand's solve; this page's upload is what does not take them.
     const three = game("nlhe").players.find((p) => p.id === "3")!;
-    expect(three.restrictedBy).toEqual(["worker", "api"]);
-    expect(whyDisabled(three)).toContain("keyed OOP / IP");
-    expect(whyDisabled(three)).toContain("Still to change: the solver worker and the site.");
+    expect(three.restrictedBy).toEqual(["api"]);
+    expect(whyDisabled(three)).toContain("three or more are solved from a recorded hand");
+    // Four: the worker has not been measured at it yet, and says so too.
+    const four = game("nlhe").players.find((p) => p.id === "4")!;
+    expect(four.restrictedBy).toEqual(["worker", "api"]);
+    expect(whyDisabled(four)).toContain("the seat count this worker has been measured at");
+    expect(whyDisabled(four)).toContain("Still to change: the solver worker and the site.");
   });
 
   test("the page adds its own limit: it only draws what it can build", () => {
@@ -203,12 +210,28 @@ test.describe("reading the API's capabilities response", () => {
   });
 
   test("a recorded hand is offered what the API says a hand can be solved as", () => {
-    // Today: a Pot-Limit Omaha hand that was heads-up to the flop. Hold'em is
-    // not asked here - its offer predates capabilities.
+    // Today: a Pot-Limit Omaha hand that was heads-up to the flop, and a
+    // hold'em hand with three or more players there. Heads-up hold'em is not
+    // asked here - its offer predates capabilities.
     expect(caps.handHistory.map((g) => [g.id, g.enabled, g.players.map((p) => p.id)])).toEqual([
+      ["nlhe", true, ["3", "4", "5", "6", "7", "8", "9"]],
       ["plo", true, ["2"]],
     ]);
     expect(handSolveOffer(caps, "plo", 2)).toMatchObject({ id: "2", enabled: true });
+    // Three players are on; four are named and off until the worker takes them.
+    expect(handSolveOffer(caps, "nlhe", 3)).toMatchObject({ id: "3", enabled: true });
+    expect(handSolveOffer(caps, "nlhe", 4)).toMatchObject({ id: "4", enabled: false, restrictedBy: ["worker"] });
+    // A multiway flop is solved to a number of deals, and the response says how many.
+    expect(multiwaySolveSettings(caps, "nlhe", 3)).toEqual({
+      minSeats: 3,
+      deals: 1_500_000_000,
+      maxSeconds: 2700,
+      core: "sampled",
+      abstraction: "monker",
+    });
+    expect(multiwaySolveSettings(caps, "nlhe", 2)).toBeNull();
+    expect(multiwaySolveSettings(caps, "plo", 3)).toBeNull();
+    expect(multiwaySettingsText(caps, "nlhe", 3)).toContain("at most 1.5 billion");
     // Anything the API did not name is no offer: more players, another game,
     // a name borrowed from Object.
     expect(handSolveOffer(caps, "plo", 3)).toBeNull();
@@ -228,9 +251,10 @@ test.describe("reading the API's capabilities response", () => {
     // caller can tell "no" from "never heard of it"; the recorder offers on
     // neither. And with no solver there is no offer at all.
     const closed = structuredClone(capabilitiesFixture) as unknown as {
-      handHistory: { games: { players: Record<string, unknown>[] }[] };
+      handHistory: { games: { id: string; players: Record<string, unknown>[] }[] };
     };
-    Object.assign(closed.handHistory.games[0].players[0], { enabled: false, restrictedBy: ["api"] });
+    const closedPlo = closed.handHistory.games.find((g) => g.id === "plo")!;
+    Object.assign(closedPlo.players[0], { enabled: false, restrictedBy: ["api"] });
     expect(handSolveOffer(readCapabilities(closed), "plo", 2)).toMatchObject({ enabled: false, restrictedBy: ["api"] });
     expect(handSolveOffer({ ...caps, available: false }, "plo", 2)).toBeNull();
   });
@@ -297,8 +321,9 @@ test.describe("reading the API's capabilities response", () => {
         perStreet: [
           { street: "river", targetExploitablePct: 0.05, deals: null, maxSeconds: null, core: null, abstraction: null },
         ],
+        multiway: null,
       },
-      { game: "x", targetExploitablePct: null, perStreet: [] },
+      { game: "x", targetExploitablePct: null, perStreet: [], multiway: null },
     ]);
     expect(solveTargetPct(readCapabilities(older), "plo", "turn")).toBe(0.2);
   });
