@@ -100,11 +100,20 @@ namespace PokerRangeAPI2.Controllers
 
         // --------------------------------------------------------------------
         // GET api/solvejobs/standalone
-        // The caller's own /solver jobs, newest first, with where they stand
+        // The caller's own long solves, newest first, with where they stand
         // against the standalone limits. One request, because the page needs
         // both to decide whether Solve is offered. Queue position and the
         // typical time are filled in for jobs still open (a user has at most a
         // few), so the list can say "#3 in line" without a request per row.
+        //
+        // That is every /solver job and, beside them, a recorded hand's
+        // documents job (a Pot-Limit Omaha hand, or a hold'em hand of three
+        // or more players): it is the same long solve on the same worker, it
+        // is counted against the same limits, and it has no pending card
+        // anywhere else, so this list is where it is followed while it runs.
+        // A row says which it is with `kind`, and a hand's carries its
+        // `handHistoryId`. A heads-up hold'em hand's solve is not here: it is
+        // a library board, with its own pending card on /solutions.
         // --------------------------------------------------------------------
         [HttpGet("standalone")]
         public async Task<IActionResult> GetMyStandaloneJobs()
@@ -114,7 +123,10 @@ namespace PokerRangeAPI2.Controllers
                 return Unauthorized();
 
             var jobs = await _db.SolveJobs.AsNoTracking()
-                .Where(j => j.UserId == uid && j.Kind == SolveJobKind.Standalone)
+                .Where(j => j.UserId == uid &&
+                            (j.Kind == SolveJobKind.Standalone ||
+                             (j.Kind == SolveJobKind.HandHistory &&
+                              (j.Game != SolveJobGame.Nlhe || j.Seats > 2))))
                 .OrderByDescending(j => j.CreatedAtUtc)
                 .Take(30)
                 .ToListAsync();

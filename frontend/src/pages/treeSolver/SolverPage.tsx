@@ -95,6 +95,7 @@ import {
 import type { RangePreset } from "@/lib/solver/rangePresets";
 import { fetchRangePresets } from "@/lib/solver/rangePresetsApi";
 import { boardToCards } from "@/lib/solver/postflopNode";
+import { replayOpenUrl } from "@/lib/handHistoryLinks";
 import { pioRangeCodec } from "@/lib/solver/rangeTokens";
 import {
   gameSolveTimeHint,
@@ -312,6 +313,7 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
   const plo = isPloJob(job);
   // Three or more players: read a decision at a time, like a PLO solve.
   const seatCount = (job.seats ?? 2) > 2 ? job.seats : null;
+  const fromHand = job.kind === "handHistory";
   const timeHint = open ? gameSolveTimeHint(job.game, job.solver, job.typicalSeconds, job.seats) : null;
   // A measurement of THIS solve, shown only while solving: past that the
   // number is final and the row is about the publish.
@@ -354,6 +356,28 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
               {seatCount} players
             </span>
           )}
+          {/* Queued from a recorded hand, not built here: the same long solve,
+              followed in the same list, with the way back to the hand. */}
+          {fromHand &&
+            (job.handHistoryId != null ? (
+              <a
+                href={replayOpenUrl(String(job.handHistoryId))}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="solver-job-hand"
+                title="Open the hand this solve was queued from"
+                className="shrink-0 rounded bg-sky-400/15 px-1 text-[9px] font-bold uppercase tracking-wide text-sky-200 hover:bg-sky-400/25"
+              >
+                From a hand
+              </a>
+            ) : (
+              <span
+                data-testid="solver-job-hand"
+                className="shrink-0 rounded bg-sky-400/15 px-1 text-[9px] font-bold uppercase tracking-wide text-sky-200"
+              >
+                From a hand
+              </span>
+            ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] leading-snug tabular-nums">
           <span
@@ -1125,7 +1149,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
           {jobs.length === 0 ? (
             <p className="px-3 pb-4 pt-1 text-xs leading-relaxed text-slate-400" data-testid="solver-no-jobs">
               Nothing solved yet. A solve you queue shows up here with how far it has got, and
-              opens from here when it is ready.
+              opens from here when it is ready. So does a Pot-Limit Omaha or three-player solve
+              queued from a recorded hand.
             </p>
           ) : (
             <ul className="divide-y divide-white/10">

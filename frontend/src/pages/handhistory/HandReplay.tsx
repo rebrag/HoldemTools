@@ -14,6 +14,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ChevronLeft,
   ChevronRight,
+  Hourglass,
   Library,
   Pause,
   Play,
@@ -26,7 +27,8 @@ import { authedFetch } from "@/lib/api";
 import { cacheHandText, readCachedHandText } from "@/lib/handTextCache";
 import { isCoarsePointer } from "@/lib/pointer";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
-import useHandSolutions from "@/hooks/useHandSolutions";
+import { useHandSolves } from "@/hooks/useHandSolutions";
+import { HAND_SOLVE_PROGRESS_URL } from "@/lib/solver/handSolves";
 import { usePlayers } from "@/hooks/usePlayers";
 import type { Player } from "@/lib/playersApi";
 import PlayerPhotoLightbox from "./players/PlayerPhotoLightbox";
@@ -175,7 +177,7 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
   // share link it's the id the fetch reported. Anyone else's map simply
   // doesn't contain this hand. Device-local / test hands have a non-numeric
   // key and never match.
-  const solutionHrefByHandId = useHandSolutions(Boolean(user));
+  const { hrefs: solutionHrefByHandId, inFlight: solvingByHandId } = useHandSolves(Boolean(user));
 
   // Player roster for seat avatars. Owner-only by construction: the anonymous
   // shared route has no roster (and photo reads are [Authorize] anyway), so a
@@ -189,6 +191,9 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
     ? Number(key)
     : NaN;
   const solutionHref = Number.isInteger(handId) ? solutionHrefByHandId[handId] ?? null : null;
+  // Queued or running, with nothing to open yet: say so, and link to where it
+  // is followed.
+  const solving = !solutionHref && Number.isInteger(handId) && Boolean(solvingByHandId[handId]);
 
   // The frame on which the hand locks into an all-in (the action that closed
   // betting with the players committed). From here on the run-out is decided, so
@@ -448,6 +453,25 @@ const HandReplay: React.FC<{ user: User | null; shared?: boolean }> = ({
           >
             <Library className="h-3.5 w-3.5" />
             View solution
+          </a>
+        )}
+        {solving && (
+          <a
+            href={HAND_SOLVE_PROGRESS_URL}
+            {...(isCoarsePointer()
+              ? {
+                  onClick: (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    navigate(HAND_SOLVE_PROGRESS_URL);
+                  },
+                }
+              : { target: "_blank" as const, rel: "noopener noreferrer" as const })}
+            data-testid="replay-solving"
+            title="This hand's solve is queued or running. See its progress on the Solver page."
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-300/40 bg-slate-900/70 px-3 py-1 text-[11px] font-medium text-amber-100 transition hover:bg-slate-800 active:scale-95"
+          >
+            <Hourglass className="h-3.5 w-3.5" />
+            Being solved
           </a>
         )}
         <button

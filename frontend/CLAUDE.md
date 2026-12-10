@@ -66,6 +66,11 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `solveBridge.ts` reads the hand; `src/lib/solver/ploHandSolve.ts` turns it into a draft and
   an upload and stays free of the API client. Whether a PLO hand is offered at all comes from
   the capabilities response's `handHistory` block (`handSolveOffer`), never from this build.
+- A hand's Pot-Limit Omaha or three-player solve is followed on `/solver`: its "Your solves"
+  list holds those jobs beside the trees built there (`kind: "handHistory"`, a "From a hand"
+  link to the replay). A hand with one queued or running wears an hourglass in the hand list
+  and "Being solved" on its replay (`useHandSolves`, `handSolvesInFlight`), re-asked every 30
+  seconds while one is open and the tab is visible; a still icon, never a spinner.
 - A hold'em hand with THREE OR MORE players at the flop is offered a multiway solve
   (`MultiwaySolveModal.tsx`): the shared `TreeBuilding` panel with a range card and a stack per
   seat (`seatLabels`, `sizingLabels`, `hideStacks`; the stacks and "Raises after a bet" are in

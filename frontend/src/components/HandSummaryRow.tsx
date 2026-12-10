@@ -7,7 +7,7 @@
 // prop; the row owns Copy and Share end to end so every surface gets them
 // without re-implementing clipboard/token plumbing.
 import React, { useMemo, useState } from "react";
-import { Play, Pencil, Library, Share2, Copy, Check, Trash2 } from "lucide-react";
+import { Play, Pencil, Library, Hourglass, Share2, Copy, Check, Trash2 } from "lucide-react";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { isCoarsePointer } from "@/lib/pointer";
 import RowActionButton, { rowActionClasses } from "@/components/RowActionButton";
@@ -37,6 +37,9 @@ export interface HandSummaryRowProps {
    *  already on /solutions). */
   solutionHref?: string | null;
   onOpenSolution?: () => void;
+  /** Where this hand's solve is followed while it is queued or running, when
+   *  it has one and nothing to open yet. Shown only without a solutionHref. */
+  solvingHref?: string | null;
   /** Server hand id — enables Share (gated by SHARE_ENABLED). */
   shareId?: number | null;
   /** The hand's already-minted public token. When present, Share hands out
@@ -69,6 +72,7 @@ const HandSummaryRow: React.FC<HandSummaryRowProps> = ({
   editHref,
   solutionHref,
   onOpenSolution,
+  solvingHref,
   shareId,
   shareToken,
   onDelete,
@@ -248,6 +252,22 @@ const HandSummaryRow: React.FC<HandSummaryRowProps> = ({
                 <Library className="h-3 w-3" />
               </a>
             ))}
+          {/* A solve that is queued or running: nothing to open yet, so the
+              link goes to where it is followed. A still icon, no spinner: this
+              sits in a list that stays open for hours. */}
+          {!solutionHref && solvingHref && (
+            <a
+              key="solving"
+              href={solvingHref}
+              {...linkProps(solvingHref)}
+              aria-label="Being solved: see its progress"
+              title="Being solved: see its progress"
+              data-testid="hand-solving"
+              className={rowActionClasses("solution", tone, false, "xs")}
+            >
+              <Hourglass className="h-3 w-3" />
+            </a>
+          )}
           {SHARE_ENABLED && (shareId != null || !!shareToken) && (
             <RowActionButton
               key="share"
