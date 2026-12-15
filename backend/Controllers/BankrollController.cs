@@ -1,4 +1,5 @@
 ﻿// Controllers/BankrollController.cs
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PokerRangeAPI2.Data;
@@ -12,6 +13,7 @@ namespace PokerRangeAPI2.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [Authorize] // every session endpoint requires a verified Firebase ID token
     public class BankrollController : ControllerBase
     {
         private readonly AppDbContext _db;
@@ -21,9 +23,16 @@ namespace PokerRangeAPI2.Controllers
             _db = db;
         }
 
+        // The caller's own session, or null. Someone else's session is reported
+        // exactly like one that does not exist.
+        private Task<BankrollSession?> FindOwnedAsync(Guid id, string uid) =>
+            _db.BankrollSessions.FirstOrDefaultAsync(s => s.Id == id && s.UserId == uid);
+
         // --- NEW WARMUP ENDPOINT ---
-        // Matches GET /api/warmup/sql from Homepage.tsx
+        // Matches GET /api/warmup/sql from Homepage.tsx, which signed-out
+        // visitors load too.
         [HttpGet("/api/warmup/sql")]
+        [AllowAnonymous]
         public async Task<IActionResult> WarmupSql()
         {
             try
@@ -40,17 +49,16 @@ namespace PokerRangeAPI2.Controllers
             }
         }
 
-        // GET /api/bankroll?userId=UID
+        // GET /api/bankroll - the caller's sessions. A userId in the query,
+        // which older clients send, is ignored.
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<BankrollSession>>> GetSessions([FromQuery] string userId)
+        public async Task<ActionResult<IEnumerable<BankrollSession>>> GetSessions()
         {
-            if (string.IsNullOrWhiteSpace(userId))
-            {
-                return BadRequest("userId is required.");
-            }
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid)) return Unauthorized();
 
             var sessions = await _db.BankrollSessions
-                .Where(s => s.UserId == userId)
+                .Where(s => s.UserId == uid)
                 .OrderBy(s => s.Start)
                 .ToListAsync();
 
@@ -59,6 +67,7 @@ namespace PokerRangeAPI2.Controllers
 
         // GET /api/bankroll/ping
         [HttpGet("ping")]
+        [AllowAnonymous]
         public ActionResult<string> Ping()
         {
             return Ok("bankroll ok");
@@ -68,7 +77,10 @@ namespace PokerRangeAPI2.Controllers
         [HttpGet("{id:guid}")]
         public async Task<ActionResult<BankrollSession>> GetSessionById(Guid id)
         {
-            var session = await _db.BankrollSessions.FindAsync(id);
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid)) return Unauthorized();
+
+            var session = await FindOwnedAsync(id, uid);
             if (session == null)
             {
                 return NotFound();
@@ -102,10 +114,10 @@ namespace PokerRangeAPI2.Controllers
             }
         }
 
-        // DTO used for both create & update
+        // DTO used for both create & update. It carries no owner: that is always
+        // the verified token's uid.
         public class CreateBankrollSessionDto
         {
-            public string UserId { get; set; } = default!;
             public string? Type { get; set; }
 
             public DateTimeOffset? Start { get; set; }
@@ -127,14 +139,12 @@ namespace PokerRangeAPI2.Controllers
         [HttpPost]
         public async Task<ActionResult<BankrollSession>> CreateSession([FromBody] CreateBankrollSessionDto dto)
         {
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid)) return Unauthorized();
+
             if (dto == null)
             {
                 return BadRequest("Body is required.");
-            }
-
-            if (string.IsNullOrWhiteSpace(dto.UserId))
-            {
-                return BadRequest("UserId is required.");
             }
 
             decimal? profit = dto.Profit;
@@ -151,7 +161,7 @@ namespace PokerRangeAPI2.Controllers
             var entity = new BankrollSession
             {
                 Id = Guid.NewGuid(),
-                UserId = dto.UserId,
+                UserId = uid, // from the token, never the body
                 Type = string.IsNullOrWhiteSpace(dto.Type) ? "Cash" : dto.Type.Trim(),
                 Start = dto.Start,
                 End = dto.End,
@@ -180,20 +190,18 @@ namespace PokerRangeAPI2.Controllers
             Guid id,
             [FromBody] CreateBankrollSessionDto dto)
         {
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid)) return Unauthorized();
+
             if (dto == null)
             {
                 return BadRequest("Body is required.");
             }
 
-            var entity = await _db.BankrollSessions.FindAsync(id);
+            var entity = await FindOwnedAsync(id, uid);
             if (entity == null)
             {
                 return NotFound();
-            }
-
-            if (!string.IsNullOrWhiteSpace(dto.UserId) && dto.UserId != entity.UserId)
-            {
-                return BadRequest("UserId mismatch for this session.");
             }
 
             if (!string.IsNullOrWhiteSpace(dto.Type))
@@ -232,7 +240,10 @@ namespace PokerRangeAPI2.Controllers
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> DeleteSession(Guid id)
         {
-            var session = await _db.BankrollSessions.FindAsync(id);
+            var uid = this.CurrentUid();
+            if (string.IsNullOrWhiteSpace(uid)) return Unauthorized();
+
+            var session = await FindOwnedAsync(id, uid);
             if (session == null)
             {
                 return NotFound();

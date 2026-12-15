@@ -31,7 +31,6 @@ import LinkHandsDrawer from "./LinkHandsDrawer";
 import { indexHandsByPlayer } from "./playerHands";
 import { scanUnlinkedNames } from "./relinkHands";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
 
 const NO_HANDS: HandHistory[] = [];
 
@@ -115,8 +114,9 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(
-          `${API_BASE_URL}/api/bankroll?userId=${encodeURIComponent(user.uid)}`
+        // userId: only for an API from before token auth (see BankrollTracker).
+        const res = await authedFetch(
+          `/api/bankroll?userId=${encodeURIComponent(user.uid)}`
         );
         if (!res.ok) return;
         const data = (await res.json()) as BankrollSession[];

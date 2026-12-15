@@ -29,10 +29,13 @@ The watcher is operational tooling only: never deployed, never imported by front
 
 - The frontend calls the API at `import.meta.env.VITE_API_BASE_URL` (set in `frontend/.env`).
 - **Auth:** Firebase Auth on the frontend (`user.uid`, `user.getIdToken()`).
-  - Most endpoints (bankroll, files) currently trust a client-supplied `userId` query param, with no token check.
-  - Newer endpoints verify the **Firebase ID token** server-side (`Authorization: Bearer <token>`):
+  - Every endpoint that reads or writes a user's data verifies the **Firebase ID token** server-side (`Authorization: Bearer <token>`):
     the frontend uses `frontend/src/lib/api.ts` `authedFetch`; the API uses JWT bearer auth
     (`Program.cs`, Firebase project id `gto-lite`) scoped per-controller via `[Authorize]`.
+    The owner is always the token's uid (`CurrentUid()`), never a `userId` from the query or body (except that an admin may name a user on `api/handhistory`), and another user's row is a 404.
+  - Anonymous on purpose: the preflop sim files on `api/files`, shared hand links (`api/shared/{token}`), and `api/warmup/sql`.
+  - `/api/bankroll` trusted a client-supplied `userId` until 2026-12-15.
+    The frontend still sends one, which the API ignores, so that the two could deploy in either order; it can be deleted once that API is live.
 - When adding a feature that spans both sides, mirror the **bankroll** vertical slice as the
   reference pattern: `backend` Model + `AppDbContext` DbSet + EF migration + Controller,
   and `frontend/src/pages/<tool>/` + a route in `App.tsx` + a button in `NavBar.tsx`.

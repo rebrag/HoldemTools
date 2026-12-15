@@ -57,10 +57,9 @@ namespace HoldemToolsAPI.Tests
         }
 
         private static BankrollController.CreateBankrollSessionDto Dto(
-            string uid, DateTimeOffset? start, DateTimeOffset? end) =>
+            DateTimeOffset? start, DateTimeOffset? end) =>
             new BankrollController.CreateBankrollSessionDto
             {
-                UserId = uid,
                 Start = start,
                 End = end,
                 Profit = 0m,
@@ -69,7 +68,7 @@ namespace HoldemToolsAPI.Tests
         private static async Task<BankrollSession> CreateViaController(
             AppDbContext db, string uid, DateTimeOffset? start, DateTimeOffset? end)
         {
-            var result = await new BankrollController(db).CreateSession(Dto(uid, start, end));
+            var result = await BankrollAuthTests.ControllerFor(db, uid).CreateSession(Dto(start, end));
             var ok = Assert.IsType<OkObjectResult>(result.Result);
             return Assert.IsType<BankrollSession>(ok.Value);
         }
@@ -123,8 +122,8 @@ namespace HoldemToolsAPI.Tests
             var session = await SeedSession(db, "u1", T0, T0.AddHours(1));
             var lateHand = await SeedHand(db, "u1", T0.AddHours(2));
 
-            var result = await new BankrollController(db)
-                .UpdateSession(session.Id, Dto("u1", T0, T0.AddHours(4)));
+            var result = await BankrollAuthTests.ControllerFor(db, "u1")
+                .UpdateSession(session.Id, Dto(T0, T0.AddHours(4)));
             Assert.IsType<OkObjectResult>(result.Result);
 
             Assert.Equal(session.Id, (await db.HandHistories.FindAsync(lateHand.Id))!.SessionId);
@@ -139,8 +138,8 @@ namespace HoldemToolsAPI.Tests
 
             // The hand now falls outside the edited window; fill-only means it
             // keeps its link anyway.
-            var result = await new BankrollController(db)
-                .UpdateSession(session.Id, Dto("u1", T0, T0.AddHours(1)));
+            var result = await BankrollAuthTests.ControllerFor(db, "u1")
+                .UpdateSession(session.Id, Dto(T0, T0.AddHours(1)));
             Assert.IsType<OkObjectResult>(result.Result);
 
             Assert.Equal(session.Id, (await db.HandHistories.FindAsync(linked.Id))!.SessionId);

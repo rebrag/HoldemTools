@@ -35,7 +35,6 @@ import type {
 } from "./types";
 import type { BankrollSession } from "@/pages/bankroll/types";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
 
 // Rows rendered initially and added per "Load more" click. Every row mounts a
 // stack of PlayingCard nodes plus enter springs, so the list renders in pages
@@ -234,8 +233,9 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
     let cancelled = false;
     const run = async () => {
       try {
-        const res = await fetch(
-          `${API_BASE_URL}/api/bankroll?userId=${encodeURIComponent(user.uid)}`
+        // userId: only for an API from before token auth (see BankrollTracker).
+        const res = await authedFetch(
+          `/api/bankroll?userId=${encodeURIComponent(user.uid)}`
         );
         if (!res.ok) return;
         const data = (await res.json()) as BankrollSession[];

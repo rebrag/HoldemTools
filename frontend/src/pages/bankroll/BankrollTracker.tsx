@@ -34,7 +34,6 @@ import { useLocalStorageState } from "@/hooks/useLocalStorageState";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import AutoFitText from "@/components/AutoFitText";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
 const DRAFT_KEY = "ht_bankroll_draft_v1";
 const ADD_LOCATION_OPTION = "__ht_add_location__";
 const ADD_GAME_OPTION = "__ht_add_game__";
@@ -268,8 +267,10 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       if (shouldBlock) setLoading(true);
       setError(null);
 
-      const res = await fetch(
-        `${API_BASE_URL}/api/bankroll?userId=${encodeURIComponent(user.uid)}`
+      // The API takes the caller from the token. userId is sent only for an API
+      // deployed before it did, and can go once that one is live.
+      const res = await authedFetch(
+        `/api/bankroll?userId=${encodeURIComponent(user.uid)}`
       );
 
       if (!res.ok) {
@@ -698,7 +699,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
     }
 
     const payload = {
-      userId: user.uid,
+      userId: user.uid, // read only by an API from before token auth (see the load above)
       type: currentForm.type || "Cash",
       start: startDate ? startDate.toISOString() : null,
       end: endDate ? endDate.toISOString() : null,
@@ -712,13 +713,12 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
 
     const isEdit = currentMode === "edit" && !!currentEditingId;
     const url = isEdit
-      ? `${API_BASE_URL}/api/bankroll/${encodeURIComponent(currentEditingId!)}`
-      : `${API_BASE_URL}/api/bankroll`;
+      ? `/api/bankroll/${encodeURIComponent(currentEditingId!)}`
+      : "/api/bankroll";
     const method = isEdit ? "PUT" : "POST";
 
-    const res = await fetch(url, {
+    const res = await authedFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
 
@@ -829,8 +829,8 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       }
       try {
         setError(null);
-        const res = await fetch(
-          `${API_BASE_URL}/api/bankroll/${encodeURIComponent(id)}`,
+        const res = await authedFetch(
+          `/api/bankroll/${encodeURIComponent(id)}`,
           { method: "DELETE" }
         );
         if (!res.ok) {
