@@ -152,11 +152,20 @@ const THEMES = {
 
 // Memoized (see usage) so modal keystrokes / the draft ticker in the parent
 // don't re-aggregate every session on each render.
+/** The pinned heading's fill: opaque, since rows pass under it. */
+const STICKY = {
+  light: "sticky top-0 z-10 bg-gray-50",
+  dark: "sticky top-0 z-10 bg-slate-950",
+} as const;
+
 const BreakdownTable: React.FC<{
   sessions: BankrollSession[];
   mode: BreakdownTableMode;
   theme?: TableTheme;
-}> = React.memo(({ sessions, mode, theme = "light" }) => {
+  /** Keep the column headings in view while the rows scroll under them, for a
+   *  host that puts the table in a pane of its own. */
+  stickyHeader?: boolean;
+}> = React.memo(({ sessions, mode, theme = "light", stickyHeader = false }) => {
   const rows = useMemo(() => buildBreakdownRows(sessions, mode), [sessions, mode]);
   const t = THEMES[theme];
 
@@ -192,13 +201,18 @@ const BreakdownTable: React.FC<{
         <col className={wide ? "w-[19%]" : "w-[21%]"} />{/* Net */}
         <col className={wide ? "w-[19%]" : "w-[21%]"} />{/* Hourly */}
       </colgroup>
-      <thead className={t.thead}>
+      <thead className={stickyHeader ? STICKY[theme] : t.thead}>
         <tr>
           <th className={`${t.th} text-left`}>{heading}</th>
-          <th className={`${t.th} text-right`}>Sessions</th>
-          <th className={`${t.th} text-right`}>Hours</th>
-          <th className={`${t.th} text-right`}>Net</th>
-          <th className={`${t.th} text-right`}>Hourly</th>
+          {["Sessions", "Hours", "Net", "Hourly"].map((label) => (
+            <th key={label} className={`${t.th} text-right`}>
+              {/* A heading wider than its column ("Sessions" in a narrow
+                  card) spills left, into the label column's spare room, so
+                  its right edge stays on the numbers under it. Plain
+                  right-aligned text spills right, into the next heading. */}
+              <span className="flex justify-end whitespace-nowrap">{label}</span>
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody className={t.tbody}>

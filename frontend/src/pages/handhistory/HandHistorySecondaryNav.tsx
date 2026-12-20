@@ -26,17 +26,18 @@ const HandHistorySecondaryNav: React.FC<Props> = ({ onCreate, filters }) => {
     /* No overflow-hidden here: the Filters popout is anchored inside this bar
        and has to escape it. The clip lives on PokerFeltBanner instead, which
        is the only child that ever needed fencing. */
-    <div className="sticky top-12 z-30 border-b border-emerald-400/30 shadow-lg shadow-emerald-950/30">
+    <div className="sticky top-12 z-30 border-b border-white/10">
       {/* ── Coded poker banner background ────────────────────────────── */}
       <PokerFeltBanner />
 
       {/* ── Foreground content (aligned to the page's content width) ──── */}
-      <div className="relative mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
-        <div className="min-w-0">
-          <h1 className="bg-gradient-to-r from-emerald-200 via-teal-100 to-emerald-300 bg-clip-text text-lg font-extrabold tracking-tight text-transparent drop-shadow-sm sm:text-xl">
-            Hand Histories
-          </h1>
-          <p className="mt-0.5 truncate text-[11px] font-medium text-emerald-100/70">
+      {/* As wide as the page under it: a column on a phone, the list and its
+          pane from `lg`. The title is the other tools' (white, one weight,
+          the line of description beside it where there is room). */}
+      <div className="relative mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5 lg:max-w-[90rem] lg:py-2">
+        <div className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
+          <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">Hand Histories</h1>
+          <p className="mt-0.5 truncate text-[11px] font-medium text-slate-400 lg:mt-0 lg:text-xs">
             Your played hands, all in one place
           </p>
         </div>
@@ -47,7 +48,7 @@ const HandHistorySecondaryNav: React.FC<Props> = ({ onCreate, filters }) => {
             type="button"
             onClick={onCreate}
             whileTap={{ scale: 0.96 }}
-            className="inline-flex items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white shadow-md shadow-emerald-900/40 transition-colors hover:bg-emerald-400"
+            className="inline-flex items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-400"
           >
             Create HH
           </motion.button>
@@ -65,13 +66,18 @@ const HandHistorySecondaryNav: React.FC<Props> = ({ onCreate, filters }) => {
  */
 const PokerFeltBanner: React.FC = () => (
   <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-    {/* felt base */}
-    <div className="absolute inset-0 bg-gradient-to-br from-emerald-800 via-emerald-900 to-slate-950" />
-    {/* radial felt sheen */}
-    <div className="absolute inset-0 bg-[radial-gradient(ellipse_120%_140%_at_20%_-20%,rgba(16,185,129,0.45),transparent_60%)]" />
+    {/* The app's own dark, opaque so the list can scroll under the bar on a
+        phone; the felt is a sheen in one corner now, not the whole band, so
+        the bar reads as part of the navbar above it rather than a green
+        stripe across a slate page. */}
+    <div className="absolute inset-0 bg-slate-950" />
+    <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_160%_at_0%_-30%,rgba(16,185,129,0.22),transparent_65%)]" />
 
+    {/* A phone's bar is about the drawing's own shape. A desktop's is thirty
+        times as wide as it is tall, and `slice` then shows one enormous
+        cropped card behind the title, so the drawing is a phone's alone. */}
     <svg
-      className="absolute inset-0 h-full w-full"
+      className="absolute inset-0 h-full w-full lg:hidden"
       viewBox="0 0 400 120"
       preserveAspectRatio="xMidYMid slice"
     >
@@ -108,8 +114,9 @@ const PokerFeltBanner: React.FC = () => (
         ♥
       </text>
 
-      {/* fanned hand of cards, left side */}
-      <g transform="translate(30 70)" opacity="0.9">
+      {/* fanned hand of cards, left side: a watermark behind the title, so
+          faint enough that the title is what is read */}
+      <g transform="translate(30 70)" opacity="0.45">
         <g transform="rotate(-22)">
           <rect x="-16" y="-24" width="32" height="46" rx="4" fill="url(#hhCardBack)" stroke="rgba(0,0,0,0.25)" />
         </g>
@@ -131,7 +138,7 @@ const PokerFeltBanner: React.FC = () => (
     </svg>
 
     {/* readability vignette */}
-    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/70 via-slate-950/30 to-transparent" />
+    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/30 to-transparent" />
   </div>
 );
 

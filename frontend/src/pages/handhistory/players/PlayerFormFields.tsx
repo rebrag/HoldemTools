@@ -1,66 +1,33 @@
 // src/pages/handhistory/players/PlayerFormFields.tsx
 // The player form itself - photo row, name, notes, the error line and the
 // full-size photo lightbox - driven by usePlayerEditor. Shared by the drawer
-// (dark glass) and the Players page's detail view (light card), so the two
-// are one form in two palettes rather than two forms. The host owns what
-// differs: its own frame, and where Save / Delete sit.
+// and the Players page's detail view, so the two are one form rather than two.
+// The host owns what differs: its own frame, and where Save / Delete sit.
 import React from "react";
 import { ZoomIn } from "lucide-react";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import PlayerPhotoLightbox from "./PlayerPhotoLightbox";
 import type { PlayerEditor } from "./usePlayerEditor";
 
-type Tone = "dark" | "light";
-
-const TONES: Record<
-  Tone,
-  {
-    field: string;
-    label: string;
-    hint: string;
-    help: string;
-    link: string;
-    danger: string;
-    error: string;
-    avatarRing: string;
-    focusRing: string;
-  }
-> = {
-  dark: {
-    field:
-      "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-slate-500 transition-colors focus:outline-none focus:border-accent/50 focus:ring-2 focus:ring-accent/40",
-    label: "text-slate-300",
-    hint: "text-slate-500",
-    help: "text-slate-400",
-    link: "text-accent hover:brightness-110",
-    danger: "text-rose-300 hover:text-rose-200",
-    error: "border-rose-400/20 bg-rose-400/10 text-rose-300",
-    avatarRing: "ring-white/20",
-    focusRing: "focus-visible:ring-accent/60",
-  },
-  light: {
-    field:
-      "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 transition-colors focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200",
-    label: "text-gray-700",
-    hint: "text-gray-400",
-    help: "text-gray-500",
-    link: "text-emerald-700 hover:text-emerald-600",
-    danger: "text-rose-600 hover:text-rose-500",
-    error: "border-rose-200 bg-rose-50 text-rose-700",
-    avatarRing: "ring-emerald-200",
-    focusRing: "focus-visible:ring-emerald-400",
-  },
+/** The form's palette: the app's dark glass, in the drawer and on the page. */
+const t = {
+  field:
+    "w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-slate-500 transition-colors focus:outline-none focus:border-accent/50 focus:ring-2 focus:ring-accent/40",
+  label: "text-slate-300",
+  hint: "text-slate-500",
+  help: "text-slate-400",
+  link: "text-accent hover:brightness-110",
+  danger: "text-rose-300 hover:text-rose-200",
+  error: "border-rose-400/20 bg-rose-400/10 text-rose-300",
+  avatarRing: "ring-white/20",
+  focusRing: "focus-visible:ring-accent/60",
 };
 
 interface Props {
   editor: PlayerEditor;
-  /** "dark" for ResponsiveDrawer's glass panel (default), "light" for a white
-   *  card on the page. */
-  tone?: Tone;
 }
 
-const PlayerFormFields: React.FC<Props> = ({ editor, tone = "dark" }) => {
-  const t = TONES[tone];
+const PlayerFormFields: React.FC<Props> = ({ editor }) => {
   const {
     current,
     name,

@@ -64,6 +64,9 @@ export const buttonCls =
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
 
+/** A seat's column: its range card with multiway seats, and any field a host
+ *  draws under it (`seatSlot`). Exported so that host can match it. */
+export const SEAT_CARD_W = "w-[5.5rem]";
 const STREET_LABEL: Record<TreeStreet, string> = {
   flop: "Flop",
   turn: "Turn",
@@ -291,6 +294,19 @@ export interface TreeBuildingProps {
   /* ---- page-owned content, rendered in flow ---- */
   headerSlot?: ReactNode;
   footerSlot?: ReactNode;
+  /** Fields that belong to the seats (a stack each, a raise count), drawn in
+   *  the row under the range cards, beside Pot. Its own root should be
+   *  `display: contents`, so its fields wrap with the panel's. */
+  seatSlot?: ReactNode;
+
+  /* ---- sizing, for a host that gives the panel a fixed height ---- */
+  /** Extra classes on the panel's root, which is a flex column. A pane of
+   *  fixed height makes it the scroller (`min-h-0 flex-1 overflow-y-auto`), so
+   *  the card picker can give rows back before anything has to scroll. */
+  className?: string;
+  /** The card picker's height rule, in place of the default 160px cap, for a
+   *  host with room for all four suits. The picker scrolls by itself either way. */
+  pickerClassName?: string;
 }
 
 const TreeBuilding = ({
@@ -316,6 +332,9 @@ const TreeBuilding = ({
   pioChipLimits = null,
   headerSlot,
   footerSlot,
+  seatSlot,
+  className = "",
+  pickerClassName = "max-h-[160px]",
 }: TreeBuildingProps) => {
   /* Which starting range the editor is open on: a seat key, or the index of
      a middle seat (see TreeBuildingView.midRanges). */
@@ -473,14 +492,14 @@ const TreeBuilding = ({
         type="button"
         onClick={() => setEditingRange(which)}
         disabled={disabled}
-        className="group rounded-lg border border-slate-700/80 bg-slate-800/40 p-1.5 transition-colors hover:border-emerald-600/70 hover:bg-slate-800/80 disabled:opacity-50"
+        className={`group shrink-0 rounded-lg border border-slate-700/80 bg-slate-800/40 p-1.5 transition-colors hover:border-emerald-600/70 hover:bg-slate-800/80 disabled:opacity-50 ${
+          midRanges.length > 0 ? SEAT_CARD_W : "w-24"
+        }`}
         title={`${label} starting range - click to edit`}
       >
-        <div className="w-16">
-          <RangeMiniGrid weights={weights} />
-        </div>
+        <RangeMiniGrid weights={weights} />
         <div className="mt-1 flex items-baseline justify-between gap-1">
-          <span className="max-w-[7rem] truncate text-[10px] font-semibold text-slate-300">
+          <span className="min-w-0 truncate text-[10px] font-semibold text-slate-300">
             {label}
           </span>
           <span className="text-[10px] tabular-nums text-emerald-400">{pct.toFixed(0)}%</span>
@@ -495,8 +514,10 @@ const TreeBuilding = ({
     : 0;
 
   const seatBlock = (seat: TreeSeat, trailing?: ReactNode) => (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <div className={sizingLabels && seat === "oop" ? "-order-1" : undefined}>
+      {/* A fixed height: one block's heading carries a button and the other's
+          may not, and side by side their cards have to start on one line. */}
+      <div className="mb-1 flex h-[26px] items-center justify-between gap-2">
         <span className={labelCls}>
           {sizingLabels ? sizingLabels[seat] : seat === "ip" ? "In position" : "Out of position"}
         </span>
@@ -524,41 +545,121 @@ const TreeBuilding = ({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    /* A size container: the panel lays out by its own width, not the
+       window's, because the same panel sits in a 46rem modal and in a pane of
+       /solver whose width is whatever its neighbours leave.
+
+       Narrow (a phone, a slim pane) it is one column in reading order: the
+       seats, the board with its picker, the bet sizes, the limits. From 38rem
+       the seats and the limits stand down the left and the board takes the
+       right beside them, so the picker shows all four suits in small cards;
+       the bet sizes run under both. From 66rem the bet sizes are a third
+       column, and the whole form is as tall as the picker. One grid does all
+       three: the limits follow the sizes in the markup and are placed by
+       column and row once there are columns.
+
+       The second row is the flexible one, so a board taller than the seats
+       leaves its extra under the limits, not between them and the seats. */
+    <div className={`@container flex flex-col gap-3 ${className}`}>
       {headerSlot}
 
-      {/* Row 1: ranges, board, pot, stacks */}
-      <div className="flex flex-wrap items-start gap-3">
-        {/* One card per seat, in acting order. Heads-up keeps the swap between
-            its two; with a third seat the row IS the table order, and swapping
-            the ends of it would be a different, stranger operation. */}
-        <div className="flex flex-wrap items-center gap-1">
-          {midRanges.length === 0 ? (
-            <>
-              {rangeCard("oop")}
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({ ...value, oopRange: value.ipRange, ipRange: value.oopRange })
-                }
+      <div className="grid gap-3 @[38rem]:grid-cols-[auto_minmax(0,1fr)] @[38rem]:grid-rows-[auto_1fr] @[38rem]:gap-x-5 @[66rem]:grid-cols-[auto_minmax(0,26rem)_minmax(0,1fr)]">
+        {/* The seats: a range each, then the money. One card per seat, in
+            acting order. Heads-up keeps the swap between its two; with a third
+            seat the row IS the table order, and swapping the ends of it would
+            be a different, stranger operation. */}
+        <div className="flex flex-col gap-2 @[38rem]:col-start-1 @[38rem]:row-start-1 @[38rem]:max-w-[17.5rem]">
+          <span className={labelCls}>Ranges</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {midRanges.length === 0 ? (
+              <>
+                {rangeCard("oop")}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...value, oopRange: value.ipRange, ipRange: value.oopRange })
+                  }
+                  disabled={disabled}
+                  className={`${buttonCls} px-1.5 py-2`}
+                  title="Swap the two starting ranges"
+                  aria-label="Swap OOP and IP starting ranges"
+                >
+                  <span aria-hidden="true" className="leading-none">
+                    ⇄
+                  </span>
+                </button>
+                {rangeCard("ip")}
+              </>
+            ) : (
+              rangeSlots.map(rangeCard)
+            )}
+          </div>
+          {/* Each seat's own fields sit under its card (the card and a field
+              are one width), and Pot closes the row. */}
+          <div className="flex flex-wrap items-end gap-2">
+            {seatSlot}
+            <label className="flex w-24 flex-col gap-1">
+              <span className={labelCls}>Pot{moneyLabel ? ` (${moneyLabel})` : ""}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={value.pot}
                 disabled={disabled}
-                className={`${buttonCls} px-1.5 py-2`}
-                title="Swap the two starting ranges"
-                aria-label="Swap OOP and IP starting ranges"
-              >
-                <span aria-hidden="true" className="leading-none">
-                  ⇄
-                </span>
-              </button>
-              {rangeCard("ip")}
-            </>
-          ) : (
-            rangeSlots.map(rangeCard)
+                onChange={(e) => set("pot", e.target.value)}
+                className={`${inputCls} tabular-nums`}
+              />
+            </label>
+            {!hideStacks && (
+              <label className="flex w-24 flex-col gap-1">
+                <span className={labelCls}>Stacks{moneyLabel ? ` (${moneyLabel})` : ""}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={value.effectiveStacks}
+                  disabled={disabled}
+                  onChange={(e) => set("effectiveStacks", e.target.value)}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </label>
+            )}
+          </div>
+          {/* Pio rounds each bet to a whole chip, so the error on a size is about
+              half a chip. That only becomes visible in a small pot, and a deep hand
+              routinely lands near 300 chips once the 65535 ceiling caps the scale -
+              which is fine, so only speak up under ~1%. */}
+          {pioChipLimits && potChips > 0 && potChips < 150 && (
+            <p className="text-[11px] text-amber-300">
+              This pot is only {potChips} solver chips, so a percentage bet size can land
+              about {((1.5 / potChips) * 100).toFixed(1)}% off what you asked for.
+            </p>
+          )}
+          {pioChipLimits && (potChips > 65535 || effChips > 65535) && (
+            <p className="text-[11px] text-amber-300">
+              PioSOLVER refuses a pot or stack above 65535 chips, and this tree is at{" "}
+              {Math.max(potChips, effChips)}. Lower the effective stack, or the solve will
+              come back empty.
+            </p>
           )}
         </div>
 
-        <div className="flex min-w-[15rem] flex-1 flex-col gap-1">
-          <span className={labelCls}>{boardMaxCards === 3 ? "Flop" : "Board"}</span>
+        {/* Capped: 13 cards across 28rem are 2rem wide, and a wider picker
+            is only a taller one. */}
+        <div className="flex min-w-0 flex-col gap-1.5 @[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1 @[38rem]:max-w-[28rem]">
+          {/* The picker's toggle rides on the label's line: in the row of
+              slots it was the item that wrapped, and cost a row of its own. */}
+          <div className="flex items-center justify-between gap-2">
+            <span className={labelCls}>{boardMaxCards === 3 ? "Flop" : "Board"}</span>
+            {boardVariant === "slots" && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen((o) => !o)}
+                className="rounded text-[10px] font-medium uppercase tracking-wide text-slate-500 transition-colors hover:text-emerald-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
+                aria-expanded={pickerOpen}
+              >
+                {pickerOpen ? "Hide picker" : "Select"}
+              </button>
+            )}
+          </div>
 
           {boardVariant === "slots" ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -611,14 +712,6 @@ const TreeBuilding = ({
                 disabled={disabled}
                 className={`${inputCls} min-w-[7rem] flex-1`}
               />
-              <button
-                type="button"
-                onClick={() => setPickerOpen((o) => !o)}
-                className={buttonCls}
-                aria-expanded={pickerOpen}
-              >
-                {pickerOpen ? "Hide picker" : "Select"}
-              </button>
             </div>
           ) : (
             <>
@@ -666,197 +759,157 @@ const TreeBuilding = ({
           )}
 
           {boardError && <p className="text-[10px] text-red-400">{boardError}</p>}
+
+          {pickerOpen && (
+            <div
+              className={`${pickerClassName} overflow-y-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-950/40 p-1.5`}
+            >
+              <CardPicker
+                used={usedCards}
+                onPick={onPickCard}
+                size="sm"
+                fitToWidth
+                cardWidth="100%"
+                gapPx={3}
+                className="mx-auto inline-grid w-full"
+              />
+            </div>
+          )}
         </div>
 
-        <div className="flex gap-2">
-          <label className="flex w-24 flex-col gap-1">
-            <span className={labelCls}>Pot{moneyLabel ? ` (${moneyLabel})` : ""}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.pot}
-              disabled={disabled}
-              onChange={(e) => set("pot", e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-          </label>
-          {!hideStacks && (
-            <label className="flex w-24 flex-col gap-1">
-              <span className={labelCls}>Stacks{moneyLabel ? ` (${moneyLabel})` : ""}</span>
+        {/* Sizing - IP first, matching PioViewer; with a seat per player
+            there is no PioViewer to match, and the seat that acts first comes
+            first (`order`, so the markup and the tab order stay one thing).
+            Two stacked blocks of three cards on a phone and in a slim pane;
+            side by side under the board from 38rem, all six cards on one row;
+            stacked again as the third column from 66rem. The wider gap between
+            the blocks keeps one block's button off the other's heading. */}
+        <div className="grid gap-x-4 gap-y-2 @[38rem]:col-span-2 @[38rem]:row-start-3 @[38rem]:grid-cols-2 @[66rem]:col-span-1 @[66rem]:col-start-3 @[66rem]:row-span-2 @[66rem]:row-start-1 @[66rem]:max-w-[34rem] @[66rem]:grid-cols-1 @[66rem]:content-start">
+          {seatBlock(
+            "ip",
+            <button type="button" onClick={copyIpToOop} className={buttonCls} disabled={disabled}>
+              {sizingLabels ? "Copy to first to act" : "Copy IP → OOP"}
+            </button>
+          )}
+          {seatBlock(
+            "oop",
+            showClearAllSizes ? (
+              <button type="button" onClick={clearAll} className={buttonCls} disabled={disabled}>
+                Clear all sizes
+              </button>
+            ) : undefined
+          )}
+        </div>
+
+        {/* The limits: the two all-in rules, and for a host that shows them
+            the raise cap and the aggressor. Under the seats when the panel is
+            wide; after the sizes, which they qualify, when it is not. */}
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-2 @[38rem]:col-start-1 @[38rem]:row-start-2 @[38rem]:max-w-[17.5rem] @[38rem]:self-start">
+          <label className="flex w-32 flex-col gap-1">
+            <span
+              className={labelCls}
+              title="A bet computed at or above this share of the effective stack becomes a jam instead."
+            >
+              All-in threshold
+            </span>
+            <div className="flex items-center gap-1.5">
               <input
                 type="text"
                 inputMode="decimal"
-                value={value.effectiveStacks}
+                value={value.allinThresholdPct}
                 disabled={disabled}
-                onChange={(e) => set("effectiveStacks", e.target.value)}
+                onChange={(e) => set("allinThresholdPct", e.target.value)}
                 className={`${inputCls} tabular-nums`}
               />
+              <span className="shrink-0 text-[10px] text-slate-500">% stack</span>
+            </div>
+          </label>
+          <label className="flex w-32 flex-col gap-1">
+            <span
+              className={labelCls}
+              title="Carried in the copied config for PioViewer, which applies it per node."
+            >
+              Add all-in only if &lt;
+            </span>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={value.addAllinCapPct}
+                disabled={disabled}
+                onChange={(e) => set("addAllinCapPct", e.target.value)}
+                className={`${inputCls} tabular-nums`}
+              />
+              <span className="shrink-0 text-[10px] text-slate-500">% pot</span>
+            </div>
+          </label>
+          {showMaxRaises && (
+            <label className="flex w-24 flex-col gap-1">
+              <span
+                className={labelCls}
+                title="Bets plus raises allowed on one street, counted across both seats."
+              >
+                Max raises
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={value.maxRaises}
+                disabled={disabled}
+                onChange={(e) => set("maxRaises", e.target.value)}
+                className={`${inputCls} tabular-nums`}
+              />
+            </label>
+          )}
+          {showPreflopAggressor && (
+            <label className="flex w-32 flex-col gap-1">
+              <span
+                className={labelCls}
+                title="Aggressor on the street before the root; gates whether OOP's first-in uses donk sizes."
+              >
+                Aggressor before root
+              </span>
+              <select
+                value={value.preflopAggressor}
+                disabled={disabled}
+                onChange={(e) =>
+                  set("preflopAggressor", e.target.value as TreeBuildingView["preflopAggressor"])
+                }
+                className={inputCls}
+              >
+                <option value="none">none</option>
+                <option value="ip">IP</option>
+                <option value="oop">OOP</option>
+              </select>
             </label>
           )}
         </div>
       </div>
 
-      {/* Pio rounds each bet to a whole chip, so the error on a size is about
-          half a chip. That only becomes visible in a small pot, and a deep hand
-          routinely lands near 300 chips once the 65535 ceiling caps the scale -
-          which is fine, so only speak up under ~1%. */}
-      {pioChipLimits && potChips > 0 && potChips < 150 && (
-        <p className="text-[11px] text-amber-300">
-          This pot is only {potChips} solver chips, so a percentage bet size can land
-          about {((1.5 / potChips) * 100).toFixed(1)}% off what you asked for.
-        </p>
-      )}
-      {pioChipLimits && (potChips > 65535 || effChips > 65535) && (
-        <p className="text-[11px] text-amber-300">
-          PioSOLVER refuses a pot or stack above 65535 chips, and this tree is at{" "}
-          {Math.max(potChips, effChips)}. Lower the effective stack, or the solve will
-          come back empty.
-        </p>
-      )}
-
-      {pickerOpen && (
-        <div className="max-h-[160px] overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/40 p-1.5">
-          <CardPicker
-            used={usedCards}
-            onPick={onPickCard}
-            size="sm"
-            fitToWidth
-            cardWidth="100%"
-            gapPx={3}
-            className="mx-auto inline-grid w-full"
+      {/* Clipboard interop, a row of its own under the form. */}
+      {clipboard && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onCopy} className={buttonCls} disabled={disabled}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button type="button" onClick={onPaste} className={buttonCls} disabled={disabled}>
+            Paste
+          </button>
+          <Check
+            label="Betting structure only"
+            checked={value.betStructureOnly}
+            disabled={disabled}
+            onChange={(v) => set("betStructureOnly", v)}
+            title="With this on, Paste replaces the six sizing cards and leaves ranges, board, pot and stacks as they are."
           />
+          <span
+            className="text-[10px] text-slate-600"
+            title="Copy and Paste speak PioViewer's own tree-config clipboard format, so a spot moves between the two without retyping."
+          >
+            PioViewer format
+          </span>
         </div>
       )}
-
-      {/* Sizing - IP first, matching PioViewer.
-          Side by side from xl up, which puts all six street cards on one row
-          and roughly halves the panel's height on a desktop workbench; the two
-          stacked blocks of three come back below that for phones. */}
-      <div className="grid gap-2 xl:grid-cols-2">
-        {seatBlock(
-          "ip",
-          <button type="button" onClick={copyIpToOop} className={buttonCls} disabled={disabled}>
-            {sizingLabels ? "Copy to first to act" : "Copy IP → OOP"}
-          </button>
-        )}
-        {seatBlock(
-          "oop",
-          showClearAllSizes ? (
-            <button type="button" onClick={clearAll} className={buttonCls} disabled={disabled}>
-              Clear all sizes
-            </button>
-          ) : undefined
-        )}
-      </div>
-
-      {/* Thresholds, and the clipboard controls on the same line when there is
-          room for them - together they were two full-width rows for six short
-          fields. */}
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <label className="flex w-32 flex-col gap-1">
-          <span
-            className={labelCls}
-            title="A bet computed at or above this share of the effective stack becomes a jam instead."
-          >
-            All-in threshold
-          </span>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.allinThresholdPct}
-              disabled={disabled}
-              onChange={(e) => set("allinThresholdPct", e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-            <span className="shrink-0 text-[10px] text-slate-500">% stack</span>
-          </div>
-        </label>
-        <label className="flex w-32 flex-col gap-1">
-          <span
-            className={labelCls}
-            title="Carried in the copied config for PioViewer, which applies it per node."
-          >
-            Add all-in only if &lt;
-          </span>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.addAllinCapPct}
-              disabled={disabled}
-              onChange={(e) => set("addAllinCapPct", e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-            <span className="shrink-0 text-[10px] text-slate-500">% pot</span>
-          </div>
-        </label>
-        {showMaxRaises && (
-          <label className="flex w-24 flex-col gap-1">
-            <span
-              className={labelCls}
-              title="Bets plus raises allowed on one street, counted across both seats."
-            >
-              Max raises
-            </span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={value.maxRaises}
-              disabled={disabled}
-              onChange={(e) => set("maxRaises", e.target.value)}
-              className={`${inputCls} tabular-nums`}
-            />
-          </label>
-        )}
-        {showPreflopAggressor && (
-          <label className="flex w-32 flex-col gap-1">
-            <span
-              className={labelCls}
-              title="Aggressor on the street before the root; gates whether OOP's first-in uses donk sizes."
-            >
-              Aggressor before root
-            </span>
-            <select
-              value={value.preflopAggressor}
-              disabled={disabled}
-              onChange={(e) =>
-                set("preflopAggressor", e.target.value as TreeBuildingView["preflopAggressor"])
-              }
-              className={inputCls}
-            >
-              <option value="none">none</option>
-              <option value="ip">IP</option>
-              <option value="oop">OOP</option>
-            </select>
-          </label>
-        )}
-
-        {/* Clipboard interop, sharing the thresholds' row. */}
-        {clipboard && (
-          <div className="flex flex-wrap items-center gap-2 border-l border-slate-800 pl-3">
-            <button type="button" onClick={onCopy} className={buttonCls} disabled={disabled}>
-              {copied ? "Copied" : "Copy"}
-            </button>
-            <button type="button" onClick={onPaste} className={buttonCls} disabled={disabled}>
-              Paste
-            </button>
-            <Check
-              label="Betting structure only"
-              checked={value.betStructureOnly}
-              disabled={disabled}
-              onChange={(v) => set("betStructureOnly", v)}
-              title="With this on, Paste replaces the six sizing cards and leaves ranges, board, pot and stacks as they are."
-            />
-            <span
-              className="text-[10px] text-slate-600"
-              title="Copy and Paste speak PioViewer's own tree-config clipboard format, so a spot moves between the two without retyping."
-            >
-              PioViewer format
-            </span>
-          </div>
-        )}
-      </div>
 
       {notice && (
         <p

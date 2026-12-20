@@ -18,6 +18,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { motion, type Variants } from "framer-motion";
 import type { User } from "firebase/auth";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
+import { VIEWPORT_BODY, VIEWPORT_PAGE, VIEWPORT_SCROLL } from "@/components/layout/viewportPage";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
@@ -173,14 +174,22 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
   const detailPane = detailOpen ? "" : "hidden lg:block";
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-12 pt-5 lg:max-w-6xl">
+    /* From `lg` one window (see viewportPage.ts): the roster and the selected
+       player are two panes that each scroll by themselves, under a header
+       that stays put. */
+    <div
+      className={`mx-auto max-w-3xl px-4 pb-12 pt-5 lg:w-full lg:max-w-[90rem] lg:pb-3 lg:pt-3 ${VIEWPORT_PAGE}`}
+      data-testid="players-page"
+    >
       {/* ── Header + retro-link call-out (roster chrome: hidden behind the
              full-screen player on a phone) ─────────────────────────────── */}
-      <div className={rosterPane}>
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-white">Players</h1>
-            <p className="mt-0.5 text-[11px] font-medium text-emerald-100/70">
+      <div className={`${rosterPane} lg:shrink-0`}>
+        <div className="mb-4 flex items-center justify-between gap-3 lg:mb-3">
+          {/* The same title as Hand Histories': one weight, the line of
+              description beside it where there is room. */}
+          <div className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
+            <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">Players</h1>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-400 lg:mt-0 lg:text-xs">
               The people you play against - photos, notes, and their hands
             </p>
           </div>
@@ -189,7 +198,7 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={() => setAddOpen(true)}
-              className="inline-flex shrink-0 items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white shadow-md shadow-emerald-900/40 transition-colors hover:bg-emerald-400"
+              className="inline-flex shrink-0 items-center rounded-full bg-emerald-500 px-4 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-400"
             >
               + Add player
             </motion.button>
@@ -202,10 +211,10 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 24 }}
-            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-300/40 bg-emerald-50/90 px-4 py-3"
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 lg:mb-3 lg:rounded-xl lg:py-1.5"
           >
-            <p className="min-w-0 text-sm text-emerald-900">
-              <span className="font-semibold">
+            <p className="min-w-0 text-sm text-emerald-100/90">
+              <span className="font-semibold text-white">
                 {unlinkedNameCount} name{unlinkedNameCount === 1 ? "" : "s"}
               </span>{" "}
               in your recorded hands {unlinkedNameCount === 1 ? "isn't" : "aren't"}{" "}
@@ -215,7 +224,7 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={() => setLinkDrawerOpen(true)}
-              className="shrink-0 rounded-full border border-emerald-400 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-100"
+              className="shrink-0 rounded-full border border-emerald-400/40 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-400/15 lg:py-1"
             >
               Link past hands
             </motion.button>
@@ -224,8 +233,8 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
       </div>
 
       {!user ? (
-        <div className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm">
-          <p className="text-sm text-gray-600">
+        <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-12 text-center">
+          <p className="text-sm text-slate-300">
             Sign in to build your player roster - photos and notes sync across
             your devices.
           </p>
@@ -239,34 +248,39 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 240, damping: 22 }}
-          className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm"
+          className="rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-12 text-center"
         >
           <div aria-hidden="true" className="mx-auto mb-3 w-fit text-4xl">
             🧑‍🤝‍🧑
           </div>
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-slate-300">
             No players yet. Add one here, or link a seat to a player while
             recording a hand.
           </p>
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
+            className="mt-3 text-sm font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
           >
             Add your first player
           </button>
         </motion.div>
       ) : (
-        <div className="lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start lg:gap-5">
+        <div
+          className={`lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-3 ${VIEWPORT_BODY}`}
+        >
           {/* ── Roster ────────────────────────────────────────────── */}
-          {/* From `lg` it stays put while the player's hands scroll past, and
-              scrolls by itself once it outgrows the viewport. */}
+          {/* From `lg` a pane of its own: it scrolls by itself once it
+              outgrows the window, and the player beside it does the same. */}
           <nav
             aria-label="Players"
-            className={`${rosterPane} lg:sticky lg:top-16 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto lg:rounded-2xl`}
+            data-testid="players-roster"
+            /* On a desktop the pane is the card (so its border never scrolls
+               out of sight with the list); on a phone the list is. */
+            className={`${rosterPane} lg:rounded-2xl lg:border lg:border-white/10 lg:bg-slate-900 ${VIEWPORT_SCROLL}`}
           >
             <motion.ul
-              className="divide-y divide-emerald-100 overflow-hidden rounded-2xl border border-emerald-300/40 bg-white shadow-sm shadow-emerald-500/10"
+              className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/10 bg-slate-900 lg:rounded-none lg:border-0"
               variants={listVariants}
               initial="hidden"
               animate="visible"
@@ -282,27 +296,27 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
                       to={`/players/${encodeURIComponent(p.id)}`}
                       state={{ fromRoster: !playerId } satisfies DetailLocationState}
                       aria-current={isSelected ? "page" : undefined}
-                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus:outline-none focus-visible:bg-emerald-50 ${
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus:outline-none focus-visible:bg-white/[0.08] lg:py-2 ${
                         isSelected
-                          ? "bg-emerald-50 shadow-[inset_3px_0_0_0_var(--color-emerald-500)]"
-                          : "hover:bg-emerald-50/60"
+                          ? "bg-emerald-500/[0.08] shadow-[inset_2px_0_0_var(--color-emerald-400)]"
+                          : "hover:bg-white/[0.04]"
                       }`}
                     >
-                      <PlayerAvatar player={p} size="lg" className="ring-emerald-200" />
+                      <PlayerAvatar player={p} size="lg" className="ring-white/15" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-gray-900">
+                        <span className="block truncate text-sm font-semibold text-slate-100">
                           {p.name}
                         </span>
                         {p.notes && (
-                          <span className="mt-0.5 block truncate text-xs text-gray-500">
+                          <span className="mt-0.5 block truncate text-xs text-slate-400">
                             {p.notes}
                           </span>
                         )}
                       </span>
-                      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-[1px] text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                      <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-[1px] text-[10px] font-medium text-emerald-200 ring-1 ring-emerald-400/25">
                         {count} hand{count === 1 ? "" : "s"}
                       </span>
-                      <span aria-hidden="true" className="shrink-0 text-gray-300">
+                      <span aria-hidden="true" className="shrink-0 text-slate-600">
                         ›
                       </span>
                     </Link>
@@ -313,7 +327,7 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
           </nav>
 
           {/* ── Selected player ───────────────────────────────────── */}
-          <div className={`min-w-0 ${detailPane}`}>
+          <div className={`min-w-0 ${detailPane} lg:-mr-2 lg:pr-2 ${VIEWPORT_SCROLL}`} data-testid="players-detail">
             {selected ? (
               <PlayerDetail
                 key={selected.id}
@@ -328,22 +342,22 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
               />
             ) : playerId ? (
               // A stale link: the id is not in this account's roster.
-              <div className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm">
-                <p className="text-sm text-gray-600">
+              <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-12 text-center">
+                <p className="text-sm text-slate-300">
                   That player isn't in your roster - they may have been deleted.
                 </p>
                 <button
                   type="button"
                   onClick={backToRoster}
-                  className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
+                  className="mt-3 text-sm font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
                 >
                   Back to players
                 </button>
               </div>
             ) : (
               // Desktop only (the pane is hidden on a phone with no selection).
-              <div className="rounded-2xl border border-dashed border-emerald-300/40 bg-white/10 px-6 py-16 text-center">
-                <p className="text-sm font-medium text-emerald-50">
+              <div className="flex h-full min-h-40 items-center justify-center rounded-2xl border border-dashed border-white/10 px-6 py-16 text-center">
+                <p className="text-sm font-medium text-slate-400">
                   Pick a player to see their notes and every hand they're in.
                 </p>
               </div>

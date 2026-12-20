@@ -10,7 +10,16 @@ import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import { useHandSolves } from "@/hooks/useHandSolutions";
 import { HAND_SOLVE_PROGRESS_URL } from "@/lib/solver/handSolves";
 import useNoOverscroll from "@/hooks/useNoOverscroll";
+import {
+  VIEWPORT_BODY,
+  VIEWPORT_PAGE,
+  VIEWPORT_PAGE_MIN_W,
+  VIEWPORT_SCROLL,
+} from "@/components/layout/viewportPage";
+import useMediaQuery from "@/hooks/useMediaQuery";
+import { bestReplayUrl } from "@/lib/handHistoryLinks";
 import HandHistorySecondaryNav from "./HandHistorySecondaryNav";
+import HandDetailPane from "./HandDetailPane";
 import HandRow from "./HandRow";
 import FlyingCards from "./FlyingCards";
 import HandFilterMenu from "./HandFilterMenu";
@@ -395,10 +404,36 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
     [user, removeLocal]
   );
 
+  // On a desktop a hand's text is read in the pane beside the list, so a click
+  // selects a hand and a second click leaves it selected; on a phone the same
+  // click opens the text under the row and the next one closes it. Read through
+  // a ref so the callback the memoized rows hold never changes.
+  const wide = useMediaQuery(`(min-width: ${VIEWPORT_PAGE_MIN_W}px)`);
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
   const toggleExpand = useCallback(
-    (key: string) => setExpandedKey((k) => (k === key ? null : key)),
+    (key: string) => setExpandedKey((k) => (k === key && !wideRef.current ? null : key)),
     []
   );
+
+  // The hand in the pane: the one picked, or the newest while nothing is (or
+  // while the one picked has been filtered or deleted away), so the pane is
+  // never an empty box beside a full list.
+  const paneHand = useMemo(() => {
+    if (!wide) return null;
+    let first: { row: ToolRow; day: string; meta: string } | null = null;
+    for (const group of groups) {
+      for (const block of group.blocks) {
+        for (const row of block.rows) {
+          const hand = { row, day: group.day, meta: block.meta };
+          if (row.key === expandedKey) return hand;
+          first ??= hand;
+        }
+      }
+    }
+    return first;
+  }, [wide, groups, expandedKey]);
+  const paneKey = paneHand?.row.key ?? null;
 
   // Tapping a player's photo in a row opens their editor in place — the roster
   // page is no longer a stop on the way. useCallback with no deps (both
@@ -423,7 +458,10 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
     (filters.myHands ? 1 : 0);
 
   return (
-    <>
+    /* From `lg` the page is one window (see viewportPage.ts): the bar keeps
+       its place and the list scrolls inside its own card, so the document
+       never does. Below that this box is plain flow and the page scrolls. */
+    <div className={VIEWPORT_PAGE} data-testid="hand-history-page">
       <HandHistorySecondaryNav
         onCreate={() => navigate("/hand-history/create")}
         /* Signed-out users have no players to filter by, so the affordance is
@@ -447,8 +485,19 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
           under the secondary nav reads as a stray band of backdrop rather than
           breathing room. Each child that isn't the list restores its own inset
           (mt-4) so nothing else ends up flush against the bar. */}
-      <div className="mx-auto max-w-3xl px-4 pb-12 sm:pt-5">
+      {/* From `lg` the list has the selected hand beside it (HandDetailPane),
+          so the page is as wide as the other tools' and the list keeps a
+          row's natural width instead of a column in the middle of the window. */}
+      <div
+        className={`mx-auto max-w-3xl px-4 pb-12 sm:pt-5 lg:flex lg:w-full lg:max-w-[90rem] lg:gap-3 lg:pb-3 lg:pt-3 ${VIEWPORT_BODY}`}
+      >
       <FlyingCards />
+
+      <div
+        className={`lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col ${
+          paneHand ? "lg:flex-[1.15]" : "lg:mx-auto lg:w-full lg:max-w-3xl"
+        }`}
+      >
 
       <AnimatePresence>
         {!user && localHands.length > 0 && (
@@ -456,7 +505,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="mb-4 mt-4 overflow-hidden rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 sm:mt-0"
+            className="mb-4 mt-4 shrink-0 overflow-hidden rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100 sm:mt-0 lg:mb-3"
           >
             Saved on this device.{" "}
             <span className="font-semibold">Sign in</span> to sync your hand
@@ -471,7 +520,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="mb-4 mt-4 overflow-hidden rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 sm:mt-0"
+            className="mb-4 mt-4 shrink-0 overflow-hidden rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200 sm:mt-0 lg:mb-3"
           >
             {error}
           </motion.div>
@@ -487,7 +536,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 240, damping: 22 }}
-          className="mt-4 rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-12 text-center backdrop-blur-sm sm:mt-0"
+          className="mt-4 rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-12 text-center sm:mt-0"
         >
           <motion.div
             aria-hidden="true"
@@ -501,11 +550,11 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
           >
             🂡
           </motion.div>
-          <p className="text-sm text-gray-600">No hand histories yet.</p>
+          <p className="text-sm text-slate-300">No hand histories yet.</p>
           <button
             type="button"
             onClick={() => navigate("/hand-history/create")}
-            className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
+            className="mt-3 text-sm font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
           >
             Add your first one
           </button>
@@ -519,15 +568,15 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 240, damping: 22 }}
-            className="mt-4 rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-10 text-center backdrop-blur-sm sm:mt-0"
+            className="mt-4 rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-10 text-center sm:mt-0"
           >
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-slate-300">
               No hands match the current filters.
             </p>
             <button
               type="button"
               onClick={resetFilters}
-              className="mt-3 text-sm font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
+              className="mt-3 text-sm font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
             >
               Clear filters
             </button>
@@ -539,12 +588,19 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
             On phones it starts flush under the secondary nav, whose own bottom
             border is the only rule needed between the two - hence border-b
             here, and all four sides only once the list becomes a card.
+            Dark like every other tool's panels: slate-900 on the page's
+            slate-950, hairline white rules, emerald only where it means
+            something (a session, the selection).
             The fill is fully opaque on purpose: FlyingCards animates behind
             every page, and a translucent list forces the browser to re-blend
             (and so repaint) every row against a moving backdrop on each scroll
             frame, which is what left card fans blank mid-scroll on iOS. */}
         <motion.ul
-          className="-mx-4 divide-y divide-emerald-100 overflow-hidden border-b border-emerald-300/40 bg-white shadow-sm shadow-emerald-500/10 sm:mx-0 sm:rounded-2xl sm:border"
+          /* The scroller from `lg`. It keeps its own height while the hands
+             fit and gives way (min-h-0) once they do not, so a short list is
+             a short card rather than a tall empty one. */
+          className={`-mx-4 divide-y divide-white/[0.06] overflow-hidden border-b border-white/10 bg-slate-900 sm:mx-0 sm:rounded-2xl sm:border ${VIEWPORT_SCROLL}`}
+          data-testid="hand-history-list"
           variants={listVariants}
           initial="hidden"
           animate="visible"
@@ -553,7 +609,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
           {groups.flatMap((group) => [
             <li
               key={`day-${group.day}`}
-              className="bg-emerald-50/50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-700/70"
+              className="bg-slate-950/60 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400"
             >
               {group.day}
             </li>,
@@ -562,11 +618,11 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
                 ? [
                     <li
                       key={`session-${block.rows[0].key}`}
-                      className="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] font-semibold text-emerald-800"
+                      className="flex items-center gap-1.5 px-3 pb-0.5 pt-1.5 text-[11px] font-semibold text-emerald-300"
                     >
                       <span aria-hidden="true">🗓</span>
                       <span className="truncate">{block.meta}</span>
-                      <span className="ml-auto shrink-0 rounded-full bg-emerald-50 px-2 py-[1px] text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                      <span className="ml-auto shrink-0 rounded-full bg-emerald-500/10 px-2 py-[1px] text-[10px] font-medium text-emerald-200 ring-1 ring-emerald-400/25">
                         {block.rows.length} hand{block.rows.length === 1 ? "" : "s"}
                       </span>
                     </li>,
@@ -582,7 +638,8 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
                     solvingHref={
                       row.server && solvingByHandId[row.server.id] ? HAND_SOLVE_PROGRESS_URL : null
                     }
-                    expanded={expandedKey === row.key}
+                    expanded={wide ? paneKey === row.key : expandedKey === row.key}
+                    detailInline={!wide}
                     onToggleExpand={toggleExpand}
                     onDelete={handleDelete}
                     onError={setError}
@@ -596,15 +653,15 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         </motion.ul>
 
         {remaining > 0 && (
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex justify-center lg:mt-3 lg:shrink-0">
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-              className="rounded-xl border border-emerald-300 bg-white/90 px-5 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-50"
+              className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400/40 hover:bg-slate-800"
             >
               Load {Math.min(PAGE_SIZE, remaining)} more
-              <span className="ml-2 font-normal text-emerald-600/70">
+              <span className="ml-2 font-normal text-slate-400">
                 {remaining} remaining
               </span>
             </motion.button>
@@ -613,6 +670,33 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         </>
         )}
         </>
+      )}
+      </div>
+
+      {paneHand && (
+        <HandDetailPane
+          row={paneHand.row}
+          day={paneHand.day}
+          meta={paneHand.meta}
+          replayHref={
+            paneHand.row.replayable
+              ? bestReplayUrl(paneHand.row.key, paneHand.row.server?.shareToken)
+              : null
+          }
+          editHref={
+            paneHand.row.replayable && !paneHand.row.synthetic
+              ? `/hand-history/edit/${paneHand.row.key}`
+              : null
+          }
+          solutionHref={
+            (paneHand.row.server && solutionHrefByHandId[paneHand.row.server.id]) || null
+          }
+          solvingHref={
+            paneHand.row.server && solvingByHandId[paneHand.row.server.id]
+              ? HAND_SOLVE_PROGRESS_URL
+              : null
+          }
+        />
       )}
 
       </div>
@@ -629,7 +713,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         onClose={() => setPlayerDrawerOpen(false)}
         onOpenRoster={() => navigate("/players")}
       />
-    </>
+    </div>
   );
 };
 

@@ -40,15 +40,15 @@ const VIEWPORT_MARGIN = 8; // px
 
 /* The scroll gutter is reserved chrome, so it is added to the panel width
    rather than taken out of it - otherwise the last seat column sits under
-   the scrollbar. Measured once with the same `thin` scrollbar the panel
-   uses, since the reserved gutter has to match the real one. */
+   the scrollbar. Measured once on a probe that gets the site's own scrollbar
+   (index.css), since the reserved gutter has to match the real one. */
 let scrollbarWidthCache: number | null = null;
 const scrollbarWidth = (): number => {
   if (scrollbarWidthCache !== null) return scrollbarWidthCache;
   if (typeof document === "undefined") return 0;
   const probe = document.createElement("div");
   probe.style.cssText =
-    "position:absolute;top:-9999px;width:100px;height:100px;overflow-y:scroll;scrollbar-width:thin";
+    "position:absolute;top:-9999px;width:100px;height:100px;overflow-y:scroll";
   document.body.appendChild(probe);
   scrollbarWidthCache = probe.offsetWidth - probe.clientWidth;
   document.body.removeChild(probe);
@@ -342,7 +342,7 @@ const FolderSelectorDropdown: React.FC<Props> = ({
           ref={scrollRef}
           onScroll={syncRail}
           data-testid="folder-dropdown-scroll"
-          className="overflow-y-auto [scrollbar-gutter:stable] [scrollbar-width:thin]"
+          className="overflow-y-auto [scrollbar-gutter:stable]"
           style={{ maxHeight: scrollMaxHeight }}
         >
           <div>

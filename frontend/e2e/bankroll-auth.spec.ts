@@ -65,7 +65,10 @@ test("editing and deleting a session carry the token", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
   await page.goto("/bankroll");
 
-  const row = page.locator("tr:visible", { hasText: "Hard Rock Tampa" }).first();
+  // A table row from 640px wide, a list row on a phone: the same two actions.
+  const row = page
+    .locator('tr:visible, [data-testid="session-row"]:visible', { hasText: "Hard Rock Tampa" })
+    .first();
   await row.click();
   await page.getByPlaceholder("520").fill("1000");
   await page.getByRole("button", { name: /^(Save|Update)/ }).click();
@@ -76,7 +79,7 @@ test("editing and deleting a session carry the token", async ({ page }) => {
   });
   await expect(page.getByPlaceholder("520")).toBeHidden();
 
-  await row.getByTitle("Delete session").click();
+  await row.getByRole("button", { name: /^Delete session/ }).click();
   await expect.poll(() => calls.find((c) => c.method === "DELETE")).toEqual({
     method: "DELETE",
     path: `/api/bankroll/${SESSION.id}`,

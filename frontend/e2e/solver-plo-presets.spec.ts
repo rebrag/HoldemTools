@@ -172,7 +172,9 @@ test.describe("when presets are not on offer, every range is typed", () => {
 
   const noControl = async (page: Page) => {
     await expect(page.getByTestId("plo-form")).toBeVisible();
-    await expect(page.getByTestId("plo-form")).toContainText("Ranges are typed");
+    // The plain heading, which says why on hover; no "or pick a preset".
+    await expect(page.getByTestId("plo-form").getByTitle(/Ranges are typed/)).toBeVisible();
+    await expect(page.getByTestId("plo-form")).not.toContainText("pick a preset");
     await expect(page.getByTestId("plo-range-mode-ip-preset")).toHaveCount(0);
     await expect(page.getByTestId("plo-range-ip")).toHaveValue("*");
   };

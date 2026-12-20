@@ -31,7 +31,12 @@ type HandRowProps = {
   /** Where the hand's queued or running solve is followed, or null. A plain
    *  string for the same reason. */
   solvingHref: string | null;
+  /** This hand's text is open: under the row on a phone, in the pane beside
+   *  the list on a desktop, where the row is then the selected one. */
   expanded: boolean;
+  /** The text opens under the row. False on a desktop, where HandDetailPane
+   *  shows it and the row only wears the selection. */
+  detailInline: boolean;
   onToggleExpand: (key: string) => void;
   onDelete: (row: ToolRow) => void;
   onError: (message: string) => void;
@@ -46,6 +51,7 @@ const HandRow: React.FC<HandRowProps> = ({
   solutionHref,
   solvingHref,
   expanded,
+  detailInline,
   onToggleExpand,
   onDelete,
   onError,
@@ -54,10 +60,18 @@ const HandRow: React.FC<HandRowProps> = ({
   <motion.li
     variants={itemVariants}
     exit="exit"
-    className="px-2 py-1 transition-colors hover:bg-emerald-50/60 sm:px-3"
+    aria-current={expanded && !detailInline ? "true" : undefined}
+    /* The selected row is a tinted band with an accent down its left edge
+       (an inset shadow, so the row does not shift by a border's width). */
+    className={`px-2 py-1 transition-colors sm:px-3 ${
+      expanded && !detailInline
+        ? "bg-emerald-500/[0.08] shadow-[inset_2px_0_0_var(--color-emerald-400)]"
+        : "hover:bg-white/[0.04]"
+    }`}
   >
     <HandSummaryRow
       rawText={row.rawText}
+      tone="dark"
       replayHref={
         row.replayable ? bestReplayUrl(row.key, row.server?.shareToken) : null
       }
@@ -83,14 +97,14 @@ const HandRow: React.FC<HandRowProps> = ({
     />
 
     <AnimatePresence initial={false}>
-      {expanded && (
+      {expanded && detailInline && (
         <motion.pre
           key="raw"
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
-          className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-[11px] leading-relaxed text-gray-800"
+          className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-md border border-white/10 bg-slate-950/70 p-3 font-mono text-[11px] leading-relaxed text-slate-300"
         >
           {row.clean}
         </motion.pre>
