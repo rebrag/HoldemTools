@@ -51,7 +51,7 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   The Players control picks a second tree of each game: with THREE OR MORE players the page
   edits another draft (kept under its own `localStorage` key, so two players and three never
   overwrite each other) in the same two forms - `TreeBuilding` with a range card and a stack a
-  seat (`components/MultiwaySeatFields.tsx` in its `headerSlot`, shared with the recorder's
+  seat (`components/MultiwaySeatFields.tsx` in its `seatSlot`, shared with the recorder's
   modal) and `PloTreeForm` on a `PloDraft` with `mid` seats. The drafts, the seat pickers'
   rules and hold'em's upload are `src/lib/solver/multiwayStandalone.ts` (pure); they ARE the
   drafts a recorded hand's multiway offer edits, with the seats, stacks and ranges picked by
@@ -74,7 +74,7 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
 - A hold'em hand with THREE OR MORE players at the flop is offered a multiway solve
   (`MultiwaySolveModal.tsx`): the shared `TreeBuilding` panel with a range card and a stack per
   seat (`seatLabels`, `sizingLabels`, `hideStacks`; the stacks and "Raises after a bet" are in
-  the modal's `headerSlot`). Bet sizes are for two groups, the seat that acts first and
+  the modal's `seatSlot`, under the range cards). Bet sizes are for two groups, the seat that acts first and
   everybody else, because that is how the engine reads a tree. `solveBridge.ts`
   `extractMultiwayHandSolve` reads the hand; `src/lib/solver/multiwayHandSolve.ts` is the draft
   and the upload (pure, no API client). The offer comes from the capabilities response's
@@ -156,6 +156,34 @@ The wordmark drops out by itself when there is no room (the brand is a fixed-hei
 wrapping flex row, so the wordmark wraps out of sight) - there is no breakpoint and no JS
 to keep in step with the number of tools. `e2e/navbar.spec.ts` checks the result at 360,
 390, 768, 1024 and 1440px; a sixth tool needs that spec to still pass, not a new media query.
+
+## On a desktop a tool page is one window
+From 1024px wide (Tailwind `lg`) the navbar's five tools never scroll the page: each is exactly the window under the navbar, and whatever does not fit scrolls inside a pane of its own.
+Below that every page is an ordinary scrolling document, which is what a phone wants; nothing here touches it.
+- The frame is `src/components/layout/viewportPage.ts`: `VIEWPORT_PAGE` on the page's root, `VIEWPORT_BODY` on the part that takes the rest of the height, `VIEWPORT_SCROLL` on each pane that scrolls.
+Bankroll, Hand Histories, Players and Solver wear it.
+Solutions sizes its matrix to the window, and `/solutions/plo` and `/solutions/multiway` are `position: fixed` dashboards, which come to the same thing.
+- It is CSS, never a measured pixel budget: `100dvh` minus the navbar, in flow, with `overflow: clip`.
+In flow rather than `position: fixed` because a fixed box is a stacking context, and a drawer opened from inside one cannot rise above the navbar.
+`clip` rather than `hidden` so that nothing (a focus, an anchor) can scroll the frame itself.
+- Every flex or grid ancestor between the frame and a scrolling pane needs `min-h-0`, or the pane grows to its content and the frame cuts it off with no scrollbar.
+- A new tool page, or a new section of one, goes in a pane; it never makes the page taller.
+A form that is too long for its pane is the scroller: `/solver`'s tree pane is the example (`className` on `TreeBuilding` and `PloTreeForm`).
+- A panel that lays its children out in columns asks its own width, not the window's, since the same panel sits in a pane here and in a modal elsewhere.
+`TreeBuilding` and `PloTreeForm` are `@container`s with two steps: from 38rem the seats (ranges, stacks, pot, limits) are on the left with the board and its picker beside them and the sizes underneath, and from 66rem the sizes are a third column.
+Write a container variant out in full (`@[38rem]:grid-cols-2`); Tailwind does not see one assembled from a constant (`${WIDE}:grid-cols-2`), and the class is silently never generated.
+- Whitespace is spent on the form, not around it: a seat's fields are the width of its range card (`SEAT_CARD_W`), an explanation is one line with the rest behind an `InfoButton`, and `/solver`'s solves sit under the tree in as many columns as fit.
+- **A list has its selection beside it.**
+Hand Histories and Players are a list on the left and the selected row's content on the right: `HandDetailPane` (the hand's text, typeset, with the way into the replay) and `PlayerDetail` (the player's card pinned beside their hands once the pane is 52rem wide).
+On a desktop a click on a hand selects it and the newest hand is selected until one is; on a phone the same click opens the text under the row (`HandRow`'s `detailInline`).
+The choice is `useMediaQuery` at `VIEWPORT_PAGE_MIN_W`, so a phone never mounts the pane.
+- **One palette.**
+Every tool is the app's dark: panels are `bg-slate-900` on the page's slate-950 with `border-white/10`, rules between rows are `white/[0.06]`, secondary text is slate-400, and emerald is kept for what it means (the primary action, a session, the selected row: `bg-emerald-500/[0.08]` with a 2px inset accent on its left edge).
+Hand Histories and Players were white cards with emerald-tinted borders until 2026-12-20; do not bring a light surface back for one page.
+A list that sits over the animated backdrop keeps an opaque fill (`bg-slate-900`, never a translucent white), for the iOS repaint reason noted in `HandHistoryTool`.
+- Scrollbars are styled once, in `src/index.css`: a slim pill with no arrow buttons, on every scroller.
+Do not restyle one per element (`[scrollbar-width:thin]` turns the site's own off in Chromium and brings the arrows back on Windows); `.no-scrollbar` still hides one.
+- `e2e/desktop-viewport.spec.ts` holds the result at 1024x768, 1280x720, 1440x900 and 1920x1080, with enough data behind each page that it would scroll if a pane let its content out.
 
 ## Shared-hand link previews (`/hand-history/shared/:token`)
 Link unfurlers (iMessage, WhatsApp, Slack, Discord...) do not run JS, so the SPA alone

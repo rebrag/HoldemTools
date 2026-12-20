@@ -1,9 +1,16 @@
 // src/bankroll/SessionTable.tsx
+// The rows of the session history's table, which is what a window of 640px or
+// more is shown. A phone gets SessionList instead (SessionHistoryTable picks),
+// so nothing here is sized for one.
 import React, { useMemo } from "react";
 import { formatHours, formatMoney } from "./utils";
+import { NO_SESSIONS_TEXT, newestFirst, sessionDate, wholeDollars } from "./sessionRow";
 import type { BankrollSession } from "./types";
 
 export type SessionTableTheme = "light" | "dark";
+
+/** What a cell shows for a value the session does not have. */
+const MISSING = "\u2014";
 
 interface Props {
   sessions: BankrollSession[];
@@ -56,24 +63,16 @@ const SessionTable: React.FC<Props> = ({
 }) => {
   const t = THEMES[theme];
 
-  // Sorting copies the array and parses two dates per comparison — worth
-  // caching across unrelated re-renders.
-  const ordered = useMemo(
-    () =>
-      [...sessions].sort((a, b) => {
-        const aTime = a.start ? new Date(a.start).getTime() : 0;
-        const bTime = b.start ? new Date(b.start).getTime() : 0;
-        return bTime - aTime;
-      }),
-    [sessions]
-  );
+  // Sorting copies the array and parses two dates per comparison, which is
+  // worth caching across unrelated re-renders.
+  const ordered = useMemo(() => newestFirst(sessions), [sessions]);
 
   if (!sessions.length) {
     return (
       <tbody className={t.tbody}>
         <tr>
           <td colSpan={8} className={t.empty}>
-            No sessions yet. Add one above to get started.
+            {NO_SESSIONS_TEXT}
           </td>
         </tr>
       </tbody>
@@ -83,73 +82,61 @@ const SessionTable: React.FC<Props> = ({
   return (
     <tbody className={t.tbody}>
       {ordered.map((s) => {
-        const startDate = s.start ? new Date(s.start) : null;
-        const dateStr = startDate ? startDate.toLocaleDateString() : "—";
+        const dateStr = sessionDate(s.start) ?? MISSING;
         const profit = s.profit ?? 0;
         const hoursStr = formatHours(s.hours);
         const profitStr = formatMoney(s.profit);
-
-        const buyInStr =
-          s.buyIn != null
-            ? Math.round(s.buyIn).toLocaleString(undefined, {
-                maximumFractionDigits: 0,
-              })
-            : "—";
-        const cashOutStr =
-          s.cashOut != null
-            ? Math.round(s.cashOut).toLocaleString(undefined, {
-                maximumFractionDigits: 0,
-              })
-            : "—";
+        const buyInStr = wholeDollars(s.buyIn) ?? MISSING;
+        const cashOutStr = wholeDollars(s.cashOut) ?? MISSING;
 
         const profitColor =
           profit > 0 ? t.profitPos : profit < 0 ? t.profitNeg : t.profitZero;
 
         return (
           <tr key={s.id} onClick={() => onEdit(s)} className={t.row}>
-            <td className={`px-2 py-1.5 text-[8px] sm:text-xs ${t.cell}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.cell}`}>
               <span className="block truncate max-w-[80px]">
                 {dateStr}
               </span>
             </td>
 
-            <td className={`px-2 py-1.5 text-[11px] sm:text-xs ${t.cellMuted}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.cellMuted}`}>
               <span className="block truncate max-w-[110px]">
-                {s.location ?? "—"}
+                {s.location ?? MISSING}
               </span>
             </td>
 
-            <td className={`px-2 py-1.5 text-[11px] sm:text-xs ${t.cellMuted}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.cellMuted}`}>
               <span className="block truncate max-w-[90px]">
-                {s.blinds ?? "—"}
+                {s.blinds ?? MISSING}
               </span>
             </td>
 
-            <td className={`px-2 py-1.5 text-[11px] sm:text-xs text-center ${t.cellMuted}`}>
+            <td className={`px-2 py-1.5 text-xs text-center ${t.cellMuted}`}>
               {hoursStr}
             </td>
 
-            <td className={`px-2 py-1.5 text-[9px] sm:text-xs ${t.cellMuted}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.cellMuted}`}>
               <span className="block truncate max-w-[80px]">
-                {s.buyIn != null ? `$${buyInStr}` : "—"}
+                {buyInStr}
               </span>
             </td>
 
-            <td className={`px-2 py-1.5 text-[9px] sm:text-xs ${t.cellMuted}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.cellMuted}`}>
               <span className="block truncate max-w-[80px]">
-                {s.cashOut != null ? `$${cashOutStr}` : "—"}
+                {cashOutStr}
               </span>
             </td>
 
             <td
-              className={`px-2 py-1.5 text-[10px] sm:text-xs font-semibold ${profitColor}`}
+              className={`px-2 py-1.5 text-xs font-semibold ${profitColor}`}
             >
               <span className="block truncate max-w-[90px]">
                 ${profitStr}
               </span>
             </td>
 
-            <td className={`px-2 py-1.5 text-[11px] sm:text-xs ${t.actionsCell}`}>
+            <td className={`px-2 py-1.5 text-xs ${t.actionsCell}`}>
               <div className="flex items-center gap-1 justify-end">
                 {/* Visual indicator for Edit - button behavior now handled by row */}
                 <div className={t.editChip} title="Edit session">

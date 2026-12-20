@@ -661,7 +661,7 @@ export const RangeReport: React.FC<{
           {/* Scrolls down only. A row used to reach past this box by its own
               highlight (a negative margin), and a box that scrolls one way
               scrolls the other as soon as anything overhangs it. */}
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-2.5 [scrollbar-width:thin]" role="tabpanel">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pt-2.5" role="tabpanel">
             {shown === "ev" ? (
               <div className="grid gap-4">
                 <EvCurve report={acting} />

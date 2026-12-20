@@ -3,9 +3,12 @@
 // What the shared tree panel has no box for on a hold'em tree of three or more
 // players: a stack for each seat (the deeper ones can still play for a side
 // pot once the short one is in) and how many raises a street allows. Drawn in
-// the panel's own flow through its `headerSlot`, by the recorded hand's solve
-// offer and by /solver, which edit the same draft (lib/solver/multiwayHandSolve.ts).
+// the panel's own row of seat fields (its `seatSlot`), by the recorded hand's
+// solve offer and by /solver, which edit the same draft
+// (lib/solver/multiwayHandSolve.ts). A stack is as wide as the range card
+// above it, so the two rows read as one column a seat.
 import { MULTIWAY_RAISE_CHOICES } from "@/lib/solver/multiwayHandSolve";
+import { SEAT_CARD_W } from "@/components/TreeBuilding";
 
 const inputCls =
   "w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none disabled:opacity-50";
@@ -30,9 +33,11 @@ const MultiwaySeatFields = ({
   onRaises,
   testIdPrefix,
 }: MultiwaySeatFieldsProps) => (
-  <div className="flex flex-wrap items-end gap-2" data-testid={`${testIdPrefix}-stacks`}>
+  /* `contents`: the fields are the panel's own row's children, so they wrap
+     with Pot rather than in a box of their own. */
+  <div className="contents" data-testid={`${testIdPrefix}-stacks`}>
     {seats.map((seat, i) => (
-      <label key={seat.position} className="flex w-[4.75rem] flex-col gap-1">
+      <label key={seat.position} className={`flex ${SEAT_CARD_W} flex-col gap-1`}>
         <span className={labelCls}>{seat.position} (bb)</span>
         <input
           type="text"
@@ -45,7 +50,9 @@ const MultiwaySeatFields = ({
         />
       </label>
     ))}
-    <label className="flex w-36 flex-col gap-1">
+    {/* After Pot, which the panel draws last in the row: the pot is the
+        spot's, this is the tree's. */}
+    <label className="order-1 flex w-36 flex-col gap-1">
       <span className={labelCls} title="How many times a street's opening bet can be raised and re-raised.">
         Raises after a bet
       </span>

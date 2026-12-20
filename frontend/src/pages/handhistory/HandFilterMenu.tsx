@@ -57,10 +57,10 @@ const HandFilterMenu: React.FC<Props> = ({
         /* The word drops below sm: the bar also carries the section title and
            "Create HH", and three full-width items squeeze the title onto two
            lines on a 360px phone. The funnel plus its count still reads. */
-        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-md shadow-emerald-950/30 transition-colors sm:px-3.5 ${
+        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors sm:px-3.5 ${
           isFiltering
-            ? "border-emerald-400 bg-emerald-500 text-white hover:bg-emerald-400"
-            : "border-emerald-300/40 bg-white/10 text-emerald-100 hover:bg-white/20 hover:text-white"
+            ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+            : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white"
         }`}
       >
         <svg
@@ -78,7 +78,7 @@ const HandFilterMenu: React.FC<Props> = ({
         {activeFilterCount > 0 && (
           <span
             className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-              isFiltering ? "bg-white/25 text-white" : "bg-emerald-100 text-emerald-800"
+              isFiltering ? "bg-emerald-400 text-slate-950" : "bg-white/15 text-slate-100"
             }`}
           >
             {activeFilterCount}
@@ -100,7 +100,7 @@ const HandFilterMenu: React.FC<Props> = ({
                phone, where the trigger sits ~16px from the right edge. */
             /* Capped and scrollable: the player list plus the toggles still
                overflow a short viewport in landscape. */
-            className="absolute right-4 top-full z-50 mt-2 max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-emerald-200 bg-white shadow-xl shadow-emerald-950/30 sm:w-[26rem]"
+            className="absolute right-4 top-full z-50 mt-2 max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-slate-900 shadow-2xl shadow-black/60 sm:w-[26rem]"
           >
             <HandFilterBar
               filters={filters}

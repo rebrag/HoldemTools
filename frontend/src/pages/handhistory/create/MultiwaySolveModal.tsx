@@ -61,7 +61,8 @@ const MultiwaySolveModal = ({
     setDraft((d) => ({ ...d, seats: d.seats.map((s, i) => (i === index ? { ...s, stack } : s)) }));
 
   /* What the panel has no box for: each player's own stack, and how many
-     raises a street allows. In the panel's own flow, above its fields. */
+     raises a street allows. In the panel's row of seat fields, a stack under
+     each range card. */
   const seatFields = (
     <MultiwaySeatFields
       seats={draft.seats}
@@ -117,7 +118,7 @@ const MultiwaySolveModal = ({
             hideStacks
             moneyLabel="bb"
             rangeCodec={pioRangeCodec}
-            headerSlot={seatFields}
+            seatSlot={seatFields}
           />
         </div>
 

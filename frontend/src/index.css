@@ -207,6 +207,47 @@ html.no-overscroll body {
 
 @layer base {
   html { scroll-behavior: smooth; }
+
+  /* One scrollbar for the whole site: a thin, translucent thumb on no track,
+     so a pane that scrolls reads as part of the dark UI rather than carrying
+     the platform's white gutter. The thumb is a mid slate, visible on the
+     white lists as well as on the glass panels.
+     In the base layer so a utility still wins: `.no-scrollbar` and the
+     `[scrollbar-width:...]` classes are in `utilities`, and an unlayered rule
+     here would beat them whatever their specificity. */
+  @supports selector(::-webkit-scrollbar) {
+    /* Chromium and Safari: drawn by hand, because their `thin` scrollbar
+       keeps the arrow buttons on Windows. Setting `scrollbar-width` or
+       `scrollbar-color` as well would switch these pseudo-elements off, so
+       the standard properties are left to the browsers without them. */
+    *::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    *::-webkit-scrollbar-track,
+    *::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    *::-webkit-scrollbar-button {
+      display: none;
+    }
+    *::-webkit-scrollbar-thumb {
+      /* A 4px pill: the transparent border insets it from the pane's edge. */
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background-color: rgb(148 163 184 / 0.4);
+      background-clip: content-box;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: rgb(148 163 184 / 0.65);
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(148 163 184 / 0.4) transparent;
+    }
+  }
 }
 
 /* Animated gradient text — pair with an `animate-gradient-pan` bg-clip-text. */

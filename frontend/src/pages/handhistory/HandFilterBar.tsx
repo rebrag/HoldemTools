@@ -21,9 +21,9 @@ interface Props {
   onHide?: () => void;
 }
 
-const t = FILTER_THEMES.light;
+const t = FILTER_THEMES.dark;
 
-/** A labelled checkbox row styled to the shared panel's light theme. */
+/** A labelled checkbox row styled to the shared panel's dark theme. */
 const FilterToggle: React.FC<{
   label: string;
   checked: boolean;
@@ -42,7 +42,7 @@ const FilterToggle: React.FC<{
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
-      className="h-3.5 w-3.5 accent-emerald-600"
+      className="h-3.5 w-3.5 accent-emerald-500"
     />
     <span className={t.label}>{label}</span>
   </label>
@@ -63,7 +63,7 @@ const QuickToggle: React.FC<{
     title={title}
     className={
       on
-        ? "inline-flex items-center justify-center rounded-md border border-emerald-600 bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white transition hover:bg-emerald-700"
+        ? "inline-flex items-center justify-center rounded-md border border-emerald-400/60 bg-emerald-500/25 px-2 py-1 text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-500/35"
         : t.quickBtn
     }
   >
@@ -131,7 +131,7 @@ const HandFilterBar: React.FC<Props> = ({
         <div className="flex items-baseline justify-between gap-2">
           <span className={t.label}>
             Players{" "}
-            <span className="font-normal text-gray-500">
+            <span className="font-normal text-slate-400">
               {selectedCount > 0 ? `(any of ${selectedCount})` : "(any)"}
             </span>
           </span>
@@ -174,7 +174,7 @@ const HandFilterBar: React.FC<Props> = ({
              tells three "Jonathan"s apart, and a native multi-select can show
              neither a photo nor a comfortable thumb target. Selecting several
              ORs them. */
-          <ul className="max-h-40 divide-y divide-emerald-100 overflow-y-auto overscroll-contain rounded-md border border-emerald-200 bg-white">
+          <ul className="max-h-40 divide-y divide-white/[0.06] overflow-y-auto overscroll-contain rounded-md border border-white/10 bg-slate-950/60">
             {shown.length === 0 && (
               /* A selected player can be filtered out of view; the header's
                  "(any of N)" and Clear players still account for them. */
@@ -187,21 +187,21 @@ const HandFilterBar: React.FC<Props> = ({
                 <li key={p.id}>
                   <label
                     className={`flex cursor-pointer items-center gap-2 px-2 py-1.5 transition-colors ${
-                      checked ? "bg-emerald-50" : "hover:bg-emerald-50/60"
+                      checked ? "bg-emerald-500/15" : "hover:bg-white/5"
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggle(p.id)}
-                      className="h-3.5 w-3.5 shrink-0 accent-emerald-600"
+                      className="h-3.5 w-3.5 shrink-0 accent-emerald-500"
                     />
                     <PlayerAvatar player={p} size="xs" />
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-gray-800">
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-100">
                       {p.name}
                     </span>
                     {hint && (
-                      <span className="max-w-[40%] shrink-0 truncate text-[10px] text-gray-500">
+                      <span className="max-w-[40%] shrink-0 truncate text-[10px] text-slate-400">
                         {hint}
                       </span>
                     )}

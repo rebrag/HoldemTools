@@ -106,11 +106,18 @@ const PlayerDetail: React.FC<Props> = ({
   const total = hands?.length ?? 0;
 
   return (
+    /* Where the pane is wide enough (its own width, not the window's) the
+       player's card stays put on the left and their hands run down the right,
+       so notes can be read against hands; narrower, and on a phone, the card
+       is on top and the hands follow. */
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 260, damping: 24 }}
+      className="@container"
     >
+      <div className="@[52rem]:grid @[52rem]:grid-cols-[21rem_minmax(0,1fr)] @[52rem]:items-start @[52rem]:gap-4">
+      <div className="@[52rem]:sticky @[52rem]:top-0">
       {/* ── Title row ─────────────────────────────────────────────── */}
       <div className="mb-3 flex items-center gap-2">
         <button
@@ -122,7 +129,7 @@ const PlayerDetail: React.FC<Props> = ({
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Players
         </button>
-        <h2 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight text-white">
+        <h2 className="min-w-0 flex-1 truncate text-lg font-bold tracking-tight text-white">
           {savedName}
         </h2>
       </div>
@@ -130,16 +137,16 @@ const PlayerDetail: React.FC<Props> = ({
       {/* ── Form ──────────────────────────────────────────────────── */}
       <section
         aria-label="Player details"
-        className="rounded-2xl border border-emerald-300/40 bg-white p-4 shadow-sm shadow-emerald-500/10"
+        className="rounded-2xl border border-white/10 bg-slate-900 p-4"
       >
-        <PlayerFormFields editor={editor} tone="light" />
+        <PlayerFormFields editor={editor} />
 
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-100 pt-3">
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3">
           <button
             type="button"
             onClick={() => void remove()}
             disabled={busy != null}
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-40"
+            className="rounded-lg border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-400/20 hover:text-rose-200 disabled:opacity-40"
           >
             {busy === "delete" ? "Deleting…" : "✕ Delete player"}
           </button>
@@ -148,7 +155,7 @@ const PlayerDetail: React.FC<Props> = ({
             whileTap={{ scale: 0.96 }}
             onClick={() => void save()}
             disabled={!canSave || !dirty}
-            className="inline-flex min-w-[6.5rem] items-center justify-center gap-1 rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-900/20 transition-colors hover:bg-emerald-400 disabled:cursor-default disabled:bg-emerald-500/40 disabled:shadow-none"
+            className="inline-flex min-w-[6.5rem] items-center justify-center gap-1 rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-400 disabled:cursor-default disabled:bg-white/10 disabled:text-slate-500"
           >
             {busy === "save" ? (
               "Saving…"
@@ -163,14 +170,15 @@ const PlayerDetail: React.FC<Props> = ({
           </motion.button>
         </div>
       </section>
+      </div>
 
       {/* ── Hands ─────────────────────────────────────────────────── */}
-      <section aria-label="Hands" className="mt-5">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <section aria-label="Hands" className="mt-5 min-w-0 @[52rem]:mt-0">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 @[52rem]:min-h-10">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold tracking-tight text-white">Hands</h3>
             {hands && (
-              <span className="rounded-full bg-white/15 px-2 py-[1px] text-[10px] font-medium text-emerald-50">
+              <span className="rounded-full bg-white/10 px-2 py-[1px] text-[10px] font-medium text-slate-200">
                 {showedOnly ? `${shown.length} of ${total}` : total}
               </span>
             )}
@@ -182,12 +190,12 @@ const PlayerDetail: React.FC<Props> = ({
             role="switch"
             aria-checked={showedOnly}
             onClick={() => onShowedOnlyChange(!showedOnly)}
-            className="group inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-3 text-xs font-medium text-emerald-50 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            className="group inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-3 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
           >
             <span
               aria-hidden="true"
               className={`relative h-5 w-9 rounded-full transition-colors ${
-                showedOnly ? "bg-emerald-400" : "bg-white/25"
+                showedOnly ? "bg-emerald-500" : "bg-white/15"
               }`}
             >
               <span
@@ -205,11 +213,11 @@ const PlayerDetail: React.FC<Props> = ({
             {showHandsSpinner && <LoadingIndicator size={32} />}
           </div>
         ) : handsFailed ? (
-          <p className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
             Couldn't load your hands.
           </p>
         ) : shown.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-emerald-300/50 bg-white/70 px-6 py-8 text-center text-sm text-gray-600 backdrop-blur-sm">
+          <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900/70 px-6 py-8 text-center text-sm text-slate-300">
             {total === 0 ? (
               <p>
                 No hands link {savedName} to a seat yet. Pick them in the seat
@@ -222,7 +230,7 @@ const PlayerDetail: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onShowedOnlyChange(false)}
-                  className="mt-2 font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-600"
+                  className="mt-2 font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
                 >
                   Show all {total} hand{total === 1 ? "" : "s"}
                 </button>
@@ -235,7 +243,7 @@ const PlayerDetail: React.FC<Props> = ({
                 treatment, for the same reason: the card fans are the content.
                 Opaque fill on purpose (see HandHistoryTool on why a
                 translucent list repaints against the animated backdrop). */}
-            <ul className="-mx-4 divide-y divide-emerald-100 overflow-hidden border-y border-emerald-300/40 bg-white shadow-sm shadow-emerald-500/10 sm:mx-0 sm:rounded-2xl sm:border">
+            <ul className="-mx-4 divide-y divide-white/[0.06] overflow-hidden border-y border-white/10 bg-slate-900 sm:mx-0 sm:rounded-2xl sm:border">
               {visible.flatMap((h, i) => {
                 const day = fmtHandDate(h.createdAt);
                 const newDay = i === 0 || fmtHandDate(visible[i - 1].createdAt) !== day;
@@ -244,7 +252,7 @@ const PlayerDetail: React.FC<Props> = ({
                     ? [
                         <li
                           key={`day-${h.id}`}
-                          className="bg-emerald-50/50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-700/70"
+                          className="bg-slate-950/60 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400"
                         >
                           {day}
                         </li>,
@@ -256,10 +264,11 @@ const PlayerDetail: React.FC<Props> = ({
                     initial={reduceMotion ? false : { opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.18, delay: Math.min(i, 10) * 0.03 }}
-                    className="px-2 py-1 transition-colors hover:bg-emerald-50/60 sm:px-3"
+                    className="px-2 py-1 transition-colors hover:bg-white/[0.04] sm:px-3"
                   >
                     <HandSummaryRow
                       rawText={h.rawText}
+                      tone="dark"
                       replayHref={bestReplayUrl(String(h.id), h.shareToken)}
                       shareId={h.id}
                       shareToken={h.shareToken}
@@ -275,7 +284,7 @@ const PlayerDetail: React.FC<Props> = ({
                   type="button"
                   whileTap={{ scale: 0.96 }}
                   onClick={() => setShowAll(true)}
-                  className="rounded-xl border border-emerald-300 bg-white/90 px-5 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition-colors hover:bg-emerald-50"
+                  className="rounded-xl border border-white/10 bg-slate-900 px-5 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400/40 hover:bg-slate-800"
                 >
                   Show all {shown.length}
                 </motion.button>
@@ -284,6 +293,7 @@ const PlayerDetail: React.FC<Props> = ({
           </>
         )}
       </section>
+      </div>
     </motion.div>
   );
 };

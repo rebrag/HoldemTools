@@ -28,6 +28,7 @@ import type {
 import { useIsDesktop } from "./desktop/useIsDesktop";
 import type { DesktopLayoutProps } from "./desktop/shared";
 import LayoutCommandDeck from "./desktop/LayoutCommandDeck";
+import { VIEWPORT_PAGE } from "@/components/layout/viewportPage";
 import LoginSignupModal from "@/components/LoginSignupModal";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import { useLocalStorageState } from "@/hooks/useLocalStorageState";
@@ -986,11 +987,15 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
 
   return (
     <div
+      /* Desktop: one window under the navbar (viewportPage.ts), which the
+         Command Deck fills; the tables scroll inside their cards. The frame's
+         classes are `lg:` ones and useIsDesktop is the same breakpoint. */
       className={
         isDesktop
-          ? "mx-auto max-w-7xl px-6 pb-16 pt-6"
+          ? `mx-auto w-full max-w-[100rem] px-4 pb-3 pt-3 ${VIEWPORT_PAGE}`
           : "max-w-5xl mx-auto px-4 pb-12 pt-6 space-y-6"
       }
+      data-testid="bankroll-page"
     >
       {isDesktop && <LayoutCommandDeck {...desktopProps} />}
 

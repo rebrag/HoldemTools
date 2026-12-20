@@ -91,6 +91,52 @@ const RangeSyntax: React.FC = () => (
   </div>
 );
 
+/** Why a PLO range is typed: the line under the ranges' heading. */
+const RANGES_HINT = "Ranges are typed: there are 270,725 Omaha hands, so there is no grid to paint.";
+/** A range box: three lines where it has the form's width or a phone's, two
+ *  where the boxes stand in a column beside the board. */
+const RANGE_BOX_H = { free: "min-h-[4.5rem]", beside: "min-h-[4.5rem] @[38rem]:min-h-[3rem]" };
+
+/* The size blocks' grid once the form is wide, by how many streets the tree
+   plays: one row of every block from 38rem, a row a seat from 66rem. Written
+   out, because Tailwind reads class names from the source. */
+const SIZING_COLS: Record<number, string> = {
+  1: "@[38rem]:grid-cols-2 @[66rem]:grid-cols-1",
+  2: "@[38rem]:grid-cols-4 @[66rem]:grid-cols-2",
+  3: "@[38rem]:grid-cols-6 @[66rem]:grid-cols-3",
+};
+/** A seat's heading over its blocks: as wide as its streets. */
+const SIZING_SPAN: Record<number, string> = {
+  1: "@[38rem]:col-span-1",
+  2: "@[38rem]:col-span-2",
+  3: "@[38rem]:col-span-3",
+};
+/** Where the second seat's heading starts in the single row. */
+const SIZING_SECOND: Record<number, string> = {
+  1: "@[38rem]:col-start-2",
+  2: "@[38rem]:col-start-3",
+  3: "@[38rem]:col-start-4",
+};
+
+/** A note at the foot of the form: one line on the form, the whole of it
+ *  behind the "i". The form is used every time; the explanation is read once. */
+const FormNote: React.FC<{ testId: string; title: string; lead: string; children: React.ReactNode }> = ({
+  testId,
+  title,
+  lead,
+  children,
+}) => (
+  <div
+    data-testid={testId}
+    className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-[11px] leading-snug text-slate-400"
+  >
+    <p className="min-w-0">{lead}</p>
+    <InfoButton title={title}>
+      <div className="space-y-3 text-sm leading-relaxed text-slate-300">{children}</div>
+    </InfoButton>
+  </div>
+);
+
 const SizeBox: React.FC<{
   label: string;
   value: string;
@@ -102,8 +148,8 @@ const SizeBox: React.FC<{
 }> = ({ label, value, placeholder, disabled, testId, ariaLabel, onChange }) => {
   const invalid = ploSizes(value) === null;
   return (
-    <label className="flex items-center gap-1.5">
-      <span className="w-9 shrink-0 text-[10px] text-slate-400">{label}</span>
+    <label className="flex items-center gap-1">
+      <span className="w-8 shrink-0 text-[10px] text-slate-400">{label}</span>
       <input
         type="text"
         inputMode="decimal"
@@ -136,6 +182,12 @@ export interface PloTreeFormProps {
    *  hand's pick for the seat. Without it, the first in the list. `mid` is
    *  the seats between OOP and IP, in order. */
   suggested?: { oop?: string; ip?: string; mid?: (string | undefined)[] };
+  /** Extra classes on the form's root, a flex column, and the card picker's
+   *  height rule in place of its 160px cap: the same two props `TreeBuilding`
+   *  takes, for the same host - a pane of fixed height, where the form is the
+   *  scroller and the picker gives rows back before anything scrolls. */
+  className?: string;
+  pickerClassName?: string;
 }
 
 const modeCls = (on: boolean) =>
@@ -150,6 +202,8 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   lockBoard,
   presets,
   suggested,
+  className = "",
+  pickerClassName = "max-h-[160px]",
 }) => {
   const offered = presets && presets.length > 0 ? presets : null;
   const board = useMemo(() => ploBoardCards(value.board), [value.board]);
@@ -175,6 +229,48 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
 
   const multiway = ploIsMultiway(value);
   const seatsOfTree = ploSeatsOf(value);
+
+  /* The note at the foot of the form: a sentence on the form, the whole of
+     it behind the "i" with what every tree's sizes mean. */
+  const note: { testId: string; title: string; lead: string; body: string | null } =
+    value.street === "turn"
+      ? {
+          testId: "plo-turn-note",
+          title: "A tree that starts on the turn",
+          lead: "A turn tree holds a river for each of the 48 cards that can come, so every size here is paid for 48 times.",
+          body:
+            "A turn tree holds a river for each of the 48 cards that can come, so every size here is paid for 48 times. " +
+            "With every hand in both ranges, one turn bet size and two river sizes is about what the solver holds; narrower ranges buy more. " +
+            "A tree that is too big is refused before it is solved, and the solve says so.",
+        }
+      : value.street === "flop" && multiway
+        ? {
+            testId: "plo-multiway-note",
+            title: "A tree of three or more players",
+            lead: "Bet sizes are for two groups, not for each player: the seat that acts first, and everybody else.",
+            body:
+              "Bet sizes are for two groups, not for each player: the seat that acts first, and everybody else. " +
+              "That is how the solver reads a tree of three or more players. " +
+              "The tree starts small - one bet size a street, and a raise on the flop only - because every seat multiplies it, " +
+              "and the solve is a number of sampled deals under a time budget, with similar hands grouped: a bigger tree is a rougher answer in the same time. " +
+              "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.",
+          }
+        : value.street === "flop"
+          ? {
+              testId: "plo-flop-note",
+              title: "A tree that starts on the flop",
+              lead: "A flop is solved on sampled deals, not to an accuracy: about half an hour for two sizes a street, a few minutes for one.",
+              body:
+                "A flop is solved another way: on sampled deals, with similar hands grouped, to a number of deals set by the tree's size rather than to an accuracy. " +
+                "Two sizes a street with leads, a pot raise and 96.5bb behind a 7.5bb pot takes about half an hour; a smaller tree takes less, and one size a street is a few minutes. " +
+                "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card, in about ten seconds.",
+            }
+          : {
+              testId: "plo-sizes-note",
+              title: "Bet sizes",
+              lead: "Sizes are a percent of the pot, up to 100: pot-limit allows no bigger bet.",
+              body: null,
+            };
 
   const rangeBox = (at: PloSeatOfDraft) => {
     // "oop" and "ip", as the boxes were always called; a seat between them
@@ -249,7 +345,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
         ) : (
           <textarea
             value={text}
-            rows={3}
+            rows={2}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -259,7 +355,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
             aria-invalid={invalid}
             aria-labelledby={labelId}
             data-testid={`plo-range-${role}`}
-            className={`${inputCls} min-h-[4.5rem] resize-y font-mono leading-snug ${invalid ? invalidCls : ""}`}
+            className={`${inputCls} ${lockBoard ? RANGE_BOX_H.free : RANGE_BOX_H.beside} resize-y font-mono leading-snug ${invalid ? invalidCls : ""}`}
           />
         )}
       </div>
@@ -283,9 +379,19 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
     const placeholder = ploStreetSizes(defaults, street)[role];
     const lead = role === "oop" && ploOffersLead(value.street, street);
     return (
-      <fieldset className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
+      <fieldset
+        className={`min-w-0 rounded-lg border border-slate-800 bg-slate-950/30 p-2 ${
+          role === "oop" ? "@[38rem]:order-1" : "@[38rem]:order-3"
+        }`}
+      >
+        {/* The whole name where the blocks stand alone (narrow, and in a
+            modal with the board locked, which has no headings); the street
+            alone where a heading over the row has already named the seat. */}
         <legend className={`${labelCls} px-1`}>
-          {multiway ? `${seat} · ${street}` : `${seat} (${role === "oop" ? "OOP" : "IP"}) ${street}`}
+          <span className={lockBoard ? undefined : "@[38rem]:hidden"}>
+            {multiway ? `${seat} · ${street}` : `${seat} (${role === "oop" ? "OOP" : "IP"}) ${street}`}
+          </span>
+          {!lockBoard && <span className="hidden @[38rem]:inline">{street}</span>}
         </legend>
         <div className="grid gap-1.5">
           <SizeBox
@@ -326,12 +432,11 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
     const all = ploStreetSizes(value, street);
     return (
       <label className="flex items-center gap-1.5">
-        <span className={labelCls}>
-          {streets.length > 1 ? `Raises after a ${street} bet` : "Raises after a bet"}
-        </span>
+        {streets.length > 1 && <span className="text-[10px] capitalize text-slate-400">{street}</span>}
         <select
           value={all.maxRaises}
           disabled={disabled}
+          aria-label={streets.length > 1 ? `Raises after a ${street} bet` : "Raises after a bet"}
           onChange={(e) =>
             onChange(withPloStreetSizes(value, street, { ...all, maxRaises: Number(e.target.value) }))
           }
@@ -349,11 +454,41 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3" data-testid="plo-form">
-      {/* ── board, pot, stacks ─────────────────────────────────────── */}
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className="flex min-w-[15rem] flex-1 flex-col gap-1">
-          <span className={labelCls}>Board ({value.street})</span>
+    /* A size container, as the hold'em panel is: the form lays out by its own
+       width. Narrow (a phone, a slim pane) it is one column: the board and
+       its picker, the money, the ranges, the sizes. From 38rem the money and
+       the ranges stand down the left and the board takes the right beside
+       them, with all four suits of the picker in small cards, and each
+       seat's sizes are one row under both. From 66rem the sizes are a third
+       column. A locked board has no picker to stand beside anything, so it
+       stays a row over the form. */
+    <div className={`@container flex flex-col gap-3 ${className}`} data-testid="plo-form">
+      <div
+        className={`grid gap-3 ${
+          lockBoard
+            ? ""
+            : "@[38rem]:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] @[38rem]:grid-rows-[auto_1fr] @[38rem]:gap-x-5 @[66rem]:grid-cols-[minmax(0,1fr)_minmax(0,22rem)_minmax(0,1.5fr)]"
+        }`}
+      >
+        {/* ── board ──────────────────────────────────────────────── */}
+        <div
+          className={`flex min-w-0 flex-col gap-1.5 ${
+            lockBoard ? "" : "@[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className={labelCls}>Board ({value.street})</span>
+            {!lockBoard && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen((o) => !o)}
+                className="rounded text-[10px] font-medium uppercase tracking-wide text-slate-500 transition-colors hover:text-emerald-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
+                aria-expanded={pickerOpen}
+              >
+                {pickerOpen ? "Hide picker" : "Select"}
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2" data-testid="plo-board">
             <div className="flex items-center gap-1.5">
               {Array.from({ length: boardCount }).map((_, idx) => {
@@ -419,195 +554,203 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
                   data-testid="plo-board-text"
                   className={`${inputCls} min-w-[8rem] flex-1`}
                 />
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen((o) => !o)}
-                  className={buttonCls}
-                  aria-expanded={pickerOpen}
-                >
-                  {pickerOpen ? "Hide picker" : "Select"}
-                </button>
               </>
             )}
           </div>
-        </div>
 
-        <div className="flex gap-2">
-          <label className="flex w-24 flex-col gap-1">
-            <span className={labelCls}>Pot (bb)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={value.pot}
-              disabled={disabled}
-              onChange={(e) => set("pot", e.target.value)}
-              data-testid="plo-pot"
-              className={`${inputCls} tabular-nums`}
-            />
-          </label>
-          {!multiway && (
-            <label className="flex w-24 flex-col gap-1">
-              <span className={labelCls}>Stacks (bb)</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={value.stack}
-                disabled={disabled}
-                onChange={(e) => set("stack", e.target.value)}
-                data-testid="plo-stack"
-                className={`${inputCls} tabular-nums`}
+          {pickerOpen && !lockBoard && (
+            <div
+              className={`${pickerClassName} overflow-y-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-950/40 p-1.5 animate-in fade-in duration-150`}
+            >
+              <CardPicker
+                used={used}
+                onPick={onPick}
+                size="sm"
+                fitToWidth
+                cardWidth="100%"
+                gapPx={3}
+                className="mx-auto inline-grid w-full"
               />
-            </label>
+            </div>
           )}
         </div>
-      </div>
 
-      {/* Past two seats every seat has its own stack: the deeper ones can
-          still play for a side pot once the short one is in. */}
-      {multiway && (
-        <div className="flex flex-wrap items-end gap-2" data-testid="plo-seat-stacks">
-          {seatsOfTree.map((s, i) => (
-            <label key={`${s.seat}-${i}`} className="flex w-24 flex-col gap-1">
-              <span className={labelCls}>{s.seat} stack (bb)</span>
+        {/* ── money and ranges ───────────────────────────────────── */}
+        <div
+          className={`flex min-w-0 flex-col gap-2 ${lockBoard ? "" : "@[38rem]:col-start-1 @[38rem]:row-start-1"}`}
+        >
+          {/* One row: a stack a seat past two seats (the deeper ones can
+              still play for a side pot once the short one is in), then the
+              pot. The fields share the row's width, so three seats and the
+              pot fit a slim column. */}
+          <div className="flex flex-wrap items-end gap-2">
+            {multiway && (
+              <div className="contents" data-testid="plo-seat-stacks">
+                {seatsOfTree.map((s, i) => (
+                  <label
+                    key={`${s.seat}-${i}`}
+                    className="flex min-w-[3.75rem] flex-1 flex-col gap-1"
+                    title="What this player has behind when the flop is dealt, in big blinds."
+                  >
+                    <span className={`${labelCls} whitespace-nowrap`}>{s.seat} stack</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={s.stack}
+                      disabled={disabled}
+                      aria-label={`${s.seat} stack (bb)`}
+                      onChange={(e) =>
+                        set(
+                          "stacks",
+                          seatsOfTree.map((o, j) => (j === i ? e.target.value : o.stack))
+                        )
+                      }
+                      data-testid={`plo-stack-${i}`}
+                      className={`${inputCls} tabular-nums`}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+            <label className="flex min-w-[3.75rem] flex-1 flex-col gap-1">
+              <span className={`${labelCls} whitespace-nowrap`}>Pot (bb)</span>
               <input
                 type="text"
                 inputMode="decimal"
-                value={s.stack}
+                value={value.pot}
                 disabled={disabled}
-                onChange={(e) =>
-                  set(
-                    "stacks",
-                    seatsOfTree.map((o, j) => (j === i ? e.target.value : o.stack))
-                  )
-                }
-                data-testid={`plo-stack-${i}`}
+                onChange={(e) => set("pot", e.target.value)}
+                data-testid="plo-pot"
                 className={`${inputCls} tabular-nums`}
               />
             </label>
-          ))}
-          <p className="min-w-0 flex-1 basis-48 text-[11px] leading-snug text-slate-500">
-            What each player has behind when the flop is dealt, first to act first.
-          </p>
-        </div>
-      )}
-
-      {pickerOpen && !lockBoard && (
-        <div className="max-h-[160px] overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/40 p-1.5 animate-in fade-in duration-150">
-          <CardPicker
-            used={used}
-            onPick={onPick}
-            size="sm"
-            fitToWidth
-            cardWidth="100%"
-            gapPx={3}
-            className="mx-auto inline-grid w-full"
-          />
-        </div>
-      )}
-
-      {/* ── ranges ─────────────────────────────────────────────────── */}
-      <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-400">
-            {offered
-              ? "Type a range, or pick a preset: a whole preflop range out of a solver."
-              : "Ranges are typed: there are 270,725 Omaha hands, so there is no grid to paint."}
-          </span>
-          <div className="flex shrink-0 items-center gap-1.5">
             {!multiway && (
-            <button
-              type="button"
-              onClick={() => {
-                // The presets go with the ranges they stand for.
-                const next = { ...value, oopRange: value.ipRange, ipRange: value.oopRange };
-                delete next.oopPreset;
-                delete next.ipPreset;
-                if (value.ipPreset) next.oopPreset = value.ipPreset;
-                if (value.oopPreset) next.ipPreset = value.oopPreset;
-                onChange(next);
-              }}
-              disabled={disabled}
-              className={buttonCls}
-              title="Swap the two ranges"
-              aria-label="Swap OOP and IP ranges"
-            >
-              <span aria-hidden="true" className="leading-none">
-                ⇄
-              </span>
-            </button>
+              <label className="flex min-w-[3.75rem] flex-1 flex-col gap-1">
+                <span className={`${labelCls} whitespace-nowrap`}>Stacks (bb)</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={value.stack}
+                  disabled={disabled}
+                  onChange={(e) => set("stack", e.target.value)}
+                  data-testid="plo-stack"
+                  className={`${inputCls} tabular-nums`}
+                />
+              </label>
             )}
-            <InfoButton title="PLO range syntax" label="Syntax" size="sm">
-              <RangeSyntax />
-            </InfoButton>
+          </div>
+
+          {/* ── ranges ─────────────────────────────────────────────── */}
+          <div className="flex items-center justify-between gap-2">
+            {offered ? (
+              <span className="text-[11px] leading-snug text-slate-400">Type a range, or pick a preset.</span>
+            ) : (
+              <span className={labelCls} title={RANGES_HINT}>
+                Ranges
+              </span>
+            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!multiway && (
+              <button
+                type="button"
+                onClick={() => {
+                  // The presets go with the ranges they stand for.
+                  const next = { ...value, oopRange: value.ipRange, ipRange: value.oopRange };
+                  delete next.oopPreset;
+                  delete next.ipPreset;
+                  if (value.ipPreset) next.oopPreset = value.ipPreset;
+                  if (value.oopPreset) next.ipPreset = value.oopPreset;
+                  onChange(next);
+                }}
+                disabled={disabled}
+                className={buttonCls}
+                title="Swap the two ranges"
+                aria-label="Swap OOP and IP ranges"
+              >
+                <span aria-hidden="true" className="leading-none">
+                  ⇄
+                </span>
+              </button>
+              )}
+              <InfoButton title="PLO range syntax" label="Syntax" size="sm">
+                <RangeSyntax />
+              </InfoButton>
+            </div>
+          </div>
+          {/* A column of boxes beside the board; side by side where the board
+              is locked over the form and the boxes have its whole width. */}
+          <div
+            className={`grid gap-2 ${
+              lockBoard ? (seatsOfTree.length > 2 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2") : "@[38rem]:grid-cols-1 sm:grid-cols-2"
+            }`}
+          >
+            {seatsOfTree.map((s) => rangeBox(s))}
           </div>
         </div>
-        <div className={`grid gap-2 ${seatsOfTree.length > 2 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2"}`}>
-          {seatsOfTree.map((s) => rangeBox(s))}
+
+        {/* ── sizing ─────────────────────────────────────────────────
+            Narrow, a row a street: the two seats' blocks side by side, each
+            named in full. From 38rem the street wrappers dissolve
+            (`contents`) and the blocks are one row, first seat's streets and
+            then the other's, under a heading a seat; from 66rem that is the
+            third column, a heading and a row of streets for each seat. The
+            orders are heading, blocks, heading, blocks; in the single row
+            the two headings are placed on a line of their own instead. */}
+        <div
+          className={`flex flex-col gap-2 ${
+            lockBoard ? "" : `@[38rem]:col-span-2 @[38rem]:row-start-3 @[38rem]:grid @[38rem]:content-start @[38rem]:gap-x-2 @[66rem]:col-span-1 @[66rem]:col-start-3 @[66rem]:row-span-2 @[66rem]:row-start-1 ${SIZING_COLS[streets.length]}`
+          }`}
+        >
+          {!lockBoard && (
+            <>
+              <span
+                className={`${labelCls} hidden @[38rem]:col-start-1 @[38rem]:row-start-1 @[38rem]:block @[66rem]:row-start-auto ${SIZING_SPAN[streets.length]}`}
+              >
+                {multiway ? `First to act (${value.seats.oop})` : `${value.seats.oop} (OOP)`}
+              </span>
+              <span
+                className={`${labelCls} hidden @[38rem]:order-2 @[38rem]:row-start-1 @[38rem]:block @[66rem]:col-start-auto @[66rem]:row-start-auto @[66rem]:mt-1 ${SIZING_SPAN[streets.length]} ${SIZING_SECOND[streets.length]}`}
+              >
+                {multiway ? "Everyone else" : `${value.seats.ip} (IP)`}
+              </span>
+            </>
+          )}
+          {streets.map((street) => (
+            <div
+              key={street}
+              className={`grid gap-2 sm:grid-cols-2 ${lockBoard ? "" : "@[38rem]:contents"}`}
+              data-testid={`plo-sizing-${street}`}
+            >
+              {sizeBlock(street, "oop")}
+              {sizeBlock(street, "ip")}
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* ── sizing: one block per street the tree plays ────────────── */}
-      {streets.map((street) => (
-        <div key={street} className="grid gap-2 sm:grid-cols-2" data-testid={`plo-sizing-${street}`}>
-          {sizeBlock(street, "oop")}
-          {sizeBlock(street, "ip")}
+      {/* ── raise counts, and what the form has to say ─────────────
+          One line: the selects, then the note that goes with this tree, cut
+          to a sentence with the whole of it behind the "i". */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <span className={labelCls}>Raises after a bet</span>
+          {streets.map((street) => (
+            <React.Fragment key={street}>{raisesBox(street)}</React.Fragment>
+          ))}
         </div>
-      ))}
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {streets.map((street) => (
-          <React.Fragment key={street}>{raisesBox(street)}</React.Fragment>
-        ))}
-        <p className="min-w-0 flex-1 basis-56 text-[11px] leading-snug text-slate-500">
-          Sizes are a percent of the pot, up to 100: pot-limit allows no bigger bet. A bet of{" "}
-          {Math.round(PLO_ALLIN_THRESHOLD * 100)}% of the stack or more goes all-in, where the pot
-          allows one.
-          {value.street === "flop" &&
-            (multiway
-              ? " A lead is the first seat betting into a player who bet the street before; leave it empty and it checks to them."
-              : " A lead is OOP betting into the player who bet the street before; leave it empty and OOP checks to them.")}
-        </p>
+        <FormNote testId={note.testId} title={note.title} lead={note.lead}>
+          {note.body && <p>{note.body}</p>}
+          <p>
+            Sizes are a percent of the pot, up to 100: pot-limit allows no bigger bet. A bet of{" "}
+            {Math.round(PLO_ALLIN_THRESHOLD * 100)}% of the stack or more goes all-in, where the
+            pot allows one.
+            {value.street === "flop" &&
+              (multiway
+                ? " A lead is the first seat betting into a player who bet the street before; leave it empty and it checks to them."
+                : " A lead is OOP betting into the player who bet the street before; leave it empty and OOP checks to them.")}
+          </p>
+        </FormNote>
       </div>
-
-      {value.street === "turn" && (
-        <p
-          data-testid="plo-turn-note"
-          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
-        >
-          A turn tree holds a river for each of the 48 cards that can come, so every size here is
-          paid for 48 times. With every hand in both ranges, one turn bet size and two river sizes
-          is about what the solver holds; narrower ranges buy more. A tree that is too big is
-          refused before it is solved, and the solve says so.
-        </p>
-      )}
-
-      {value.street === "flop" && multiway && (
-        <p
-          data-testid="plo-multiway-note"
-          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
-        >
-          Bet sizes are for two groups, not for each player: the seat that acts first, and
-          everybody else. That is how the solver reads a tree of three or more players. The tree
-          starts small - one bet size a street, and a raise on the flop only - because every seat
-          multiplies it, and the solve is a number of sampled deals under a time budget, with
-          similar hands grouped: a bigger tree is a rougher answer in the same time. The flop is
-          ready when the solve is; each turn and river is worked out the first time you deal its
-          card.
-        </p>
-      )}
-
-      {value.street === "flop" && !multiway && (
-        <p
-          data-testid="plo-flop-note"
-          className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
-        >
-          A flop is solved another way: on sampled deals, with similar hands grouped, to a number
-          of deals set by the tree&apos;s size rather than to an accuracy. Two sizes a street with
-          leads, a pot raise and 96.5bb behind a 7.5bb pot takes about half an hour; a smaller tree
-          takes less, and one size a street is a few minutes. The flop is ready when the solve is;
-          each turn and river is worked out the first time you deal its card, in about ten seconds.
-        </p>
-      )}
     </div>
   );
 };

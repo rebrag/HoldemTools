@@ -49,6 +49,7 @@ import ProUpsell from "@/components/ProUpsell";
 import TreeBuilding from "@/components/TreeBuilding";
 import { inspectTreeView, parseBoardCards, type TreeBuildingView } from "@/components/treeBuildingView";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
+import { VIEWPORT_BODY, VIEWPORT_PAGE, VIEWPORT_SCROLL } from "@/components/layout/viewportPage";
 import { useCurrentTier } from "@/context/TierContext";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import {
@@ -126,6 +127,7 @@ import {
 import { serializeRange } from "@/lib/solver/treeConfig";
 import { mergeTreeParams, splitTreeParams } from "@/lib/solver/treeParamsView";
 import { UploadGameTreeError, uploadGameTree } from "@/lib/solver/uploadGameTree";
+import InfoButton from "@/components/InfoButton";
 import PloTreeForm from "./PloTreeForm";
 
 /* How often the page re-asks while it is on screen. Capabilities move when a
@@ -272,7 +274,7 @@ const OptionGroup: React.FC<{
                   setExplainId((cur) => (cur === o.id ? null : o.id));
                 }
               }}
-              className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+              className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:min-h-8 lg:px-2 ${
                 selected
                   ? "border-emerald-400 bg-emerald-400 text-emerald-950"
                   : o.enabled
@@ -326,21 +328,30 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
       ? Math.max(1, Math.round((Date.parse(job.completedAtUtc) - Date.parse(job.claimedAtUtc)) / 60_000))
       : null;
 
+  const boardCards = boardToCards(job.board ?? "");
+
   return (
     <li
       data-testid="solver-job"
       data-status={job.status}
-      className="flex items-center gap-3 px-3 py-2.5"
+      className="flex items-center gap-3 border-t border-white/10 px-3 py-2.5"
     >
+      {/* One card size whatever the game: a row is as tall with three flop
+          cards as with five Omaha ones. */}
       <div className="flex shrink-0 gap-0.5">
-        {/* Four or five Omaha board cards take the room three flop cards do. */}
-        {boardToCards(job.board ?? "").map((code) => (
-          <PlayingCard key={code} code={code} width={plo ? "17px" : "26px"} />
+        {boardCards.map((code) => (
+          <PlayingCard key={code} code={code} width="17px" />
         ))}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-semibold text-slate-100" title={job.label ?? undefined}>
+        {/* Wraps: a name and three tags do not fit one line of a narrow list,
+            and a row that cannot wrap pushes them under the Open button. The
+            name keeps a line to itself then, cut short only if it outgrows it. */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span
+            className="min-w-0 max-w-full truncate text-sm font-semibold text-slate-100"
+            title={job.label ?? undefined}
+          >
             {job.label || "Custom solve"}
           </span>
           {plo && (
@@ -437,15 +448,42 @@ const JobRow: React.FC<{ job: SolveJobDto; now: number; onOpen: (url: string) =>
 
 /* ──────────────────────────────── the page ──────────────────────────────── */
 
-const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4">
-    <h1 className="text-xl font-extrabold tracking-tight text-white">Solver</h1>
-    <p className="mb-4 text-sm text-emerald-50/80">
-      Build a postflop tree, solve it, and study the result.
-    </p>
+/**
+ * The page's frame. A scrolling column on a phone; from `lg` one window under
+ * the navbar (see `viewportPage.ts`), where the title, the tagline and the
+ * solver's status share a single line and everything under it is panes.
+ */
+const Shell: React.FC<{ status?: React.ReactNode; children: React.ReactNode }> = ({ status, children }) => (
+  <div
+    className={`mx-auto w-full max-w-6xl px-3 pb-16 pt-4 text-slate-200 sm:px-4 lg:max-w-[100rem] lg:px-3 lg:pb-3 lg:pt-2.5 ${VIEWPORT_PAGE}`}
+    data-testid="solver-page"
+  >
+    <header className="lg:mb-2 lg:flex lg:shrink-0 lg:flex-wrap lg:items-center lg:gap-x-3 lg:gap-y-1">
+      <h1 className="text-xl font-extrabold tracking-tight text-white lg:text-lg">Solver</h1>
+      <p className="mb-4 text-sm text-emerald-50/80 lg:mb-0 lg:text-xs">
+        Build a postflop tree, solve it, and study the result.
+      </p>
+      {status}
+    </header>
     {children}
   </div>
 );
+
+/** A pane of the desktop frame: the same glass as `panel`, applied only from
+ *  `lg`, where the builder stops being one card and becomes three panes. */
+const lgPane =
+  "lg:rounded-2xl lg:border lg:border-white/10 lg:bg-slate-900/90 lg:p-3 lg:shadow-lg lg:shadow-black/20 lg:backdrop-blur-sm";
+
+/** The tree form inside its pane, from `lg`: the form is the scroller, not the
+ *  pane. The negative margin puts the scrollbar, when there is one, in the
+ *  pane's padding rather than over the fields. */
+const treeScroll = "lg:-mr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-2";
+/** The card picker on this page: all four suits, at every width. Beside the
+ *  seats it is a narrow grid of small cards, and on a phone the page scrolls;
+ *  the cap is for a modal, which has a fixed height to share. */
+const treePicker = "max-h-none";
+/** The small heading over a paragraph of the multiway explanation. */
+const noteHead = "mb-0.5 block text-[10px] font-medium uppercase tracking-wide text-slate-500";
 
 const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   const navigate = useAppNavigate();
@@ -858,13 +896,12 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         limits.usedToday
       } of ${limits.dailyCap} used in the last 24 hours.`;
 
-  return (
-    <Shell>
-      {/* ── solver status ─────────────────────────────────────────── */}
+  /* ── solver status: a bar on a phone, a chip on the title line from `lg` ── */
+  const status = (
       <div
         data-testid="solver-status"
         data-available={caps ? caps.available : "loading"}
-        className={`mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-2 text-xs ${
+        className={`mb-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-2 text-xs lg:mb-0 lg:ml-auto lg:min-w-0 lg:rounded-full lg:py-1 ${
           !caps
             ? "border-white/10 bg-slate-900/80 text-slate-300"
             : caps.available
@@ -889,12 +926,32 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         )}
         {caps && !caps.available && <span>{caps.unavailableReason}</span>}
       </div>
+  );
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-        {/* ── the builder ─────────────────────────────────────────── */}
-        <div className={`${panel} min-w-0 p-3 sm:p-4`}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
+  return (
+    <Shell status={status}>
+      {/* From `lg` the page is one window of panes. The spot and the Solve
+          button stand down the left and the tree takes the rest; this
+          account's solves go under the tree, which is as tall as its form and
+          no taller, so the list gets what the form leaves, in as many columns
+          as its width holds. A pane that outgrows its share scrolls by itself.
+
+          Rows: the tree's height, then the rest, then the Solve pane's
+          height. The spot spans the first two and the solves the last two, so
+          neither column's content sets the other's, and in a short window
+          the solves are never less than the Solve pane is tall. */}
+      <div
+        className={`grid gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,auto)_minmax(0,1fr)_auto] lg:gap-2 ${VIEWPORT_BODY}`}
+      >
+        {/* ── the builder: one card on a phone, three panes from `lg`
+               (`contents` drops this box and hands its children to the grid) ── */}
+        <div className={`${panel} min-w-0 p-3 sm:p-4 lg:contents`}>
+          <section
+            aria-label="Spot"
+            data-testid="solver-pane-spot"
+            className={`grid content-start gap-3 sm:grid-cols-2 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:grid-cols-1 ${lgPane} ${VIEWPORT_SCROLL}`}
+          >
+            <label className="block sm:col-span-2 lg:col-span-1">
               <span className="mb-1 block text-[10px] font-medium uppercase tracking-wide text-slate-400">
                 Name
               </span>
@@ -935,7 +992,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
             />
             {/* Its own row: the engine names every seat count up to nine, and
                 a row of eight pills beside another group leaves a hole. */}
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-1">
               <OptionGroup
                 label="Players"
                 options={players}
@@ -945,7 +1002,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-1">
               <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
                 Positions
               </div>
@@ -1000,11 +1057,17 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               </div>
               )}
             </div>
-          </div>
+          </section>
 
-          <div className="mt-4 border-t border-white/10 pt-3">
+          <section
+            aria-label="Tree"
+            data-testid="solver-pane-tree"
+            className={`mt-4 border-t border-white/10 pt-3 lg:col-start-2 lg:row-start-1 lg:mt-0 lg:flex lg:min-h-0 lg:flex-col ${lgPane}`}
+          >
             {isPlo ? (
               <PloTreeForm
+                className={treeScroll}
+                pickerClassName={treePicker}
                 // Remounted per street, so the card picker opens on a board
                 // that the new street leaves a card short; and per tree, since
                 // three players are another draft with another board.
@@ -1026,55 +1089,79 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 disabled={busy}
               />
             ) : multiway ? (
-              <>
-                <TreeBuilding
-                  key="multiway"
-                  value={multiwayView(mwTree)}
-                  onChange={(next) => setMwTree(withMultiwayView(mwTree, next))}
-                  disabled={busy}
-                  boardMaxCards={3}
-                  boardVariant="slots"
-                  boardParse="strict"
-                  seatLabels={mwPositions}
-                  sizingLabels={{
-                    oop: `First to act (${mwPositions[0]})`,
-                    ip: `Everybody else (${mwPositions.slice(1).join(", ")})`,
-                  }}
-                  hideStacks
-                  moneyLabel="bb"
-                  rangeCodec={pioRangeCodec}
-                  headerSlot={
-                    <MultiwaySeatFields
-                      seats={mwTree.seats}
-                      raisesAfterBet={mwTree.raisesAfterBet}
-                      disabled={busy}
-                      onStack={(index, stack) =>
-                        setMwTree({
-                          ...mwTree,
-                          seats: mwTree.seats.map((s, i) => (i === index ? { ...s, stack } : s)),
-                        })
-                      }
-                      onRaises={(raisesAfterBet) => setMwTree({ ...mwTree, raisesAfterBet })}
-                      testIdPrefix="solver-multiway"
-                    />
-                  }
-                />
-                <p
-                  data-testid="solver-multiway-note"
-                  className="mt-3 rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2 text-[11px] leading-snug text-slate-400"
-                >
-                  Bet sizes are for two groups, not for each player: {mwPositions[0]}, who acts first, and
-                  everybody else. That is how the solver reads a tree of three or more players. The tree starts
-                  small, with one bet size a street, because every seat multiplies it and the solve is a number
-                  of sampled deals under a time budget: a bigger tree is a rougher answer in the same time, and
-                  one that is too big is refused before it is solved. The ranges are starting charts for an open
-                  and its callers. The flop is ready when the solve is; each turn and river is worked out the
-                  first time you deal its card.
-                </p>
-              </>
+              <TreeBuilding
+                key="multiway"
+                className={treeScroll}
+                pickerClassName={treePicker}
+                value={multiwayView(mwTree)}
+                onChange={(next) => setMwTree(withMultiwayView(mwTree, next))}
+                disabled={busy}
+                boardMaxCards={3}
+                boardVariant="slots"
+                boardParse="strict"
+                seatLabels={mwPositions}
+                sizingLabels={{
+                  oop: `First to act (${mwPositions[0]})`,
+                  ip: `Everybody else (${mwPositions.slice(1).join(", ")})`,
+                }}
+                hideStacks
+                moneyLabel="bb"
+                rangeCodec={pioRangeCodec}
+                seatSlot={
+                  <MultiwaySeatFields
+                    seats={mwTree.seats}
+                    raisesAfterBet={mwTree.raisesAfterBet}
+                    disabled={busy}
+                    onStack={(index, stack) =>
+                      setMwTree({
+                        ...mwTree,
+                        seats: mwTree.seats.map((s, i) => (i === index ? { ...s, stack } : s)),
+                      })
+                    }
+                    onRaises={(raisesAfterBet) => setMwTree({ ...mwTree, raisesAfterBet })}
+                    testIdPrefix="solver-multiway"
+                  />
+                }
+                footerSlot={
+                  /* One line on the form, the rest behind the "i": the form
+                     is used every time and the explanation read once. */
+                  <div
+                    data-testid="solver-multiway-note"
+                    className="flex items-center gap-2 text-[11px] leading-snug text-slate-400"
+                  >
+                    <p>
+                      Bet sizes are for two groups, not for each player: {mwPositions[0]}, who acts first, and
+                      everybody else.
+                    </p>
+                    <InfoButton title="A tree of three or more players">
+                      <div className="space-y-3 text-sm leading-relaxed text-slate-300">
+                        <p>
+                          <span className={noteHead}>Bet sizes</span>
+                          Bet sizes are for two groups, not for each player: the seat that acts first, and
+                          everybody else. That is how the solver reads a tree of three or more players.
+                        </p>
+                        <p>
+                          <span className={noteHead}>Tree size</span>
+                          The tree starts small, with one bet size a street, because every seat multiplies it
+                          and the solve is a number of sampled deals under a time budget: a bigger tree is a
+                          rougher answer in the same time, and one that is too big is refused before it is
+                          solved.
+                        </p>
+                        <p>
+                          <span className={noteHead}>Ranges and streets</span>
+                          The ranges are starting charts for an open and its callers. The flop is ready when
+                          the solve is; each turn and river is worked out the first time you deal its card.
+                        </p>
+                      </div>
+                    </InfoButton>
+                  </div>
+                }
+              />
             ) : (
               <TreeBuilding
                 key="heads-up"
+                className={treeScroll}
+                pickerClassName={treePicker}
                 value={view}
                 onChange={setView}
                 disabled={busy}
@@ -1091,10 +1178,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 rangeCodec={pioRangeCodec}
               />
             )}
-          </div>
+          </section>
 
           {/* ── solve ─────────────────────────────────────────────── */}
-          <div className="mt-4 border-t border-white/10 pt-3">
+          <section
+            aria-label="Solve"
+            data-testid="solver-pane-solve"
+            className={`mt-4 border-t border-white/10 pt-3 lg:col-start-1 lg:row-start-3 lg:mt-0 ${lgPane}`}
+          >
             {notice && (
               <div
                 data-testid="solver-notice"
@@ -1111,8 +1202,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 {error}
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 flex-1 text-[11px] leading-snug text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-2">
+              <div className="min-w-0 flex-1 text-[11px] leading-snug text-slate-400 lg:flex-none">
                 {blocker ? (
                   <p data-testid="solver-blocker" className="text-amber-200/90">
                     {blocker}
@@ -1128,7 +1219,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 onClick={() => void submit()}
                 disabled={!canSubmit}
                 data-testid="solver-submit"
-                className={`inline-flex h-11 min-w-[8rem] items-center justify-center rounded-full px-6 text-sm font-semibold shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+                className={`inline-flex h-11 min-w-[8rem] items-center justify-center rounded-full px-6 text-sm font-semibold shadow transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:h-10 ${
                   canSubmit
                     ? "bg-emerald-400 text-emerald-950 hover:bg-emerald-300"
                     : "cursor-not-allowed bg-emerald-400/30 text-white/60"
@@ -1137,11 +1228,15 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 {busy ? "Queueing…" : "Solve"}
               </motion.button>
             </div>
-          </div>
+          </section>
         </div>
 
         {/* ── this user's solves ──────────────────────────────────── */}
-        <section className={`${panel} lg:sticky lg:top-16`} aria-label="Your solves">
+        <section
+          className={`${panel} @container lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:flex lg:min-h-0 lg:flex-col`}
+          aria-label="Your solves"
+          data-testid="solver-pane-jobs"
+        >
           <div className="flex items-baseline justify-between px-3 pb-1 pt-3">
             <h2 className="text-sm font-bold tracking-tight text-white">Your solves</h2>
             {jobs.length > 0 && <span className="text-[11px] text-slate-500">{jobs.length}</span>}
@@ -1153,7 +1248,12 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               queued from a recorded hand.
             </p>
           ) : (
-            <ul className="divide-y divide-white/10">
+            /* A column of rows in a narrow pane; under the tree, where the
+               pane is wide, two or three columns of them, so the same height
+               shows three times the solves. */
+            <ul
+              className={`grid content-start @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-4 ${VIEWPORT_SCROLL} lg:flex-1`}
+            >
               {jobs.map((job) => (
                 <JobRow key={job.id} job={job} now={now} onOpen={navigate} />
               ))}

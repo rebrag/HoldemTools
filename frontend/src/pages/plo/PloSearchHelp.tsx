@@ -84,7 +84,7 @@ const PloSearchHelp: React.FC<{
           })}
         </div>
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [scrollbar-width:thin]">
+      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
         {rows.length === 0 && <li className="px-2 py-3 text-xs text-slate-400">Nothing in the reference matches.</li>}
         {rows.map((row, i) => {
           const heading = !group && (i === 0 || rows[i - 1].group !== row.group);
