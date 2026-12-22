@@ -14,19 +14,27 @@ import { Meteors } from "../shared/Meteors";
 import { Marquee } from "../shared/Marquee";
 import { TiltCard } from "../shared/TiltCard";
 import { HeroBackdrop } from "../shared/HeroBackdrop";
-import { CardTurn } from "../shared/CardTurn";
 import { ToolArt } from "../shared/ToolArt";
 import { TOOL_ART, type StillAsset } from "../media";
 import { ToolPreview } from "../previews/ToolPreview";
-import { HERO, STATS, MARQUEE_ITEMS, toolById, type ToolMeta } from "../content";
+import {
+  CLOSING,
+  HERO,
+  MARQUEE_ITEMS,
+  MORE_TOOLS,
+  STATS,
+  TOOLS,
+  type ToolLink,
+  type ToolMeta,
+} from "../content";
 import { useAuthGate } from "@/context/AuthGate";
 import { appLinkProps } from "@/components/layout/appLink";
 
 /**
- * Design B - "Kinetic Arcade". A cinematic, game-forward take: a table-glow
- * backdrop with meteors, a floating 3D hero showcasing the live range grid,
- * and scroll-driven parallax stages for each tool with magnetic CTAs and big
- * kinetic index numerals. Louder and more playful than Aurora Bento.
+ * The homepage. A film-still poker table behind a floating 3D hero showcasing
+ * the live range grid, then a scroll-driven parallax stage for each of the
+ * navbar's tools, numbered in the navbar's order, with magnetic CTAs; then a
+ * compact row for the tools that have no navbar slot.
  */
 export default function KineticArcade(): JSX.Element {
   const navigate = useAppNavigate();
@@ -34,23 +42,20 @@ export default function KineticArcade(): JSX.Element {
   const reduce = useReducedMotion();
   const go = (route: string) => () => navigate(route);
 
-  const solutions = toolById("solutions");
-  const equity = toolById("equity");
-  const bankroll = toolById("bankroll");
-  const course = toolById("course");
+  // A tool that needs a login opens the modal here and routes there after success.
+  const open = (tool: ToolMeta) => (tool.requiresAuth ? () => requireAuth(tool.route) : go(tool.route));
 
-  // Bankroll requires a login: open the modal here and route there after success.
-  const openBankroll = () => requireAuth(bankroll.route);
-
-  const heroWords = `${HERO.titleLead} ${HERO.titleAccent}`.split(" ");
+  const leadWords = HERO.titleLead.split(" ");
+  const heroWords = [...leadWords, ...HERO.titleAccent.split(" ")];
 
   return (
     <main className="relative min-h-screen overflow-clip text-slate-100">
       {/* HERO */}
       <section className="relative">
         <HeroBackdrop />
-        <Meteors count={8} />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:grid-cols-2 lg:pt-20">
+        {/* On a desktop the hero is the first screen (less the navbar and the
+            arrow below), so the picture behind it has room to be seen. */}
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:min-h-[calc(100svh-6.5rem)] lg:grid-cols-2 lg:py-12">
           <div>
             <motion.span
               initial={{ opacity: 0, y: 12 }}
@@ -75,7 +80,7 @@ export default function KineticArcade(): JSX.Element {
                     // line height ends above the descenders (g, q, y). The padding
                     // makes room for them (in the fallback font too, whose are deeper than
                     // Inter's) and the margin gives it back to the layout.
-                    i >= 2 &&
+                    i >= leadWords.length &&
                       "-mb-[0.2em] pb-[0.2em] text-gradient-animated animate-gradient-pan bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400",
                   )}
                 >
@@ -99,11 +104,11 @@ export default function KineticArcade(): JSX.Element {
               transition={{ delay: 0.65, duration: 0.5 }}
               className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center"
             >
-              <MagneticButton to={solutions.route} onNavigate={go(solutions.route)} primary>
+              <MagneticButton to={HERO.primaryRoute} onNavigate={go(HERO.primaryRoute)} primary>
                 {HERO.primaryCta}
                 <ArrowRight className="h-4 w-4" />
               </MagneticButton>
-              <MagneticButton to={equity.route} onNavigate={go(equity.route)}>
+              <MagneticButton to={HERO.secondaryRoute} onNavigate={go(HERO.secondaryRoute)}>
                 {HERO.secondaryCta}
               </MagneticButton>
             </motion.div>
@@ -143,7 +148,7 @@ export default function KineticArcade(): JSX.Element {
                 <div className="mb-4 flex items-center justify-between">
                   <span className="text-sm font-semibold text-white">Solutions · live</span>
                   <a
-                    {...appLinkProps(solutions.route, go(solutions.route))}
+                    {...appLinkProps(HERO.primaryRoute, go(HERO.primaryRoute))}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 transition-colors hover:text-emerald-200"
                   >
                     Open <ArrowRight className="h-3.5 w-3.5" />
@@ -182,34 +187,63 @@ export default function KineticArcade(): JSX.Element {
         </Marquee>
       </div>
 
-      <CardTurn />
-
-      {/* TOOL STAGES */}
+      {/* TOOL STAGES: the navbar's tools, in its order */}
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <KineticStage tool={equity} art={TOOL_ART.equity} index={2} onOpen={go(equity.route)}>
-          <ToolPreview id="equity" />
-        </KineticStage>
-        <KineticStage tool={bankroll} art={TOOL_ART.bankroll} index={3} reverse onOpen={openBankroll}>
-          <ToolPreview id="bankroll" />
-        </KineticStage>
-        <KineticStage tool={course} art={TOOL_ART.course} index={4} onOpen={go(course.route)}>
-          <ToolPreview id="course" />
-        </KineticStage>
+        {TOOLS.map((tool, i) => (
+          <KineticStage
+            key={tool.id}
+            tool={tool}
+            art={TOOL_ART[tool.id]}
+            index={i + 1}
+            reverse={i % 2 === 1}
+            onOpen={open(tool)}
+            onOpenSecondary={tool.secondary && go(tool.secondary.route)}
+          >
+            <ToolPreview id={tool.id} />
+          </KineticStage>
+        ))}
       </div>
+
+      {/* MORE TOOLS: the ones with no navbar slot */}
+      <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
+        <h2 className="text-sm font-bold uppercase tracking-[0.25em] text-slate-400">More tools</h2>
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
+          {MORE_TOOLS.map((tool) => (
+            <div
+              key={tool.id}
+              className="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/70 p-6"
+            >
+              <ToolArt art={TOOL_ART[tool.id]} />
+              <div className="relative max-w-xs">
+                <h3 className="text-lg font-bold tracking-tight text-white">{tool.name}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">{tool.description}</p>
+                <a
+                  {...appLinkProps(tool.route, go(tool.route))}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded text-sm font-semibold transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                  style={{ color: tool.accentHex }}
+                >
+                  {tool.cta}
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* FOOTER CTA */}
       <section className="mx-auto max-w-6xl px-4 pb-28 sm:px-6">
         <div className="relative overflow-hidden rounded-3xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/15 via-slate-900/50 to-slate-950 p-10 text-center sm:p-16">
           <Meteors count={6} />
           <h2 className="relative text-3xl font-black tracking-tight sm:text-5xl">
-            Ready to <span className="text-emerald-300">level up</span>?
+            {CLOSING.lead} <span className="text-emerald-300">{CLOSING.accent}</span>?
           </h2>
           <p className="relative mx-auto mt-4 max-w-lg text-sm text-slate-300 sm:text-base">
-            Jump into the standard grid and start studying like a professional.
+            {CLOSING.sub}
           </p>
           <div className="relative mt-8 flex justify-center">
-            <MagneticButton to={solutions.route} onNavigate={go(solutions.route)} primary>
-              {HERO.primaryCta}
+            <MagneticButton to={HERO.secondaryRoute} onNavigate={go(HERO.secondaryRoute)} primary>
+              {HERO.secondaryCta}
               <ArrowRight className="h-4 w-4" />
             </MagneticButton>
           </div>
@@ -228,6 +262,7 @@ function KineticStage({
   children,
   reverse = false,
   onOpen,
+  onOpenSecondary,
 }: {
   tool: ToolMeta;
   /** Laid into the preview card's background. */
@@ -236,7 +271,10 @@ function KineticStage({
   children: ReactNode;
   reverse?: boolean;
   onOpen: () => void;
+  /** For the tool's `secondary` link, when it has one. */
+  onOpenSecondary?: () => void;
 }): JSX.Element {
+  const secondary: ToolLink | undefined = tool.secondary;
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll({
@@ -300,11 +338,20 @@ function KineticStage({
           ))}
         </div>
 
-        <div className="mt-7">
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
           <MagneticButton to={tool.route} onNavigate={onOpen}>
             {tool.cta}
             <ArrowRight className="h-4 w-4" />
           </MagneticButton>
+          {secondary && onOpenSecondary && (
+            <a
+              {...appLinkProps(secondary.route, onOpenSecondary)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-3 text-sm font-semibold text-slate-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              {secondary.label}
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          )}
         </div>
       </motion.div>
 

@@ -278,6 +278,19 @@ html.no-overscroll body {
 }
 
 /* Fade the edges of an infinite marquee track. */
+/* A picture with no frame: every edge fades into the page. Two gradients
+   intersected, so the corners go too. Used by the homepage's scroll scene. */
+.scene-mask {
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent, black 14%, black 86%, transparent),
+    linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+  mask-image:
+    linear-gradient(to bottom, transparent, black 14%, black 86%, transparent),
+    linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
 .marquee-mask {
   -webkit-mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
   mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);

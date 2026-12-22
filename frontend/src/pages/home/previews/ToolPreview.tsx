@@ -1,9 +1,10 @@
 import { JSX } from "react";
 import type { PreviewId } from "../content";
 import { RangeGridPreview } from "./RangeGridPreview";
-import { EquityDuelPreview } from "./EquityDuelPreview";
 import { BankrollSparkline } from "./BankrollSparkline";
-import { CourseProgressPreview } from "./CourseProgressPreview";
+import { HandReplayPreview } from "./HandReplayPreview";
+import { PlayerNotesPreview } from "./PlayerNotesPreview";
+import { SolvePreview } from "./SolvePreview";
 
 /** Renders the live "internals" preview for a given tool. */
 export function ToolPreview({
@@ -16,11 +17,13 @@ export function ToolPreview({
   switch (id) {
     case "range":
       return <RangeGridPreview className={className} />;
-    case "equity":
-      return <EquityDuelPreview className={className} />;
     case "bankroll":
       return <BankrollSparkline className={className} />;
-    case "course":
-      return <CourseProgressPreview className={className} />;
+    case "handHistory":
+      return <HandReplayPreview className={className} />;
+    case "players":
+      return <PlayerNotesPreview className={className} />;
+    case "solver":
+      return <SolvePreview className={className} />;
   }
 }
