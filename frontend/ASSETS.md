@@ -1,7 +1,7 @@
 # Homepage art
 
 The files live in `public/home/`, and `src/pages/home/media.ts` is the only code that names them.
-They are the noir set made with Higgsfield on 2026-12-22 ("What was made" below); before that they were drawn placeholders.
+They are the noir set made with Higgsfield on 2026-12-22 and 2026-12-23 ("What was made" below); before that they were drawn placeholders.
 
 ## Swapping a file in
 
@@ -21,16 +21,22 @@ Two scripts cut a download to its slot with Playwright's Chromium, for a machine
 | `hero-loop.mp4` | 1280 x 720 | 16:9 | MP4, H.264, no audio, 24 fps, 6 to 10 s, seamless loop | 1.5 MB or less | Behind the hero, desktop only |
 | `hero-poster-desktop.webp` | 1280 x 720 | 16:9 | WebP | 60 KB or less | First frame of the loop; shown until it plays, and under reduced motion |
 | `hero-poster-mobile.webp` | 720 x 1080 | 2:3 | WebP | 45 KB or less | Hero background on phones |
-| `equity.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside the Equity card |
-| `bankroll.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside the Bankroll card |
-| `course.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside the Course card |
-| `flop-deal/desktop/frame-001.webp` to `frame-060.webp` | 1280 x 720 | 16:9 | WebP | 25 KB each, 1.5 MB in all | Scroll moment, 768px and wider |
-| `flop-deal/mobile/frame-001.webp` to `frame-036.webp` | 720 x 900 | 4:5 | WebP | 14 KB each, 0.5 MB in all | Scroll moment on phones |
-| `flop-deal-still-desktop.webp` | 1280 x 720 | 16:9 | WebP | 60 KB or less | Replaces the scroll moment under reduced motion and Data Saver |
-| `flop-deal-still-mobile.webp` | 720 x 900 | 4:5 | WebP | 45 KB or less | The same, on phones |
+| `bankroll.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside section 01's card, Bankroll Tracker |
+| `hand-history.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside section 02's card, Hand Histories |
+| `players.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside section 03's card, Players |
+| `solver.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | Inside section 04's card, Solver and Solutions |
+| `equity.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | The Equity card in the "More tools" row |
+| `course.webp` | 1200 x 900 | 4:3 | WebP | 90 KB or less | The Course card in the "More tools" row |
+| `flop-deal/desktop/frame-001.webp` to `frame-060.webp` | 1280 x 720 | 16:9 | WebP | 25 KB each, 1.5 MB in all | **Not on the page** (below). The flop deal, 768px and wider |
+| `flop-deal/mobile/frame-001.webp` to `frame-036.webp` | 720 x 900 | 4:5 | WebP | 14 KB each, 0.5 MB in all | Not on the page. The flop deal on phones |
+| `flop-deal-still-desktop.webp` | 1280 x 720 | 16:9 | WebP | 60 KB or less | Not on the page. The flop deal under reduced motion and Data Saver |
+| `flop-deal-still-mobile.webp` | 720 x 900 | 4:5 | WebP | 45 KB or less | Not on the page. The same, on phones |
 
-So there are **eight things to generate**: six stills (the hero keyframe, the hero for phones, the flop deal's first and last frames, and the three tool pictures) and up to two clips (the flop deal, and the hero loop if it is not made from its still).
-The frames are cut from the flop deal clip; the stills of the flop deal are its last frame, generated sharp.
+**The flop deal is kept but not shown.** It was the homepage's scroll moment for a day and came off on 2026-12-23: it did not suit the landing page.
+`shared/FlopDeal.tsx`, its frames and `FLOP_DEAL` in `media.ts` are all still here so it can go somewhere else on the site; nothing fetches the files until something renders the component.
+To put it on a page, render `<FlopDeal />` there.
+
+So the page itself needs **eight stills** (the hero keyframe, the hero for phones, and a picture for each of the six cards) and a hero loop, which is either made from the keyframe or generated.
 
 ## The look
 
@@ -47,7 +53,7 @@ The art is meant to be seen: it is no longer under a scrim.
 
 - **Hero loop.** Fills a desktop's first screen. Darkened only on the left half, where the headline is; the solver grid card covers the middle of the right half. So the lamp belongs about 43% of the way across, where it shows between the headline and the card at every width, and a silhouette at the far right edge, where it shows past the card. The loop in place is cut from the keyframe with `--crop 0.2,0,0.97,0.77`, which puts them there. Slow movement only. Nothing else moves over it: the streaks that used to cross the hero came off, since they read as an effect laid on a photograph.
 - **Hero on phones.** Its own 2:3 still, not a crop: the lamp at the very top, the table in the lower half. A phone's hero runs well past its first screen, so the picture covers the first screen only (`HeroBackdrop`), under a 60% scrim with the copy over it; the table then sits behind the buttons and the figures.
-- **Tool pictures.** Shown at 70% in the card's background, clear in the upper right and gone by the lower left. Put the subject in the upper right; leave the lower left dark.
+- **Tool pictures.** Shown at 70% in the card's background, clear in the upper right and gone by the lower left. Put the subject in the upper right; leave the lower left dark. A numbered section's card has a drawn preview over its picture (a chart, a hand replay, a player's notes, a solve), so keep readable card faces out of the picture, and give anything the preview draws over the picture's subject a ground of its own (`bg-slate-950/50` or darker), as the previews do.
 - **Flop deal.** Runs up to 80rem wide (nearly the window's width on a laptop) with every edge faded into the page, one frame per step of scroll. Phones get a 4:5 crop from the middle of the frame, so the three cards must land inside the middle 45% of the width. Locked-off camera: any camera move reads as jitter when it is scrubbed back and forth.
 
 ## Generating with Higgsfield
@@ -75,7 +81,7 @@ The cheaper clip models that take a first and a last frame (Seedance 2.0 Mini an
 
 ## What was made
 
-28.5 credits in all on 2026-12-22. The originals are not in the repository (4 MB each); they stay in the Higgsfield account under these job ids.
+33 credits in all: 28.5 on 2026-12-22 and 4.5 on 2026-12-23 for the three pictures of the sections that came with the navbar's order. The originals are not in the repository (4 MB each); they stay in the Higgsfield account under these job ids.
 
 | Slot | What it is | Job id |
 |---|---|---|
@@ -83,6 +89,9 @@ The cheaper clip models that take a first and a last frame (Seedance 2.0 Mini an
 | Hero on phones | A portrait still, 1664 x 2496 | `e7cac255-b851-4730-a07d-32fdf846d5d7` |
 | Equity | A player peeking at two face-down cards | `e0eca855-e4fa-4027-83af-2ea7e13369ea` |
 | Bankroll | Three chip stacks, a silhouette behind | `f3dea9af-3362-4254-b4bb-00c9c9242279` |
+| Hand Histories | A hand writing in a notebook on the rail, cards and chips beside it | `05551d8f-cc91-4d10-93e7-f8aca3342c28` |
+| Players | Three backlit opponents across the felt | `a2878c79-4ca5-4a32-ac85-79b372d0196a` |
+| Solver and Solutions | A laptop glowing emerald on the empty table, three seats' cards face down | `3081e4ea-f0f6-4cfb-a007-37080782da8b` |
 | Course | A dealer's hand spreading a deck | `6e9d119f-15b1-46a1-a4ef-9f949392c5a3` |
 | Flop deal, first frame | The empty felt | `28205760-955b-49a7-80a1-31a648eb7d79` |
 | Flop deal, last frame, and both stills | A, K, 7 face up | `0ced814b-c3e6-42b5-9c3d-25cd2e35719e` |
@@ -152,6 +161,26 @@ Close, low cinematic still across the emerald felt of a player checking their ho
 Close cinematic still of poker chips on emerald felt: three stacks rising in height from left to right in the upper right of the frame, gold and emerald edges, the tallest in sharp focus with warm amber lamp light along its rim, a few loose chips spilled at its base, the backlit silhouette of a seated player far behind, completely out of focus. The left side and the bottom of the frame are dark empty felt. Photoreal, macro lens, shallow depth of field, film grain, emerald and warm amber against near-black navy shadows (#020617). No faces, no text, no numbers on the chips, no logos, no watermarks.
 ```
 
+### Hand Histories (image, 4:3)
+
+With the hero keyframe as a reference, like every picture after it:
+
+```text
+Close cinematic still at a private poker table at night, matching the reference image's emerald felt, brass lamp light, haze, colour palette and film look. In the upper right of the frame a player's hand holds a pen over a small open black leather notebook resting on the padded leather rail, caught mid-note; beside the notebook on the emerald felt lie two face-down playing cards with dark emerald backs and a short stack of gold-and-emerald poker chips, all lit from above by a warm amber lamp with haze in the light. The notebook page shows only faint illegible pencil marks, no readable writing. The rest of the player is lost in shadow. The whole left half and the bottom of the frame are dark empty felt falling off to near-black navy. Photoreal, 50mm lens, shallow depth of field, subtle film grain, emerald and warm amber against near-black navy shadows (#020617), edges of the frame falling to black. No faces, no readable text, no logos, no watermarks.
+```
+
+### Players (image, 4:3)
+
+```text
+Cinematic still from a seat at a private poker table at night, looking across the emerald felt, matching the reference image's table, brass lamp light, haze, colour palette and film look. In the upper right of the frame three seated opponents are dark backlit silhouettes in the haze under a low warm amber lamp: shoulders, forearms and hands visible on the rail, one riffling a short stack of gold-and-emerald chips, one with a hand resting on two face-down cards. Their heads are entirely in shadow or cropped by the top of the frame, soft and out of focus, with no readable face. Thin emerald rim light on their outlines. The whole left half and the bottom of the frame are dark empty felt falling off to near-black navy. Photoreal, 50mm anamorphic lens, shallow depth of field, subtle film grain, emerald and warm amber against near-black navy shadows (#020617), edges of the frame falling to black. No readable faces, no text, no logos, no watermarks.
+```
+
+### Solver and Solutions (image, 4:3)
+
+```text
+Cinematic still of a private poker table late at night after the game has ended, nobody in the room, matching the reference image's emerald felt, brass lamp light, haze, colour palette and film look. In the upper right of the frame an open slim dark laptop sits on the emerald felt, seen from a low three-quarter angle; its screen is a soft out-of-focus emerald glow showing an abstract grid of small blurred coloured squares with no readable text, spilling green light across the felt. Around it, at three seats, three pairs of face-down playing cards with dark emerald backs and three short stacks of gold-and-emerald poker chips, under a warm amber lamp with haze in its beam. No face-up cards anywhere. The whole left half and the bottom of the frame are dark empty felt falling off to near-black navy. Photoreal, 50mm lens, shallow depth of field, subtle film grain, emerald and warm amber against near-black navy shadows (#020617), edges of the frame falling to black. No people, no faces, no readable text, no logos, no watermarks.
+```
+
 ### Course (image, 4:3)
 
 ```text
@@ -164,6 +193,7 @@ Both scripts run from `frontend/` and write straight into `public/home/` at the 
 
 ```sh
 node scripts/install-home-art.mjs equity equity.png
+node scripts/install-home-art.mjs hand-history hand-history.png
 node scripts/install-home-art.mjs hero-poster-mobile hero-mobile.png
 node scripts/install-home-art.mjs flop-deal-still-desktop deal-end.png
 node scripts/install-home-art.mjs flop-deal-still-mobile deal-end.png

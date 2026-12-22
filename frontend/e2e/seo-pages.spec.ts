@@ -254,12 +254,15 @@ test.describe("in the app", () => {
   test("the home page's calls to action are links", async ({ page }) => {
     await open(page, "/");
     const main = page.getByRole("main");
-    await expect(main.getByRole("link", { name: "Run an equity drill" })).toHaveAttribute("href", "/equity");
+    await expect(main.getByRole("link", { name: "Record a hand" }).first()).toHaveAttribute("href", "/hand-history/create");
     await expect(main.getByRole("link", { name: "Open Solutions" }).first()).toHaveAttribute("href", "/solutions");
     await expect(main.getByRole("link", { name: /Open Bankroll/ })).toHaveAttribute("href", "/bankroll");
+    await expect(main.getByRole("link", { name: /Open Hand Histories/ })).toHaveAttribute("href", "/hand-history");
+    await expect(main.getByRole("link", { name: /Open Players/ })).toHaveAttribute("href", "/players");
+    await expect(main.getByRole("link", { name: /Open the Solver/ })).toHaveAttribute("href", "/solver");
     await expect(main.getByRole("link", { name: /Start the Course/ })).toHaveAttribute("href", "/course");
 
-    await main.getByRole("link", { name: "Run an equity drill" }).click();
+    await main.getByRole("link", { name: /Open Equity/ }).click();
     await expect(page).toHaveURL(/\/equity$/);
   });
 

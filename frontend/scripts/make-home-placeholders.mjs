@@ -222,6 +222,27 @@ function installPainter() {
         turnedCard(w * (0.62 + i * 0.05), h * (0.46 - i * 0.03), h * 0.56, 0.5, -0.28 + i * 0.12);
       }
     },
+    handHistory(w, h) {
+      background(w, h);
+      glow(w * 0.68, h * 0.38, w * 0.5, "16,185,129", 0.26);
+      turnedCard(w * 0.6, h * 0.44, h * 0.5, 0.2, -0.12);
+      turnedCard(w * 0.74, h * 0.44, h * 0.5, 0.2, 0.1);
+      chips(w * 0.9, h * 0.66, 6, w * 0.08);
+    },
+    players(w, h) {
+      background(w, h);
+      glow(w * 0.7, h * 0.36, w * 0.5, "16,185,129", 0.26);
+      chips(w * 0.52, h * 0.6, 7, w * 0.08);
+      chips(w * 0.7, h * 0.56, 10, w * 0.08);
+      chips(w * 0.88, h * 0.6, 8, w * 0.08);
+    },
+    solver(w, h) {
+      background(w, h);
+      glow(w * 0.7, h * 0.36, w * 0.55, "16,185,129", 0.34);
+      turnedCard(w * 0.56, h * 0.46, h * 0.44, 0.3, -0.16);
+      turnedCard(w * 0.7, h * 0.44, h * 0.44, 0, 0);
+      turnedCard(w * 0.84, h * 0.46, h * 0.44, -0.3, 0.16);
+    },
   };
 
   const toBase64 = async (blob) => {

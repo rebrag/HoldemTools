@@ -18,8 +18,11 @@ function saveData(): boolean {
 const FADE_EDGES = "scene-mask";
 
 /**
- * The scroll moment between the ticker and the first tool: a flop dealt onto
- * the felt as the page is scrolled past it. An image sequence drawn to a canvas
+ * A scroll moment: a flop dealt onto the felt as the page is scrolled past it.
+ * It was on the homepage, between the ticker and the first tool, until
+ * 2026-12-23; nothing renders it now, and it is kept with its frames
+ * (FLOP_DEAL in ../media) to be used somewhere else on the site.
+ * An image sequence drawn to a canvas
  * rather than a scrubbed video, because seeking a video is asynchronous and
  * Safari does it unevenly, while a decoded frame is drawn at once.
  *

@@ -7,8 +7,9 @@
  *
  *   node scripts/install-home-art.mjs <slot> <picture> [--focus x,y] [--quality q]
  *
- * <slot> is one of: hero-poster-desktop, hero-poster-mobile, equity, bankroll,
- * course, flop-deal-still-desktop, flop-deal-still-mobile.
+ * <slot> is one of: hero-poster-desktop, hero-poster-mobile, bankroll,
+ * hand-history, players, solver, equity, course, flop-deal-still-desktop,
+ * flop-deal-still-mobile.
  * --focus is the point of the picture to keep in the middle of the cut, as
  * fractions of its width and height (default 0.5,0.5). The cut always fills
  * the slot, so the focus only matters along the side that is cropped.
@@ -25,8 +26,11 @@ import { FLOP_DEAL, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media.ts";
 const SLOTS = {
   "hero-poster-desktop": HERO_MEDIA.poster.desktop,
   "hero-poster-mobile": HERO_MEDIA.poster.mobile,
-  equity: TOOL_ART.equity,
   bankroll: TOOL_ART.bankroll,
+  "hand-history": TOOL_ART.handHistory,
+  players: TOOL_ART.players,
+  solver: TOOL_ART.solver,
+  equity: TOOL_ART.equity,
   course: TOOL_ART.course,
   "flop-deal-still-desktop": FLOP_DEAL.still.desktop,
   "flop-deal-still-mobile": FLOP_DEAL.still.mobile,

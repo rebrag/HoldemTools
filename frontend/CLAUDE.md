@@ -159,10 +159,15 @@ Nothing decorative moves over the hero's picture (the meteor streaks are on the 
 - `scripts/install-home-art.mjs` and `scripts/cut-home-clip.mjs` cut a downloaded still or clip to its slot with Playwright's Chromium, at the sizes `media.ts` declares; `ASSETS.md` says what was generated, from which Higgsfield jobs, and what it cost.
 - The hero loop (`shared/HeroBackdrop.tsx`) is fetched on desktops only, after the page has loaded, and holds its frame as soon as the page is scrolled: the navbar is a `backdrop-filter` surface and nothing may move under one.
 The solver card and the buttons over it are near-opaque for the same reason; do not give them a blur again.
-- The flop that is dealt between the ticker and Equity as the page scrolls (`shared/FlopDeal.tsx`) is an image sequence on a canvas (`shared/frameSequence.ts`), not a scrubbed video, which Safari seeks unevenly.
-It is a scene, so it runs up to 80rem wide with every edge faded (`.scene-mask` in `index.css`); it replaced a single card turning over, which read as empty.
-Only the frames around the current one are decoded. Reduced motion and Data Saver get a still and no pinned section.
-- The Equity card's numbers are exact (`previews/equityMatchups.ts`); `e2e/home-page.spec.ts` deals every runout and holds them.
+- The flop that is dealt as a page scrolls (`shared/FlopDeal.tsx`, an image sequence on a canvas, `shared/frameSequence.ts`) is **kept but on no page**: it was the homepage's scroll moment until 2026-12-23. Its frames, its stills and `FLOP_DEAL` in `media.ts` stay so it can be used elsewhere; `e2e/home-page.spec.ts` still holds the files to the config, and holds the homepage to fetching none of them.
+
+## The homepage's sections
+The numbered sections are the navbar's tools in the navbar's order (`TOOLS` in `src/pages/home/content.ts`): 01 Bankroll Tracker, 02 Hand Histories, 03 Players, 04 Solver and Solutions, which share one section.
+Equity and the Course have no navbar slot, so they are one unnumbered "More tools" row under the four (`MORE_TOOLS`), not sections. A tool added to the navbar gets a section in the same place in `TOOLS`; `e2e/home-page.spec.ts` holds the order.
+- Each section's card is its picture with a drawn preview over it (`previews/`): the bankroll curve, a hand replayed a street at a time, a player's profile, a recorded hand going to the solver. They show what the real pages keep and nothing else: the Players card has a name, a photo, notes and linked hands because that is what a player is (`pages/handhistory/players/`).
+- The numbers on them are either arithmetic or labelled. The replayed hand's pot after each street is the sum of the bets above it, and the spec adds them up. The solver card's frequencies are an illustration and the card says "Example"; do not take that label off without putting a real solve's numbers under it.
+- Section 04 says what the solver does today: its own solver, No-Limit Hold'em and Pot-Limit Omaha, heads-up or multiway, from a recorded hand with no tree to build, included with Pro. It names no seat count, because the worker's ceiling moves (root `CLAUDE.md`). The owner confirmed on 2026-12-23 that multiway and PLO solving are open to Pro accounts in production; if a switch is closed again, this copy has to change with it.
+- Only Bankroll opens the sign-in gate from its button, as only Bankroll does in the navbar (`requiresAuth`).
 
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.
