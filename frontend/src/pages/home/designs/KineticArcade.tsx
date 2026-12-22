@@ -13,6 +13,10 @@ import { cn } from "@/lib/utils";
 import { Meteors } from "../shared/Meteors";
 import { Marquee } from "../shared/Marquee";
 import { TiltCard } from "../shared/TiltCard";
+import { HeroBackdrop } from "../shared/HeroBackdrop";
+import { CardTurn } from "../shared/CardTurn";
+import { ToolArt } from "../shared/ToolArt";
+import { TOOL_ART, type StillAsset } from "../media";
 import { ToolPreview } from "../previews/ToolPreview";
 import { HERO, STATS, MARQUEE_ITEMS, toolById, type ToolMeta } from "../content";
 import { useAuthGate } from "@/context/AuthGate";
@@ -44,8 +48,9 @@ export default function KineticArcade(): JSX.Element {
     <main className="relative min-h-screen overflow-clip text-slate-100">
       {/* HERO */}
       <section className="relative">
+        <HeroBackdrop />
         <Meteors count={8} />
-        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:grid-cols-2 lg:pt-20">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:grid-cols-2 lg:pt-20">
           <div>
             <motion.span
               initial={{ opacity: 0, y: 12 }}
@@ -66,8 +71,12 @@ export default function KineticArcade(): JSX.Element {
                   transition={{ duration: 0.55, delay: 0.1 + i * 0.06, ease: [0.22, 1, 0.36, 1] }}
                   style={{ transformPerspective: 600 }}
                   className={cn(
+                    // The gradient is painted only inside the word's box, which at this
+                    // line height ends above the descenders (g, q, y). The padding
+                    // makes room for them (in the fallback font too, whose are deeper than
+                    // Inter's) and the margin gives it back to the layout.
                     i >= 2 &&
-                      "text-gradient-animated animate-gradient-pan bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400",
+                      "-mb-[0.2em] pb-[0.2em] text-gradient-animated animate-gradient-pan bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400",
                   )}
                 >
                   {word}
@@ -128,7 +137,9 @@ export default function KineticArcade(): JSX.Element {
               style={{ background: "radial-gradient(circle, rgba(16,185,129,0.28), transparent 70%)" }}
             />
             <TiltCard className={cn(!reduce && "animate-float")} max={7}>
-              <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl">
+              {/* Near-opaque rather than blurred: a backdrop-filter over the
+                  hero's moving picture would be re-blurred every frame. */}
+              <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/90 p-5 shadow-2xl">
                 <div className="mb-4 flex items-center justify-between">
                   <span className="text-sm font-semibold text-white">Solutions · live</span>
                   <a
@@ -171,15 +182,17 @@ export default function KineticArcade(): JSX.Element {
         </Marquee>
       </div>
 
+      <CardTurn />
+
       {/* TOOL STAGES */}
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <KineticStage tool={equity} index={2} onOpen={go(equity.route)}>
+        <KineticStage tool={equity} art={TOOL_ART.equity} index={2} onOpen={go(equity.route)}>
           <ToolPreview id="equity" />
         </KineticStage>
-        <KineticStage tool={bankroll} index={3} reverse onOpen={openBankroll}>
+        <KineticStage tool={bankroll} art={TOOL_ART.bankroll} index={3} reverse onOpen={openBankroll}>
           <ToolPreview id="bankroll" />
         </KineticStage>
-        <KineticStage tool={course} index={4} onOpen={go(course.route)}>
+        <KineticStage tool={course} art={TOOL_ART.course} index={4} onOpen={go(course.route)}>
           <ToolPreview id="course" />
         </KineticStage>
       </div>
@@ -210,12 +223,15 @@ export default function KineticArcade(): JSX.Element {
 
 function KineticStage({
   tool,
+  art,
   index,
   children,
   reverse = false,
   onOpen,
 }: {
   tool: ToolMeta;
+  /** Laid into the preview card's background. */
+  art: StillAsset;
   index: number;
   children: ReactNode;
   reverse?: boolean;
@@ -304,7 +320,8 @@ function KineticStage({
         />
         <TiltCard max={8}>
           <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
-            {children}
+            <ToolArt art={art} />
+            <div className="relative">{children}</div>
           </div>
         </TiltCard>
       </motion.div>
@@ -355,7 +372,7 @@ function MagneticButton({
         "inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition-[box-shadow,border-color] duration-300 focus-visible:outline-none focus-visible:ring-2",
         primary
           ? "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25 hover:shadow-glow focus-visible:ring-emerald-300"
-          : "border border-white/15 bg-white/5 text-slate-100 backdrop-blur hover:border-white/30 hover:bg-white/10 focus-visible:ring-white/40",
+          : "border border-white/15 bg-slate-800/80 text-slate-100 hover:border-white/30 hover:bg-slate-700/80 focus-visible:ring-white/40",
       )}
     >
       {children}

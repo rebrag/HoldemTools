@@ -34,7 +34,7 @@ export const HERO = {
 } as const;
 
 export const STATS: { label: string; value: string }[] = [
-  { label: "Preflop combos", value: "169" },
+  { label: "Starting hands", value: "169" },
   { label: "Solver spots", value: "Deep" },
   { label: "ICM final tables", value: "Rare data" },
   { label: "Course sections", value: "3" },

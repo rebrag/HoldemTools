@@ -1,5 +1,5 @@
 import { JSX, useEffect, useMemo, useRef, useState } from "react";
-import { motion, useInView, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import { cn } from "@/lib/utils";
 import {
@@ -11,6 +11,8 @@ import {
 } from "./solutionRanges";
 
 const SWAP_MS = 4000;
+/** How long a cell takes to morph into the next solution. */
+const MORPH_MS = 500;
 
 /**
  * Live 13x13 preflop range grid — the interactive internals of the Solutions
@@ -59,7 +61,7 @@ export function RangeGridPreview({ className }: { className?: string }): JSX.Ele
           </span>
         </div>
         <span className="font-mono text-[11px] text-slate-400">
-          {hoverCell ? hoverCell.hand : "169 combos"}
+          {hoverCell ? hoverCell.hand : "169 starting hands"}
         </span>
       </div>
 
@@ -83,23 +85,34 @@ export function RangeGridPreview({ className }: { className?: string }): JSX.Ele
         ))}
       </motion.div>
 
-      {/* Legend + live mix readout (reflects the active solution) */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        {state.legend.map((action) => (
-          <div key={action} className="flex items-center gap-1.5">
-            <span
-              className="h-2.5 w-2.5 rounded-[3px]"
-              style={{ backgroundColor: ACTION_COLORS[action] }}
-            />
-            <span className="text-[11px] text-slate-300">{ACTION_LABELS[action]}</span>
-            {hoverCell && (
-              <span className="font-mono text-[11px] text-slate-500">
-                {Math.round((hoverCell.mix[action] ?? 0) * 100)}%
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
+      {/* Legend + live mix readout. The old legend fades out and the new one in
+          over the same time the cells take to morph: swapped at once, it named
+          the new actions while the grid was still painted in the old ones. */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={state.id}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduce ? 0 : MORPH_MS / 2000 }}
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5"
+        >
+          {state.legend.map((action) => (
+            <div key={action} className="flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-[3px]"
+                style={{ backgroundColor: ACTION_COLORS[action] }}
+              />
+              <span className="text-[11px] text-slate-300">{ACTION_LABELS[action]}</span>
+              {hoverCell && (
+                <span className="font-mono text-[11px] text-slate-500">
+                  {Math.round((hoverCell.mix[action] ?? 0) * 100)}%
+                </span>
+              )}
+            </div>
+          ))}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
@@ -137,7 +150,7 @@ function RangeCell({
             style={{
               width: `${(cell.mix[action] ?? 0) * 100}%`,
               backgroundColor: ACTION_COLORS[action],
-              transition: reduce ? undefined : "width 500ms ease-in-out",
+              transition: reduce ? undefined : `width ${MORPH_MS}ms ease-in-out`,
             }}
           />
         ))}
