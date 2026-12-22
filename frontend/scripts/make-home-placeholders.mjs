@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { CARD_TURN, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media.ts";
+import { FLOP_DEAL, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media.ts";
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 const HOME = path.join(PUBLIC, "home");
@@ -79,7 +79,7 @@ function installPainter() {
   };
 
   /** A card outline turned about its vertical axis, in simple perspective. */
-  const turnedCard = (cx, cy, height, angle, tilt = 0) => {
+  const turnedCard = (cx, cy, height, angle, tilt = 0, face = null) => {
     const H = height / 2;
     const W = H * 0.714;
     const camera = height * 2.6;
@@ -108,8 +108,8 @@ function installPainter() {
     ctx.rotate(tilt);
     const back = Math.cos(angle) >= 0;
     const body = ctx.createLinearGradient(-W, -H, W, H);
-    body.addColorStop(0, back ? "#0b2a2b" : "#0f3f38");
-    body.addColorStop(1, back ? "#04101d" : "#072029");
+    body.addColorStop(0, back ? "#0b2a2b" : face ? "#e7e2d6" : "#0f3f38");
+    body.addColorStop(1, back ? "#04101d" : face ? "#b9b2a1" : "#072029");
     outline(0);
     ctx.fillStyle = body;
     ctx.fill();
@@ -120,7 +120,7 @@ function installPainter() {
     ctx.stroke();
     ctx.shadowBlur = 0;
     if (back) {
-      // The back: a frame and a lattice. The other side stays blank.
+      // The back: a frame and a lattice.
       outline(W * 0.12);
       ctx.strokeStyle = "rgba(52,211,153,0.35)";
       ctx.stroke();
@@ -138,16 +138,54 @@ function installPainter() {
           ctx.stroke();
         }
       }
+    } else if (face) {
+      // The face: a rank and a suit, squeezed as the card comes round.
+      ctx.scale(Math.max(Math.abs(Math.cos(angle)), 0.01), 1);
+      ctx.fillStyle = face.red ? "#b4232f" : "#0b1220";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `700 ${H * 0.62}px Georgia, serif`;
+      ctx.fillText(face.rank, 0, -H * 0.3);
+      ctx.font = `${H * 0.6}px Georgia, serif`;
+      ctx.fillText(face.suit, 0, H * 0.34);
     }
     ctx.restore();
   };
 
-  const cardTurn = (w, h, t) => {
+  const FLOP = [
+    { rank: "A", suit: "\u2660", red: false },
+    { rank: "K", suit: "\u2665", red: true },
+    { rank: "7", suit: "\u2666", red: true },
+  ];
+  const ease = (t) => t * t * (3 - 2 * t);
+
+  /** Three cards slide onto the felt from the dealer's side and turn face up,
+   *  one after another, under a warm lamp. */
+  const flopDeal = (w, h, t) => {
     background(w, h);
-    const eased = t * t * (3 - 2 * t);
-    const size = Math.min(h * 0.68, w * 0.95);
-    glow(w / 2, h / 2, Math.max(w, h) * 0.45, "16,185,129", 0.16 + 0.16 * Math.sin(eased * Math.PI));
-    turnedCard(w / 2, h / 2, size, eased * Math.PI, -0.06 + eased * 0.1);
+    // The felt, and the lamp over it.
+    const felt = ctx.createRadialGradient(w / 2, h * 0.62, 0, w / 2, h * 0.62, Math.max(w, h) * 0.6);
+    felt.addColorStop(0, "#0b4a3a");
+    felt.addColorStop(0.55, "#06261f");
+    felt.addColorStop(1, "rgba(2,6,23,0)");
+    ctx.fillStyle = felt;
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h * 0.66, w * 0.62, h * 0.46, 0, 0, TAU);
+    ctx.fill();
+    glow(w / 2, h * 0.08, Math.max(w, h) * 0.5, "251,191,36", 0.12 + 0.1 * ease(t));
+
+    const size = Math.min(h * 0.42, w * 0.3);
+    const gap = size * 0.82;
+    FLOP.forEach((face, i) => {
+      // Each card has 45% of the scroll; they start 0.25 apart.
+      const local = Math.min(Math.max((t - i * 0.25) / 0.45, 0), 1);
+      if (local <= 0) return;
+      const slide = ease(Math.min(local / 0.6, 1));
+      const turn = ease(Math.min(Math.max((local - 0.45) / 0.55, 0), 1));
+      const x = w / 2 + (i - 1) * gap * slide;
+      const y = -size + (h * 0.56 + size) * slide;
+      turnedCard(x, y, size, turn * Math.PI, (1 - slide) * (i - 1) * 0.5 + (i - 1) * 0.03, face);
+    });
   };
 
   const chips = (x, base, n, r) => {
@@ -198,7 +236,7 @@ function installPainter() {
   window.painter = {
     async still(kind, w, h, t = 0) {
       if (kind === "hero") hero(w, h, t);
-      else if (kind === "cardTurn") cardTurn(w, h, t);
+      else if (kind === "flopDeal") flopDeal(w, h, t);
       else art[kind](w, h);
       return webp();
     },
@@ -241,14 +279,14 @@ try {
   for (const size of ["desktop", "mobile"]) {
     const poster = HERO_MEDIA.poster[size];
     report(`hero poster, ${size}`, save(poster.src, await still("hero", poster)));
-    const turnStill = CARD_TURN.still[size];
-    report(`card turn still, ${size}`, save(turnStill.src, await still("cardTurn", turnStill, 0.38)));
-    const set = CARD_TURN[size];
+    const dealStill = FLOP_DEAL.still[size];
+    report(`flop deal still, ${size}`, save(dealStill.src, await still("flopDeal", dealStill, 1)));
+    const set = FLOP_DEAL[size];
     let total = 0;
     for (let i = 0; i < set.count; i++) {
-      total += save(set.frame(i), await still("cardTurn", set, i / (set.count - 1)));
+      total += save(set.frame(i), await still("flopDeal", set, i / (set.count - 1)));
     }
-    report(`card turn x${set.count}, ${size}`, total);
+    report(`flop deal x${set.count}, ${size}`, total);
   }
   for (const [id, asset] of Object.entries(TOOL_ART)) {
     report(id, save(asset.src, await still(id, asset)));

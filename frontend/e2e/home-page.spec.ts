@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { evaluateCardCodes } from "phe";
-import { CARD_TURN, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media";
+import { FLOP_DEAL, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media";
 import { MATCHUPS, type Card } from "../src/pages/home/previews/equityMatchups";
 
 /**
@@ -29,22 +29,22 @@ async function openHome(page: Page): Promise<string[]> {
 const isMobile = (page: Page) => page.viewportSize()!.width < 768;
 
 /** Scroll so `fraction` of the pinned section has gone by. */
-async function scrollThroughTurn(page: Page, fraction: number): Promise<void> {
+async function scrollThroughDeal(page: Page, fraction: number): Promise<void> {
   await page.evaluate((f) => {
-    const el = document.querySelector('[data-testid="card-turn"]') as HTMLElement;
+    const el = document.querySelector('[data-testid="flop-deal"]') as HTMLElement;
     const top = el.getBoundingClientRect().top + window.scrollY;
     window.scrollTo({ top: top + (el.offsetHeight - window.innerHeight) * f, behavior: "instant" });
   }, fraction);
 }
 
 const currentFrame = (page: Page) =>
-  page.locator('[data-testid="card-turn"] canvas').evaluate((c: HTMLCanvasElement) => Number(c.dataset.frame ?? -1));
+  page.locator('[data-testid="flop-deal"] canvas').evaluate((c: HTMLCanvasElement) => Number(c.dataset.frame ?? -1));
 
 test("every file the media config names is there", () => {
-  const sets = [CARD_TURN.desktop, CARD_TURN.mobile];
+  const sets = [FLOP_DEAL.desktop, FLOP_DEAL.mobile];
   const urls = [
     HERO_MEDIA.video.src,
-    ...[HERO_MEDIA.poster, CARD_TURN.still].flatMap((s) => [s.desktop.src, s.mobile.src]),
+    ...[HERO_MEDIA.poster, FLOP_DEAL.still].flatMap((s) => [s.desktop.src, s.mobile.src]),
     ...Object.values(TOOL_ART).map((a) => a.src),
     ...sets.flatMap((s) => Array.from({ length: s.count }, (_, i) => s.frame(i))),
   ];
@@ -117,10 +117,10 @@ test("the headline's gradient is painted down to its descenders", async ({ page 
 
 test("reduced motion gets stills: no loop, no frames, no pinned section", async ({ page }) => {
   const media = await openHome(page);
-  const turn = page.getByTestId("card-turn");
-  await expect(turn).toHaveAttribute("data-mode", "still");
-  await turn.scrollIntoViewIfNeeded();
-  await expect.poll(() => turn.locator("img").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  const deal = page.getByTestId("flop-deal");
+  await expect(deal).toHaveAttribute("data-mode", "still");
+  await deal.scrollIntoViewIfNeeded();
+  await expect.poll(() => deal.locator("img").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator("main video, main canvas")).toHaveCount(0);
   expect(media.filter((u) => /\.mp4$|\/frame-/.test(u))).toEqual([]);
 });
@@ -155,23 +155,23 @@ test.describe("with motion", () => {
     await expect.poll(paused).toBe(false);
   });
 
-  test("the card turns with the scroll, both ways, and moves nothing else", async ({ page }) => {
+  test("the flop is dealt with the scroll, both ways, and moves nothing else", async ({ page }) => {
     const media = await openHome(page);
-    const set = isMobile(page) ? CARD_TURN.mobile : CARD_TURN.desktop;
+    const set = isMobile(page) ? FLOP_DEAL.mobile : FLOP_DEAL.desktop;
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
 
-    await scrollThroughTurn(page, 0.5);
+    await scrollThroughDeal(page, 0.5);
     await expect.poll(() => currentFrame(page)).toBeGreaterThan(set.count * 0.25);
     const middle = await currentFrame(page);
     expect(middle).toBeLessThan(set.count * 0.85);
 
-    await scrollThroughTurn(page, 1);
+    await scrollThroughDeal(page, 1);
     await expect.poll(() => currentFrame(page)).toBe(set.count - 1);
-    await scrollThroughTurn(page, -0.6);
+    await scrollThroughDeal(page, -0.6);
     await expect.poll(() => currentFrame(page)).toBe(0);
 
     const other = isMobile(page) ? "/desktop/" : "/mobile/";
-    expect(media.filter((u) => u.includes("card-turn") && u.includes(other))).toEqual([]);
+    expect(media.filter((u) => u.includes("flop-deal") && u.includes(other))).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
   });
 });

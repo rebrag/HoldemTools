@@ -11,7 +11,7 @@
  * No imports, so scripts/make-home-placeholders.mjs can read it under plain Node.
  */
 
-export const MEDIA_VERSION = "placeholder-1";
+export const MEDIA_VERSION = "noir-4";
 
 const url = (file: string): string => `/home/${file}?v=${MEDIA_VERSION}`;
 
@@ -63,12 +63,13 @@ export const TOOL_ART: Record<ToolArtId, StillAsset> = {
   course: { src: url("course.webp"), width: 1200, height: 900 },
 };
 
-export const CARD_TURN = {
-  desktop: frames("card-turn/desktop", 60, 1280, 720),
-  mobile: frames("card-turn/mobile", 36, 720, 900),
+/** The scroll moment: a flop dealt onto the felt, one frame per step of scroll. */
+export const FLOP_DEAL = {
+  desktop: frames("flop-deal/desktop", 60, 1280, 720),
+  mobile: frames("flop-deal/mobile", 36, 720, 900),
   /** Shown instead of the sequence under reduced motion and Data Saver. */
   still: {
-    desktop: { src: url("card-turn-still-desktop.webp"), width: 1280, height: 720 },
-    mobile: { src: url("card-turn-still-mobile.webp"), width: 720, height: 900 },
+    desktop: { src: url("flop-deal-still-desktop.webp"), width: 1280, height: 720 },
+    mobile: { src: url("flop-deal-still-mobile.webp"), width: 720, height: 900 },
   } satisfies ResponsiveStill,
 } as const;

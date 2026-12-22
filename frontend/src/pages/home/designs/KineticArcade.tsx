@@ -14,7 +14,7 @@ import { Meteors } from "../shared/Meteors";
 import { Marquee } from "../shared/Marquee";
 import { TiltCard } from "../shared/TiltCard";
 import { HeroBackdrop } from "../shared/HeroBackdrop";
-import { CardTurn } from "../shared/CardTurn";
+import { FlopDeal } from "../shared/FlopDeal";
 import { ToolArt } from "../shared/ToolArt";
 import { TOOL_ART, type StillAsset } from "../media";
 import { ToolPreview } from "../previews/ToolPreview";
@@ -23,8 +23,8 @@ import { useAuthGate } from "@/context/AuthGate";
 import { appLinkProps } from "@/components/layout/appLink";
 
 /**
- * Design B - "Kinetic Arcade". A cinematic, game-forward take: a table-glow
- * backdrop with meteors, a floating 3D hero showcasing the live range grid,
+ * Design B - "Kinetic Arcade". A cinematic, game-forward take: a film-still
+ * poker table behind a floating 3D hero showcasing the live range grid,
  * and scroll-driven parallax stages for each tool with magnetic CTAs and big
  * kinetic index numerals. Louder and more playful than Aurora Bento.
  */
@@ -49,8 +49,9 @@ export default function KineticArcade(): JSX.Element {
       {/* HERO */}
       <section className="relative">
         <HeroBackdrop />
-        <Meteors count={8} />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:grid-cols-2 lg:pt-20">
+        {/* On a desktop the hero is the first screen (less the navbar and the
+            arrow below), so the picture behind it has room to be seen. */}
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:min-h-[calc(100svh-6.5rem)] lg:grid-cols-2 lg:py-12">
           <div>
             <motion.span
               initial={{ opacity: 0, y: 12 }}
@@ -182,7 +183,7 @@ export default function KineticArcade(): JSX.Element {
         </Marquee>
       </div>
 
-      <CardTurn />
+      <FlopDeal />
 
       {/* TOOL STAGES */}
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">

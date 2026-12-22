@@ -76,7 +76,10 @@ export function HeroBackdrop(): JSX.Element {
     <div
       aria-hidden="true"
       data-testid="hero-backdrop"
-      className="pointer-events-none absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]"
+      // A phone's hero runs well past its first screen (the grid card stacks
+      // under the copy), so there the picture covers the first screen only:
+      // stretched over all of it, the table would sit below the fold.
+      className="pointer-events-none absolute inset-x-0 top-0 h-svh max-h-full overflow-hidden [mask-image:linear-gradient(to_bottom,black_72%,transparent)] lg:h-full"
     >
       <div ref={topRef} className="absolute inset-x-0 top-0 h-px" />
       <img
@@ -107,9 +110,10 @@ export function HeroBackdrop(): JSX.Element {
           <source src={video.src} type={video.type} />
         </video>
       )}
-      {/* Keeps the copy readable whatever the footage does. */}
-      <div className="absolute inset-0 bg-slate-950/55" />
-      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/70 via-slate-950/30 to-transparent" />
+      {/* The picture is meant to be seen, so it is darkened only where the
+          copy is: all of a phone's hero, the left of a desktop's. */}
+      <div className="absolute inset-0 bg-slate-950/60 lg:hidden" />
+      <div className="absolute inset-0 hidden bg-gradient-to-r from-slate-950/90 via-slate-950/50 to-slate-950/5 lg:block" />
     </div>
   );
 }
