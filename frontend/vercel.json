@@ -10,6 +10,14 @@
       "maxDuration": 15
     }
   },
+  "headers": [
+    {
+      "source": "/home/:path*",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
+    }
+  ],
   "redirects": [
     { "source": "/plo", "destination": "/solutions/plo", "permanent": true },
     { "source": "/hand-history/advanced", "destination": "/hand-history/create", "permanent": true },

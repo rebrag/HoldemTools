@@ -150,6 +150,15 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   (`pages/plo/PloSkeletons.tsx`), not a spinner in an empty box. The pulse is `motion-safe`
   and exists only while loading, which is what "Battery discipline" below allows.
 
+## The homepage's art
+`src/pages/home/media.ts` is the only place that names a homepage art file (`public/home/`); `ASSETS.md` lists each one with its size, budget and generation prompt.
+Bump `MEDIA_VERSION` when a file changes under the same name: `vercel.json` lets browsers keep `/home/` for a day.
+- The hero loop (`shared/HeroBackdrop.tsx`) is fetched on desktops only, after the page has loaded, and holds its frame as soon as the page is scrolled: the navbar is a `backdrop-filter` surface and nothing may move under one.
+The solver card and the buttons over it are near-opaque for the same reason; do not give them a blur again.
+- The card that turns over between the ticker and Equity (`shared/CardTurn.tsx`) is an image sequence on a canvas (`shared/frameSequence.ts`), not a scrubbed video, which Safari seeks unevenly.
+Only the frames around the current one are decoded. Reduced motion and Data Saver get a still and no pinned section.
+- The Equity card's numbers are exact (`previews/equityMatchups.ts`); `e2e/home-page.spec.ts` deals every runout and holds them.
+
 ## The navbar
 One row at every width: brand left, the five tool pills, the menu last.
 The wordmark drops out by itself when there is no room (the brand is a fixed-height,

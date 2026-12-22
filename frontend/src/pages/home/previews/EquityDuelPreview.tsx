@@ -2,59 +2,14 @@ import { JSX, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import { usePageVisible } from "@/hooks/usePageVisible";
 import { cn } from "@/lib/utils";
+import { MATCHUPS, type Card, type Suit } from "./equityMatchups";
 
 /**
  * The Equity tool's internals: two hands face off, a board runs out, and the
  * equity bar + percentages animate to the result. Matchups cycle on a timer so
- * the preview always feels alive. Equities are representative, precomputed
- * values (not solved live) for a fast, dependency-free preview.
+ * the preview always feels alive. The equities are exact but precomputed
+ * (./equityMatchups.ts), so the preview loads no evaluator.
  */
-
-type Suit = "s" | "h" | "d" | "c";
-interface Card {
-  rank: string;
-  suit: Suit;
-}
-interface Matchup {
-  a: Card[];
-  b: Card[];
-  board: Card[];
-  equityA: number; // 0..100
-  label: string;
-}
-
-const C = (rank: string, suit: Suit): Card => ({ rank, suit });
-
-const MATCHUPS: Matchup[] = [
-  {
-    a: [C("A", "s"), C("K", "s")],
-    b: [C("Q", "h"), C("Q", "d")],
-    board: [C("A", "d"), C("7", "s"), C("2", "c")],
-    equityA: 71,
-    label: "Top pair vs overpair",
-  },
-  {
-    a: [C("A", "h"), C("A", "c")],
-    b: [C("K", "s"), C("K", "d")],
-    board: [],
-    equityA: 82,
-    label: "Aces vs Kings, preflop",
-  },
-  {
-    a: [C("7", "h"), C("6", "h")],
-    b: [C("A", "d"), C("K", "c")],
-    board: [C("8", "h"), C("5", "c"), C("J", "h")],
-    equityA: 58,
-    label: "Combo draw vs overcards",
-  },
-  {
-    a: [C("J", "s"), C("J", "d")],
-    b: [C("A", "c"), C("Q", "h")],
-    board: [],
-    equityA: 56,
-    label: "Pair vs two overcards",
-  },
-];
 
 const SUIT_GLYPH: Record<Suit, string> = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const isRed = (s: Suit) => s === "h" || s === "d";
