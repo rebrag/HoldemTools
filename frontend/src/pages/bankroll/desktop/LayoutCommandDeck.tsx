@@ -7,6 +7,7 @@
 // stay put.
 import React, { useState } from "react";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import LoadFailure from "@/components/LoadFailure";
 import BankrollChartShadcn from "../BankrollChartShadcn";
 import BreakdownTable, { type BreakdownTableMode } from "../BreakdownTable";
 import SessionHistoryTable from "../SessionHistoryTable";
@@ -18,7 +19,6 @@ import {
   SlidingMoney,
   humanHoursLabel,
   AddSessionButton,
-  ErrorBanner,
   SegmentedControl,
   FilterToggleButton,
 } from "./shared";
@@ -33,6 +33,7 @@ const LayoutCommandDeck: React.FC<DesktopLayoutProps> = (props) => {
     isHoveringChart,
     loading,
     error,
+    onRetry,
     cumulativePoints,
     chartNonce,
     onHoverIndexChange,
@@ -70,8 +71,6 @@ const LayoutCommandDeck: React.FC<DesktopLayoutProps> = (props) => {
         </div>
         <AddSessionButton onClick={onAddSession} />
       </div>
-
-      {error && <ErrorBanner message={error} />}
 
       <div className="grid min-h-0 flex-1 grid-cols-12 grid-rows-[minmax(0,1fr)] gap-3">
         <div className="col-span-8 flex min-h-0 flex-col gap-3">
@@ -128,6 +127,11 @@ const LayoutCommandDeck: React.FC<DesktopLayoutProps> = (props) => {
                 <div className="flex h-full items-center justify-center">
                   <LoadingIndicator />
                 </div>
+              ) : error ? (
+                /* In the chart's own room, not a banner over the cards: the
+                   deck is one window, and a banner took its height out of
+                   every card under it. */
+                <LoadFailure message={error} onRetry={onRetry} />
               ) : cumulativePoints.length === 0 ? (
                 <div className="flex h-full items-center justify-center text-xs text-emerald-100/80">
                   No sessions match the current filters.

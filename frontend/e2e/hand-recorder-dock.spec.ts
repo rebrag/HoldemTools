@@ -71,6 +71,37 @@ test("on desktop the panel stays beside the table, top-aligned", async ({ page, 
   expect(Math.abs(boxes.cTop - boxes.tTop)).toBeLessThanOrEqual(1); // not pushed down
 });
 
+test("a refused bet is explained on the panel's first line, and the panel does not grow", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: /Start/ }).click();
+  await expect(page.getByRole("button", { name: "Fold" })).toBeVisible();
+
+  const controls = async () => {
+    const b = (await page.getByTestId("hh-controls").boundingBox())!;
+    return [b.x, b.y, b.width, b.height].map(Math.round).join(",");
+  };
+  const undo = async () => Math.round((await page.getByRole("button", { name: /Undo/ }).boundingBox())!.y);
+  const before = { controls: await controls(), undo: await undo() };
+  await expect(page.getByText(/^Stack /)).toBeVisible();
+
+  // Less than the big blind is not a raise.
+  await page.getByLabel("Raise to").fill("0.01");
+  await page.getByRole("button", { name: /^Raise/ }).click();
+  const refused = page.getByRole("alert").filter({ hasText: "Invalid bet" });
+  await expect(refused).toBeVisible();
+  await expect(page.getByLabel("Raise to")).toHaveAttribute("aria-invalid", "true");
+  // It lies over the stack and pot, which keep their room unseen.
+  await expect(page.getByText(/^Stack /)).toBeHidden();
+  expect({ controls: await controls(), undo: await undo() }).toEqual(before);
+
+  // Editing the amount takes it away again, and still nothing has moved.
+  await page.getByLabel("Raise to").fill("6");
+  await expect(refused).toHaveCount(0);
+  await expect(page.getByText(/^Stack /)).toBeVisible();
+  expect({ controls: await controls(), undo: await undo() }).toEqual(before);
+});
+
 test("saving the layout is said in a toast, and the link keeps its words", async ({ page }) => {
   const save = page.getByRole("button", { name: "Save layout" });
   const width = (await save.boundingBox())!.width;

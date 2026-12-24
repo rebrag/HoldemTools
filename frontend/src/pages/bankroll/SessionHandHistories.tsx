@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { AnimatePresence, motion } from "framer-motion";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import LoadFailure from "@/components/LoadFailure";
 import HandSummaryRow from "@/components/HandSummaryRow";
 import { authedFetch } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -71,6 +72,7 @@ const SessionHandHistories: React.FC<Props> = ({
   // (HandSummaryRow says that one itself when it is given no `onError`): a
   // line added above the rows would push them down under the pointer.
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -110,7 +112,7 @@ const SessionHandHistories: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [mode, user, sessionId]);
+  }, [mode, user, sessionId, reloadNonce]);
 
   // Memoized: summaryFromRawText decodes a base64 JSON payload per hand (its
   // module cache makes repeats cheap, but no reason to churn it per render).
@@ -182,18 +184,23 @@ const SessionHandHistories: React.FC<Props> = ({
         </h3>
       </div>
 
-      {loadError && (
-        <div className="mb-2 rounded-md border border-rose-500/40 bg-rose-950/60 px-2.5 py-1.5 text-xs text-rose-200">
-          {loadError}
-        </div>
-      )}
-
+      {/* The wait, a failed load and "none yet" are one box of one height, so
+          the first becoming either of the others moves nothing. */}
       {loading ? (
-        <div className="flex items-center justify-center py-6">
-          <LoadingIndicator />
+        <div className="flex min-h-[5.5rem] items-center justify-center">
+          <LoadingIndicator size={48} />
+        </div>
+      ) : loadError ? (
+        <div className="min-h-[5.5rem] rounded-lg border border-rose-400/30 bg-rose-950/30">
+          <LoadFailure
+            compact
+            message={loadError}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+            className="min-h-[5.5rem]"
+          />
         </div>
       ) : rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-white/15 bg-white/5 px-3 py-4 text-center text-xs text-slate-400">
+        <p className="flex min-h-[5.5rem] items-center justify-center rounded-lg border border-dashed border-white/15 bg-white/5 px-3 py-4 text-center text-xs text-slate-400">
           No hands logged for this session yet.
         </p>
       ) : (

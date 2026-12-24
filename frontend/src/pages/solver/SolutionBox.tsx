@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Info } from "lucide-react";
+import LoadFailure from "@/components/LoadFailure";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import useIsMobile from "@/hooks/useIsMobile";
 import { useDismissOnOutside } from "@/hooks/useDismissOnOutside";
@@ -29,6 +30,12 @@ export const SOLUTION_BOX_W = "w-[6rem] flex-shrink-0 sm:w-[15.5rem]";
 
 /** A heading inside the phone's drawer. */
 export const DRAWER_HEADING = "mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400";
+
+export interface SolutionBoxFailure {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+}
 
 export interface SolutionBoxProps {
   game: Game;
@@ -44,6 +51,11 @@ export interface SolutionBoxProps {
    *  fact. A node, so a page can say something that must not be missed
    *  ("Stopped early") in its own colour. */
   note?: React.ReactNode;
+  /** The solutions themselves could not be loaded. It takes the line of facts
+   *  (the panel) or the note (the phone's card), which are there whatever
+   *  happens, so saying it moves nothing; the phone's drawer says it in full,
+   *  with the button. */
+  failure?: SolutionBoxFailure | null;
   /** Small labels that qualify the solution: its accuracy, "Sampled". */
   badges?: React.ReactNode;
   /** Everything else there is to say of it. Behind the "i" on the panel, and
@@ -70,6 +82,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
   title,
   facts,
   note,
+  failure = null,
   badges,
   details,
   controls,
@@ -117,7 +130,13 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
             className="truncate text-[9.5px] leading-tight tabular-nums text-slate-400"
             data-testid="solution-box-note"
           >
-            {note ?? facts[0]}
+            {failure ? (
+              <span role="alert" data-testid="load-failure" className="font-semibold text-rose-300">
+                {failure.message}
+              </span>
+            ) : (
+              note ?? facts[0]
+            )}
           </span>
           <span className="flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1 py-0.5 text-[10px] font-semibold text-slate-200">
             <span className="min-w-0 flex-1 truncate">Solutions</span>
@@ -154,6 +173,17 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
                 )}
                 {badges && <div className="mt-1.5 flex flex-wrap items-center gap-1">{badges}</div>}
               </section>
+
+              {failure && (
+                <div className="rounded-xl border border-rose-400/30 bg-rose-500/5">
+                  <LoadFailure
+                    compact
+                    message={failure.message}
+                    onRetry={failure.onRetry}
+                    retryLabel={failure.retryLabel}
+                  />
+                </div>
+              )}
 
               {drawerControls}
 
@@ -232,9 +262,30 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
           </div>
           {showSwitch && <GameSwitch current={game} currentIsLink={switchHome} />}
         </div>
-        <div className="mt-0.5 truncate text-[11px] tabular-nums text-slate-400" title={facts.join(" · ")}>
-          {facts.join(" · ")}
-        </div>
+        {failure ? (
+          <div
+            role="alert"
+            data-testid="load-failure"
+            className="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[11px]"
+          >
+            <span className="min-w-0 truncate font-semibold text-rose-300" title={failure.message}>
+              {failure.message}
+            </span>
+            {failure.onRetry && (
+              <button
+                type="button"
+                onClick={failure.onRetry}
+                className="shrink-0 rounded font-semibold text-slate-100 underline decoration-white/40 underline-offset-2 hover:decoration-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              >
+                {failure.retryLabel ?? "Retry"}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="mt-0.5 truncate text-[11px] tabular-nums text-slate-400" title={facts.join(" · ")}>
+            {facts.join(" · ")}
+          </div>
+        )}
       </div>
 
       {badges && <div className="flex min-w-0 flex-wrap items-center gap-1">{badges}</div>}
