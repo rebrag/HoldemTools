@@ -19,6 +19,8 @@ Each subfolder keeps its own `README.md`, and `frontend/` keeps its own `CLAUDE.
 frontend-specific conventions.
 Defer to those for subproject-specific rules.
 
+- Before planning or changing any UI, read `frontend/CLAUDE.md`.
+
 Hosting: frontend on Vercel, API on Azure App Service.
 Solver data is served from Azure Data Lake.
 The postflop manifest / street-bundle / node-doc schemas the frontend consumes originate in

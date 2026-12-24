@@ -322,3 +322,18 @@ Children mount only while the panel is open, so an expensive or stateful child c
 nothing closed and starts fresh each time.
 Props: `title`, `children`, plus optional `label` (text beside the icon; without it the
 button is an icon-only circle), `description`, `desktopMaxWidthClassName`, `size`.
+
+## UI: no layout shift
+- Status, error, and connection messages must not move existing content when they appear or disappear.
+- Use toasts/overlays (fixed or absolute) for brief notices, and a permanent status slot for ongoing states such as "Not connected".
+- Reserve space for inline validation errors, images, and async content (min-height, fixed dimensions, or same-size skeletons).
+- Don't conditionally render banners in normal flow above existing content.
+- Overlays must not cover important controls. Announce status messages to screen readers (role="status" or "alert").
+- Content may move only in direct response to a user action, such as expanding a section.
+- Reuse existing shared toast and status components before creating new ones:
+  - `LoadingIndicator` (`src/components/LoadingIndicator.tsx`) - the app's one spinner, already `role="status"`: `brand` for page- and panel-scale waits, `ring` inside buttons and controls.
+  - `LoadingOverlay` (`src/components/LoadingOverlay.tsx`) - that spinner, absolutely positioned over the nearest positioned ancestor, so a wait covers a panel instead of resizing it; `useDelayedLoading` (`src/hooks/useDelayedLoading.ts`) is its anti-flash timing.
+  - `RouteProgressProvider` / `useAppNavigate` (`src/components/layout/RouteProgress.tsx`) - the fixed progress bar at the top of the viewport for in-app navigation.
+  - `src/pages/plo/PloSkeletons.tsx` - same-size skeletons for the panels of `/solutions/plo` and `/solutions/multiway`; the model for a new panel's placeholder.
+  - `ResponsiveDrawer` (`src/components/ResponsiveDrawer.tsx`) - the shared overlay shell, for anything that needs a dialog rather than a notice.
+  - There is no shared toast or alert/banner component yet (errors are inline `role="alert"` text per page). The first one goes in `src/components/` and is listed here.
