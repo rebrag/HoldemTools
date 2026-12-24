@@ -115,9 +115,9 @@ const ploTurnBehind = () => {
   return behind;
 };
 
-/** The board's empty slots: the one the next card goes in, and the rest. */
-const emptySlots = (page: Page) =>
-  page.getByTestId("plo-board").locator('button[title="Next card goes here"], button[title="Empty slot"]');
+/** The board's empty slots: the flop's, and past it the turn's and the
+ *  river's, which are a choice of street rather than a gap. */
+const emptySlots = (page: Page) => page.getByTestId("plo-board").locator("button[data-slot]");
 
 /** What the API answers a non-admin while Solve:Plo:Enabled is off (PloSolves.OffReason). */
 const PLO_OFF = "Pot-Limit Omaha solves are not open to every account yet.";
@@ -176,6 +176,11 @@ const option = (page: Page, groupId: string, id: string) =>
 const tapDisabled = (page: Page, groupId: string, id: string) =>
   option(page, groupId, id).click({ force: true });
 
+/** The street a heads-up PLO tree starts on, as the board says it. */
+const boardStreet = (page: Page) => page.getByTestId("plo-board-street");
+/** The one line that says who acts when; there is no seat to pick. */
+const seatOrder = (page: Page) => page.getByTestId("solver-seat-order");
+
 /** Give the default draft the one thing it lacks: a flop. */
 const pickFlop = (page: Page, cards = "Ks 7d 2c") => page.getByLabel("Board").fill(cards);
 
@@ -190,7 +195,18 @@ test.describe("controls come from the API's capabilities", () => {
     // Selected, because it is the one thing every layer supports.
     await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+    // Each game is drawn as its hole cards: two for hold'em, four for Omaha.
+    await expect(option(page, "games", "nlhe").locator("[data-game-icon]")).toHaveAttribute("data-cards", "2");
+    await expect(option(page, "games", "plo").locator("[data-game-icon]")).toHaveAttribute("data-cards", "4");
+    // The street is not a control (the board says it), and neither is a seat:
+    // the players are numbered in the order they act.
+    await expect(group(page, "streets")).toHaveCount(0);
+    await expect(page.getByTestId("solver-pane-spot").locator("select")).toHaveCount(0);
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
+    await expect(page.getByText("Player 1 · out of position")).toBeVisible();
+    await expect(page.getByText("Player 0 · in position")).toBeVisible();
+    await expect(page.getByTitle("Player 1 starting range - click to edit")).toBeVisible();
+    await expect(page.getByTitle("Player 0 starting range - click to edit")).toBeVisible();
 
     // PLO is offered too - every layer carries a heads-up river - but the
     // page opens on hold'em, and on hold'em's form.
@@ -210,11 +226,6 @@ test.describe("controls come from the API's capabilities", () => {
     );
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
     await expect(group(page, "players").locator("[data-option]")).toHaveCount(8);
-
-    await tapDisabled(page, "streets", "turn");
-    await expect(page.getByTestId("solver-streets-reason")).toContainText("start on the flop");
-    // Tapping a disabled option explains it; it does not select it.
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("a game closed to this account is drawn off, with the API's reason", async ({ page }) => {
@@ -463,24 +474,21 @@ test.describe("queueing a solve", () => {
 });
 
 test.describe("a Pot-Limit Omaha river", () => {
-  test("picking the game swaps in the river form, with the flop and the turn as the other streets", async ({ page }) => {
+  test("picking the game swaps in the PLO form, and the board says which street the tree starts on", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
 
     await expect(option(page, "games", "plo")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("plo-form")).toBeVisible();
-    // The controls under the game are that game's: one seat count, and the
-    // three streets a PLO tree starts on. The form opens on the river, the
-    // quick one, whatever order the API lists them in.
-    await expect(group(page, "streets").locator("[data-option]")).toHaveCount(3);
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "streets", "flop")).toHaveAttribute("data-enabled", "true");
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "false");
-    await expect(option(page, "streets", "turn")).toHaveAttribute("data-enabled", "true");
-    await expect(option(page, "streets", "turn")).toHaveAttribute("aria-pressed", "false");
+    // No street to pick: the board has a river's five slots, and however
+    // many of them are filled is the street the tree starts on.
+    await expect(group(page, "streets")).toHaveCount(0);
     await expect(emptySlots(page)).toHaveCount(5);
-    await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
-    await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
+    await expect(page.getByTestId("plo-board-hint")).toHaveText(
+      "Three cards start on the flop, four on the turn, five on the river."
+    );
+    await expect(page.getByTestId("plo-board").locator('[data-slot="turn"]')).toHaveCount(1);
+    await expect(page.getByTestId("plo-board").locator('[data-slot="river"]')).toHaveCount(1);
     // Heads-up until three players are picked; four to six are drawn, off,
     // with the worker named.
     await expect(group(page, "players").locator("[data-option]")).toHaveCount(5);
@@ -493,13 +501,36 @@ test.describe("a Pot-Limit Omaha river", () => {
     // Every hand for both seats until someone types otherwise; only the board is missing.
     await expect(page.getByTestId("plo-range-oop")).toHaveValue("*");
     await expect(page.getByTestId("plo-range-ip")).toHaveValue("*");
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(
+      "Pick the board: three cards start on the flop, four on the turn, five on the river."
+    );
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
+
+    // Three cards are a flop tree, with a size block for every street...
+    await page.getByLabel("Board").fill("Kh 9h 4c");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "flop");
+    await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    // ...a fourth makes it a turn tree...
+    await page.getByLabel("Board").fill("Kh 9h 4c 2d");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-flop")).toHaveCount(0);
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    // ...and a fifth a river, which sizes the river alone.
+    await page.getByLabel("Board").fill("Kh 9h 4c 2d 7s");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "river");
+    await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
+    await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    // A card taken off the board takes the street back with it.
+    await page.getByTestId("plo-board").getByTitle("Remove 7s").click();
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
+    await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c 2d");
 
     // And back: hold'em's form and its own blocker, untouched.
     await option(page, "games", "nlhe").click();
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
   });
 
@@ -508,8 +539,9 @@ test.describe("a Pot-Limit Omaha river", () => {
     await option(page, "games", "plo").click();
 
     // Typed, like the flop is.
+    await page.getByLabel("Board").fill("Ah Kd");
+    await expect(page.getByTestId("solver-blocker")).toContainText("Pick the board");
     await page.getByLabel("Board").fill("Ah Kd 7c 4s");
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
     await expect(page.getByTestId("plo-board").getByTitle(/^Remove /)).toHaveCount(4);
     await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
     await expect(page.getByTestId("plo-board").getByTitle(/^Remove /)).toHaveCount(5);
@@ -519,7 +551,7 @@ test.describe("a Pot-Limit Omaha river", () => {
     await page.getByTestId("plo-range-ip").fill("[KK-TT]");
     await expect(page.getByTestId("plo-range-ip")).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("solver-blocker")).toHaveText(
-      "BTN range has a character the PLO range syntax does not use."
+      "Player 0 range has a character the PLO range syntax does not use."
     );
     await page.getByTestId("plo-range-ip").fill("AA, KK:xxyy");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
@@ -617,7 +649,6 @@ test.describe("a Pot-Limit Omaha river", () => {
     await page.getByTestId("solver-name").fill("Bluff-catch river");
     await page.getByLabel("Board").fill("Qs Jh 8d 5c 3s");
     await page.getByTestId("plo-range-oop").fill("AA, KK");
-    await page.getByLabel("Out of position").selectOption("SB");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
     await page.reload();
@@ -625,13 +656,12 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(page.getByTestId("solver-name")).toHaveValue("Bluff-catch river");
     await expect(page.getByLabel("Board")).toHaveValue("Qs Jh 8d 5c 3s");
     await expect(page.getByTestId("plo-range-oop")).toHaveValue("AA, KK");
-    await expect(page.getByLabel("Out of position")).toHaveValue("SB");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "river");
 
     // The hold'em draft was never touched by any of that.
     await option(page, "games", "nlhe").click();
     await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 9c");
     await expect(page.getByTestId("solver-name")).toHaveValue("");
-    await expect(page.getByLabel("Out of position")).toHaveValue("BB");
   });
 
   test("a solve stops where the worker says a PLO river does, not where a hold'em flop does", async ({ page }) => {
@@ -659,14 +689,15 @@ test.describe("a Pot-Limit Omaha river", () => {
 });
 
 test.describe("a Pot-Limit Omaha flop", () => {
-  test("choosing the flop asks for three cards, sizes every street, and lets OOP lead after it", async ({ page }) => {
+  test("three board cards are a flop: every street is sized, and OOP may lead after it", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
-    await option(page, "streets", "flop").click();
+    await page.getByLabel("Board").fill("Kh 9h 4c");
 
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
-    await expect(emptySlots(page)).toHaveCount(3);
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "flop");
+    await expect(boardStreet(page)).toContainText("starts on the flop");
+    // The turn and the river are still there to add.
+    await expect(emptySlots(page)).toHaveCount(2);
     await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
@@ -680,7 +711,6 @@ test.describe("a Pot-Limit Omaha flop", () => {
     await expect(page.getByTestId("plo-turn-ip-donk")).toHaveCount(0);
     await expect(page.getByTestId("plo-flop-note")).toContainText("half an hour");
 
-    await page.getByLabel("Board").fill("Kh 9h 4c");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
     // A flop is not solved to an accuracy, and the page does not say it is.
     await expect(
@@ -695,13 +725,21 @@ test.describe("a Pot-Limit Omaha flop", () => {
     await page.getByTestId("plo-turn-oop-donk").fill("");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
-    // Over to the turn tree: its own sizes, no leads, and the flop's kept for later.
-    await option(page, "streets", "turn").click();
+    // No bet size is not a mistake either: a player with none checks or calls.
+    await page.getByTestId("plo-flop-oop-bet").fill("");
+    await page.getByTestId("plo-flop-ip-bet").fill("");
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    // A turn card makes it the turn tree: its own sizes, no leads, and the flop's kept for later.
+    await page.getByLabel("Board").fill("Kh 9h 4c 2d");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
     await expect(page.getByTestId("plo-turn-oop-bet")).toHaveValue("75");
     await expect(page.getByTestId("plo-turn-oop-donk")).toHaveCount(0);
-    await option(page, "streets", "flop").click();
+    await page.getByTestId("plo-board").getByTitle("Remove 2d").click();
     await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c");
     await expect(page.getByTestId("plo-turn-oop-donk")).toHaveValue("");
+    await expect(page.getByTestId("plo-flop-oop-bet")).toHaveValue("");
   });
 
   test("the upload is a PLO flop: three cards, every street sized, leads where typed", async ({ page }) => {
@@ -712,7 +750,6 @@ test.describe("a Pot-Limit Omaha flop", () => {
       upload: PLO_FLOP_UPLOAD_OK,
     });
     await option(page, "games", "plo").click();
-    await option(page, "streets", "flop").click();
     await page.getByTestId("solver-name").fill("BTN vs BB, flop");
     await page.getByLabel("Board").fill("Kh 9h 4c");
     await page.getByTestId("plo-oop-donk").fill("");
@@ -745,15 +782,14 @@ test.describe("a Pot-Limit Omaha flop", () => {
 });
 
 test.describe("a Pot-Limit Omaha turn", () => {
-  test("choosing the turn asks for four cards and sizes both streets", async ({ page }) => {
+  test("four board cards are a turn, and both of its streets are sized", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
-    await option(page, "streets", "turn").click();
+    await page.getByLabel("Board").fill("Ah Kd 7c 4s");
 
-    await expect(option(page, "streets", "turn")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the four board cards: the flop and the turn.");
-    await expect(emptySlots(page)).toHaveCount(4);
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
+    await expect(emptySlots(page)).toHaveCount(1);
+    await expect(page.getByTestId("plo-sizing-flop")).toHaveCount(0);
     // One size on the turn, because every size there is paid for on 48 rivers;
     // the river keeps the sizes a river tree has.
     await expect(page.getByTestId("plo-turn-oop-bet")).toHaveValue("75");
@@ -763,33 +799,31 @@ test.describe("a Pot-Limit Omaha turn", () => {
     await expect(page.getByTestId("plo-max-raises")).toHaveValue("1");
     await expect(page.getByTestId("plo-turn-note")).toContainText("48");
 
-    await page.getByLabel("Board").fill("Ah Kd 7c 4s");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
     // A turn is solved less far than a river, and the page prints the worker's figure for it.
     await expect(page.getByText("A solve stops at 0.1% of the pot or after 30 min, whichever comes first.")).toBeVisible();
 
-    // Each street's boxes are checked.
+    // Each street's boxes are checked, and an empty one is not a mistake:
+    // with no bet size that player checks, or calls.
     await page.getByTestId("plo-turn-ip-bet").fill("");
-    await expect(page.getByTestId("solver-blocker")).toHaveText(
-      "Each player needs at least one bet size on each street."
-    );
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
     await page.getByTestId("plo-turn-ip-bet").fill("120");
     await expect(page.getByTestId("plo-turn-ip-bet")).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("solver-blocker")).toContainText("pot-limit allows no bigger bet");
     await page.getByTestId("plo-turn-ip-bet").fill("66");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
-    // On to the river: the same four cards, one short, and no turn sizes.
-    await option(page, "streets", "river").click();
-    await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 7c 4s");
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
-    await expect(emptySlots(page)).toHaveCount(1);
-    await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
+    // On to the river: a fifth card, and no turn sizes.
     await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "river");
+    await expect(emptySlots(page)).toHaveCount(0);
+    await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
     // And back: the river card comes off, and the turn's sizes are as they were left.
-    await option(page, "streets", "turn").click();
+    await page.getByTestId("plo-board").getByTitle("Remove 2d").click();
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
     await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 7c 4s");
     await expect(page.getByTestId("plo-turn-ip-bet")).toHaveValue("66");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
@@ -803,7 +837,6 @@ test.describe("a Pot-Limit Omaha turn", () => {
       upload: PLO_TURN_UPLOAD_OK,
     });
     await option(page, "games", "plo").click();
-    await option(page, "streets", "turn").click();
     await page.getByTestId("solver-name").fill("BTN vs BB, turn");
     await page.getByLabel("Board").fill("Ah Kd 7c 4s");
     await page.getByTestId("plo-turn-oop-bet").fill("50 100");
@@ -861,22 +894,21 @@ test.describe("a Pot-Limit Omaha turn", () => {
     await expect(page.getByTestId("solver-job-open")).toHaveAttribute("href", `/solutions/plo?solve=${PLO_TURN_JOB_ID}`);
   });
 
-  test("the street is part of the draft: it survives a reload", async ({ page }) => {
+  test("the street is the board's, and the board is part of the draft: it survives a reload", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await option(page, "games", "plo").click();
-    await option(page, "streets", "turn").click();
     await page.getByLabel("Board").fill("Qs Jh 8d 5c");
     await page.getByTestId("plo-turn-oop-bet").fill("33");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
     await page.reload();
-    await expect(option(page, "streets", "turn")).toHaveAttribute("aria-pressed", "true");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
     await expect(page.getByLabel("Board")).toHaveValue("Qs Jh 8d 5c");
     await expect(page.getByTestId("plo-turn-oop-bet")).toHaveValue("33");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });
 
-  test("a layer that has not caught up draws the turn off, and a turn draft opens as a river", async ({ page }) => {
+  test("a layer that has not caught up refuses a turn board with its reason, and a fifth card is a river", async ({ page }) => {
     // A draft left on the turn, opened against a worker that publishes rivers only.
     await page.addInitScript(() => {
       try {
@@ -895,17 +927,18 @@ test.describe("a Pot-Limit Omaha turn", () => {
       upload: PLO_UPLOAD_OK,
     });
 
-    await expect(option(page, "streets", "turn")).toHaveAttribute("data-enabled", "false");
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
-    await tapDisabled(page, "streets", "turn");
-    await expect(page.getByTestId("solver-streets-reason")).toHaveText(`Turn: ${TURN_BEHIND}`);
-    // Tapping it explained it and selected nothing: the form is the river's.
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("plo-sizing-turn")).toHaveCount(0);
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the five board cards.");
+    // The draft is what it was left as: four cards, a turn. Nothing rewrites
+    // it; what stands in the way is said, with the layer's own reason.
+    await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 7c 4s");
+    await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await expect(page.getByTestId("solver-blocker")).toContainText("The solver cannot start on the turn yet.");
+    await expect(page.getByTestId("solver-blocker")).toContainText(TURN_BEHIND);
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
 
-    // What is queued from here is a river, never a turn nothing can publish.
+    // A fifth card is a river, which this worker does publish.
     await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
     await expect(page.getByTestId("solver-notice")).toBeVisible();
     const sent = api.gameTrees[0] as { engineTree: { board: string; bet_sizing: Record<string, unknown> } };
@@ -915,44 +948,65 @@ test.describe("a Pot-Limit Omaha turn", () => {
 });
 
 test.describe("the draft", () => {
-  test("positions move the labels, and a seat's untouched range follows it", async ({ page }) => {
+  test("a draft saved while positions could be picked opens as Player 1 against Player 0, with its ranges", async ({
+    page,
+  }) => {
     const api = await open(page, {
       capabilities,
       standalone: { jobs: [], limits: LIMITS },
       upload: UPLOAD_OK,
     });
-
-    await expect(page.getByText("BB (OOP)").first()).toBeVisible();
-    await expect(page.getByText("BTN (IP)").first()).toBeVisible();
-
-    // IP can only be someone who acts after OOP.
-    await page.getByLabel("Out of position").selectOption("CO");
-    await expect(page.getByLabel("In position").locator("option")).toHaveText(["BTN"]);
-    await expect(page.getByText("CO (OOP)").first()).toBeVisible();
-
     await pickFlop(page);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    // What an older build left in storage: CO against the button, on CO's range.
+    const coRange = defaultRangeFor("CO", "oop");
+    await page.evaluate((range) => {
+      const key = "ht.solver.draft.v1";
+      const draft = JSON.parse(window.localStorage.getItem(key)!);
+      draft.seats = { oop: "CO", ip: "BTN" };
+      draft.view.oopRange = range;
+      window.localStorage.setItem(key, JSON.stringify(draft));
+    }, coRange);
+    await page.reload();
+
+    await expect(page.getByText("Player 1 · out of position")).toBeVisible();
+    await expect(page.getByTitle("CO starting range - click to edit")).toHaveCount(0);
+    await expect(page.getByTitle("Player 1 starting range - click to edit")).toBeVisible();
+    await expect(page.getByLabel("Board")).toHaveValue("Ks 7d 2c");
+
+    // A street with no bet size is a street of checks, not something to fix.
+    const bets = page.getByTestId("solver-pane-tree").getByLabel(/^(Bet|Donk) sizes, percent of pot$/);
+    for (const box of await bets.all()) await box.fill("");
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
     await expect(page.getByTestId("solver-notice")).toBeVisible();
-    const sent = api.gameTrees[0] as { engineTree: { players: { seat: string; range: string }[] } };
-    expect(sent.engineTree.players.map((p) => p.seat)).toEqual(["CO", "BTN"]);
-    // CO's range is CO's opening range now, not the big blind's defence...
-    expect(sent.engineTree.players[0].range).toBe(engineRange(defaultRangeFor("CO", "oop")));
-    expect(sent.engineTree.players[0].range).not.toBe(engineRange(defaultRangeFor("BB", "oop")));
-    // ...and the button, which did not move, kept its own.
+    const sent = api.gameTrees[0] as {
+      engineTree: {
+        players: { seat: string; range: string }[];
+        bet_sizing: Record<string, Record<string, { bets: number[] }>>;
+      };
+    };
+    // Whatever the form calls them, a heads-up tree is the big blind against the button.
+    expect(sent.engineTree.players.map((p) => p.seat)).toEqual(["BB", "BTN"]);
+    // The range that was on screen is still the draft's own.
+    expect(sent.engineTree.players[0].range).toBe(engineRange(coRange));
     expect(sent.engineTree.players[1].range).toBe(engineRange(defaultRangeFor("BTN", "ip")));
+    for (const street of ["flop", "turn", "river"]) {
+      expect(sent.engineTree.bet_sizing[street].oop.bets).toEqual([]);
+      expect(sent.engineTree.bet_sizing[street].ip.bets).toEqual([]);
+    }
   });
 
   test("survives a reload", async ({ page }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
     await page.getByTestId("solver-name").fill("River bluff-catch spot");
     await pickFlop(page, "Ah Kd 9c");
-    await page.getByLabel("Out of position").selectOption("SB");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
     await page.reload();
     await expect(page.getByTestId("solver-name")).toHaveValue("River bluff-catch spot");
     await expect(page.getByLabel("Board")).toHaveValue("Ah Kd 9c");
-    await expect(page.getByLabel("Out of position")).toHaveValue("SB");
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });
 });

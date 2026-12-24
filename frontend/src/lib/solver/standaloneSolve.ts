@@ -39,16 +39,15 @@ export interface StandaloneSeats {
   ip: Position;
 }
 
+/**
+ * The two positions every heads-up tree from /solver is labelled with. The
+ * page has no position to pick: it calls the seats Player 1 (out of position)
+ * and Player 0 (the button), as MonkerSolver does (playerNames.ts). A label is
+ * still sent, because the Solution Library and both watchers key a two-seat
+ * board on its positions and read OOP and IP from them by acting order, so it
+ * is the same pair every time and nobody chooses it.
+ */
 export const DEFAULT_SEATS: StandaloneSeats = { oop: "BB", ip: "BTN" };
-
-/** Positions that can sit IN position to `oop`: everything after it in
- *  postflop acting order. The watchers and the API both assign OOP and IP
- *  from the two labels by that order, so a pair out of it is not a spot. */
-export const ipChoicesFor = (oop: Position): Position[] =>
-  POSTFLOP_ORDER.slice(POSTFLOP_ORDER.indexOf(oop) + 1);
-
-/** Positions that can be OOP: all but the last, which has nobody behind it. */
-export const OOP_CHOICES: Position[] = POSTFLOP_ORDER.slice(0, -1);
 
 export const seatsValid = (seats: StandaloneSeats): boolean =>
   POSTFLOP_ORDER.indexOf(seats.oop) >= 0 &&

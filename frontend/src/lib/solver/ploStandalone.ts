@@ -304,16 +304,22 @@ export const ploStreetsFrom = (street: PloStreet): PloStreet[] =>
   PLO_STREETS.slice(PLO_STREETS.indexOf(street));
 
 /**
- * A draft moved to another starting street. Going back a street takes the
- * later cards off the board, since the first cards of a river board are a
- * turn board and a flop; going on leaves the board short, which the form
- * says. Nothing else moves.
+ * The street a board starts a tree on: three cards are a flop, four a turn,
+ * five a river. /solver has no street to pick - the board says it. A board
+ * still being put in (fewer than three cards) is a flop's, the first tree it
+ * can become; one with more than five is a river's, and the blocker says it
+ * is not a board.
  */
-export function withPloStreet(draft: PloDraft, street: PloStreet): PloDraft {
-  if (draft.street === street) return draft;
-  const cards = ploBoardCards(draft.board);
-  const keep = ploBoardCount(street);
-  return { ...draft, street, board: cards.length > keep ? cards.slice(0, keep).join(" ") : draft.board };
+export function ploStreetOfBoard(board: string): PloStreet {
+  const cards = ploBoardCards(board).length;
+  return cards >= 5 ? "river" : cards === 4 ? "turn" : "flop";
+}
+
+/** A draft on the street its own board says. The same draft when it already
+ *  is. Nothing else moves: each tree keeps its own sizes (see PloDraft). */
+export function withBoardStreet(draft: PloDraft): PloDraft {
+  const street = ploStreetOfBoard(draft.board);
+  return draft.street === street ? draft : { ...draft, street };
 }
 
 /** The characters the engine's PLO range syntax is written in. The API holds
@@ -353,8 +359,10 @@ const chips = (bb: string): number => Math.round(Number(bb) * STANDALONE_CHIP_SC
 /**
  * The first thing standing between a draft and a solve, in the order someone
  * would fix them, or null. One line: the page shows it beside the button.
+ * `names` is what the form calls the seats, in acting order, where that is not
+ * their positions (/solver's player numbers).
  */
-export function ploDraftBlocker(draft: PloDraft): string | null {
+export function ploDraftBlocker(draft: PloDraft, names?: readonly string[]): string | null {
   const board = ploBoardCards(draft.board);
   const count = ploBoardCount(draft.street);
   if (board.length !== count || new Set(board).size !== count) {
@@ -372,18 +380,19 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
       return `The seats are not three to ${PLO_MULTIWAY_MAX_SEATS} positions in acting order.`;
     }
   }
-  for (const { seat, range, preset } of seats) {
+  const called = (seat: PloSeatOfDraft) => names?.[seats.indexOf(seat)] ?? seat.seat;
+  for (const seat of seats) {
     // A preset is the seat's range; the typed text is not sent.
-    if (preset) continue;
-    const problem = ploRangeProblem(range);
-    if (problem) return `${seat} ${problem}`;
+    if (seat.preset) continue;
+    const problem = ploRangeProblem(seat.range);
+    if (problem) return `${called(seat)} ${problem}`;
   }
   const pot = chips(draft.pot);
   if (!(Number.isFinite(pot) && pot > 0)) return "The pot has to be more than zero.";
-  for (const { seat, stack: typed } of multiway ? seats : seats.slice(0, 1)) {
-    const stack = chips(typed);
+  for (const seat of multiway ? seats : seats.slice(0, 1)) {
+    const stack = chips(seat.stack);
     if (!(Number.isFinite(stack) && stack > 0)) {
-      return multiway ? `${seat}'s stack has to be more than zero.` : "The stacks have to be more than zero.";
+      return multiway ? `${called(seat)}'s stack has to be more than zero.` : "The stacks have to be more than zero.";
     }
   }
   const streets = ploStreetsFrom(draft.street).map((s) => ploStreetSizes(draft, s));
@@ -398,13 +407,8 @@ export function ploDraftBlocker(draft: PloDraft): string | null {
       return "A size is a percent of the pot, from 1 to 100: pot-limit allows no bigger bet.";
     }
   }
-  for (const sizes of streets) {
-    if (ploSizes(sizes.oop.bet)!.length === 0 || ploSizes(sizes.ip.bet)!.length === 0) {
-      return streets.length > 1
-        ? "Each player needs at least one bet size on each street."
-        : "Each player needs at least one bet size.";
-    }
-  }
+  // An empty Bet box is not a problem: that seat checks the street, and a
+  // street nobody has a size for is checked through. The engine builds it.
   return null;
 }
 

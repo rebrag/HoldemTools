@@ -105,15 +105,10 @@ const TreeBuildingModal = ({
   const { view, carry } = draft;
 
   const flopCards = useMemo(() => parseBoardCards(view.board), [view.board]);
-  const issues = useMemo(
-    () => inspectTreeView(view, { requireLeadSizePerStreet: true }),
-    [view]
-  );
+  const issues = useMemo(() => inspectTreeView(view), [view]);
 
   const potChips = Math.round(Number(view.pot) * carry.chipScale);
   const effChips = Math.round(Number(view.effectiveStacks) * carry.chipScale);
-
-  const allStreetsHaveBet = issues.missingLead.length === 0;
 
   const canConfirm =
     !busy &&
@@ -126,8 +121,7 @@ const TreeBuildingModal = ({
     potChips > 0 &&
     Number.isFinite(effChips) &&
     effChips > 0 &&
-    issues.badSizes.length === 0 &&
-    allStreetsHaveBet;
+    issues.badSizes.length === 0;
 
   const confirm = () => {
     if (!canConfirm) return;
@@ -197,7 +191,6 @@ const TreeBuildingModal = ({
             oopLabel={init.oopLabel}
             ipLabel={init.ipLabel}
             moneyLabel={init.moneyLabel ?? "bb"}
-            requireLeadSizePerStreet
             pioChipLimits={{ chipScale: carry.chipScale }}
             rangeCodec={pioRangeCodec}
             headerSlot={solvedStrip}
@@ -216,11 +209,6 @@ const TreeBuildingModal = ({
             <div className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
               {error}
             </div>
-          )}
-          {!allStreetsHaveBet && (
-            <p className="mb-2 text-[11px] text-red-400">
-              Each street needs at least one bet size.
-            </p>
           )}
           <div className="flex items-center justify-end gap-2">
             <button

@@ -11,6 +11,9 @@
 //   - WHAT can be solved (the game and player controls) is the API's reading
 //     of the worker's capabilities report - lib/solver/capabilities.ts. An
 //     option nothing can run yet is drawn disabled with the reason it gave.
+//     The street a tree starts on is not a control: the board says it (three
+//     cards a flop, four a turn, five a river), and the capabilities say
+//     whether the solver can start there, beside the Solve button.
 //   - WHETHER a solve can be queued (the limits) is the API's count of this
 //     user's own jobs.
 //   - HOW LONG it takes is the queue's measured history, and how far a running
@@ -24,6 +27,10 @@
 // range is text and the tree is a river, a turn or a flop; switching
 // the game switches the form and keeps both drafts. Either way the upload goes
 // through the same SolveJobs path as every other solve.
+//
+// Nobody picks a position either. The seats are numbered as MonkerSolver
+// numbers them (lib/solver/playerNames.ts): Player 1 acts first, Player 0 is
+// the button and acts last, and a count is all the page asks for.
 //
 // The Players control picks between two trees of each game. Heads-up is the
 // one above. Three or more players is a flop solved another way and read
@@ -41,6 +48,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Lock } from "lucide-react";
+import GameIcon from "@/components/GameIcon";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
 import MultiwaySeatFields from "@/components/MultiwaySeatFields";
@@ -65,32 +73,28 @@ import {
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
 import { multiwayDraftBlocker, multiwayView, withMultiwayView, type MultiwayDraft } from "@/lib/solver/multiwayHandSolve";
-import { seatChoicesAt } from "@/lib/solver/multiwaySeats";
 import {
   MULTIWAY_MIN_SEATS,
   MULTIWAY_START,
-  SOLVER_SEATS,
   buildMultiwayStandaloneUpload,
   defaultMultiwayStandaloneDraft,
   defaultPloMultiwayDraft,
   readMultiwayStandaloneDraft,
   readPloMultiwayDraft,
-  withMultiwaySeatAt,
   withMultiwaySeatCount,
-  withPloMultiwaySeatAt,
   withPloMultiwaySeatCount,
   withPloPresetsOf,
   type MultiwayStandaloneDraft,
 } from "@/lib/solver/multiwayStandalone";
+import { actingOrderText, playerNames } from "@/lib/solver/playerNames";
 import {
-  asPloStreet,
   buildPloUpload,
   defaultPloDraft,
+  ploBoardCards,
   ploDraftBlocker,
-  ploSeatsOf,
   readPloDraft,
+  withBoardStreet,
   withKnownPresets,
-  withPloStreet,
   type PloDraft,
 } from "@/lib/solver/ploStandalone";
 import type { RangePreset } from "@/lib/solver/rangePresets";
@@ -108,23 +112,16 @@ import { fetchSolverCapabilities, fetchStandaloneJobs } from "@/lib/solver/solve
 import {
   DEFAULT_SEATS,
   MAX_LABEL_CHARS,
-  OOP_CHOICES,
   buildStandaloneUpload,
-  defaultRangeFor,
   defaultStandaloneParams,
   elapsedText,
-  ipChoicesFor,
   isOpenJob,
   isPloJob,
   isViewable,
   jobSolutionUrl,
   jobStageText,
-  seatsValid,
-  type Position,
   type StandaloneLimits,
-  type StandaloneSeats,
 } from "@/lib/solver/standaloneSolve";
-import { serializeRange } from "@/lib/solver/treeConfig";
 import { mergeTreeParams, splitTreeParams } from "@/lib/solver/treeParamsView";
 import { UploadGameTreeError, uploadGameTree } from "@/lib/solver/uploadGameTree";
 import InfoButton from "@/components/InfoButton";
@@ -144,12 +141,12 @@ const GAME_KEY = "ht.solver.game.v1";
 const MULTIWAY_DRAFT_KEY = "ht.solver.multiway.draft.v1";
 const PLO_MULTIWAY_DRAFT_KEY = "ht.solver.plo.multiway.draft.v1";
 const PLAYERS_KEY = "ht.solver.players.v1";
-/** The PLO streets a draft falls back to, quickest first. */
-const PLO_STREET_FALLBACK: readonly string[] = ["river", "turn", "flop"];
+/** How many cards a heads-up PLO board may hold: a river's. The street the
+ *  tree starts on is read off how many of them are filled in. */
+const PLO_BOARD_SLOTS = 5;
 
 interface Draft {
   label: string;
-  seats: StandaloneSeats;
   view: TreeBuildingView;
 }
 
@@ -157,7 +154,7 @@ interface Draft {
  *  editable here (the chip scale, MergeSimilarBets, the inert ICM block). */
 const BASE = splitTreeParams(defaultStandaloneParams(), []);
 
-const freshDraft = (): Draft => ({ label: "", seats: DEFAULT_SEATS, view: BASE.view });
+const freshDraft = (): Draft => ({ label: "", view: BASE.view });
 
 /** A draft survives a reload: a tree is minutes of typing, and one stray
  *  swipe-back should not cost it. Anything unreadable is simply a fresh draft. */
@@ -165,12 +162,13 @@ function loadDraft(): Draft {
   try {
     const raw = window.localStorage.getItem(DRAFT_KEY);
     if (!raw) return freshDraft();
+    // A draft saved while a position could be picked also holds `seats`. It
+    // is not read: the ranges it left on screen are the draft's own, and the
+    // tree is labelled as every heads-up tree from this page is.
     const saved = JSON.parse(raw) as Partial<Draft>;
-    const seats = saved.seats;
-    if (!saved.view || !seats || !seatsValid(seats)) return freshDraft();
+    if (!saved.view) return freshDraft();
     return {
       label: typeof saved.label === "string" ? saved.label : "",
-      seats,
       // Fields a newer build added take their defaults.
       view: { ...BASE.view, ...saved.view },
     };
@@ -179,12 +177,17 @@ function loadDraft(): Draft {
   }
 }
 
+/** The heads-up PLO draft as this page keeps it: on the street its board
+ *  says, under the labels every heads-up tree from here carries. A draft
+ *  saved by an older build had a street and two positions of its own. */
+const asSolverPloDraft = (draft: PloDraft): PloDraft => ({ ...withBoardStreet(draft), seats: DEFAULT_SEATS });
+
 function loadPloDraft(): PloDraft {
   try {
     const raw = window.localStorage.getItem(PLO_DRAFT_KEY);
-    return raw ? readPloDraft(JSON.parse(raw)) : defaultPloDraft();
+    return asSolverPloDraft(raw ? readPloDraft(JSON.parse(raw)) : defaultPloDraft());
   } catch {
-    return defaultPloDraft();
+    return asSolverPloDraft(defaultPloDraft());
   }
 }
 
@@ -245,7 +248,9 @@ const OptionGroup: React.FC<{
   selectedId: string | null;
   onSelect: (id: string) => void;
   testId: string;
-}> = ({ label, options, selectedId, onSelect, testId }) => {
+  /** A small graphic ahead of an option's name, by its id; none by default. */
+  icon?: (id: string) => React.ReactNode;
+}> = ({ label, options, selectedId, onSelect, testId, icon }) => {
   const [explainId, setExplainId] = useState<string | null>(null);
   const explained = options.find((o) => o.id === explainId && !o.enabled) ?? null;
 
@@ -283,6 +288,7 @@ const OptionGroup: React.FC<{
               }`}
             >
               {!o.enabled && <Lock size={11} aria-hidden="true" />}
+              {icon?.(o.id)}
               {o.label}
             </button>
           );
@@ -511,7 +517,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   );
   const [gameId, setGameId] = useState<string>(loadGame);
   const [playersId, setPlayersId] = useState<string | null>(loadPlayers);
-  const [streetId, setStreetId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -528,33 +533,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   }, [playersId]);
 
   const setView = (view: TreeBuildingView) => setDraft((d) => ({ ...d, view }));
-
-  /* Moving a seat swaps in that position's starting range, but only when the
-     range on screen is still the untouched default for the seat it is leaving:
-     a range someone has edited is theirs. */
-  const setSeat = (role: "oop" | "ip", pos: Position) =>
-    setDraft((d) => {
-      let seats: StandaloneSeats = { ...d.seats, [role]: pos };
-      // OOP moving past IP drags IP to the next seat behind it.
-      if (!seatsValid(seats)) seats = { oop: seats.oop, ip: ipChoicesFor(seats.oop)[0] };
-      const view = { ...d.view };
-      for (const r of ["oop", "ip"] as const) {
-        if (seats[r] === d.seats[r]) continue;
-        const key = r === "oop" ? "oopRange" : "ipRange";
-        const untouched =
-          serializeRange(d.view[key]) === serializeRange(defaultRangeFor(d.seats[r], r));
-        if (untouched) view[key] = defaultRangeFor(seats[r], r);
-      }
-      return { ...d, seats, view };
-    });
-
-  /* A PLO range is typed for the spot, not looked up for the position, so
-     moving a seat there moves nothing else. */
-  const setPloSeat = (role: "oop" | "ip", pos: Position) =>
-    setPloDraft((d) => {
-      const seats: StandaloneSeats = { ...d.seats, [role]: pos };
-      return { ...d, seats: seatsValid(seats) ? seats : { oop: seats.oop, ip: ipChoicesFor(seats.oop)[0] } };
-    });
 
   /* ---- capabilities: what a solve could be right now ---- */
   useEffect(() => {
@@ -655,33 +633,15 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     const starts = seatCount.startsOn ?? [MULTIWAY_START];
     return own.map((s) => forSeatCount(s, seatCount, starts));
   }, [rawGame, formGame, multiway, seatCount]);
-  /* The same rule one level down: a hold'em tree starts on the flop and a PLO
-     one on the flop, turn or river, so a street chosen for one game is not a
-     choice the other has. A PLO draft carries its own (the form is a
-     different one for each, and a draft should come back as it was left). */
-  const wantedStreet = isPlo ? (multiway ? MULTIWAY_START : ploDraft.street) : streetId;
-  /* When the street wanted is off, a PLO draft falls back to the quickest
-     street that is on, never to whatever the API lists first: that is the
-     flop, a solve of most of an hour. */
-  const fallbackStreet = isPlo
-    ? PLO_STREET_FALLBACK.map((id) => streets.find((s) => s.id === id && s.enabled)).find((s) => s !== undefined)
-    : undefined;
-  const street =
-    streets.find((s) => s.id === wantedStreet && s.enabled) ??
-    fallbackStreet ??
-    streets.find((s) => s.enabled) ??
-    null;
-  const selectStreet = (id: string) => {
-    const plo = asPloStreet(id);
-    if (isPlo && plo) {
-      // The heads-up draft's own street. A tree of three has one, the flop.
-      if (!multiway) setPloDraft((d) => withPloStreet(d, plo));
-    } else setStreetId(id);
-  };
-  /* The PLO spot as it would be solved: the draft, on the street the solver
-     can actually start on. They differ only while the draft's own street is
-     switched off, and then the draft keeps its choice for the day it is back. */
-  const ploStreet = multiway ? "flop" : (asPloStreet(street?.id) ?? ploDraft.street);
+  /* The street is the board's to say, not a control. A hold'em tree and a
+     tree of three or more start on the flop; a heads-up PLO tree starts where
+     its board does - three cards a flop, four a turn, five a river - and its
+     draft carries that street (asSolverPloDraft, on every change). What the
+     capabilities add is whether the solver can start there today: the option
+     of that street, on or off with its reason, which the blocker prints. */
+  const ploStreet = multiway ? "flop" : ploDraft.street;
+  const streetId: string = isPlo ? ploStreet : "flop";
+  const street = streets.find((s) => s.id === streetId) ?? null;
 
   /* ---- range presets: whole preflop ranges a seat may name ----
      Offered only while the running system says a worker resolves them, and
@@ -710,10 +670,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   );
   const ploSpot = useMemo(() => {
     const known = ploPresets ? new Set(ploPresets.map((p) => p.id)) : null;
-    if (multiway) return withKnownPresets(ploMwSeated, known);
-    const onStreet = ploDraft.street === ploStreet ? ploDraft : { ...ploDraft, street: ploStreet };
-    return withKnownPresets(onStreet, known);
-  }, [ploDraft, ploMwSeated, multiway, ploStreet, ploPresets]);
+    return withKnownPresets(multiway ? ploMwSeated : ploDraft, known);
+  }, [ploDraft, ploMwSeated, multiway, ploPresets]);
   /* Hold'em's, the same way. */
   const mwTree = useMemo(
     () => (multiway ? withMultiwaySeatCount(mwDraft.tree, seatTotal) : mwDraft.tree),
@@ -723,7 +681,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
 
   /* ---- the tree ---- */
   const { view } = draft;
-  const seats = isPlo ? ploDraft.seats : draft.seats;
   const label = isPlo ? (multiway ? ploMwDraft.label : ploDraft.label) : multiway ? mwDraft.label : draft.label;
   const setLabel = (next: string) => {
     if (isPlo && multiway) setPloMwDraft((d) => ({ ...d, label: next }));
@@ -731,17 +688,13 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     else if (multiway) setMwDraft((d) => ({ ...d, label: next }));
     else setDraft((d) => ({ ...d, label: next }));
   };
-  const moveSeat = isPlo ? setPloSeat : setSeat;
-  /* The seats of a tree of three or more, first to act first, and a seat of
-     it moved. A hold'em seat's untouched starting range follows the seat; a
-     PLO range is typed for the spot and stays. */
-  const mwPositions = isPlo ? ploSeatsOf(ploMwSeated).map((s) => s.seat) : mwTree.seats.map((s) => s.position);
-  const moveMultiwaySeat = (index: number, position: string) =>
-    isPlo
-      ? setPloMwDraft(withPloMultiwaySeatAt(ploMwSeated, index, position))
-      : setMwTree(withMultiwaySeatAt(mwTree, index, position));
+  /* What the forms call the seats, first to act first: MonkerSolver's
+     numbers (Player 1 acts first, Player 0 is the button), for however many
+     players the tree has. The positions each seat is labelled with in the
+     upload are fixed by the count and are nobody's to pick. */
+  const names = useMemo(() => playerNames(seatTotal), [seatTotal]);
   const flopCards = useMemo(() => parseBoardCards(view.board), [view.board]);
-  const issues = useMemo(() => inspectTreeView(view, { requireLeadSizePerStreet: true }), [view]);
+  const issues = useMemo(() => inspectTreeView(view), [view]);
   const potChips = Math.round(Number(view.pot) * BASE.carry.chipScale);
   const effChips = Math.round(Number(view.effectiveStacks) * BASE.carry.chipScale);
 
@@ -755,14 +708,18 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     ? "Pick a game the solver can run."
     : !seatCount
     ? "Pick a player count the solver can run."
-    : !street
-    ? "Pick a street the solver can start on."
     : limits?.refusal
     ? limits.refusal
+    : isPlo && !multiway && ploBoardCards(ploDraft.board).length < 3
+    ? "Pick the board: three cards start on the flop, four on the turn, five on the river."
+    : !street
+    ? `The solver does not start a tree on the ${streetId}.`
+    : !street.enabled
+    ? `The solver cannot start on the ${streetId} yet. ${whyDisabled(street)}`
     : isPlo
-    ? ploDraftBlocker(ploSpot)
+    ? ploDraftBlocker(ploSpot, names)
     : multiway
-    ? multiwayDraftBlocker(mwTree)
+    ? multiwayDraftBlocker(mwTree, names)
     : flopCards.length !== 3 || new Set(flopCards).size !== 3
     ? "Pick the three flop cards."
     : Object.keys(view.oopRange).length === 0 || Object.keys(view.ipRange).length === 0
@@ -773,8 +730,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     ? "The stacks have to be more than zero."
     : issues.badSizes.length > 0
     ? "A bet size is not a percent of the pot (or \"a\" for all-in)."
-    : issues.missingLead.length > 0
-    ? "Each street needs at least one bet size."
     : null;
 
   const canSubmit = !busy && blocker === null;
@@ -792,7 +747,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         body = buildMultiwayStandaloneUpload(mwTree, label).body;
       } else {
         const { params, boardCards } = mergeTreeParams(BASE.carry, view);
-        body = buildStandaloneUpload({ params, flopCards: boardCards, seats, label }).body;
+        body = buildStandaloneUpload({ params, flopCards: boardCards, seats: DEFAULT_SEATS, label }).body;
       }
       const result = await uploadGameTree(body);
       // Measured, or for heads-up hold'em the measured fallback; for a PLO
@@ -887,7 +842,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
     ? null
     : multiway
     ? multiwaySettingsText(caps, formGame, seatTotal)
-    : solveSettingsText(caps, formGame, street?.id);
+    : solveSettingsText(caps, formGame, streetId);
   const limitText = !limits
     ? null
     : limits.unlimited
@@ -982,13 +937,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               selectedId={game?.id ?? null}
               onSelect={setGameId}
               testId="solver-games"
-            />
-            <OptionGroup
-              label="Starts on"
-              options={streets}
-              selectedId={street?.id ?? null}
-              onSelect={selectStreet}
-              testId="solver-streets"
+              icon={(id) => <GameIcon game={id} size={13} />}
             />
             {/* Its own row: the engine names every seat count up to nine, and
                 a row of eight pills beside another group leaves a hole. */}
@@ -1002,61 +951,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               />
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-1">
-              <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                Positions
-              </div>
-              {multiway ? (
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300" data-testid="solver-seats">
-                  {mwPositions.map((position, i) => (
-                    <React.Fragment key={i}>
-                      {i > 0 && <span className="text-slate-500">{i === 1 ? "acts first, then" : "then"}</span>}
-                      <select
-                        aria-label={`Seat ${i + 1} of ${mwPositions.length}, in the order they act`}
-                        value={position}
-                        onChange={(e) => moveMultiwaySeat(i, e.target.value)}
-                        data-testid={`solver-seat-${i}`}
-                        className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
-                      >
-                        {seatChoicesAt(mwPositions.length, i, SOLVER_SEATS).map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </React.Fragment>
-                  ))}
-                </div>
-              ) : (
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <select
-                  aria-label="Out of position"
-                  value={seats.oop}
-                  onChange={(e) => moveSeat("oop", e.target.value as Position)}
-                  className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
-                >
-                  {OOP_CHOICES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-slate-500">acts first, against</span>
-                <select
-                  aria-label="In position"
-                  value={seats.ip}
-                  onChange={(e) => moveSeat("ip", e.target.value as Position)}
-                  className="h-9 rounded-lg border border-white/10 bg-slate-950/60 px-2 text-sm text-slate-100 focus:border-emerald-400/60 focus:outline-none"
-                >
-                  {ipChoicesFor(seats.oop).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              )}
-            </div>
+            {/* Nobody picks a seat: the count is the whole choice, and the
+                forms name the players by the order they act. */}
+            <p
+              data-testid="solver-seat-order"
+              className="text-[11px] leading-snug text-slate-400 sm:col-span-2 lg:col-span-1"
+            >
+              {actingOrderText(seatTotal)}
+            </p>
           </section>
 
           <section
@@ -1068,23 +970,26 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               <PloTreeForm
                 className={treeScroll}
                 pickerClassName={treePicker}
-                // Remounted per street, so the card picker opens on a board
-                // that the new street leaves a card short; and per tree, since
-                // three players are another draft with another board.
-                key={multiway ? "multiway" : ploStreet}
+                // Remounted per tree: three players are another draft with
+                // another board.
+                key={multiway ? "multiway" : "heads-up"}
                 value={ploSpot}
-                // The form never moves the street; the draft keeps its own.
-                // Nor does it drop a preset it was not shown: while presets
-                // are off, the draft keeps the ones it named.
+                // Heads-up, the board is a river's five slots and the street
+                // is however many of them are filled, read here on every
+                // change. The form does not drop a preset it was not shown:
+                // while presets are off, the draft keeps the ones it named.
                 onChange={(next) =>
                   multiway
                     ? setPloMwDraft(ploPresets ? next : withPloPresetsOf(next, ploMwSeated))
-                    : setPloDraft({
-                        ...next,
-                        street: ploDraft.street,
-                        ...(ploPresets ? {} : { oopPreset: ploDraft.oopPreset, ipPreset: ploDraft.ipPreset }),
-                      })
+                    : setPloDraft(
+                        asSolverPloDraft({
+                          ...next,
+                          ...(ploPresets ? {} : { oopPreset: ploDraft.oopPreset, ipPreset: ploDraft.ipPreset }),
+                        })
+                      )
                 }
+                boardSlots={multiway ? undefined : PLO_BOARD_SLOTS}
+                seatNames={names}
                 presets={ploPresets}
                 disabled={busy}
               />
@@ -1099,10 +1004,10 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 boardMaxCards={3}
                 boardVariant="slots"
                 boardParse="strict"
-                seatLabels={mwPositions}
+                seatLabels={names}
                 sizingLabels={{
-                  oop: `First to act (${mwPositions[0]})`,
-                  ip: `Everybody else (${mwPositions.slice(1).join(", ")})`,
+                  oop: `First to act (${names[0]})`,
+                  ip: `Everybody else (${names.slice(1).join(", ")})`,
                 }}
                 hideStacks
                 moneyLabel="bb"
@@ -1110,6 +1015,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 seatSlot={
                   <MultiwaySeatFields
                     seats={mwTree.seats}
+                    labels={names}
                     raisesAfterBet={mwTree.raisesAfterBet}
                     disabled={busy}
                     onStack={(index, stack) =>
@@ -1130,7 +1036,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                     className="flex items-center gap-2 text-[11px] leading-snug text-slate-400"
                   >
                     <p>
-                      Bet sizes are for two groups, not for each player: {mwPositions[0]}, who acts first, and
+                      Bet sizes are for two groups, not for each player: {names[0]}, who acts first, and
                       everybody else.
                     </p>
                     <InfoButton title="A tree of three or more players">
@@ -1168,10 +1074,10 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 boardMaxCards={3}
                 boardVariant="slots"
                 boardParse="strict"
-                oopLabel={`${seats.oop} (OOP)`}
-                ipLabel={`${seats.ip} (IP)`}
+                oopLabel={names[0]}
+                ipLabel={names[1]}
+                sizingHeadings={{ oop: `${names[0]} · out of position`, ip: `${names[1]} · in position` }}
                 moneyLabel="bb"
-                requireLeadSizePerStreet
                 /* Pio's 16-bit chip limits only bind when the job is routed to
                    PioSOLVER, which is a rollback setting on the API. */
                 pioChipLimits={caps?.solver === "pio" ? { chipScale: BASE.carry.chipScale } : null}

@@ -36,7 +36,6 @@ import {
   randomBoard,
   seatNamesFor,
   sizeOk,
-  streetHasLead,
   type TreeBuildingView,
   type TreeClipboardCodec,
   type TreeSeat,
@@ -148,7 +147,6 @@ const StreetCard = ({
   inTree,
   showDonk,
   showNoThreeBet,
-  requireLead,
   disabled,
   onChange,
 }: {
@@ -158,14 +156,11 @@ const StreetCard = ({
   inTree: boolean;
   showDonk: boolean;
   showNoThreeBet: boolean;
-  requireLead: boolean;
   disabled?: boolean;
   onChange: (next: TreeStreetView) => void;
 }) => {
   const set = <K extends keyof TreeStreetView>(key: K, value: TreeStreetView[K]) =>
     onChange({ ...boxes, [key]: value });
-
-  const missingLead = requireLead && !streetHasLead(boxes);
 
   return (
     <div
@@ -195,7 +190,7 @@ const StreetCard = ({
         label="Bet"
         value={boxes.bet}
         placeholder="50 100"
-        invalid={!sizeOk(boxes.bet) || missingLead}
+        invalid={!sizeOk(boxes.bet)}
         disabled={disabled}
         onChange={(v) => set("bet", v)}
       />
@@ -266,6 +261,11 @@ export interface TreeBuildingProps {
    *  block for the first seat to act and the other for everyone else, and a
    *  caller that builds such a tree says so here. */
   sizingLabels?: { oop: string; ip: string };
+  /** The two sizing blocks' headings, and nothing else about them: for a
+   *  heads-up caller that calls its seats something of its own. Unlike
+   *  `sizingLabels` it does not say the blocks are two GROUPS of seats, so
+   *  their order and the copy button stay as they are heads-up. */
+  sizingHeadings?: { oop: string; ip: string };
   /** Leave out the one effective-stack box, for a caller that draws a stack
    *  per seat itself. */
   hideStacks?: boolean;
@@ -285,8 +285,6 @@ export interface TreeBuildingProps {
    *  same reason as `clipboard`. */
   rangeCodec: RangeTokenCodec;
   showClearAllSizes?: boolean;
-  /** Mark the Bet box invalid when a street has neither a bet nor a donk. */
-  requireLeadSizePerStreet?: boolean;
   /** Present => render Pio's two chip-limit warnings under pot/stacks. The
    *  scale is frozen by the caller and must never be re-derived here. */
   pioChipLimits?: { chipScale: number } | null;
@@ -320,6 +318,7 @@ const TreeBuilding = ({
   ipLabel = "IP",
   seatLabels,
   sizingLabels,
+  sizingHeadings,
   hideStacks = false,
   moneyLabel,
   showNoThreeBet = false,
@@ -328,7 +327,6 @@ const TreeBuilding = ({
   clipboard = null,
   rangeCodec,
   showClearAllSizes = false,
-  requireLeadSizePerStreet = false,
   pioChipLimits = null,
   headerSlot,
   footerSlot,
@@ -519,7 +517,9 @@ const TreeBuilding = ({
           may not, and side by side their cards have to start on one line. */}
       <div className="mb-1 flex h-[26px] items-center justify-between gap-2">
         <span className={labelCls}>
-          {sizingLabels ? sizingLabels[seat] : seat === "ip" ? "In position" : "Out of position"}
+          {sizingLabels
+            ? sizingLabels[seat]
+            : (sizingHeadings?.[seat] ?? (seat === "ip" ? "In position" : "Out of position"))}
         </span>
         {trailing}
       </div>
@@ -535,7 +535,6 @@ const TreeBuilding = ({
             inTree={active.has(street)}
             showDonk={seat === "oop" && street !== "flop"}
             showNoThreeBet={showNoThreeBet}
-            requireLead={requireLeadSizePerStreet}
             disabled={disabled}
             onChange={(next) => setSeatStreet(seat, street, next)}
           />
