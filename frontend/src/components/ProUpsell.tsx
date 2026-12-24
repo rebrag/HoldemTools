@@ -6,6 +6,11 @@ import { getPriceIdForTier, TIER_LABEL, Tier } from "@/lib/stripe/stripeTiers";
 import { useCurrentTier } from "@/context/TierContext";
 import { openBillingPortal } from "@/lib/stripe/openBillingPortal";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import { toast } from "@/lib/toast";
+
+/** One toast for a checkout that could not start, whatever stopped it, so a
+ *  second press replaces the first one's notice. It draws above this dialog. */
+const CHECKOUT_TOAST_ID = "pro-upsell:checkout";
 
 type ProUpsellProps = {
   open: boolean;
@@ -53,16 +58,20 @@ const ProUpsell: React.FC<ProUpsellProps> = ({
       const uid = auth.currentUser?.uid ?? null;
       if (!uid) {
         setLoading(null);
-        alert("Please sign in to continue.");
+        toast.error("Could not start checkout", {
+          id: CHECKOUT_TOAST_ID,
+          description: "Please sign in to continue.",
+        });
         return;
       }
 
       const priceId = getPriceIdForTier(tier);
       if (!priceId) {
         setLoading(null);
-        alert(
-          `Missing price for ${TIER_LABEL[tier]}.\n\nSet VITE_STRIPE_PRICE_ID_${tier.toUpperCase()} in your .env.`
-        );
+        toast.error("Could not start checkout", {
+          id: CHECKOUT_TOAST_ID,
+          description: `Missing price for ${TIER_LABEL[tier]}. Set VITE_STRIPE_PRICE_ID_${tier.toUpperCase()} in your .env.`,
+        });
         return;
       }
 
@@ -77,7 +86,10 @@ const ProUpsell: React.FC<ProUpsellProps> = ({
       });
     } catch (e) {
       console.error(e);
-      alert((e as Error).message || "Unable to start checkout.");
+      toast.error("Could not start checkout", {
+        id: CHECKOUT_TOAST_ID,
+        description: (e as Error)?.message || undefined,
+      });
       setLoading(null);
     }
   }

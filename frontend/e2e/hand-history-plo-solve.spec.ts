@@ -176,8 +176,10 @@ test("a Pot-Limit Omaha hand is offered a PLO flop solve, on its own flop, pot a
   await expect(modal).toContainText("at most 1 billion");
 
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-notice")).toContainText("recent solves took about 23 min");
-  await expect(modal.getByTestId("plo-hand-notice")).toContainText("PLO Solutions page");
+  // What the upload did is a toast, so it is still up once the form has closed.
+  const queued = page.getByTestId("toast").filter({ hasText: "Solve queued" });
+  await expect(queued).toContainText("Recent solves took about 23 min");
+  await expect(queued).toContainText("PLO Solutions page");
 
   // One upload: a recorded hand's, linked to the hand that was just saved,
   // with no Pio text, no names and no hole cards.
@@ -239,7 +241,7 @@ test("with range presets, each seat starts on the one that fits how the player c
   await expect(modal.getByTestId("plo-preset-oop")).toHaveValue("preset00000004");
 
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-notice")).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toBeVisible();
   const body = api.gameTrees[0] as { kind: string; engineTree: { players: Record<string, unknown>[] } };
   expect(body.kind).toBe("handHistory");
   // Each seat names its preset; no megabyte of hands, and no typed range.
@@ -285,7 +287,7 @@ test("the API's refusal is shown in its own words, and the form stays open", asy
 
   const modal = page.getByRole("dialog", { name: "Pot-Limit Omaha flop solve" });
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-error")).toHaveText(refusal);
+  await expect(page.getByTestId("toast").filter({ hasText: "Could not queue the solve" })).toContainText(refusal);
   await expect(modal.getByTestId("plo-hand-confirm")).toBeEnabled();
 
   // The hand itself was saved all the same; closing goes on to the list.
@@ -303,6 +305,31 @@ test("a five-card Omaha hand is offered nothing, and asks the solver nothing", a
   await expect(offer(page)).toBeHidden();
   expect(api.savedHands).toHaveLength(1);
   expect(api.gameTrees).toHaveLength(0);
+});
+
+test("a save that fails is a toast and a mark on the hand, and the next save goes through", async ({ page }) => {
+  api = await open(page, "PLO5", {});
+  // The first save is refused; everything after it reaches the stub.
+  let refused = false;
+  await page.route("**/api/handhistory", (route) => {
+    if (route.request().method() !== "POST" || refused) return route.fallback();
+    refused = true;
+    return route.fulfill({ status: 500, body: "" });
+  });
+  await playTheHand(page);
+
+  const failed = page.getByTestId("toast").filter({ hasText: "Could not save the hand" });
+  await expect(failed).toContainText("The server returned an error (500).");
+  // The toast goes away; that the hand is unsaved does not, so it is marked
+  // beside its title, where it moves nothing.
+  await expect(page.getByTestId("hand-not-saved")).toBeVisible();
+  await expect(page).toHaveURL(/\/hand-history\/create$/);
+
+  await page.getByRole("button", { name: "Save hand history" }).click();
+  await expect(page.getByTestId("toast").filter({ hasText: "Hand saved" })).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await expect(page).toHaveURL(/\/hand-history$/);
+  expect(api.savedHands).toHaveLength(1);
 });
 
 test("a hold'em hand is still offered the hold'em tree panel", async ({ page }) => {

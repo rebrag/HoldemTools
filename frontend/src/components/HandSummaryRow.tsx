@@ -16,6 +16,7 @@ import { summaryFromRawText, stripReplay } from "@/pages/handhistory/create/repl
 import { fmtChips } from "@/pages/handhistory/create/engine";
 import { copyText } from "@/lib/clipboard";
 import { SHARE_ENABLED, createShareToken, shareUrl } from "@/lib/shareApi";
+import { toast } from "@/lib/toast";
 
 // SPR reads as an integer once it stops being a decision-relevant fraction.
 function fmtSpr(spr: number): string {
@@ -51,7 +52,9 @@ export interface HandSummaryRowProps {
    *  over the board it just loaded. The new-tab actions never fire it: the
    *  host page is exactly where the user left it. */
   onNavigate?: () => void;
-  /** Surface Share failures; defaults to console.warn. */
+  /** Take over a failed Share (the link could not be created). Without it the
+   *  row says so itself, in the app's toast, which is what a host wants unless
+   *  it has a slot of its own for the message. */
   onError?: (message: string) => void;
   /** When set, the card-fan region becomes an expand/collapse toggle. */
   onPreviewClick?: () => void;
@@ -115,12 +118,17 @@ const HandSummaryRow: React.FC<HandSummaryRowProps> = ({
     window.setTimeout(() => setFlash((f) => (f === kind ? null : f)), 1500);
   };
 
+  // A copy that worked is said in place: the icon becomes a check at the same
+  // size, so nothing moves. One that did not has nowhere in the row to say so.
   const handleCopy = async () => {
     if (await copyText(stripReplay(rawText))) flashBriefly("copied");
+    else toast.error("Could not copy the hand");
   };
 
   // Mint a public share link and offer it via the native share sheet (mobile)
   // or the clipboard (desktop) — same flow the hand-history page always had.
+  // The sheet is its own feedback; a link put on the clipboard is not, since
+  // the check on the button does not say where the link went.
   const handleShare = async () => {
     if (shareId == null && !shareToken) return;
     setSharing(true);
@@ -138,11 +146,27 @@ const HandSummaryRow: React.FC<HandSummaryRowProps> = ({
         }
       } else if (await copyText(url)) {
         flashBriefly("shared");
+        toast.success("Link copied");
+      } else {
+        toast.error("Could not copy the link");
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : "We couldn't create a share link.";
-      if (onError) onError(message);
-      else console.warn(message);
+      if (onError) {
+        onError(message);
+      } else {
+        // createShareToken's own sentence repeats the headline; of it, only
+        // the status is news. Anything else (offline, a malformed answer) is
+        // said as it came.
+        const status = /^Couldn't create a share link \((\d+)\)/.exec(message)?.[1];
+        toast.error("Could not create a share link", {
+          description: status
+            ? `The server returned an error (${status}).`
+            : message.startsWith("We couldn't create")
+              ? undefined
+              : message,
+        });
+      }
     } finally {
       setSharing(false);
     }

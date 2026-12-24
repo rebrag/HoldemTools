@@ -10,6 +10,8 @@ export interface DesktopLayoutProps {
   displayStats: BankrollStats;
   isHoveringChart: boolean;
   loading: boolean;
+  /** The sessions could not be loaded. A save or a delete that fails is a
+   *  toast (BankrollTracker), never this. */
   error: string | null;
   cumulativePoints: CumulativePoint[];
   chartNonce: number;

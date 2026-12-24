@@ -1,6 +1,6 @@
 // src/pages/handhistory/players/PlayerFormFields.tsx
-// The player form itself - photo row, name, notes, the error line and the
-// full-size photo lightbox - driven by usePlayerEditor. Shared by the drawer
+// The player form itself - photo row, name, notes, the missing-name line and
+// the full-size photo lightbox - driven by usePlayerEditor. Shared by the drawer
 // and the Players page's detail view, so the two are one form rather than two.
 // The host owns what differs: its own frame, and where Save / Delete sit.
 import React from "react";
@@ -142,6 +142,9 @@ const PlayerFormFields: React.FC<Props> = ({ editor }) => {
         />
       </label>
 
+      {/* Only what the form is missing ("Give the player a name first.", in
+          the drawer, when a photo is picked for a player with no name yet). A
+          request that failed is a toast, raised by usePlayerEditor. */}
       {error && (
         <p role="alert" className={`mt-3 rounded-lg border px-3 py-2 text-xs ${t.error}`}>
           {error}

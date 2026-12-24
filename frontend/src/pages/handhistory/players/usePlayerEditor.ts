@@ -6,8 +6,16 @@
 // Players page's in-place detail view (PlayerDetail) - through the shared
 // PlayerFormFields, so neither owns a second copy of the API calls, the busy
 // states or the error copy.
+//
+// A write that fails is a toast (`lib/toast.ts`), raised here so both surfaces
+// say it the same way: it is drawn above every drawer, and nothing in the form
+// moves to make room for it. So is "Player deleted", since a delete takes the
+// form away on both surfaces. A save says so where the form is: the detail
+// view's button reads "Saved", and the drawer closes.
 import { useEffect, useRef, useState } from "react";
 import { mutatePlayers } from "@/hooks/usePlayers";
+import { toast } from "@/lib/toast";
+import { failureReason } from "@/lib/failureReason";
 import {
   createPlayer,
   deletePlayer,
@@ -76,6 +84,9 @@ export interface PlayerEditor {
   notes: string;
   setNotes: (next: string) => void;
   busy: PlayerEditorBusy;
+  /** Something the form itself is missing: today only the name a new player
+   *  needs before a photo can be attached. A request that failed is a toast,
+   *  never this. */
   error: string | null;
   /** A name is typed and nothing is in flight. */
   canSave: boolean;
@@ -147,7 +158,7 @@ export function usePlayerEditor({
       }
       onSaved?.(saved);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save this player.");
+      toast.error("Could not save the player", { description: failureReason(e) });
     } finally {
       setBusy(null);
     }
@@ -180,7 +191,7 @@ export function usePlayerEditor({
       mutatePlayers([saved]);
       setCurrent(saved);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't upload that photo.");
+      toast.error("Could not upload the photo", { description: failureReason(e) });
     } finally {
       setBusy(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -197,7 +208,7 @@ export function usePlayerEditor({
       mutatePlayers([next]);
       setCurrent(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't remove the photo.");
+      toast.error("Could not remove the photo", { description: failureReason(e) });
     } finally {
       setBusy(null);
     }
@@ -215,9 +226,10 @@ export function usePlayerEditor({
     try {
       await deletePlayer(current.id);
       mutatePlayers([], [current.id]);
+      toast.success("Player deleted");
       onDeleted?.(current.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't delete this player.");
+      toast.error("Could not delete the player", { description: failureReason(e) });
     } finally {
       setBusy(null);
     }

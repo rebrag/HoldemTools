@@ -123,6 +123,8 @@ import {
   type StandaloneLimits,
 } from "@/lib/solver/standaloneSolve";
 import { mergeTreeParams, splitTreeParams } from "@/lib/solver/treeParamsView";
+import { toast } from "@/lib/toast";
+import { failureReason } from "@/lib/failureReason";
 import { UploadGameTreeError, uploadGameTree } from "@/lib/solver/uploadGameTree";
 import InfoButton from "@/components/InfoButton";
 import PloTreeForm from "./PloTreeForm";
@@ -144,6 +146,11 @@ const PLAYERS_KEY = "ht.solver.players.v1";
 /** How many cards a heads-up PLO board may hold: a river's. The street the
  *  tree starts on is read off how many of them are filled in. */
 const PLO_BOARD_SLOTS = 5;
+/** What pressing Solve came to - queued, or refused - is one toast under one
+ *  id, so the next press replaces it. It used to be a box over the Solve
+ *  button, which pushed the button down a phone's page and, on a desktop, took
+ *  its height out of the panes above. */
+const QUEUE_TOAST_ID = "solver:queue";
 
 interface Draft {
   label: string;
@@ -519,8 +526,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   const [playersId, setPlayersId] = useState<string | null>(loadPlayers);
 
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   /* ---- the drafts: one per game, both kept ---- */
   useEffect(() => save(DRAFT_KEY, JSON.stringify(draft)), [draft]);
@@ -737,8 +742,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
-    setError(null);
-    setNotice(null);
+    // The last press's answer is no longer the news.
+    toast.dismiss(QUEUE_TOAST_ID);
     try {
       let body;
       if (isPlo) {
@@ -760,20 +765,26 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
         multiway ? seatTotal : 2
       );
       const took = hint ? ` (${hint})` : "";
-      setNotice(
-        isPlo
-          ? `Queued. It will be listed below, and opens on the PLO page when it is done${took}.`
+      toast.success("Solve queued", {
+        id: QUEUE_TOAST_ID,
+        // Two lines to read, one of them a figure.
+        durationMs: 6000,
+        description: isPlo
+          ? `It will be listed under Your solves, and opens on the PLO page when it is done${took}.`
           : multiway
-          ? `Queued. It will be listed below, and opens a decision at a time when it is done${took}.`
-          : `Queued. It will be listed below and in your Solution Library${took}.`
-      );
+          ? `It will be listed under Your solves, and opens a decision at a time when it is done${took}.`
+          : `It will be listed under Your solves and in your Solution Library${took}.`,
+      });
       await refreshJobs();
     } catch (e) {
       // The API's own words when it gave any: a limit, a game that is not
       // open to this account, or what is wrong with the tree. It validates
       // every upload whatever this page allowed.
       const said = e instanceof UploadGameTreeError ? e.detail : null;
-      setError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
+      toast.error("Could not queue the solve", {
+        id: QUEUE_TOAST_ID,
+        description: said ?? failureReason(e),
+      });
       void refreshJobs();
     } finally {
       setBusy(false);
@@ -1092,22 +1103,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
             data-testid="solver-pane-solve"
             className={`mt-4 border-t border-white/10 pt-3 lg:col-start-1 lg:row-start-3 lg:mt-0 ${lgPane}`}
           >
-            {notice && (
-              <div
-                data-testid="solver-notice"
-                className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
-              >
-                {notice}
-              </div>
-            )}
-            {error && (
-              <div
-                data-testid="solver-error"
-                className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-              >
-                {error}
-              </div>
-            )}
             <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-2">
               <div className="min-w-0 flex-1 text-[11px] leading-snug text-slate-400 lg:flex-none">
                 {blocker ? (

@@ -107,10 +107,31 @@ test("removing a board takes it out of the library, and Undo puts it back", asyn
     { stacks: entry.stacks, nodeName: entry.node_name, board },
   ]);
 
-  await page.getByRole("button", { name: "Undo" }).click();
+  // The removal is said in the shared toast, which carries the way back.
+  const removed = page.getByTestId("toast");
+  await expect(removed).toContainText(`${board} removed`);
+  await removed.getByRole("button", { name: "Undo" }).click();
 
   await expect(tile).toBeVisible();
   expect(api.hidden).toEqual([]);
+  await expect(removed).toHaveCount(0);
+});
+
+test("a board that cannot be opened says so", async ({ page }) => {
+  // Listed in the index, but its files are gone. Registered after the stub,
+  // so this handler is the one that answers.
+  await page.route("**/api/Files/piosolutions/**/manifest", (route) =>
+    route.fulfill({ status: 404, body: "" })
+  );
+  await openLibrary(page);
+
+  await page.locator(`[data-testid="library-board"][data-board="${SIM_BOARD}"]`).click();
+
+  // The library closes on the click, so the toast is the only thing that
+  // tells a board that did not open from a click that did nothing.
+  const failed = page.getByTestId("toast");
+  await expect(failed).toContainText("Could not open that solution");
+  await expect(failed).toHaveAttribute("data-tone", "error");
 });
 
 test("a removed board's section disappears when it was the only one", async ({ page }) => {

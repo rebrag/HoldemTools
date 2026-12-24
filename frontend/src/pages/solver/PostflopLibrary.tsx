@@ -3,13 +3,14 @@
 // trees the viewer built on /solver (listed under the name they gave them),
 // and boards solved off a preflop sim line. Click a board to reopen it; remove one
 // to take it out of this viewer's library (reversible - see SolutionsController).
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import PlayingCard from "@/components/PlayingCard";
 import HandSummaryRow from "@/components/HandSummaryRow";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import { bestReplayUrl } from "@/lib/handHistoryLinks";
 import { boardToCards } from "@/lib/solver/postflopNode";
+import { toast } from "@/lib/toast";
 import { summaryFromRawText } from "@/pages/handhistory/create/replay";
 import {
   solutionKey,
@@ -28,7 +29,7 @@ export interface PostflopLibraryProps {
   onClose: () => void;
   /** Remove boards from this viewer's library. */
   onRemove?: (entries: PostflopIndexEntry[]) => Promise<void>;
-  /** Put them back (Undo). */
+  /** Put them back (the Undo on the "removed" toast). */
   onRestore?: (entries: PostflopIndexEntry[]) => Promise<void>;
   /** Saved hand id -> rawText, for the preview above each hand's boards. */
   handTextById?: Record<number, string>;
@@ -110,38 +111,40 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
   shareTokenById,
   onDeleteHand,
 }) => {
-  /* What the last remove took out, so it can be put back. Cleared on a timer
-     so the pill doesn't linger over the list forever. */
-  const [undo, setUndo] = useState<{ entries: PostflopIndexEntry[]; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const undoTimer = useRef<number | null>(null);
 
-  const offerUndo = (removed: PostflopIndexEntry[], label: string) => {
-    if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    setUndo({ entries: removed, label });
-    undoTimer.current = window.setTimeout(() => setUndo(null), 8000);
-  };
-
-  const remove = async (targets: PostflopIndexEntry[], label: string) => {
-    if (!onRemove || targets.length === 0) return;
+  /* Put back what a remove took out. It is the Undo on that remove's toast, so
+     each removed board keeps its own way back for as long as its toast is up,
+     whether or not the library is still open. */
+  const restore = async (targets: PostflopIndexEntry[], name: string) => {
+    if (!onRestore) return;
     setBusy(true);
     try {
-      await onRemove(targets);
-      offerUndo(targets, label);
+      await onRestore(targets);
     } catch {
-      /* the hook restores the list; nothing to offer undoing */
+      /* the hook takes the rows back out again */
+      toast.error(`Could not restore ${name}`);
     } finally {
       setBusy(false);
     }
   };
 
-  const restore = async () => {
-    if (!undo || !onRestore) return;
-    const targets = undo.entries;
-    setUndo(null);
+  /* `name` is what the viewer knows the board by: its cards, or the name they
+     gave a tree built on /solver. */
+  const remove = async (targets: PostflopIndexEntry[], name: string) => {
+    if (!onRemove || targets.length === 0) return;
     setBusy(true);
     try {
-      await onRestore(targets);
+      await onRemove(targets);
+      toast.success(
+        `${name} removed`,
+        onRestore
+          ? { action: { label: "Undo", onClick: () => void restore(targets, name) } }
+          : undefined
+      );
+    } catch {
+      /* the hook restores the list; nothing to offer undoing */
+      toast.error(`Could not remove ${name}`);
     } finally {
       setBusy(false);
     }
@@ -200,14 +203,6 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
 
   const isEmpty =
     handGroups.length === 0 && customSolves.length === 0 && lineGroups.length === 0;
-
-  /* The component stays mounted across open/close now, so an undo pill from a
-     previous visit would otherwise greet the next open. */
-  useEffect(() => {
-    if (open) return;
-    if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    setUndo(null);
-  }, [open]);
 
   return (
     <ResponsiveDrawer
@@ -314,7 +309,7 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
                                   onOpen={() => onOpen(entry)}
                                   onRemove={
                                     onRemove
-                                      ? () => void remove([entry], `${entry.board} removed`)
+                                      ? () => void remove([entry], entry.board)
                                       : undefined
                                   }
                                 />
@@ -347,7 +342,7 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
                           onRemove={
                             onRemove
                               ? () =>
-                                  void remove([entry], `${entry.label || entry.board} removed`)
+                                  void remove([entry], entry.label || entry.board)
                               : undefined
                           }
                         />
@@ -406,7 +401,7 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
                               onOpen={() => onOpen(entry)}
                               onRemove={
                                 onRemove
-                                  ? () => void remove([entry], `${entry.board} removed`)
+                                  ? () => void remove([entry], entry.board)
                                   : undefined
                               }
                             />
@@ -420,21 +415,6 @@ const PostflopLibrary: React.FC<PostflopLibraryProps> = ({
             </div>
           )}
         </div>
-
-      {undo && onRestore && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-          <div className="pointer-events-auto inline-flex items-center gap-3 rounded-full border border-white/15 bg-slate-800/95 px-3 py-1.5 text-[0.7rem] text-gray-200 shadow-lg backdrop-blur-sm animate-in fade-in slide-in-from-bottom-2 duration-200">
-            <span>{undo.label}</span>
-            <button
-              type="button"
-              onClick={() => void restore()}
-              className="font-semibold text-emerald-300 hover:text-emerald-200"
-            >
-              Undo
-            </button>
-          </div>
-        </div>
-      )}
     </ResponsiveDrawer>
   );
 };

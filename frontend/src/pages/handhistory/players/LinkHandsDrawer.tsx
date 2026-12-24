@@ -5,6 +5,10 @@
 // people) is split by expanding the group and checking only the hands that
 // belong to one of them - dates and session labels give the context to tell
 // them apart. Nothing is ever linked without an explicit Apply.
+//
+// A link that fails, in whole or for some of its hands, is a toast: the names
+// under the one that was applied stay where they are, and the hands that were
+// not updated are still listed under it.
 import React, { useEffect, useMemo, useState } from "react";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import PlayerAvatar from "@/components/PlayerAvatar";
@@ -12,6 +16,8 @@ import { usePlayers } from "@/hooks/usePlayers";
 import { authedFetch } from "@/lib/api";
 import { forgetCachedHandText } from "@/lib/handTextCache";
 import { createPlayer, type Player } from "@/lib/playersApi";
+import { toast } from "@/lib/toast";
+import { failureReason } from "@/lib/failureReason";
 import type { BankrollSession } from "@/pages/bankroll/types";
 import type { HandHistory } from "../types";
 import {
@@ -63,7 +69,6 @@ const LinkHandsDrawer: React.FC<Props> = ({
   const [actionByName, setActionByName] = useState<Map<string, string>>(new Map());
   const [applyingName, setApplyingName] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [errorByName, setErrorByName] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +77,6 @@ const LinkHandsDrawer: React.FC<Props> = ({
     setActionByName(new Map());
     setApplyingName(null);
     setProgress(null);
-    setErrorByName(new Map());
     // Reset only on (re)open, per the drawer convention.
   }, [open]);
 
@@ -113,11 +117,6 @@ const LinkHandsDrawer: React.FC<Props> = ({
     if (targets.length === 0) return;
 
     setApplyingName(group.name);
-    setErrorByName((prev) => {
-      const next = new Map(prev);
-      next.delete(group.name);
-      return next;
-    });
     setProgress({ done: 0, total: targets.length });
 
     try {
@@ -163,20 +162,16 @@ const LinkHandsDrawer: React.FC<Props> = ({
 
       if (updated.length > 0) onHandsUpdated(updated);
       if (failed > 0) {
-        setErrorByName((prev) =>
-          new Map(prev).set(
-            group.name,
-            `${failed} hand${failed === 1 ? "" : "s"} couldn't be updated - they're still listed below.`
-          )
-        );
+        toast.error(`Could not link ${failed} hand${failed === 1 ? "" : "s"}`, {
+          description: `${failed === 1 ? "It is" : "They are"} still listed under ${group.name}.`,
+        });
       }
     } catch (e) {
-      setErrorByName((prev) =>
-        new Map(prev).set(
-          group.name,
-          e instanceof Error ? e.message : "Something went wrong - nothing was linked."
-        )
-      );
+      // Thrown before the first hand was touched: the player could not be
+      // created, or the one picked is gone.
+      toast.error("Could not link the hands", {
+        description: failureReason(e) ?? "Nothing was linked.",
+      });
     } finally {
       setApplyingName(null);
       setProgress(null);
@@ -216,7 +211,6 @@ const LinkHandsDrawer: React.FC<Props> = ({
                 const busy = applyingName === group.name;
                 const count = selectedCount(group);
                 const conflicts = group.hands.filter((h) => h.conflict).length;
-                const error = errorByName.get(group.name);
                 return (
                   <li
                     key={group.name}
@@ -299,12 +293,6 @@ const LinkHandsDrawer: React.FC<Props> = ({
                           : `Link ${count} hand${count === 1 ? "" : "s"}`}
                       </button>
                     </div>
-
-                    {error && (
-                      <p className="border-t border-rose-400/20 bg-rose-400/10 px-3 py-1.5 text-[11px] text-rose-300">
-                        {error}
-                      </p>
-                    )}
 
                     {/* ── Per-hand rows ────────────────────────────── */}
                     {isOpen && (

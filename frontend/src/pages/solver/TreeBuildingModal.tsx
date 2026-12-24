@@ -76,10 +76,10 @@ interface TreeBuildingModalProps {
   init: TreeBuildingInit;
   /** Boards already solved for this line - offered as instant opens. */
   solvedForLine: PostflopIndexEntry[];
+  /** The upload is in flight. What it then did (queued, refused) is the
+   *  parent's to say, in the app's toast (lib/toast.ts): a message in this
+   *  footer would push the buttons down as it arrived. */
   busy: boolean;
-  /** Success message shown after the upload lands (parent closes shortly after). */
-  notice?: string | null;
-  error?: string | null;
   onConfirm: (result: TreeBuildingResult) => void;
   onClose: () => void;
   onOpenSolvedBoard?: (entry: PostflopIndexEntry) => void;
@@ -89,8 +89,6 @@ const TreeBuildingModal = ({
   init,
   solvedForLine,
   busy,
-  notice,
-  error,
   onConfirm,
   onClose,
   onOpenSolvedBoard,
@@ -112,7 +110,6 @@ const TreeBuildingModal = ({
 
   const canConfirm =
     !busy &&
-    !notice &&
     flopCards.length === 3 &&
     new Set(flopCards).size === 3 &&
     Object.keys(view.oopRange).length > 0 &&
@@ -200,16 +197,6 @@ const TreeBuildingModal = ({
         {/* Footer — pinned to the sheet's bottom edge on mobile, so pad for
             the iOS home indicator. */}
         <div className="border-t border-white/10 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {notice && (
-            <div className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-              {error}
-            </div>
-          )}
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"

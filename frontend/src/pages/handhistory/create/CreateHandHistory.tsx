@@ -18,6 +18,8 @@ import { usePlayers } from "@/hooks/usePlayers";
 import type { Player } from "@/lib/playersApi";
 import PlayerEditorDrawer from "../players/PlayerEditorDrawer";
 import { authedFetch } from "@/lib/api";
+import { getToasts, toast } from "@/lib/toast";
+import { failureReason, httpFailure } from "@/lib/failureReason";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import { useSavedTableLayout } from "@/hooks/useSavedTableLayout";
 import useNoOverscroll from "@/hooks/useNoOverscroll";
@@ -259,6 +261,36 @@ function clearSetupDraft(): void {
   }
 }
 
+// Toast ids. A fixed id lets a later event write into, or take down, the toast
+// an earlier one raised: the queue position into "Solve queued", a new attempt
+// over the failure it follows.
+const SOLVE_QUEUED_TOAST = "hand-solve-queued";
+const SOLVE_FAILED_TOAST = "hand-solve-failed";
+const SAVE_FAILED_TOAST = "hand-save-failed";
+/** "Solve queued" carries two or three sentences on where the solve is
+ *  followed, so it stays up as long as an error does. */
+const SOLVE_QUEUED_MS = 7000;
+
+/** A phrase (a solve-time hint, the API's own refusal) as a sentence: a
+ *  capital, a full stop. An error goes through `failureReason` instead. */
+const asSentence = (text: string): string => {
+  const t = text.trim();
+  if (!t) return "";
+  const capped = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(capped) ? capped : `${capped}.`;
+};
+
+/** A solve upload that was refused or never arrived. The API's own words when
+ *  it gave any (a limit, a game that is not open to this account, what is
+ *  wrong with the tree), else the error's. The form stays open under it. */
+const toastSolveFailure = (e: unknown): void => {
+  const said = e instanceof UploadGameTreeError ? e.detail : null;
+  toast.error("Could not queue the solve", {
+    id: SOLVE_FAILED_TOAST,
+    description: (said ? asSentence(said) : failureReason(e)) || undefined,
+  });
+};
+
 const inputCls =
   "w-full rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition";
 
@@ -351,7 +383,10 @@ const CreateHandHistory: React.FC<Props> = ({
   });
   const [winnerSel, setWinnerSel] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The last save did not land, so the hand on screen is not saved. Why is a
+  // toast (it happened once); that it is unsaved is still true a minute later,
+  // so it is a mark beside the hand's title until a save works.
+  const [saveFailed, setSaveFailed] = useState(false);
   const [unitMode, setUnitMode] = useState<"bb" | "chips">("chips");
   const autoSavedRef = useRef(false);
 
@@ -371,7 +406,7 @@ const CreateHandHistory: React.FC<Props> = ({
   > | null>(null);
   // The same two steps for a Pot-Limit Omaha hand, whose solve is another
   // form and another upload (PloSolveModal). A hand is offered one or the
-  // other by its game, never both, so the busy / notice / error state and the
+  // other by its game, never both, so the busy state, the toasts and the
   // save handshake below are shared.
   const [ploPrompt, setPloPrompt] = useState<Extract<
     PloHandSolveExtract,
@@ -403,9 +438,9 @@ const CreateHandHistory: React.FC<Props> = ({
   // offer that only becomes possible after a save that was not told so (the
   // capabilities answer arriving late) is not made: that save navigates away.
   const navDeferredRef = useRef(false);
+  // What a solve upload did (queued, refused) is a toast, raised here; the
+  // modals hold only the form.
   const [solveBusy, setSolveBusy] = useState(false);
-  const [solveNotice, setSolveNotice] = useState<string | null>(null);
-  const [solveError, setSolveError] = useState<string | null>(null);
   const solveOfferedRef = useRef(false);
   // Save/navigation handshake: "ok"/"error" once the deferred save resolves;
   // pendingNavRef is set when the modal closed before the save finished.
@@ -441,15 +476,6 @@ const CreateHandHistory: React.FC<Props> = ({
   const rememberedRef = useRef<HandDefaults | null>(null);
   // Quick-save table layout (single localStorage slot, standalone + embedded).
   const { layout: savedLayout, saveLayout } = useSavedTableLayout();
-  const [layoutSavedFlash, setLayoutSavedFlash] = useState(false);
-  const layoutFlashTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (layoutFlashTimerRef.current != null)
-        window.clearTimeout(layoutFlashTimerRef.current);
-    },
-    []
-  );
 
   const labels = useMemo(
     () =>
@@ -758,7 +784,7 @@ const CreateHandHistory: React.FC<Props> = ({
         setHistory(init.history.length ? init.history.slice(0, -1) : []);
         setRedoStack(init.history.length ? [init.engine] : []);
         setWinnerSel([]);
-        setSaveError(null);
+        setSaveFailed(false);
         setPhase("action");
         setPlacement(null);
         return;
@@ -789,7 +815,7 @@ const CreateHandHistory: React.FC<Props> = ({
     setHistory([]);
     setRedoStack([]);
     setWinnerSel([]);
-    setSaveError(null);
+    setSaveFailed(false);
     autoSavedRef.current = false;
     setPhase("setup");
     setPlacement(null);
@@ -823,13 +849,9 @@ const CreateHandHistory: React.FC<Props> = ({
   const handleSaveLayout = () => {
     if (phase !== "setup") return;
     saveLayout(state);
-    setLayoutSavedFlash(true);
-    if (layoutFlashTimerRef.current != null)
-      window.clearTimeout(layoutFlashTimerRef.current);
-    layoutFlashTimerRef.current = window.setTimeout(
-      () => setLayoutSavedFlash(false),
-      1500
-    );
+    // A toast rather than the link's own text turning into "Saved": the two
+    // differ in width, and on a phone the links beside it slid over.
+    toast.success("Layout saved");
   };
 
   const handleLoadLayout = () => {
@@ -984,8 +1006,22 @@ const CreateHandHistory: React.FC<Props> = ({
     setWinnerSel([]);
   };
 
-  const saveHand = async (opts?: { deferNavigate?: boolean }) => {
+  /** Why a save did not land, and that nothing was lost by it. */
+  const toastSaveFailure = (e: unknown) => {
+    setSaveFailed(true);
+    const why = failureReason(e) ?? "";
+    toast.error("Could not save the hand", {
+      id: SAVE_FAILED_TOAST,
+      description: `${why ? `${why} ` : ""}It is still on this page, so you can save it again.`,
+    });
+  };
+
+  // `auto` is the save the recorder makes by itself when a hand resolves. It
+  // says nothing when it works: the hand list it goes on to, with the hand at
+  // the top, is the confirmation. A save the user pressed a button for says so.
+  const saveHand = async (opts?: { deferNavigate?: boolean; auto?: boolean }) => {
     if (!serialized || !engine) return;
+    const announce = !opts?.auto;
     // The persisted text carries an invisible, machine-readable replay payload
     // appended after the human-readable history. It rides through both the
     // server API and localStorage unchanged, and is stripped from every
@@ -1004,21 +1040,24 @@ const CreateHandHistory: React.FC<Props> = ({
       if (edit.serverId == null) {
         updateLocal(edit.key, toSave);
         forgetCachedHandText(edit.key);
+        toast.success("Changes saved");
         navigate("/hand-history");
         return;
       }
       setSaving(true);
-      setSaveError(null);
+      setSaveFailed(false);
+      toast.dismiss(SAVE_FAILED_TOAST);
       try {
         const res = await authedFetch(`/api/handhistory/${edit.serverId}`, {
           method: "PUT",
           body: JSON.stringify({ rawText: toSave, sessionId: edit.sessionId }),
         });
-        if (!res.ok) throw new Error(`Save failed (${res.status})`);
+        if (!res.ok) throw httpFailure(res.status);
         forgetCachedHandText(edit.key);
+        toast.success("Changes saved");
         navigate("/hand-history");
       } catch (e: unknown) {
-        setSaveError(e instanceof Error ? e.message : "Save failed.");
+        toastSaveFailure(e);
       } finally {
         setSaving(false);
       }
@@ -1029,18 +1068,20 @@ const CreateHandHistory: React.FC<Props> = ({
     if (!user) {
       addLocal(toSave);
       clearSetupDraft();
+      if (announce) toast.success("Hand saved");
       navigate("/hand-history");
       return;
     }
     setSaving(true);
-    setSaveError(null);
+    setSaveFailed(false);
+    toast.dismiss(SAVE_FAILED_TOAST);
     armSavedHandId();
     try {
       const res = await authedFetch("/api/handhistory", {
         method: "POST",
         body: JSON.stringify({ rawText: toSave, sessionId: null }),
       });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      if (!res.ok) throw httpFailure(res.status);
       // The API echoes the created row; its id is what links a solve queued
       // from this hand back to it. A missing/unparseable body is not fatal -
       // the solve simply goes unlinked.
@@ -1051,6 +1092,7 @@ const CreateHandHistory: React.FC<Props> = ({
         resolveSavedHandId(null);
       }
       clearSetupDraft();
+      if (announce) toast.success("Hand saved");
       // While the solve modal is up, the save completes silently in the
       // background; navigation happens when the modal is dismissed (or right
       // now, if it was dismissed while the save was still in flight).
@@ -1062,7 +1104,7 @@ const CreateHandHistory: React.FC<Props> = ({
       }
     } catch (e: unknown) {
       savedRef.current = "error";
-      setSaveError(e instanceof Error ? e.message : "Save failed.");
+      toastSaveFailure(e);
     } finally {
       setSaving(false);
       // No-op once already resolved; guarantees an unsaved hand never leaves
@@ -1190,7 +1232,7 @@ const CreateHandHistory: React.FC<Props> = ({
     if (isComplete && equityReady && serialized && !autoSavedRef.current && !saving) {
       autoSavedRef.current = true;
       navDeferredRef.current = !!(solveExtract || ploExtract || mwExtract);
-      void saveHand({ deferNavigate: navDeferredRef.current });
+      void saveHand({ deferNavigate: navDeferredRef.current, auto: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, serialized, equityReq, preEq]);
@@ -1222,8 +1264,8 @@ const CreateHandHistory: React.FC<Props> = ({
     setSolveOffer(null);
     setPloOffer(null);
     setMwOffer(null);
-    setSolveNotice(null);
-    setSolveError(null);
+    // A refusal's toast belongs to the form that is now closing.
+    toast.dismiss(SOLVE_FAILED_TOAST);
     setSolveBusy(false);
     if (savedRef.current === "ok") {
       navigate("/hand-history");
@@ -1231,8 +1273,8 @@ const CreateHandHistory: React.FC<Props> = ({
       // Save still in flight - it navigates on completion.
       pendingNavRef.current = true;
     }
-    // savedRef "error": stay put so the existing save-error UI (with its
-    // manual Save button) is visible.
+    // savedRef "error": stay put, on the hand with its "Not saved" mark and
+    // its Save button.
   };
 
   const acceptSolve = () => {
@@ -1288,7 +1330,7 @@ const CreateHandHistory: React.FC<Props> = ({
   const confirmPloUpload = async (draft: PloDraft) => {
     if (!ploOffer) return;
     setSolveBusy(true);
-    setSolveError(null);
+    toast.dismiss(SOLVE_FAILED_TOAST);
     try {
       const handHistoryId = await awaitSavedHandId();
       const { body } = buildPloHandUpload(draft, { handHistoryId, bigBlind: ploOffer.bigBlind });
@@ -1298,15 +1340,16 @@ const CreateHandHistory: React.FC<Props> = ({
       const hint =
         gameSolveTimeHint("plo", result.solver, result.typicalSeconds) ??
         (ploMaxMinutes != null ? `it can take up to ${ploMaxMinutes} min` : null);
-      setSolveNotice(
-        `Solve queued${hint ? ` (${hint})` : ""}. Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list, and it is listed on the PLO Solutions page.`
-      );
-      window.setTimeout(finishSolveFlow, 3200);
+      // The toast outlives the form, so the form closes at once and the page
+      // goes on to the hand list with the notice over it.
+      toast.success("Solve queued", {
+        id: SOLVE_QUEUED_TOAST,
+        durationMs: SOLVE_QUEUED_MS,
+        description: `${hint ? `${asSentence(hint)} ` : ""}Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list, and it is listed on the PLO Solutions page.`,
+      });
+      finishSolveFlow();
     } catch (e: unknown) {
-      // The API's own words when it gave any: a limit, a game that is not open
-      // to this account, or what is wrong with the tree.
-      const said = e instanceof UploadGameTreeError ? e.detail : null;
-      setSolveError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
+      toastSolveFailure(e);
     } finally {
       setSolveBusy(false);
     }
@@ -1323,7 +1366,7 @@ const CreateHandHistory: React.FC<Props> = ({
   const confirmMultiwayUpload = async (draft: MultiwayDraft) => {
     if (!mwOffer) return;
     setSolveBusy(true);
-    setSolveError(null);
+    toast.dismiss(SOLVE_FAILED_TOAST);
     try {
       const handHistoryId = await awaitSavedHandId();
       const { body } = buildMultiwayHandUpload(draft, { handHistoryId, bigBlind: mwOffer.bigBlind });
@@ -1335,15 +1378,14 @@ const CreateHandHistory: React.FC<Props> = ({
           ? solveTimeHint(result.solver, result.typicalSeconds)
           : null;
       const hint = measured ?? (mwMaxMinutes != null ? `it can take up to ${mwMaxMinutes} min` : null);
-      setSolveNotice(
-        `Solve queued${hint ? ` (${hint})` : ""}. Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list.`
-      );
-      window.setTimeout(finishSolveFlow, 3200);
+      toast.success("Solve queued", {
+        id: SOLVE_QUEUED_TOAST,
+        durationMs: SOLVE_QUEUED_MS,
+        description: `${hint ? `${asSentence(hint)} ` : ""}Its progress is under "Your solves" on the Solver page. When it is done this hand links to it from your hand list.`,
+      });
+      finishSolveFlow();
     } catch (e: unknown) {
-      // The API's own words when it gave any: a limit, a switch that is off
-      // for this account, or what is wrong with the tree.
-      const said = e instanceof UploadGameTreeError ? e.detail : null;
-      setSolveError(said ?? (e instanceof Error ? e.message : "The solve could not be queued."));
+      toastSolveFailure(e);
     } finally {
       setSolveBusy(false);
     }
@@ -1352,7 +1394,7 @@ const CreateHandHistory: React.FC<Props> = ({
   const confirmSolveUpload = async ({ params, flopCards, engineTree }: TreeBuildingResult) => {
     if (!solveOffer) return;
     setSolveBusy(true);
-    setSolveError(null);
+    toast.dismiss(SOLVE_FAILED_TOAST);
     try {
       // The manifest's chipScale and the config's amounts have to be the same
       // number or every bet in the solved tree is misread by that factor. The
@@ -1391,25 +1433,36 @@ const CreateHandHistory: React.FC<Props> = ({
         ...(engineTree ? { engineTree } : {}),
         ...(solver ? { solver } : {}),
       });
-      setSolveNotice(
-        `Solve queued - it will appear in the Solution Library on the Solutions page (${solveTimeHint(result.solver, result.typicalSeconds)}).`
-      );
+      toast.success("Solve queued", {
+        id: SOLVE_QUEUED_TOAST,
+        durationMs: SOLVE_QUEUED_MS,
+        description: `It will appear in the Solution Library on the Solutions page (${solveTimeHint(result.solver, result.typicalSeconds)}).`,
+      });
       // One status fetch for an honest queue position; the job itself is
-      // durable, so navigating away loses nothing.
+      // durable, so navigating away loses nothing. It is written into the
+      // toast that is already up, and only while that toast still is: one the
+      // user has closed is not raised again.
       if (result.jobId) {
         void fetchSolveJob(result.jobId)
           .then((job) => {
-            if (job?.status === "Queued" && job.queuePosition && job.queuePosition > 1) {
-              setSolveNotice(
-                `Solve queued (#${job.queuePosition} in line) - it will appear in the Solution Library on the Solutions page.`
-              );
+            if (
+              job?.status === "Queued" &&
+              job.queuePosition &&
+              job.queuePosition > 1 &&
+              getToasts().some((t) => t.id === SOLVE_QUEUED_TOAST)
+            ) {
+              toast.success("Solve queued", {
+                id: SOLVE_QUEUED_TOAST,
+                durationMs: SOLVE_QUEUED_MS,
+                description: `It is #${job.queuePosition} in line, and will appear in the Solution Library on the Solutions page.`,
+              });
             }
           })
           .catch(() => undefined);
       }
-      window.setTimeout(finishSolveFlow, 2400);
+      finishSolveFlow();
     } catch (e: unknown) {
-      setSolveError(e instanceof Error ? e.message : "Upload failed.");
+      toastSolveFailure(e);
     } finally {
       setSolveBusy(false);
     }
@@ -1593,8 +1646,6 @@ const CreateHandHistory: React.FC<Props> = ({
           init={solveInit}
           solvedForLine={[]}
           busy={solveBusy}
-          notice={solveNotice}
-          error={solveError}
           onClose={finishSolveFlow}
           onConfirm={(r) => void confirmSolveUpload(r)}
         />
@@ -1606,8 +1657,6 @@ const CreateHandHistory: React.FC<Props> = ({
           presets={ploPresetsOn ? ploPresets : null}
           settingsText={ploSettingsText}
           busy={solveBusy}
-          notice={solveNotice}
-          error={solveError}
           onClose={finishSolveFlow}
           onConfirm={(d) => void confirmPloUpload(d)}
         />
@@ -1618,8 +1667,6 @@ const CreateHandHistory: React.FC<Props> = ({
           offer={mwOffer}
           settingsText={mwSettingsText}
           busy={solveBusy}
-          notice={solveNotice}
-          error={solveError}
           onClose={finishSolveFlow}
           onConfirm={(d) => void confirmMultiwayUpload(d)}
         />
@@ -1851,7 +1898,19 @@ const CreateHandHistory: React.FC<Props> = ({
           {complete && (
             <div className="mt-3 rounded-2xl border border-emerald-300/40 bg-white/95 p-3 shadow-lg">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-900">Hand history</h3>
+                {/* The mark sits in the title row's own slack (title left, Copy
+                    right), so it comes and goes without moving anything. */}
+                <div className="flex min-w-0 items-center gap-2">
+                  <h3 className="text-sm font-semibold text-gray-900">Hand history</h3>
+                  {saveFailed && (
+                    <span
+                      data-testid="hand-not-saved"
+                      className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700"
+                    >
+                      Not saved
+                    </span>
+                  )}
+                </div>
                 <CopyButton
                   text={serialized}
                   className="rounded-md border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
@@ -1860,11 +1919,6 @@ const CreateHandHistory: React.FC<Props> = ({
               <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-[11px] leading-relaxed text-gray-800">
                 {serialized}
               </pre>
-              {saveError && (
-                <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
-                  {saveError}
-                </div>
-              )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 {editing ? (
                   // The resolved end hides the action panel, so editing needs
@@ -1969,14 +2023,10 @@ const CreateHandHistory: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleSaveLayout}
-              className={`text-[11px] underline underline-offset-2 transition ${
-                layoutSavedFlash
-                  ? "text-emerald-600 no-underline"
-                  : "text-gray-400 hover:text-gray-600"
-              }`}
+              className="text-[11px] text-gray-400 underline underline-offset-2 transition hover:text-gray-600"
               title="Save the current table setup (blinds, seats, stacks) for quick reuse"
             >
-              {layoutSavedFlash ? "Saved ✓" : "Save layout"}
+              Save layout
             </button>
             {savedLayout && (
               <button

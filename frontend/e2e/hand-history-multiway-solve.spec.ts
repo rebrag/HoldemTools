@@ -164,8 +164,8 @@ test("a hand that went to the flop three-handed is offered a multiway solve, on 
   await expect(modal.getByTestId("multiway-hand-blocker")).toHaveCount(0);
 
   await modal.getByTestId("multiway-hand-confirm").click();
-  await expect(modal.getByTestId("multiway-hand-notice")).toContainText("Solve queued");
-  await expect(modal.getByTestId("multiway-hand-notice")).toContainText("hand list");
+  // What the upload did is a toast, so it is still up once the form has closed.
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toContainText("hand list");
 
   // One upload: a recorded hand's, linked to the hand that was just saved,
   // with no Pio text, no names and no hole cards.
@@ -231,7 +231,7 @@ test("a stack can be corrected in the form, and a tree nobody can bet in is held
   await modal.getByTestId("multiway-hand-raises").selectOption("0");
   await expect(modal.getByTestId("multiway-hand-blocker")).toHaveCount(0);
   await modal.getByTestId("multiway-hand-confirm").click();
-  await expect(modal.getByTestId("multiway-hand-notice")).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toBeVisible();
 
   const tree = (api.gameTrees[0] as { engineTree: { players: { stack: number }[]; bet_sizing: { flop: { max_raises: number } } } })
     .engineTree;
@@ -262,7 +262,7 @@ test("the API's refusal is shown in its own words, and the form stays open", asy
 
   const modal = page.getByRole("dialog", { name: "Multiway flop solve" });
   await modal.getByTestId("multiway-hand-confirm").click();
-  await expect(modal.getByTestId("multiway-hand-error")).toHaveText(refusal);
+  await expect(page.getByTestId("toast").filter({ hasText: "Could not queue the solve" })).toContainText(refusal);
   await expect(modal.getByTestId("multiway-hand-confirm")).toBeEnabled();
 
   await modal.getByRole("button", { name: "Cancel" }).click();

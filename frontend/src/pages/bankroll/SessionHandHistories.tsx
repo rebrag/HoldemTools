@@ -13,6 +13,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import HandSummaryRow from "@/components/HandSummaryRow";
 import { authedFetch } from "@/lib/api";
+import { toast } from "@/lib/toast";
+import { failureReason, httpFailure } from "@/lib/failureReason";
 import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import useHandSolutions from "@/hooks/useHandSolutions";
 import { bestReplayUrl } from "@/lib/handHistoryLinks";
@@ -64,7 +66,11 @@ const SessionHandHistories: React.FC<Props> = ({
 }) => {
   const [items, setItems] = useState<HandHistory[]>([]); // session mode only
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Only "this session's hands could not be loaded", which is this list's own
+  // content. A delete that fails is a toast, and so is a share that fails
+  // (HandSummaryRow says that one itself when it is given no `onError`): a
+  // line added above the rows would push them down under the pointer.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -81,7 +87,7 @@ const SessionHandHistories: React.FC<Props> = ({
     const run = async () => {
       try {
         setLoading(true);
-        setError(null);
+        setLoadError(null);
         const res = await authedFetch(
           `/api/handhistory?sessionId=${encodeURIComponent(sessionId)}`
         );
@@ -92,7 +98,7 @@ const SessionHandHistories: React.FC<Props> = ({
         if (!cancelled) setItems(data);
       } catch (e: unknown) {
         if (!cancelled) {
-          setError(
+          setLoadError(
             e instanceof Error ? e.message : "Couldn't load this session's hands."
           );
         }
@@ -156,10 +162,10 @@ const SessionHandHistories: React.FC<Props> = ({
       const res = await authedFetch(`/api/handhistory/${key}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error();
-    } catch {
+      if (!res.ok) throw httpFailure(res.status);
+    } catch (e: unknown) {
       setItems(prev); // rollback
-      setError("We couldn't delete that hand. Please try again.");
+      toast.error("Could not delete the hand", { description: failureReason(e) });
     }
   };
 
@@ -176,9 +182,9 @@ const SessionHandHistories: React.FC<Props> = ({
         </h3>
       </div>
 
-      {error && (
+      {loadError && (
         <div className="mb-2 rounded-md border border-rose-500/40 bg-rose-950/60 px-2.5 py-1.5 text-xs text-rose-200">
-          {error}
+          {loadError}
         </div>
       )}
 
@@ -215,7 +221,6 @@ const SessionHandHistories: React.FC<Props> = ({
                     shareId={row.replayable ? row.serverId : null}
                     shareToken={row.shareToken}
                     onDelete={() => void handleDelete(row.key)}
-                    onError={setError}
                     onPreviewClick={() => setExpandedKey(expanded ? null : row.key)}
                     previewExpanded={expanded}
                   />

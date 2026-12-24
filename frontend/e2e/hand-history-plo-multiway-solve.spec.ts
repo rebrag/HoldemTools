@@ -185,8 +185,8 @@ test("a PLO hand that went to the flop three-handed is offered a solve, with a r
   await expect(modal.getByTestId("plo-hand-blocker")).toHaveCount(0);
 
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-notice")).toContainText("Solve queued");
-  await expect(modal.getByTestId("plo-hand-notice")).toContainText("it can take up to 45 min");
+  // What the upload did is a toast, so it is still up once the form has closed.
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toContainText("It can take up to 45 min");
 
   // One upload: a recorded hand's, linked to the hand that was just saved,
   // with no Pio text, no names and no hole cards.
@@ -264,7 +264,7 @@ test("with range presets, every seat starts on the one that fits how its player 
   await expect(modal.getByTestId("plo-preset-mid-0")).toHaveValue("preset00000004");
 
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-notice")).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toBeVisible();
   const body = api.gameTrees[0] as { engineTree: { players: Record<string, unknown>[] } };
   expect(body.engineTree.players).toEqual([
     { seat: "SB", stack: 9700, preset: "preset00000003" },
@@ -286,7 +286,7 @@ test("a stack can be corrected in the form, and a seat with nothing behind is he
   await modal.getByLabel("BB stack (bb)").fill("40");
   await expect(modal.getByTestId("plo-hand-blocker")).toHaveCount(0);
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-notice")).toBeVisible();
+  await expect(page.getByTestId("toast").filter({ hasText: "Solve queued" })).toBeVisible();
   const tree = (api.gameTrees[0] as { engineTree: { players: { stack: number }[] } }).engineTree;
   expect(tree.players.map((p) => p.stack)).toEqual([9700, 4000, 9700]);
 });
@@ -302,7 +302,7 @@ test("the API's refusal is shown in its own words, and the form stays open", asy
 
   const modal = page.getByRole("dialog", { name: "Pot-Limit Omaha flop solve" });
   await modal.getByTestId("plo-hand-confirm").click();
-  await expect(modal.getByTestId("plo-hand-error")).toHaveText(refusal);
+  await expect(page.getByTestId("toast").filter({ hasText: "Could not queue the solve" })).toContainText(refusal);
   await expect(modal.getByTestId("plo-hand-confirm")).toBeEnabled();
 
   await modal.getByRole("button", { name: "Cancel" }).click();
