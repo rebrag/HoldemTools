@@ -4,6 +4,7 @@ import { getRedirectResult, onAuthStateChanged, signOut, User } from "firebase/a
 import { auth } from "@/lib/firebase";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import OrientationGate from "@/components/OrientationGate";
+import Toaster from "@/components/Toaster";
 import { AppProvider } from "@/components/AppContext";
 import AppShell from "@/components/layout/AppShell";
 // Route components are code-split (React.lazy) so each page ships its own chunk
@@ -198,6 +199,8 @@ function App() {
         </Routes>
       </div>
       {/* Portrait "lock": blocks the UI while a phone is held landscape. */}
+      {/* The one toast viewport (lib/toast.ts); fixed, so it takes no room. */}
+      <Toaster />
       <OrientationGate />
     </div>
   );
