@@ -2,9 +2,8 @@
 // draws it (`src/components/Toaster.tsx`, mounted once in App.tsx).
 //
 // What this file holds it to is frontend/CLAUDE.md's "UI: no layout shift": a
-// toast arriving or leaving moves nothing on the page, lies over the navbar
-// where it covers none of a page's own controls, and is announced to a screen
-// reader. `src/lib/failureReason.ts`, the line under a failure toast, is held
+// toast arriving or leaving moves nothing on the page, hangs centred below the
+// navbar without covering it, and is announced to a screen reader. `src/lib/failureReason.ts`, the line under a failure toast, is held
 // here too.
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -189,6 +188,11 @@ test.describe("the viewport", () => {
           scrollWidth: document.documentElement.scrollWidth,
         };
       });
+    // The pointer is parked on the navbar throughout: a card under a toast
+    // draws a hover line when the pointer that dismissed the toast is left
+    // resting on it, which is the pointer's doing and not the toast's.
+    const park = () => page.mouse.move(300, 24);
+    await park();
     const before = await boxes();
     expect(before.out.length).toBeGreaterThan(30);
 
@@ -199,7 +203,8 @@ test.describe("the viewport", () => {
 
     await toasts(page).first().getByRole("button", { name: "Dismiss" }).click();
     await expect(toasts(page)).toHaveCount(1);
-    expect(await boxes()).toEqual(before);
+    await park();
+    await expect.poll(boxes).toEqual(before);
   });
 
   test("it is announced: an error as an alert, anything else as a status", async ({ page }) => {
@@ -213,49 +218,47 @@ test.describe("the viewport", () => {
     await expect(toasts(page).nth(1)).toHaveAttribute("data-tone", "error");
   });
 
-  test("it lies over the navbar: across it on a phone, over the brand on a desktop", async ({
-    page,
-    isMobile,
-  }) => {
+  test("it hangs centred below the navbar, and never over it", async ({ page, isMobile }) => {
     await openPage(page);
     await show(page, "info", "First");
-    await show(page, "info", "Second");
+    await show(page, "error", "Could not save the session", {
+      description: "The server returned an error (500).",
+    });
     await expect(toasts(page)).toHaveCount(2);
     const first = (await toasts(page).filter({ hasText: "First" }).boundingBox())!;
-    const second = (await toasts(page).filter({ hasText: "Second" }).boundingBox())!;
+    const second = (await toasts(page).filter({ hasText: "Could not save" }).boundingBox())!;
     const nav = (await page.locator("nav").first().boundingBox())!;
+    const navBottom = nav.y + nav.height;
     const view = page.viewportSize()!;
 
     for (const box of [first, second]) {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+      // Centred, at every width.
+      expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(2);
     }
-    // Hung from the top, newest on top.
+    // Hung from the top, newest on top, and the whole navbar left clear.
     expect(second.y).toBeLessThan(first.y);
-    // A one-line toast is inside the navbar: it covers nothing of the page.
-    expect(second.y).toBeGreaterThanOrEqual(nav.y);
-    expect(second.y + second.height).toBeLessThanOrEqual(nav.y + nav.height);
-
+    const gap = second.y - navBottom;
     if (isMobile) {
-      expect(Math.abs(second.x + second.width / 2 - view.width / 2)).toBeLessThan(2);
+      // Close under it on a phone, where every row counts.
+      expect(gap).toBeGreaterThanOrEqual(6);
+      expect(gap).toBeLessThanOrEqual(12);
     } else {
-      // On the left, over the brand, and clear of the tool pills and the menu.
-      const tools = (await page.getByRole("group", { name: "Tools" }).boundingBox())!;
-      expect(second.x).toBeLessThan(32);
-      expect(second.x + second.width).toBeLessThanOrEqual(tools.x);
+      // Spaced down from it on a desktop.
+      expect(gap).toBeGreaterThanOrEqual(24);
+      expect(gap).toBeLessThanOrEqual(40);
     }
+    // In the top part of the window, not over its middle.
+    expect(first.y + first.height).toBeLessThan(view.height / 2);
   });
 
-  test("with its second line it still clears the page's first row of controls", async ({ page }) => {
+  test("the navbar stays usable while a toast is up", async ({ page }) => {
     await openPage(page);
-    await show(page, "error", "Could not save the session", {
-      description: "The server returned an error (500).",
-    });
-    const box = (await toasts(page).boundingBox())!;
-    const nav = (await page.locator("nav").first().boundingBox())!;
-    // The row under the navbar starts a little below it on every tool page; a
-    // two-line toast may hang past the navbar by less than that gap.
-    expect(box.y + box.height - (nav.y + nav.height)).toBeLessThan(20);
+    await show(page, "success", "Session saved", { durationMs: 60_000 });
+    await expect(toasts(page)).toHaveCount(1);
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
   });
 
   test("a tap on a toast takes it down", async ({ page }) => {

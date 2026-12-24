@@ -5,19 +5,19 @@
 // Where it sits, and why:
 // - It is `position: fixed`, so a toast arriving or leaving never moves the
 //   page (frontend/CLAUDE.md, "UI: no layout shift").
-// - It lies OVER THE NAVBAR, at every width: across it on a phone, over the
-//   brand on the left from `sm`. The navbar is the one strip of every page
-//   that is never a page's own control, and a one-line toast is shorter than
-//   it (42px in 48px), so it covers nothing of the page at all. Everywhere
-//   else was somebody's button: under the navbar it sat on "+ Add player",
-//   "Add Session" and "Create HH" on a phone; in the bottom right corner it
-//   sat on Bankroll's "Session in progress" chips and on the last "Open" of
-//   /solver's solves; and the bottom of a phone is the recorder's action panel
-//   and every bottom sheet's pinned footer.
-// - What it does cover (the brand, and on a phone the tool pills) is given
-//   back with one tap: a tap anywhere on a toast dismisses it.
+// - It hangs BELOW THE NAVBAR, centred, at every width: 8px under it on a
+//   phone, 32px under it from `sm`. The owner's choice (2026-12-24), after
+//   two others: the bottom right corner of a desktop sat on Bankroll's
+//   "Session in progress" chips and on the last "Open" of /solver's solves,
+//   and lying over the navbar hid the tool pills on a phone and the brand on
+//   a desktop. The bottom of a phone was never a candidate: it is the
+//   recorder's action panel and every bottom sheet's pinned footer.
+// - Under the navbar is where a page's first row is ("+ Add player", "Add
+//   Session", "Create HH" on a phone), so a toast covers some of it for as
+//   long as it is up. That is given back with one tap: a tap anywhere on a
+//   toast dismisses it.
 // - Only a toast itself takes pointer events; the strip it sits in is
-//   click-through, so the navbar beside a toast stays usable.
+//   click-through, so the page beside a toast stays usable.
 // - It is above every drawer (the highest is z-[1400]) so a notice raised from
 //   inside one is seen, and below OrientationGate (z-[2000]).
 // - F8 moves focus to the newest toast. A drawer is `aria-modal`, which hides
@@ -89,7 +89,8 @@ const ToastCard: React.FC<{ item: ToastItem; reduceMotion: boolean }> = ({
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      // A tap on the toast itself takes it down: it is lying on the navbar.
+      // A tap on the toast itself takes it down: it is lying on the page's
+      // first row.
       // Not while its text is being selected, and its buttons do their own.
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("button")) return;
@@ -160,9 +161,9 @@ const Toaster: React.FC = () => {
       role="region"
       aria-label="Notifications (F8)"
       data-testid="toast-viewport"
-      // Hung from the top, newest on top (the array is oldest first, hence the
-      // reverse). Across the navbar on a phone; over the brand from `sm`.
-      className="pointer-events-none fixed left-0 right-0 top-0 z-[1500] flex flex-col-reverse items-center gap-1.5 px-2 pt-[3px] sm:right-auto sm:items-start sm:px-3"
+      // Hung under the navbar (h-12), centred, newest on top (the array is
+      // oldest first, hence the reverse).
+      className="pointer-events-none fixed left-0 right-0 top-14 z-[1500] flex flex-col-reverse items-center gap-1.5 px-3 sm:top-20"
     >
       <AnimatePresence initial={false} mode="popLayout">
         {items.map((item) => (
