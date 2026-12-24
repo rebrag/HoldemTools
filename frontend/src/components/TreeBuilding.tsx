@@ -657,6 +657,17 @@ const TreeBuilding = ({
               slots it was the item that wrapped, and cost a row of its own. */}
           <div className="flex items-center justify-between gap-2">
             <span className={labelCls}>{boardMaxCards === 3 ? "Flop" : "Board"}</span>
+            {/* What is wrong with the typed board, on the label's own line: it
+                is the same height with or without it. As a line under the
+                input it pushed the picker, and the panels after it, down a
+                row on every keystroke that made or fixed a mistake. */}
+            <span
+              role="alert"
+              title={boardError ?? undefined}
+              className="min-w-0 flex-1 truncate text-[10px] text-red-400"
+            >
+              {boardError}
+            </span>
             {boardVariant === "slots" && (
               <button
                 type="button"
@@ -765,8 +776,6 @@ const TreeBuilding = ({
               </div>
             </>
           )}
-
-          {boardError && <p className="text-[10px] text-red-400">{boardError}</p>}
 
           {pickerOpen && (
             <div

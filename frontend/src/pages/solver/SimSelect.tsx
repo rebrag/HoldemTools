@@ -15,7 +15,7 @@ import type { FolderMetadata } from "@/hooks/useFolders";
 import type { Tier } from "@/lib/stripe/stripeTiers";
 import useIsMobile from "@/hooks/useIsMobile";
 import FolderSelectorDropdown from "./FolderSelectorDropdown";
-import SolutionBox, { DRAWER_HEADING } from "./SolutionBox";
+import SolutionBox, { DRAWER_HEADING, type SolutionBoxFailure } from "./SolutionBox";
 import { useFolderSearch, parseFolderSafe } from "./useFolderSearch";
 import { FolderFilterPanel, FilterIcon, SingleRangeTogglePill } from "./FolderSelector";
 
@@ -48,6 +48,10 @@ export interface SimSelectProps {
    *  to them (/solutions/plo): the Hold'em | PLO switch, beside the sim's
    *  name on the panel and at the head of the drawer on a phone. */
   showPlo?: boolean;
+
+  /** The sims, or this sim's files, could not be loaded: said on the box's
+   *  own line of facts (SolutionBox `failure`). */
+  failure?: SolutionBoxFailure | null;
 }
 
 /** Square icon button shared by the filter and info controls, sized to match
@@ -77,6 +81,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
   onToggleSingleRange,
   library = null,
   showPlo = false,
+  failure = null,
 }) => {
   const reduceMotion = useReducedMotion();
   /* On mobile the trigger stays an <input> (so the focus/blur open-close
@@ -355,6 +360,7 @@ const SimSelect: React.FC<SimSelectProps> = ({
           title={label}
           facts={facts}
           note={`${playerCount} players${avgStack != null ? ` · ${avgStack} bb` : ""}`}
+          failure={failure}
           details={details}
           controls={
             <>

@@ -170,9 +170,24 @@ const ActionPanel: React.FC<Props> = ({
           {player.name}
           <span className="ml-1 text-emerald-100/60">({player.pos})</span>
         </span>
-        <span className="text-emerald-100/70">
-          Stack {disp(player.stack)} · Pot {disp(engine.pot)}
-          {callAmt > 0 && <> · To call {disp(callAmt)}</>}
+        {/* The line's right half is also where a refused bet is explained: the
+            message lies over the stack and pot (kept, unseen, so the line
+            keeps its size) until the amount is edited. It used to be a line
+            of its own under the buttons, which grew the panel and pushed Undo
+            and the pills down. */}
+        <span className="relative text-emerald-100/70">
+          <span className={showInvalid ? "invisible" : undefined}>
+            Stack {disp(player.stack)} · Pot {disp(engine.pot)}
+            {callAmt > 0 && <> · To call {disp(callAmt)}</>}
+          </span>
+          {showInvalid && (
+            <span
+              role="alert"
+              className="absolute right-0 top-1/2 -translate-y-1/2 whitespace-nowrap font-semibold text-rose-400 animate-in fade-in-0 duration-200"
+            >
+              Invalid bet — enter {disp(la.minRaiseTo)}–{disp(la.maxTo)}.
+            </span>
+          )}
         </span>
       </div>
 
@@ -275,15 +290,6 @@ const ActionPanel: React.FC<Props> = ({
           )}
         </button>
       </div>
-
-      {showInvalid && (
-        <p
-          role="alert"
-          className="mt-2 text-center text-xs font-semibold text-rose-400 animate-in fade-in-0 slide-in-from-top-1 duration-200"
-        >
-          Invalid bet — enter {disp(la.minRaiseTo)}–{disp(la.maxTo)}.
-        </p>
-      )}
 
       {/* Undo walks back through the hand (left); Forward replays the undone
           actions (right), so stepping too far back is recoverable without

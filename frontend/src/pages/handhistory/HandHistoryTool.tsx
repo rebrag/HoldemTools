@@ -3,9 +3,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "framer-motion";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import LoadFailure from "@/components/LoadFailure";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { authedFetch } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { failureReason } from "@/lib/failureReason";
 import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import { useHandSolves } from "@/hooks/useHandSolutions";
@@ -92,9 +94,10 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
   // Gates only the spinner's visibility, never the loading/empty branch below —
   // see useDelayedLoading. A fast response renders a blank box, not "no hands".
   const showSpinner = useDelayedLoading(loading);
-  // Only "the list could not load": it is the list's own state, so it stays
-  // on the page. What an action did or failed to do (delete, share, the
-  // sign-in sync) is a toast.
+  // Only "the list could not load", and only while there is no list: it is
+  // drawn in the list's own slot (LoadFailure). What an action did or failed
+  // to do (delete, share, the sign-in sync), and a refresh that fails while
+  // hands are listed, is a toast.
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -161,6 +164,7 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
   useEffect(() => {
     if (!user) {
       setItems([]);
+      setError(null);
       return;
     }
     let cancelled = false;
@@ -178,12 +182,19 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         const data = (await res.json()) as HandHistory[];
         if (!cancelled) setItems(sortByNewest(data));
       } catch (e: unknown) {
-        if (!cancelled) {
+        if (cancelled) return;
+        if (shouldBlock) {
+          // Nothing listed yet: the failure takes the list's place, with Retry.
           setError(
-            e instanceof Error
-              ? e.message
-              : "We couldn't load your hand histories yet."
+            e instanceof TypeError || !(e instanceof Error)
+              ? "We couldn't load your hand histories yet."
+              : e.message
           );
+        } else {
+          // The hands already listed stay; that a refresh failed is an event.
+          toast.error("Could not refresh your hand histories", {
+            description: failureReason(e),
+          });
         }
       } finally {
         if (!cancelled && shouldBlock) setLoading(false);
@@ -522,22 +533,15 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="mb-4 mt-4 shrink-0 overflow-hidden rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200 sm:mt-0 lg:mb-3"
-          >
-            {error}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {loading ? (
         <div className="flex items-center justify-center py-16">
           {showSpinner && <LoadingIndicator />}
+        </div>
+      ) : error ? (
+        /* Where the list would be, in the empty state's own box - not a banner
+           over the list, which pushed it down as it arrived. */
+        <div className="mt-4 rounded-2xl border border-dashed border-rose-400/30 bg-slate-900/70 py-8 sm:mt-0">
+          <LoadFailure message={error} onRetry={() => setReloadNonce((n) => n + 1)} />
         </div>
       ) : rows.length === 0 ? (
         <motion.div

@@ -134,9 +134,34 @@ test.describe("with a roster", () => {
     await expect(roster(page).getByRole("link", { name: /Cara/ })).toContainText("0 hands");
 
     // "Dave" sits in a hand unlinked, so the retro-link call-out is offered.
-    await expect(page.getByText(/1 name\s+in your recorded hands isn't\s+linked/)).toBeVisible();
+    await expect(page.getByTestId("players-link-callout")).toHaveText("1 unlinked name · Link past hands");
     await page.getByRole("button", { name: "Link past hands" }).click();
     await expect(page.getByRole("dialog", { name: "Link past hands to players" })).toBeVisible();
+  });
+
+  test("the link call-out takes the description's line, so the roster never moves", async ({
+    page,
+  }) => {
+    const rosterTop = async () => Math.round((await roster(page).boundingBox())!.y);
+    const addPlayer = async () => {
+      const b = (await page.getByRole("button", { name: "+ Add player" }).boundingBox())!;
+      return [b.x, b.y, b.width, b.height].map(Math.round).join(",");
+    };
+
+    // The scan found a name: the call-out is where the description was.
+    await page.goto("/players");
+    await expect(page.getByTestId("players-link-callout")).toBeVisible();
+    await expect(page.getByText("The people you play against")).toBeHidden();
+    const withCallout = { roster: await rosterTop(), add: await addPlayer() };
+
+    // No recorded hands, so nothing to link: the description, and the roster
+    // and the button exactly where they were.
+    await page.route(/\/api\/handhistory$/, (route) => route.fulfill({ json: [] }));
+    await page.reload();
+    await expect(roster(page).getByRole("link")).toHaveCount(3);
+    await expect(page.getByText("The people you play against")).toBeVisible();
+    await expect(page.getByTestId("players-link-callout")).toHaveCount(0);
+    expect({ roster: await rosterTop(), add: await addPlayer() }).toEqual(withCallout);
   });
 
   test("desktop: a player opens beside the roster, in the URL, and survives a reload", async ({

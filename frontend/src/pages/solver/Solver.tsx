@@ -462,6 +462,21 @@ const Solver = ({ user }: SolverProps) => {
 
   const { folders, folderMetaMap, error: folderError } = useFolders(API_BASE_URL);
   const { files: availableJsonFiles, error: filesError } = useFiles(API_BASE_URL, folder);
+  /* Neither hook can ask again, so the way out is the page's own reload. It
+     is said on the sim box's line of facts: as a line above the top strip it
+     pushed the whole page down, and this page measures the room its matrices
+     get. */
+  const loadFailure = useMemo(
+    () =>
+      folderError || filesError
+        ? {
+            message: folderError || filesError || "",
+            onRetry: () => window.location.reload(),
+            retryLabel: "Reload",
+          }
+        : null,
+    [folderError, filesError],
+  );
 
   const displayPlates = useMemo(
     () => positionOrder.map((pos) => plateMapping[pos] || ""),
@@ -1761,8 +1776,6 @@ const Solver = ({ user }: SolverProps) => {
 
       <div className="h-auto flex flex-col">
         <div className="pt-1 p-1 flex-grow">
-          {(folderError || filesError) && <div className="text-red-500">{folderError || filesError}</div>}
-
           {/* One top strip for every layout, desktop and mobile alike: the
               compact sim panel with the line strip stretched beside it. */}
           <StudyTopStrip
@@ -1772,6 +1785,7 @@ const Solver = ({ user }: SolverProps) => {
             metaByFolder={folderMetaMap}
             userTier={tier ?? "free"}
             showPlo={hasPloSolves}
+            failure={loadFailure}
             simName={metadata.name}
             playerCount={playerCount}
             avgStack={avgStack}

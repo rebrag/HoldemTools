@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import LoadingIndicator from "@/components/LoadingIndicator";
+import LoadFailure from "@/components/LoadFailure";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import BankrollChartShadcn from "./BankrollChartShadcn";
 import BankrollFormModal from "./BankrollFormModal";
@@ -121,6 +122,9 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
   // load succeeds, so it is drawn on the page. A save or a delete that fails is
   // an event and goes to a toast (frontend/CLAUDE.md, "UI: no layout shift").
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Bumped by Retry on the failure the chart's slot shows.
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const retryLoad = useCallback(() => setReloadNonce((n) => n + 1), []);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
   const [mode, setMode] = useState<"draft" | "edit" | null>(null);
@@ -280,7 +284,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       );
 
       if (!res.ok) {
-        throw new Error(`We couldn't load your bankroll sessions yet. Please wait about 60 seconds and refresh the page (or tap Retry). (${res.status})`);
+        throw new Error(`We couldn't load your bankroll sessions yet. Wait about a minute, then try again. (${res.status})`);
       }
 
       const data = (await res.json()) as BankrollSession[];
@@ -293,18 +297,24 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       setSessions(data);
     } catch (e: unknown) {
       console.error(e);
-      setLoadError(
-        e instanceof Error
-          ? e.message
-          : "We couldn't load your bankroll sessions yet. Please wait about 60 seconds and refresh the page (or tap Retry)."
-      );
+      if (shouldBlock) {
+        // Nothing on screen yet: the failure takes the chart's slot, with Retry.
+        setLoadError(
+          e instanceof TypeError || !(e instanceof Error)
+            ? "We couldn't load your bankroll sessions yet. Wait about a minute, then try again."
+            : e.message
+        );
+      } else {
+        // The sessions already shown stay; that a refresh failed is an event.
+        toast.error("Could not refresh your sessions", { description: failureReason(e) });
+      }
     } finally {
       if (shouldBlock) setLoading(false);
     }
   };
 
   void fetchSessions();
-}, [user]);
+}, [user, reloadNonce]);
 
 
   /* ───────────────── Helpers ───────────────── */
@@ -976,6 +986,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
     isHoveringChart,
     loading,
     error: loadError,
+    onRetry: retryLoad,
     cumulativePoints,
     chartNonce,
     onHoverIndexChange: setHoverIndex,
@@ -1037,12 +1048,6 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
           isHoveringChart={isHoveringChart}
         />
       </div>
-      )}
-
-      {!isDesktop && loadError && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-sm text-rose-100 shadow-sm shadow-rose-500/20">
-          {loadError}
-        </div>
       )}
 
       {/* overlay modal (for drafts or edits) — shared by both layouts. The
@@ -1146,12 +1151,19 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
         </p>
     </div>
 
+    {/* One box for every state, the chart's own height (BankrollChartShadcn's
+        default): the wait, a failed load, no sessions and the chart all take
+        the same room, so the table below never moves as one becomes another. */}
     {loading ? (
-        <div className="flex items-center justify-center py-6">
+        <div className="flex h-[300px] items-center justify-center">
         {showSpinner && <LoadingIndicator />}
         </div>
+    ) : loadError ? (
+        <div className="h-[300px] rounded-2xl border border-rose-400/30 bg-rose-950/30">
+          <LoadFailure message={loadError} onRetry={retryLoad} />
+        </div>
     ) : cumulativePoints.length === 0 ? (
-        <div className="flex items-center justify-center py-6 rounded-2xl border border-emerald-300/30 bg-emerald-900/40 text-xs text-emerald-100/80">
+        <div className="flex h-[300px] items-center justify-center rounded-2xl border border-emerald-300/30 bg-emerald-900/40 text-xs text-emerald-100/80">
         No sessions match the current filters.
         </div>
     ) : (

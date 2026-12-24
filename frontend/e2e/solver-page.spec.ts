@@ -294,6 +294,43 @@ test.describe("controls come from the API's capabilities", () => {
   });
 });
 
+test.describe("the board", () => {
+  test("a board that cannot be read says so on the label's line, and moves nothing", async ({ page }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await expect(page.getByLabel("Board")).toBeVisible();
+
+    const boxes = async () => {
+      const out: Record<string, string> = {};
+      for (const [name, locator] of [
+        ["input", page.getByLabel("Board")],
+        ["tree", page.getByTestId("solver-pane-tree")],
+        ["solve", page.getByTestId("solver-pane-solve")],
+      ] as const) {
+        // In the document, not the viewport: filling the input scrolls a
+        // phone's page to it, which moves every box and shifts none.
+        out[name] = await locator.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return [r.x + window.scrollX, r.y + window.scrollY, r.width, r.height]
+            .map(Math.round)
+            .join(",");
+        });
+      }
+      return out;
+    };
+    const before = await boxes();
+
+    await page.getByLabel("Board").fill("Zz");
+    const wrong = page.getByTestId("solver-pane-tree").getByRole("alert").filter({ hasText: "Unknown rank" });
+    await expect(wrong).toBeVisible();
+    expect(await boxes()).toEqual(before);
+
+    // Corrected: the line is empty again, and still nothing has moved.
+    await page.getByLabel("Board").fill("");
+    await expect(wrong).toHaveCount(0);
+    expect(await boxes()).toEqual(before);
+  });
+});
+
 test.describe("when the solver cannot take a job", () => {
   test("an unavailable solver blocks submission and says why", async ({ page }) => {
     const down = {

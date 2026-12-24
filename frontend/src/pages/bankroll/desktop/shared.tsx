@@ -10,9 +10,11 @@ export interface DesktopLayoutProps {
   displayStats: BankrollStats;
   isHoveringChart: boolean;
   loading: boolean;
-  /** The sessions could not be loaded. A save or a delete that fails is a
-   *  toast (BankrollTracker), never this. */
+  /** The sessions could not be loaded: drawn in the chart's slot, with Retry
+   *  (`onRetry`). A save or a delete that fails is a toast (BankrollTracker),
+   *  never this. */
   error: string | null;
+  onRetry: () => void;
   cumulativePoints: CumulativePoint[];
   chartNonce: number;
   onHoverIndexChange: (idx: number | null) => void;
@@ -89,12 +91,6 @@ export const AddSessionButton: React.FC<{
     </span>
     Add Session
   </button>
-);
-
-export const ErrorBanner: React.FC<{ message: string }> = ({ message }) => (
-  <div className="rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-sm text-rose-100 shadow-sm shadow-rose-500/20">
-    {message}
-  </div>
 );
 
 /** Small segmented pill control, dark-theme styled. Now shared app-wide from

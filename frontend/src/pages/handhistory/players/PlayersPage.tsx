@@ -133,11 +133,13 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
   }, [user]);
 
   // How many distinct unlinked names the wizard would offer - drives the
-  // "link past hands" banner.
+  // "Link past hands" call-out in the header's description slot.
   const unlinkedNameCount = useMemo(
     () => (hands ? scanUnlinkedNames(hands).groups.length : 0),
     [hands]
   );
+
+  const showLinkCallout = !!user && unlinkedNameCount > 0;
 
   // player id -> the hands linking them to a seat, newest first. The roster's
   // counts and the detail view's list are both read off this one index.
@@ -181,17 +183,50 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
       className={`mx-auto max-w-3xl px-4 pb-12 pt-5 lg:w-full lg:max-w-[90rem] lg:pb-3 lg:pt-3 ${VIEWPORT_PAGE}`}
       data-testid="players-page"
     >
-      {/* ── Header + retro-link call-out (roster chrome: hidden behind the
-             full-screen player on a phone) ─────────────────────────────── */}
+      {/* ── Header (roster chrome: hidden behind the full-screen player on a
+             phone) ──────────────────────────────────────────────────────── */}
       <div className={`${rosterPane} lg:shrink-0`}>
         <div className="mb-4 flex items-center justify-between gap-3 lg:mb-3">
           {/* The same title as Hand Histories': one weight, the line of
               description beside it where there is room. */}
           <div className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
             <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl">Players</h1>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-400 lg:mt-0 lg:text-xs">
-              The people you play against - photos, notes, and their hands
-            </p>
+            {/* One slot, always there. It reads as the page's description
+                until the scan of recorded hands (which arrives after the page
+                is drawn) finds seat names with no player behind them; then it
+                is the way to link them. The description keeps its room, unseen,
+                under the call-out, so the header is the same height either way
+                and the roster below never moves. It used to be a banner
+                between the header and the roster, which pushed the roster down
+                when the hands came in. */}
+            <div className="relative mt-0.5 lg:mt-0">
+              <p
+                className={`text-[11px] font-medium text-slate-400 lg:text-xs ${
+                  showLinkCallout ? "invisible" : ""
+                }`}
+              >
+                The people you play against - photos, notes, and their hands
+              </p>
+              {showLinkCallout && (
+                <button
+                  type="button"
+                  onClick={() => setLinkDrawerOpen(true)}
+                  data-testid="players-link-callout"
+                  title={`${unlinkedNameCount} name${unlinkedNameCount === 1 ? "" : "s"} in your recorded hands ${
+                    unlinkedNameCount === 1 ? "isn't" : "aren't"
+                  } linked to a player yet.`}
+                  /* The pseudo-element makes the tap target taller than the
+                     line without the line taking more room. */
+                  className="absolute left-0 top-0 max-w-full truncate rounded text-left text-[11px] font-medium text-emerald-200 animate-in fade-in-0 duration-200 after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] hover:text-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:text-xs"
+                >
+                  <span className="font-semibold text-white">
+                    {unlinkedNameCount} unlinked name{unlinkedNameCount === 1 ? "" : "s"}
+                  </span>
+                  {" · "}
+                  <span className="underline underline-offset-2">Link past hands</span>
+                </button>
+              )}
+            </div>
           </div>
           {user && (
             <motion.button
@@ -205,31 +240,6 @@ const PlayersPage: React.FC<{ user: User | null }> = ({ user }) => {
           )}
         </div>
 
-        {/* Only when the scan actually found names. */}
-        {user && unlinkedNameCount > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ type: "spring", stiffness: 260, damping: 24 }}
-            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 lg:mb-3 lg:rounded-xl lg:py-1.5"
-          >
-            <p className="min-w-0 text-sm text-emerald-100/90">
-              <span className="font-semibold text-white">
-                {unlinkedNameCount} name{unlinkedNameCount === 1 ? "" : "s"}
-              </span>{" "}
-              in your recorded hands {unlinkedNameCount === 1 ? "isn't" : "aren't"}{" "}
-              linked to a player yet.
-            </p>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setLinkDrawerOpen(true)}
-              className="shrink-0 rounded-full border border-emerald-400/40 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-400/15 lg:py-1"
-            >
-              Link past hands
-            </motion.button>
-          </motion.div>
-        )}
       </div>
 
       {!user ? (
