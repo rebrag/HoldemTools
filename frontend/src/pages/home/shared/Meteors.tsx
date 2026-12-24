@@ -1,14 +1,16 @@
 import { JSX, useMemo, useRef } from "react";
 import { useInView, useReducedMotion } from "framer-motion";
 import { usePageVisible } from "@/hooks/usePageVisible";
+import { usePowerFriendly } from "@/hooks/usePowerFriendly";
 
 /**
  * Magic-UI style meteor shower. Purely decorative; skipped under
- * reduced-motion. Meteors are cheap CSS-animated streaks, paused while
+ * reduced-motion and on battery-first or slow devices. Meteors are cheap CSS-animated streaks, paused while
  * off-screen or in a hidden tab so they don't composite forever.
  */
 export function Meteors({ count = 14 }: { count?: number }): JSX.Element | null {
   const reduce = useReducedMotion();
+  const powerFriendly = usePowerFriendly();
   const rootRef = useRef<HTMLDivElement>(null);
   const inView = useInView(rootRef);
   const pageVisible = usePageVisible();
@@ -25,7 +27,7 @@ export function Meteors({ count = 14 }: { count?: number }): JSX.Element | null 
     [count],
   );
 
-  if (reduce) return null;
+  if (reduce || powerFriendly) return null;
 
   return (
     <div

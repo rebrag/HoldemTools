@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { deviceSpeed, onDeviceSpeedChange } from "@/lib/deviceSpeed";
 
 const COARSE = "(pointer: coarse)";
 const SMALL = "(max-width: 767px)";
@@ -14,13 +15,15 @@ function detect(): boolean {
   return (
     window.matchMedia(COARSE).matches ||
     window.matchMedia(SMALL).matches ||
-    saveData()
+    saveData() ||
+    deviceSpeed() === "weak"
   );
 }
 
 /**
  * True on devices where battery beats decoration: touch-primary devices
- * (phones, tablets), small viewports, or Data Saver. Decorative *infinite*
+ * (phones, tablets), small viewports, Data Saver, or a computer that measured
+ * itself too slow to keep up (lib/deviceSpeed.ts). Decorative *infinite*
  * animations (aurora drift, flying cards) consult this and freeze or unmount;
  * event-driven interaction animations cost nothing while idle and stay.
  *
@@ -45,11 +48,13 @@ export function usePowerFriendly(): boolean {
     coarse.addEventListener("change", sync);
     small.addEventListener("change", sync);
     window.addEventListener("resize", onResize);
+    const offSpeed = onDeviceSpeedChange(sync);
     return () => {
       cancelAnimationFrame(raf);
       coarse.removeEventListener("change", sync);
       small.removeEventListener("change", sync);
       window.removeEventListener("resize", onResize);
+      offSpeed();
     };
   }, []);
 
