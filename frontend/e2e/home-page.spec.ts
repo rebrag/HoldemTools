@@ -3,6 +3,7 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { HERO, MORE_TOOLS, TOOLS } from "../src/pages/home/content";
 import { FLOP_DEAL, HERO_MEDIA, TOOL_ART } from "../src/pages/home/media";
+import { DEVICE_SPEED_KEY, type DeviceSpeed } from "../src/lib/deviceSpeed";
 
 /**
  * The homepage's art (src/pages/home/media.ts, ASSETS.md): what each kind of
@@ -24,6 +25,25 @@ async function openHome(page: Page): Promise<string[]> {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   return media;
 }
+
+/** What the browser remembers about its own machine, so a spec does not depend
+ *  on how busy the one running it is. */
+const rememberSpeed = (page: Page, speed: DeviceSpeed) =>
+  page.addInitScript(
+    ([key, value]) => window.localStorage.setItem(key, JSON.stringify({ speed: value, at: Date.now() })),
+    [DEVICE_SPEED_KEY, speed],
+  );
+
+/** The CSS animations on the page that run for as long as it is open. */
+const endless = (page: Page) =>
+  page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity)
+      .map((a) => (a.effect as KeyframeEffect).target)
+      .filter((el) => el?.closest("main"))
+      .map((el) => el!.getAttribute("class")),
+  );
 
 const isMobile = (page: Page) => page.viewportSize()!.width < 768;
 
@@ -113,6 +133,7 @@ test.describe("with motion", () => {
   test.use({ contextOptions: { reducedMotion: "no-preference" } });
 
   test("the hero loop is for desktops, and holds still once the page is scrolled", async ({ page }) => {
+    await rememberSpeed(page, "ok");
     const media = await openHome(page);
     const video = page.getByTestId("hero-backdrop").locator("video");
     if (isMobile(page)) {
@@ -129,5 +150,42 @@ test.describe("with motion", () => {
     await expect.poll(paused).toBe(true);
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await expect.poll(paused).toBe(false);
+  });
+
+  test("a phone or a slow computer rests; a computer that keeps up does not", async ({ page }) => {
+    if (!isMobile(page)) {
+      await rememberSpeed(page, "ok");
+      await openHome(page);
+      await expect.poll(async () => (await endless(page)).length).toBeGreaterThan(0);
+      await rememberSpeed(page, "weak");
+    }
+    const media = await openHome(page);
+    await page.waitForLoadState("load");
+    // Longer than the loop's wait for an idle page and the grid's swap.
+    const caption = page.getByText("169 starting hands").locator("xpath=preceding-sibling::div");
+    const before = await caption.innerText();
+    await page.waitForTimeout(4500);
+    expect(await caption.innerText()).toBe(before);
+    expect(await endless(page)).toEqual([]);
+    expect(media.filter((u) => u.endsWith(".mp4"))).toEqual([]);
+    // The word strip is a row to swipe instead.
+    const strip = page.locator("main .marquee-mask");
+    expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX)).toBe("auto");
+  });
+
+  test("a computer that cannot keep up is noticed, and remembered", async ({ page }) => {
+    test.skip(isMobile(page), "phones rest without being measured");
+    // Twenty frames a second, whatever the machine running this can do.
+    await page.addInitScript(() => {
+      window.requestAnimationFrame = (cb) => window.setTimeout(() => cb(performance.now()), 50);
+      window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+    });
+    await openHome(page);
+    const video = page.getByTestId("hero-backdrop").locator("video");
+    await expect(video).toHaveCount(1);
+    await expect(video).toHaveCount(0);
+    expect(await endless(page)).toEqual([]);
+    const stored = await page.evaluate((key) => window.localStorage.getItem(key), DEVICE_SPEED_KEY);
+    expect(JSON.parse(stored!).speed).toBe("weak");
   });
 });

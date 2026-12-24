@@ -1,6 +1,7 @@
 import { JSX, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import { usePageVisible } from "@/hooks/usePageVisible";
+import { usePowerFriendly } from "@/hooks/usePowerFriendly";
 import { cn } from "@/lib/utils";
 import {
   buildSolutionRanges,
@@ -26,19 +27,21 @@ export function RangeGridPreview({ className }: { className?: string }): JSX.Ele
   const rootRef = useRef<HTMLDivElement>(null);
   const inView = useInView(rootRef);
   const pageVisible = usePageVisible();
+  // Phones and slow computers rest on the first solution.
+  const loops = !usePowerFriendly() && !reduce;
   const [activeIdx, setActiveIdx] = useState(0);
   const [hoverHand, setHoverHand] = useState<string | null>(null);
 
   // 169 cells animate on every swap, so only run the loop while the grid is
   // actually on screen in a visible tab.
   useEffect(() => {
-    if (reduce || !inView || !pageVisible) return;
+    if (!loops || !inView || !pageVisible) return;
     const t = window.setInterval(
       () => setActiveIdx((i) => (i + 1) % ranges.length),
       SWAP_MS,
     );
     return () => window.clearInterval(t);
-  }, [reduce, inView, pageVisible, ranges.length]);
+  }, [loops, inView, pageVisible, ranges.length]);
 
   const state = ranges[activeIdx];
   const hoverCell = hoverHand
@@ -50,7 +53,9 @@ export function RangeGridPreview({ className }: { className?: string }): JSX.Ele
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            {loops && (
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            )}
             <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
           </span>
           <span className="text-[11px] font-semibold uppercase tracking-widest text-emerald-300/90">

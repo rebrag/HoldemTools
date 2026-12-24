@@ -1,5 +1,6 @@
 import { JSX, ReactNode, useRef, type MouseEvent } from "react";
 import { useAppNavigate } from "@/components/layout/RouteProgress";
+import { usePowerFriendly } from "@/hooks/usePowerFriendly";
 import {
   motion,
   useMotionValue,
@@ -40,6 +41,9 @@ export default function KineticArcade(): JSX.Element {
   const navigate = useAppNavigate();
   const { requireAuth } = useAuthGate();
   const reduce = useReducedMotion();
+  // Whatever moves for as long as the page is open. Phones and slow computers
+  // get the page at rest ("Battery discipline" in frontend/CLAUDE.md).
+  const loops = !usePowerFriendly() && !reduce;
   const go = (route: string) => () => navigate(route);
 
   // A tool that needs a login opens the modal here and routes there after success.
@@ -81,7 +85,10 @@ export default function KineticArcade(): JSX.Element {
                     // makes room for them (in the fallback font too, whose are deeper than
                     // Inter's) and the margin gives it back to the layout.
                     i >= leadWords.length &&
-                      "-mb-[0.2em] pb-[0.2em] text-gradient-animated animate-gradient-pan bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400",
+                      cn(
+                        "-mb-[0.2em] pb-[0.2em] text-gradient-animated bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400",
+                        loops && "animate-gradient-pan",
+                      ),
                   )}
                 >
                   {word}
@@ -138,10 +145,11 @@ export default function KineticArcade(): JSX.Element {
             className="relative"
           >
             <div
-              className="pointer-events-none absolute -inset-6 rounded-[2.5rem] blur-3xl"
-              style={{ background: "radial-gradient(circle, rgba(16,185,129,0.28), transparent 70%)" }}
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-20"
+              style={{ background: cardGlow("16,185,129") }}
             />
-            <TiltCard className={cn(!reduce && "animate-float")} max={7}>
+            <TiltCard className={cn(loops && "animate-float")} max={7}>
               {/* Near-opaque rather than blurred: a backdrop-filter over the
                   hero's moving picture would be re-blurred every frame. */}
               <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/90 p-5 shadow-2xl">
@@ -164,8 +172,8 @@ export default function KineticArcade(): JSX.Element {
           <motion.div
             aria-hidden="true"
             className="mx-auto flex max-w-6xl justify-center px-4 pb-6 text-slate-500"
-            animate={{ y: [0, 6, 0] }}
-            transition={{ duration: 1.8, repeat: Infinity }}
+            animate={loops ? { y: [0, 6, 0] } : { y: 0 }}
+            transition={loops ? { duration: 1.8, repeat: Infinity } : { duration: 0 }}
           >
             <ArrowDown className="h-5 w-5" />
           </motion.div>
@@ -174,7 +182,7 @@ export default function KineticArcade(): JSX.Element {
 
       {/* MARQUEE */}
       <div className="border-y border-white/5 bg-white/[0.02] py-3">
-        <Marquee durationSec={reduce ? 0 : 32}>
+        <Marquee durationSec={32} still={!loops}>
           {MARQUEE_ITEMS.map((label) => (
             <span
               key={label}
@@ -253,6 +261,14 @@ export default function KineticArcade(): JSX.Element {
   );
 }
 
+/**
+ * The light behind a card. A plain gradient that never changes: it was a
+ * blurred layer whose opacity followed the scroll, which was most of what
+ * scrolling this page cost.
+ */
+const cardGlow = (rgb: string): string =>
+  `radial-gradient(closest-side, rgba(${rgb},0.34), rgba(${rgb},0.24) 55%, rgba(${rgb},0.08) 82%, transparent)`;
+
 /* ------------------------------------------------------------ KineticStage */
 
 function KineticStage({
@@ -282,7 +298,6 @@ function KineticStage({
     offset: ["start end", "end start"],
   });
   const y = useTransform(scrollYProgress, [0, 1], reduce ? [0, 0] : [70, -70]);
-  const glow = useTransform(scrollYProgress, [0, 0.5, 1], [0.1, 0.4, 0.1]);
 
   return (
     <section
@@ -293,7 +308,7 @@ function KineticStage({
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute -top-6 select-none text-[10rem] font-black leading-none text-white/[0.03] sm:text-[14rem]",
+          "pointer-events-none absolute -top-6 select-none text-[10rem] font-black leading-none text-white/[0.16] sm:text-[14rem]",
           reverse ? "right-0" : "left-0",
         )}
       >
@@ -357,16 +372,15 @@ function KineticStage({
 
       {/* preview */}
       <motion.div style={{ y }} className={cn("relative", reverse && "lg:order-1")}>
-        <motion.div
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-8 rounded-[2.5rem] blur-3xl"
-          style={{
-            background: `radial-gradient(circle, rgba(${tool.accentRgb},0.5), transparent 70%)`,
-            opacity: glow,
-          }}
+          className="pointer-events-none absolute -inset-20"
+          style={{ background: cardGlow(tool.accentRgb) }}
         />
         <TiltCard max={8}>
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
+          {/* Near-opaque, like the hero's card: glass over a card that moves
+              with the scroll is re-blurred every frame. */}
+          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/90 p-5 shadow-2xl sm:p-6">
             <ToolArt art={art} />
             <div className="relative">{children}</div>
           </div>

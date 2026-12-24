@@ -159,6 +159,8 @@ Nothing decorative moves over the hero's picture (the meteor streaks are on the 
 - `scripts/install-home-art.mjs` and `scripts/cut-home-clip.mjs` cut a downloaded still or clip to its slot with Playwright's Chromium, at the sizes `media.ts` declares; `ASSETS.md` says what was generated, from which Higgsfield jobs, and what it cost.
 - The hero loop (`shared/HeroBackdrop.tsx`) is fetched on desktops only, after the page has loaded, and holds its frame as soon as the page is scrolled: the navbar is a `backdrop-filter` surface and nothing may move under one.
 The solver card and the buttons over it are near-opaque for the same reason; do not give them a blur again.
+The four tool cards are too, since 2026-12-24, and the light behind each card is a plain gradient that never changes (`cardGlow` in `designs/KineticArcade.tsx`): it was a blurred layer whose opacity followed the scroll, and most of what scrolling the page cost.
+- Phones and slow computers get the page at rest: no loop, no moving word strip (it is swiped), no float, shimmer, pulse, meteors or range swap. Entrances and the hand replay stay.
 - The flop that is dealt as a page scrolls (`shared/FlopDeal.tsx`, an image sequence on a canvas, `shared/frameSequence.ts`) is **kept but on no page**: it was the homepage's scroll moment until 2026-12-23. Its frames, its stills and `FLOP_DEAL` in `media.ts` stay so it can be used elsewhere; `e2e/home-page.spec.ts` still holds the files to the config, and holds the homepage to fetching none of them.
 
 ## The homepage's sections
@@ -278,7 +280,8 @@ This was learned the hard way (Aug 2026): two always-on decorative animation lay
 Rules for anything that runs continuously:
 
 - **Never ship an unconditional infinite animation** (`animation: ... infinite`, framer-motion `repeat: Infinity`, self-rescheduling rAF).
-Decorative loops must be gated on all three of `useReducedMotion()`, `usePageVisible()` (pause while the tab is hidden), and `usePowerFriendly()` (freeze or unmount on touch-primary / small-viewport / Data Saver devices).
+Decorative loops must be gated on all three of `useReducedMotion()`, `usePageVisible()` (pause while the tab is hidden), and `usePowerFriendly()` (freeze or unmount on touch-primary / small-viewport / Data Saver devices, and on slow computers).
+No browser says a computer is slow, so the homepage measures it: `useFrameRateProbe` times the page's frames for two seconds with the hero loop playing, and `src/lib/deviceSpeed.ts` keeps the answer for 14 days (`localStorage["ht.deviceSpeed.v1"]`). A spec that needs a desktop's loops stores `ok` there first, or a busy machine decides for it.
 `AuroraBackground.tsx` (freezes) and `FlyingCards.tsx` (unmounts) are the reference implementations; the hooks live in `src/hooks/`.
 - **Never continuously animate `scale` or `filter` on blurred or shadowed layers, and never animate anything sitting under a `backdrop-filter` surface.**
 A moving backdrop defeats the compositor's blur cache and forces mobile GPUs to re-rasterize huge bitmaps every frame.

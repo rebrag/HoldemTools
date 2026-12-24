@@ -2,6 +2,7 @@ import { JSX, useEffect, useRef, useState } from "react";
 import { useInView, useReducedMotion } from "framer-motion";
 import useMediaQuery from "@/hooks/useMediaQuery";
 import { usePageVisible } from "@/hooks/usePageVisible";
+import { useFrameRateProbe } from "@/hooks/useFrameRateProbe";
 import { usePowerFriendly } from "@/hooks/usePowerFriendly";
 import { HERO_MEDIA, MOBILE_MEDIA_QUERY } from "../media";
 
@@ -17,7 +18,9 @@ const NAVBAR_PX = 48;
  * backdrop-filter surface, and moving pictures under one are re-blurred every
  * frame ("Battery discipline" in frontend/CLAUDE.md); once the page is
  * scrolled the loop holds its frame. Phones, Data Saver and reduced motion
- * never fetch it.
+ * never fetch it, nor does a computer that measured itself as slow: this is
+ * where that is measured, with the loop playing, because the loop is the
+ * heaviest thing the answer decides.
  */
 export function HeroBackdrop(): JSX.Element {
   const reduce = useReducedMotion();
@@ -54,6 +57,8 @@ export function HeroBackdrop(): JSX.Element {
 
   const mounted = loops && pageLoaded;
   const playing = mounted && clearOfNavbar && pageVisible;
+
+  useFrameRateProbe(mounted && pageVisible);
 
   useEffect(() => {
     const video = videoRef.current;

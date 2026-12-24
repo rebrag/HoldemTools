@@ -1,5 +1,6 @@
 import { JSX, useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { usePowerFriendly } from "@/hooks/usePowerFriendly";
 import { cn } from "@/lib/utils";
 import { NumberTicker } from "../shared/NumberTicker";
 
@@ -52,6 +53,7 @@ function toPath(vals: number[]): { line: string; area: string } {
 
 export function BankrollSparkline({ className }: { className?: string }): JSX.Element {
   const reduce = useReducedMotion();
+  const powerFriendly = usePowerFriendly();
   const { line, area, end } = useMemo(() => {
     const w = buildWalk();
     const { line, area } = toPath(w);
@@ -143,7 +145,7 @@ export function BankrollSparkline({ className }: { className?: string }): JSX.El
           viewport={{ once: true }}
           transition={{ delay: reduce ? 0 : 1.5 }}
         />
-        {!reduce && (
+        {!reduce && !powerFriendly && (
           <motion.circle
             cx={end[0]}
             cy={end[1]}
