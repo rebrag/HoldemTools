@@ -16,6 +16,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import { usePlayers } from "@/hooks/usePlayers";
 import { createPlayer, type Player } from "@/lib/playersApi";
+import { toast } from "@/lib/toast";
 
 interface Props {
   name: string;
@@ -154,8 +155,12 @@ const PlayerCombobox: React.FC<Props> = ({
       mutate([p]);
       link(p);
     } catch {
-      // Keep the free text; the seat still saves with a plain name.
+      // Keep the free text; the seat still saves with a plain name. Say so:
+      // the list closing looks the same whether the player was made or not.
       setOpen(false);
+      toast.error("Could not add the player", {
+        description: "The seat keeps the name you typed, without a player linked to it.",
+      });
     } finally {
       setCreating(false);
     }

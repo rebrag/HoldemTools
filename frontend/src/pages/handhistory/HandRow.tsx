@@ -39,7 +39,6 @@ type HandRowProps = {
   detailInline: boolean;
   onToggleExpand: (key: string) => void;
   onDelete: (row: ToolRow) => void;
-  onError: (message: string) => void;
   /** Opens a linked player's editor from their identity chip in the preview.
    *  Must be a stable reference (HandHistoryTool useCallbacks it) — see
    *  HandPreview.onPlayerClick. Forward it, never wrap it. */
@@ -54,7 +53,6 @@ const HandRow: React.FC<HandRowProps> = ({
   detailInline,
   onToggleExpand,
   onDelete,
-  onError,
   onPlayerClick,
 }) => (
   <motion.li
@@ -90,7 +88,8 @@ const HandRow: React.FC<HandRowProps> = ({
           : null
       }
       onDelete={row.synthetic ? undefined : () => onDelete(row)}
-      onError={onError}
+      /* No onError: a Share that fails is the row's own toast, so it does not
+         push the list down with a banner above it. */
       onPreviewClick={() => onToggleExpand(row.key)}
       previewExpanded={expanded}
       onPlayerClick={onPlayerClick}

@@ -11,6 +11,10 @@
 // have to say: bet sizes are typed for the first player to act and for
 // everybody else, not per player, and the ranges are charts picked by how each
 // player entered the pot.
+//
+// What the upload did (queued, or refused and why) is a toast raised by the
+// recorder, not a line in this footer: the footer keeps its height, and
+// "Solve queued" is still there after the form has closed.
 import { useState } from "react";
 import MultiwaySeatFields from "@/components/MultiwaySeatFields";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
@@ -32,9 +36,6 @@ interface MultiwaySolveModalProps {
    *  (multiwaySettingsText), or null when it reported nothing. */
   settingsText: string | null;
   busy: boolean;
-  /** Success message shown after the upload lands (parent closes shortly after). */
-  notice?: string | null;
-  error?: string | null;
   onConfirm: (draft: MultiwayDraft) => void;
   onClose: () => void;
 }
@@ -43,8 +44,6 @@ const MultiwaySolveModal = ({
   offer,
   settingsText,
   busy,
-  notice,
-  error,
   onConfirm,
   onClose,
 }: MultiwaySolveModalProps) => {
@@ -55,7 +54,7 @@ const MultiwaySolveModal = ({
   const first = positions[0];
   const rest = positions.slice(1).join(", ");
   const blocker = multiwayDraftBlocker(draft);
-  const canConfirm = !busy && !notice && blocker === null;
+  const canConfirm = !busy && blocker === null;
 
   const setStack = (index: number, stack: string) =>
     setDraft((d) => ({ ...d, seats: d.seats.map((s, i) => (i === index ? { ...s, stack } : s)) }));
@@ -125,23 +124,7 @@ const MultiwaySolveModal = ({
         {/* Footer - pinned to the sheet's bottom edge on mobile, so pad for
             the iOS home indicator. */}
         <div className="border-t border-white/10 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {notice && (
-            <div
-              data-testid="multiway-hand-notice"
-              className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
-            >
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div
-              data-testid="multiway-hand-error"
-              className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-            >
-              {error}
-            </div>
-          )}
-          {blocker && !notice && (
+          {blocker && (
             <p className="mb-2 text-[11px] text-red-400" data-testid="multiway-hand-blocker">
               {blocker}
             </p>

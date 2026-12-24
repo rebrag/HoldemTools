@@ -37,6 +37,7 @@ import {
   type SavedRange,
 } from "@/lib/savedRangesApi";
 import { useSavedRanges } from "@/hooks/useSavedRanges";
+import { toast } from "@/lib/toast";
 
 /** Pio token string <-> 169-class weights. Passed in by the host so this
  *  component does not reach into a page module for the codec. */
@@ -57,6 +58,11 @@ const inputCls =
   "hover:border-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/40";
 
 const TOTAL_COMBOS = 1326;
+
+/** One toast for "a range was loaded" and one for a paste that was not: a
+ *  second click replaces the first one's notice rather than stacking on it. */
+const LOAD_TOAST_ID = "range-selector:load";
+const PASTE_TOAST_ID = "range-selector:paste";
 
 const pctOf = (weights: Record<string, number>) =>
   (weightedComboCount(weights) / TOTAL_COMBOS) * 100;
@@ -104,7 +110,6 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
   const [tab, setTab] = useState<Tab>("saved");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [saveName, setSaveName] = useState("");
   const [saveFolderId, setSaveFolderId] = useState<string | null>(null);
@@ -113,17 +118,18 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
 
   const tree = useMemo(() => buildTree(folders, ranges), [folders, ranges]);
 
-  const flash = (kind: "ok" | "error", text: string) => setNotice({ kind, text });
-
   /** Every mutation here is a network round trip that can fail; this keeps the
-   *  three call sites from each re-implementing the busy/notice dance. */
+   *  three call sites from each re-implementing the busy/notice dance. What
+   *  happened is a toast (lib/toast.ts): a line under the save row took its
+   *  height out of the list above it every time it appeared. */
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(true);
-    setNotice(null);
     try {
       await fn();
     } catch (e) {
-      flash("error", e instanceof Error ? e.message : `Could not ${what}.`);
+      toast.error(`Could not ${what}`, {
+        description: e instanceof Error && e.message ? e.message : undefined,
+      });
     } finally {
       setBusy(false);
     }
@@ -139,19 +145,24 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
 
   const loadWeights = (next: Record<string, number>, label: string) => {
     onChange(next);
-    flash("ok", `Loaded ${label} - ${pctOf(next).toFixed(1)}% of hands.`);
+    toast.success(`Loaded ${label}`, {
+      id: LOAD_TOAST_ID,
+      description: `${pctOf(next).toFixed(1)}% of hands.`,
+    });
   };
 
   const onSave = () =>
     run("save the range", async () => {
       const name = saveName.trim();
       if (!name) {
-        flash("error", "Give the range a name first.");
+        toast.error("Could not save the range", { description: "Give the range a name first." });
         return;
       }
       const serialized = codec.serialize(weights);
       if (!serialized) {
-        flash("error", "There is nothing painted to save.");
+        toast.error("Could not save the range", {
+          description: "There is nothing painted to save.",
+        });
         return;
       }
       // Overwrite by name within the same folder rather than piling up
@@ -164,7 +175,7 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
         : await createRange({ name, folderId: saveFolderId, weights: serialized });
       mutate({ ranges: [saved] });
       setSaveName("");
-      flash("ok", existing ? `Updated "${name}".` : `Saved "${name}".`);
+      toast.success(existing ? `Updated "${name}"` : `Saved "${name}"`);
     });
 
   const onNewFolder = () =>
@@ -176,7 +187,7 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
       setNewFolderName("");
       // Open the parent so the new folder is visible where it landed.
       if (saveFolderId) setExpanded((prev) => new Set(prev).add(saveFolderId));
-      flash("ok", `Created "${name}".`);
+      toast.success(`Created "${name}"`);
     });
 
   const onDeleteFolder = (folder: RangeFolder) =>
@@ -184,14 +195,16 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
       await deleteFolder(folder.id);
       pruneSubtree(folder.id);
       if (saveFolderId === folder.id) setSaveFolderId(null);
-      flash("ok", `Deleted "${folder.name}". Ranges inside it moved to the top level.`);
+      toast.success(`Deleted "${folder.name}"`, {
+        description: "Ranges inside it moved to the top level.",
+      });
     });
 
   const onDeleteRange = (range: SavedRange) =>
     run("delete the range", async () => {
       await deleteRange(range.id);
       mutate({ removeRangeIds: [range.id] });
-      flash("ok", `Deleted "${range.name}".`);
+      toast.success(`Deleted "${range.name}"`);
     });
 
   /** Parse and load, or explain why not. `fallback` is what to show in the
@@ -202,7 +215,10 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
     if (Object.keys(parsed).length === 0) {
       setTab("paste");
       setPasteText(fallback);
-      flash("error", 'Nothing recognisable in there - try "TT+,ATs+,KQo".');
+      toast.error("Could not load the range", {
+        id: PASTE_TOAST_ID,
+        description: 'Nothing recognisable in there. Try "TT+,ATs+,KQo".',
+      });
       return false;
     }
     loadWeights(parsed, "the pasted range");
@@ -218,11 +234,17 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
       text = await navigator.clipboard.readText();
     } catch {
       setTab("paste");
-      flash("error", "This browser will not hand over the clipboard - paste below.");
+      toast.error("Could not read the clipboard", {
+        id: PASTE_TOAST_ID,
+        description: "This browser will not hand it over. Paste the range into the box instead.",
+      });
       return;
     }
     if (!text.trim()) {
-      flash("error", "The clipboard is empty.");
+      toast.error("Could not paste a range", {
+        id: PASTE_TOAST_ID,
+        description: "The clipboard is empty.",
+      });
       return;
     }
     loadPasted(text);
@@ -535,18 +557,6 @@ const RangeSelector = ({ weights, onChange, codec, disabled }: RangeSelectorProp
             )}
           </div>
         </div>
-      )}
-
-      {notice && (
-        <p
-          className={`rounded-md px-2 py-1 text-[10px] ${
-            notice.kind === "ok"
-              ? "bg-emerald-500/10 text-emerald-300"
-              : "bg-red-500/10 text-red-300"
-          }`}
-        >
-          {notice.text}
-        </p>
       )}
       </div>
     </div>

@@ -2,8 +2,10 @@
 // draws it (`src/components/Toaster.tsx`, mounted once in App.tsx).
 //
 // What this file holds it to is frontend/CLAUDE.md's "UI: no layout shift": a
-// toast arriving or leaving moves nothing on the page, sits where it covers no
-// primary control, and is announced to a screen reader.
+// toast arriving or leaving moves nothing on the page, lies over the navbar
+// where it covers none of a page's own controls, and is announced to a screen
+// reader. `src/lib/failureReason.ts`, the line under a failure toast, is held
+// here too.
 import { test, expect, type Page } from "@playwright/test";
 import {
   TOAST_DURATION_MS,
@@ -12,6 +14,7 @@ import {
   subscribeToasts,
   toast,
 } from "../src/lib/toast";
+import { failureReason, httpFailure } from "../src/lib/failureReason";
 
 /* ------------------------------------------------------------------ queue */
 
@@ -97,6 +100,40 @@ test.describe("the queue", () => {
   });
 });
 
+/* ---------------------------------------------------- a failure's reason */
+
+test.describe("the line under a failure", () => {
+  test.skip(({ isMobile }) => !!isMobile, "pure logic - desktop project only");
+
+  test("an error status is one sentence everywhere", () => {
+    expect(failureReason(httpFailure(500))).toBe("The server returned an error (500).");
+  });
+
+  test("a request that never got an answer is reworded", () => {
+    for (const text of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+      expect(failureReason(new TypeError(text))).toBe(
+        "The server could not be reached. Check your connection and try again.",
+      );
+    }
+    // A TypeError that is a bug, not the network, is not blamed on the network.
+    expect(failureReason(new TypeError("x is not a function"))).toBe("X is not a function.");
+  });
+
+  test("the server's own sentence gets a capital and a full stop", () => {
+    expect(failureReason(new Error("name is required."))).toBe("Name is required.");
+    expect(failureReason(new Error("Photo must be 5 MB or smaller"))).toBe("Photo must be 5 MB or smaller.");
+  });
+
+  test("a body that is not prose is left out", () => {
+    expect(failureReason(new Error('{"type":"https://tools.ietf.org/html/rfc9110","status":404}'))).toBeUndefined();
+    expect(failureReason(new Error("<!DOCTYPE html><html>"))).toBeUndefined();
+    expect(failureReason(new Error("x".repeat(201)))).toBeUndefined();
+    expect(failureReason(new Error(""))).toBeUndefined();
+    expect(failureReason("a string")).toBeUndefined();
+    expect(failureReason(null)).toBeUndefined();
+  });
+});
+
 /* --------------------------------------------------------------- viewport */
 
 type Tone = "success" | "error" | "info";
@@ -167,7 +204,7 @@ test.describe("the viewport", () => {
 
   test("it is announced: an error as an alert, anything else as a status", async ({ page }) => {
     await openPage(page);
-    await expect(page.getByRole("region", { name: "Notifications" })).toBeAttached();
+    await expect(page.getByRole("region", { name: /Notifications/ })).toBeAttached();
     await show(page, "success", "Link copied");
     await show(page, "error", "Could not copy the link");
     await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
@@ -176,7 +213,7 @@ test.describe("the viewport", () => {
     await expect(toasts(page).nth(1)).toHaveAttribute("data-tone", "error");
   });
 
-  test("it hangs under the navbar on a phone and in the corner on a desktop", async ({
+  test("it lies over the navbar: across it on a phone, over the brand on a desktop", async ({
     page,
     isMobile,
   }) => {
@@ -189,25 +226,56 @@ test.describe("the viewport", () => {
     const nav = (await page.locator("nav").first().boundingBox())!;
     const view = page.viewportSize()!;
 
-    // Inside the window either way, and never over the navbar.
     for (const box of [first, second]) {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(view.width);
-      expect(box.y).toBeGreaterThanOrEqual(nav.y + nav.height);
-      expect(box.y + box.height).toBeLessThanOrEqual(view.height);
     }
+    // Hung from the top, newest on top.
+    expect(second.y).toBeLessThan(first.y);
+    // A one-line toast is inside the navbar: it covers nothing of the page.
+    expect(second.y).toBeGreaterThanOrEqual(nav.y);
+    expect(second.y + second.height).toBeLessThanOrEqual(nav.y + nav.height);
+
     if (isMobile) {
-      // Top of the screen, centred, newest on top; the bottom half - where a
-      // phone's primary controls are - stays clear.
-      expect(second.y).toBeLessThan(first.y);
-      expect(first.y + first.height).toBeLessThan(view.height / 2);
       expect(Math.abs(second.x + second.width / 2 - view.width / 2)).toBeLessThan(2);
     } else {
-      // Bottom right, newest at the bottom.
-      expect(second.y).toBeGreaterThan(first.y);
-      expect(first.y).toBeGreaterThan(view.height / 2);
-      expect(view.width - (second.x + second.width)).toBeLessThan(32);
+      // On the left, over the brand, and clear of the tool pills and the menu.
+      const tools = (await page.getByRole("group", { name: "Tools" }).boundingBox())!;
+      expect(second.x).toBeLessThan(32);
+      expect(second.x + second.width).toBeLessThanOrEqual(tools.x);
     }
+  });
+
+  test("with its second line it still clears the page's first row of controls", async ({ page }) => {
+    await openPage(page);
+    await show(page, "error", "Could not save the session", {
+      description: "The server returned an error (500).",
+    });
+    const box = (await toasts(page).boundingBox())!;
+    const nav = (await page.locator("nav").first().boundingBox())!;
+    // The row under the navbar starts a little below it on every tool page; a
+    // two-line toast may hang past the navbar by less than that gap.
+    expect(box.y + box.height - (nav.y + nav.height)).toBeLessThan(20);
+  });
+
+  test("a tap on a toast takes it down", async ({ page }) => {
+    await openPage(page);
+    await show(page, "success", "Tap me", { durationMs: 60_000 });
+    await toasts(page).getByText("Tap me").click();
+    await expect(toasts(page)).toHaveCount(0);
+  });
+
+  test("F8 goes to the newest toast's button", async ({ page, isMobile }) => {
+    test.skip(!!isMobile, "a keyboard key");
+    await openPage(page);
+    await expect(page.getByRole("region", { name: "Notifications (F8)" })).toBeAttached();
+    await show(page, "info", "Older", { durationMs: 60_000 });
+    await show(page, "success", "Hand deleted", { action: "Undo", durationMs: 60_000 });
+    await page.keyboard.press("F8");
+    await expect(toasts(page).filter({ hasText: "Hand deleted" }).getByRole("button", { name: "Undo" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(toasts(page)).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as { __toastActions?: number }).__toastActions)).toBe(1);
   });
 
   test("the strip it sits in lets clicks through", async ({ page }) => {

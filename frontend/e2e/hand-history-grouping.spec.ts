@@ -95,6 +95,24 @@ test("consecutive hands from one session share a single header", async ({ page }
   await expect(page.locator("li", { hasText: /^Jul 7, 2026$/ })).toHaveCount(1);
 });
 
+test("a delete that fails puts the hand back and says so in a toast, with the list where it was", async ({ page }) => {
+  await page.route("**/api/handhistory/1", (route) => route.fulfill({ status: 500, body: "" }));
+  const list = page.getByTestId("hand-history-list");
+  const row = page.locator("li", { hasText: "Tampa hand one" }).last();
+  await expect(row).toBeVisible();
+  const top = (await list.boundingBox())!.y;
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await row.getByRole("button", { name: "Delete hand" }).click();
+
+  const toast = page.getByTestId("toast");
+  await expect(toast).toContainText("Could not delete the hand");
+  await expect(toast).toHaveAttribute("role", "alert");
+  await expect(row).toBeVisible();
+  // Nothing was put above the list to say it: a banner there pushed every row down.
+  expect((await list.boundingBox())!.y).toBe(top);
+});
+
 test("the list runs edge to edge on a phone", async ({ page, isMobile, viewport }) => {
   test.skip(!isMobile, "the full-bleed treatment is mobile-only; sm+ is a card");
 

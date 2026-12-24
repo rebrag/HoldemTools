@@ -1,9 +1,11 @@
 // src/components/CopyButton.tsx
 // Small icon + label button that copies the given text to the clipboard and
 // briefly shows a "Copied" confirmation. Uses the shared copyText helper, which
-// falls back to execCommand for non-secure contexts.
+// falls back to execCommand for non-secure contexts. A copy that fails is a
+// toast.
 import React, { useState } from "react";
 import { copyText } from "@/lib/clipboard";
+import { toast } from "@/lib/toast";
 
 interface Props {
   text: string;
@@ -49,6 +51,10 @@ const CopyButton: React.FC<Props> = ({ text, className, label = "Copy" }) => {
     if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
+    } else {
+      // "Copied" is said on the button itself; a copy that failed has nowhere
+      // there to say so.
+      toast.error("Could not copy the hand");
     }
   };
 

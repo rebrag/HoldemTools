@@ -271,6 +271,8 @@ test.describe("with a roster", () => {
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("heading", { name: "Cara Delgado" })).toBeVisible();
     await expect(details.getByRole("button", { name: "Saved" })).toBeDisabled();
+    // The button is the notice: the form is still open, so nothing else says it.
+    await expect(page.getByTestId("toast")).toHaveCount(0);
     expect(api.players.find((p) => p.id === CARA)?.name).toBe("Cara Delgado");
     // Still on the player: an in-place save does not navigate.
     await expect(page).toHaveURL(/\/players\/p-cara$/);
@@ -294,6 +296,45 @@ test.describe("with a roster", () => {
     expect(asked).toContain("Delete Cara Delgado?");
     await expect(roster(page).getByRole("link")).toHaveCount(2);
     expect(api.players.map((p) => p.id)).toEqual([ALICE, BOB]);
+    // The form went with the player, so a toast is what says it worked.
+    await expect(page.getByTestId("toast")).toHaveText(/Player deleted/);
+  });
+
+  test("a save the server refuses is a toast, and the form does not move", async ({ page }) => {
+    await page.goto("/players/p-cara");
+    const details = page.getByRole("region", { name: "Player details" });
+    const name = details.getByLabel("Name", { exact: true });
+    await expect(name).toHaveValue("Cara");
+
+    // Registered after the stub's own handler, so it answers first.
+    await page.route("**/api/players/p-cara", (route) =>
+      route.request().method() === "PUT"
+        ? route.fulfill({
+            status: 500,
+            contentType: "text/plain",
+            body: "the database did not answer.",
+          })
+        : route.fallback()
+    );
+
+    await name.fill("Cara Delgado");
+    const save = details.getByRole("button", { name: "Save changes" });
+    // The height, not the box: the pane is still easing into place.
+    const before = (await details.boundingBox())!.height;
+    await save.click();
+
+    const notice = page.getByTestId("toast");
+    await expect(notice).toHaveAttribute("data-tone", "error");
+    await expect(notice).toContainText("Could not save the player");
+    await expect(notice).toContainText("The database did not answer.");
+
+    // Nothing was added to the form to say so: it is the size it was, with
+    // what was typed still in it and Save ready to be pressed again.
+    await expect(save).toBeEnabled();
+    expect((await details.boundingBox())!.height).toBe(before);
+    await expect(details.getByRole("alert")).toHaveCount(0);
+    await expect(name).toHaveValue("Cara Delgado");
+    expect(api.players.find((p) => p.id === CARA)?.name).toBe("Cara");
   });
 
   test("a link to a player who is gone says so and offers the roster", async ({ page }) => {

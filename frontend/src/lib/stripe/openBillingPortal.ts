@@ -2,6 +2,13 @@
 import { getAuth } from "firebase/auth";
 import { getFunctions, httpsCallable, HttpsCallableResult } from "firebase/functions";
 import { app } from "@/lib/firebase";
+import { toast } from "@/lib/toast";
+
+/** One toast for a portal that could not open, whatever stopped it, so a
+ *  second press replaces the first one's notice. */
+const PORTAL_TOAST_ID = "billing-portal";
+const failed = (description?: string) =>
+  toast.error("Could not open billing settings", { id: PORTAL_TOAST_ID, description });
 
 type PortalLinkPayload = {
   returnUrl: string;
@@ -18,7 +25,7 @@ export async function openBillingPortal() {
   const user = auth.currentUser;
 
   if (!user) {
-    alert("Please sign in first.");
+    failed("Please sign in first.");
     return;
   }
 
@@ -44,14 +51,15 @@ export async function openBillingPortal() {
 
     if (!data || typeof data.url !== "string") {
       console.error("[openBillingPortal] Portal link response missing url:", data);
-      alert("Unable to open billing settings. Please try again.");
+      failed("Please try again.");
       return;
     }
 
     window.location.assign(data.url);
   } catch (error: unknown) {
-    // Nicely typed error handling to avoid `any`
-    let message = "Unknown error – check the Firebase function logs for details.";
+    // The function's own words when it gave any (`code` is e.g.
+    // "functions/unauthenticated"); the full error is in the console.
+    let message: string | undefined;
     let code: string | undefined;
 
     if (typeof error === "object" && error !== null) {
@@ -61,6 +69,6 @@ export async function openBillingPortal() {
     }
 
     console.error("[openBillingPortal] Error calling createPortalLink:", error);
-    alert(`Unable to open billing settings: ${code ?? ""} ${message}`.trim());
+    failed([code, message].filter(Boolean).join(": ") || undefined);
   }
 }

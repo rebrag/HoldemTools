@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, type Variants } from "framer
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { authedFetch } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { cacheHandTexts, forgetCachedHandText } from "@/lib/handTextCache";
 import { useLocalHandHistories } from "@/hooks/useLocalHandHistories";
 import { useHandSolves } from "@/hooks/useHandSolutions";
@@ -91,6 +92,9 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
   // Gates only the spinner's visibility, never the loading/empty branch below —
   // see useDelayedLoading. A fast response renders a blank box, not "no hands".
   const showSpinner = useDelayedLoading(loading);
+  // Only "the list could not load": it is the list's own state, so it stays
+  // on the page. What an action did or failed to do (delete, share, the
+  // sign-in sync) is a toast.
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -220,9 +224,11 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
       if (cancelled) return;
       setLocal(failed); // keep only failures; clears to [] on full success
       if (failed.length > 0) {
-        setError(
-          "We couldn't sync some hands saved on this device. They're still saved here."
-        );
+        // A toast, not the banner: the refetch below starts by clearing
+        // `error`, so as a banner this was gone the moment it was set.
+        toast.error("Could not sync some hands saved on this device", {
+          description: "They are still saved here.",
+        });
       }
       setReloadNonce((n) => n + 1); // refetch so migrated hands appear
     })();
@@ -398,7 +404,9 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
         if (!res.ok) throw new Error();
       } catch {
         setItems(prev); // rollback
-        setError("We couldn't delete that hand history. Please try again.");
+        toast.error("Could not delete the hand", {
+          description: "It is back in your list. Please try again.",
+        });
       }
     },
     [user, removeLocal]
@@ -642,7 +650,6 @@ const HandHistoryTool: React.FC<HandHistoryToolProps> = ({ user }) => {
                     detailInline={!wide}
                     onToggleExpand={toggleExpand}
                     onDelete={handleDelete}
-                    onError={setError}
                     onPlayerClick={user ? handlePlayerClick : undefined}
                   />
                 );

@@ -33,7 +33,13 @@ import {
   type FolderMetaLike,
 } from "@/lib/stripe/stripeTiers";
 import { startSubscriptionCheckout } from "@/lib/stripe/checkout";
-import { solverOverride, uploadGameTree, type SolverKind } from "@/lib/solver/uploadGameTree";
+import {
+  UploadGameTreeError,
+  solverOverride,
+  uploadGameTree,
+  type SolverKind,
+} from "@/lib/solver/uploadGameTree";
+import { toast } from "@/lib/toast";
 import { useCurrentTier } from "@/context/TierContext";
 import PlayingCard from "@/components/PlayingCard";
 import TreeBuildingModal, { type TreeBuildingInit, type TreeBuildingResult } from "./TreeBuildingModal";
@@ -644,7 +650,9 @@ const Solver = ({ user }: SolverProps) => {
     const targetTier: Tier = pendingTier ?? "pro";
     const priceId = getPriceIdForTier(targetTier);
     if (!priceId) {
-      alert(`Missing Stripe price id for: ${TIER_LABEL[targetTier]}. Check your env.`);
+      toast.error("Could not start checkout", {
+        description: `Missing Stripe price id for ${TIER_LABEL[targetTier]}. Check your env.`,
+      });
       return;
     }
     try {
@@ -661,7 +669,9 @@ const Solver = ({ user }: SolverProps) => {
     } catch (err) {
       console.error("Checkout failed:", err);
       setUpsellBusy(false);
-      alert((err as Error).message || "Failed to start checkout.");
+      // Stripe's own words when it gave any (the extension writes them back).
+      const said = err instanceof Error ? err.message : "";
+      toast.error("Could not start checkout", said ? { description: said } : undefined);
     }
   }, [uid, pendingTier]);
 
@@ -1143,9 +1153,21 @@ const Solver = ({ user }: SolverProps) => {
         actuallyOpenFolder(entry.stacks);
       }
 
-      const manifest = await fetchBoardManifest(entry.stacks, entry.node_name, entry.board);
+      // The library has already closed, so a board that does not open would
+      // otherwise leave the page exactly as it was, with nothing said.
+      let manifest: Awaited<ReturnType<typeof fetchBoardManifest>>;
+      try {
+        manifest = await fetchBoardManifest(entry.stacks, entry.node_name, entry.board);
+      } catch (err) {
+        console.warn("Could not fetch the manifest for library entry:", entry, err);
+        toast.error("Could not open that solution");
+        return;
+      }
       if (!manifest) {
         console.warn("Manifest not found for library entry:", entry);
+        toast.error("Could not open that solution", {
+          description: "The solved board was not found.",
+        });
         return;
       }
       setCurrentBoard(boardToCards(entry.board));
@@ -1438,6 +1460,12 @@ const Solver = ({ user }: SolverProps) => {
       console.warn("⚠️ Failed to upload game tree:", err?.message ?? err);
       if (String(err?.message ?? "").includes("signed in")) {
         setShowLoginOverlay(true);
+      } else {
+        // The modal closes either way (below), so without this a refused
+        // upload looked exactly like nothing having been asked. The API's own
+        // words when it gave any: a limit, or what is wrong with the tree.
+        const said = err instanceof UploadGameTreeError ? err.detail : null;
+        toast.error("Could not queue the solve", said ? { description: said } : undefined);
       }
     } finally {
       closeFlopModal();
@@ -1703,8 +1731,16 @@ const Solver = ({ user }: SolverProps) => {
           shareTokenById={handTexts.shareTokenById}
           onDeleteHand={async (id) => {
             if (!window.confirm("Delete this hand history? This can't be undone.")) return;
-            const res = await authedFetch(`/api/handhistory/${id}`, { method: "DELETE" });
-            if (res.ok) handTexts.forget(id);
+            try {
+              const res = await authedFetch(`/api/handhistory/${id}`, { method: "DELETE" });
+              if (!res.ok) throw new Error(`${res.status}`);
+            } catch (err) {
+              console.warn("Could not delete hand history", id, err);
+              toast.error("Could not delete the hand");
+              return;
+            }
+            handTexts.forget(id);
+            toast.success("Hand deleted");
           }}
         />
       )}

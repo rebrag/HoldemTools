@@ -122,7 +122,7 @@ test("a seat can name a preset, and the upload carries its id in place of a rang
   await expect(page.getByTestId("plo-preset-ip-detail")).toContainText("Raise first in · BTN");
 
   await page.getByTestId("solver-submit").click();
-  await expect(page.getByTestId("solver-notice")).toContainText("Queued");
+  await expect(page.getByTestId("toast")).toContainText("Solve queued");
   expect(api.gameTrees).toEqual([withPresets(LOOSE_CALL, RAISE_23)]);
 });
 
@@ -148,7 +148,7 @@ test("one seat on a preset and one typed; the swap moves both; Typed gives the t
   await expect(page.getByTestId("plo-range-mode-oop-typed")).toHaveAttribute("aria-pressed", "true");
 
   await page.getByTestId("solver-submit").click();
-  await expect(page.getByTestId("solver-notice")).toContainText("Queued");
+  await expect(page.getByTestId("toast")).toContainText("Solve queued");
   expect(api.gameTrees).toEqual([withPresets(null, RAISE_23)]);
 
   // The choice is part of the draft.
@@ -186,7 +186,7 @@ test.describe("when presets are not on offer, every range is typed", () => {
     await noControl(page);
     // A draft that named a preset is sent with the range it kept.
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toContainText("Queued");
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
     expect(api.gameTrees).toEqual([defaultUpload]);
     // And the name is still in the draft for the day presets are back.
     const draft = await page.evaluate(() => JSON.parse(window.localStorage.getItem("ht.solver.plo.draft.v1")!));
@@ -208,7 +208,7 @@ test.describe("when presets are not on offer, every range is typed", () => {
     const api = await open(page, { rangePresets: { ...catalogue, presets: [] } }, SAVED);
     await noControl(page);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toContainText("Queued");
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
     expect(api.gameTrees).toEqual([defaultUpload]);
   });
 
@@ -227,5 +227,6 @@ test("a refusal at upload is shown in the API's words", async ({ page }) => {
   await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
   await page.getByTestId("plo-range-mode-ip-preset").click();
   await page.getByTestId("solver-submit").click();
-  await expect(page.getByTestId("solver-error")).toContainText(error);
+  await expect(page.getByTestId("toast")).toHaveAttribute("data-tone", "error");
+  await expect(page.getByTestId("toast")).toContainText(error);
 });

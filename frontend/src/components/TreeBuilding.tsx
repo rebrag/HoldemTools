@@ -18,13 +18,14 @@
 // entry points, not styling preferences. Anything page-specific that is not a
 // difference in this screen belongs in headerSlot/footerSlot instead - and
 // nothing in src/components may import from src/pages.
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import CardPicker from "@/components/CardPicker";
 import PlayingCard from "@/components/PlayingCard";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import { RangeMiniGrid, weightedComboCount } from "@/components/RangeEditorGrid";
 import RangeSelector, { type RangeTokenCodec } from "@/components/RangeSelector";
 import { copyText } from "@/lib/clipboard";
+import { toast } from "@/lib/toast";
 // Streets a board length puts in the tree: the same rule the engine tree is
 // built with, so a greyed-out box is exactly a box that never reaches it.
 import { activeStreetsFor } from "@/lib/solver/engineTree";
@@ -62,6 +63,9 @@ export const buttonCls =
   "disabled:cursor-not-allowed disabled:opacity-40";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
+
+/** The toast a Paste answers with, whichever way it went. */
+const PASTE_TOAST_ID = "tree-building:paste";
 
 /** A seat's column: its range card with multiway seats, and any field a host
  *  draws under it (`seatSlot`). Exported so that host can match it. */
@@ -340,23 +344,14 @@ const TreeBuilding = ({
   const [pickerOpen, setPickerOpen] = useState(
     () => boardVariant === "slots" && parseBoardCards(value.board).length < boardMaxCards
   );
-  const [copied, setCopied] = useState(false);
   /* Shown when the browser refuses clipboard reads (Firefox has no readText
    * for ordinary pages, and Chrome needs the tab focused). Without it Paste
    * is simply unusable there. */
   const [pasteBox, setPasteBox] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
-  const noticeTimer = useRef<number | undefined>(undefined);
 
   const set = <K extends keyof TreeBuildingView>(key: K, next: TreeBuildingView[K]) =>
     onChange({ ...value, [key]: next });
-
-  const flash = (kind: "ok" | "error", text: string) => {
-    window.clearTimeout(noticeTimer.current);
-    setNotice({ kind, text });
-    noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
-  };
 
   const board = useMemo(() => parseBoardCards(value.board), [value.board]);
   const active = useMemo(() => activeStreetsFor(board.length), [board.length]);
@@ -397,14 +392,20 @@ const TreeBuilding = ({
     setBoardCards(randomBoard(count));
   };
 
+  /* What Copy, Paste and "Clear all sizes" did is a toast (lib/toast.ts), not
+     a line under the form: this panel sits in a scrolling pane on /solver and
+     in a modal elsewhere, and a line that came and went moved everything
+     under it. One id for the three paste outcomes, so a second try replaces
+     the first one's notice. */
   const onCopy = async () => {
     const ok = await copyText(clipboard!.serialize(value));
     if (!ok) {
-      flash("error", "The browser refused clipboard access.");
+      toast.error("Could not copy the tree", {
+        description: "The browser refused clipboard access.",
+      });
       return;
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    toast.success("Tree copied");
   };
 
   const loadConfigText = (text: string) => {
@@ -414,14 +415,19 @@ const TreeBuilding = ({
       if (!value.betStructureOnly) Object.assign(next, parsed.spot);
       onChange(next);
       setPasteBox(null);
-      flash(
-        "ok",
-        value.betStructureOnly
-          ? "Loaded the betting structure; ranges, board, pot and stacks kept."
-          : "Loaded the tree configuration."
-      );
+      if (value.betStructureOnly) {
+        toast.success("Betting structure loaded", {
+          id: PASTE_TOAST_ID,
+          description: "Ranges, board, pot and stacks kept.",
+        });
+      } else {
+        toast.success("Tree configuration loaded", { id: PASTE_TOAST_ID });
+      }
     } catch (e) {
-      flash("error", e instanceof Error ? e.message : String(e));
+      toast.error("Could not load the tree configuration", {
+        id: PASTE_TOAST_ID,
+        description: e instanceof Error ? e.message : String(e),
+      });
     }
   };
 
@@ -431,7 +437,10 @@ const TreeBuilding = ({
       text = await navigator.clipboard.readText();
     } catch {
       setPasteBox("");
-      flash("error", "This browser will not hand over the clipboard - paste the config below.");
+      toast.error("Could not read the clipboard", {
+        id: PASTE_TOAST_ID,
+        description: "This browser will not hand it over. Paste the config into the box instead.",
+      });
       return;
     }
     loadConfigText(text);
@@ -439,7 +448,7 @@ const TreeBuilding = ({
 
   const clearAll = () => {
     onChange({ ...value, oop: emptySeatView(), ip: emptySeatView() });
-    flash("ok", "Cleared every bet size. The board and ranges are untouched.");
+    toast.success("Bet sizes cleared", { description: "The board and ranges are untouched." });
   };
 
   const copyIpToOop = () => {
@@ -889,7 +898,7 @@ const TreeBuilding = ({
       {clipboard && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={onCopy} className={buttonCls} disabled={disabled}>
-            {copied ? "Copied" : "Copy"}
+            Copy
           </button>
           <button type="button" onClick={onPaste} className={buttonCls} disabled={disabled}>
             Paste
@@ -910,17 +919,6 @@ const TreeBuilding = ({
         </div>
       )}
 
-      {notice && (
-        <p
-          className={`rounded-md px-2 py-1 text-[10px] ${
-            notice.kind === "ok"
-              ? "bg-emerald-500/10 text-emerald-300"
-              : "bg-red-500/10 text-red-300"
-          }`}
-        >
-          {notice.text}
-        </p>
-      )}
       {anyNoThreeBet && (
         <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
           "No 3-bet" is applied by htsolver but is not part of PioViewer's config text -

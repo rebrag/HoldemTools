@@ -5,15 +5,24 @@
 // Where it sits, and why:
 // - It is `position: fixed`, so a toast arriving or leaving never moves the
 //   page (frontend/CLAUDE.md, "UI: no layout shift").
-// - On a phone it hangs under the navbar. The bottom of a phone screen is where
-//   the primary controls are: the recorder's action panel, a bottom sheet's
-//   pinned footer.
-// - From `sm` it is in the bottom right corner, clear of the navbar's menu and
-//   of a centred dialog.
+// - It lies OVER THE NAVBAR, at every width: across it on a phone, over the
+//   brand on the left from `sm`. The navbar is the one strip of every page
+//   that is never a page's own control, and a one-line toast is shorter than
+//   it (42px in 48px), so it covers nothing of the page at all. Everywhere
+//   else was somebody's button: under the navbar it sat on "+ Add player",
+//   "Add Session" and "Create HH" on a phone; in the bottom right corner it
+//   sat on Bankroll's "Session in progress" chips and on the last "Open" of
+//   /solver's solves; and the bottom of a phone is the recorder's action panel
+//   and every bottom sheet's pinned footer.
+// - What it does cover (the brand, and on a phone the tool pills) is given
+//   back with one tap: a tap anywhere on a toast dismisses it.
 // - Only a toast itself takes pointer events; the strip it sits in is
-//   click-through, so the page under the gaps stays usable.
+//   click-through, so the navbar beside a toast stays usable.
 // - It is above every drawer (the highest is z-[1400]) so a notice raised from
 //   inside one is seen, and below OrientationGate (z-[2000]).
+// - F8 moves focus to the newest toast. A drawer is `aria-modal`, which hides
+//   everything outside it from a screen reader's cursor, the toast's button
+//   included; the key is the way to it (the announcement itself still fires).
 //
 // Battery: a toast is a finite event. Its one timer stops while the tab is
 // hidden or the toast is hovered or focused, the motion is a single short
@@ -80,6 +89,13 @@ const ToastCard: React.FC<{ item: ToastItem; reduceMotion: boolean }> = ({
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
+      // A tap on the toast itself takes it down: it is lying on the navbar.
+      // Not while its text is being selected, and its buttons do their own.
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        if (window.getSelection()?.toString()) return;
+        toast.dismiss(item.id);
+      }}
       className="pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-xl border border-white/10 bg-slate-900 py-2.5 pl-3 pr-2 text-sm text-slate-100 shadow-2xl shadow-black/50 sm:w-[22rem]"
     >
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconClassName}`} aria-hidden="true" />
@@ -116,17 +132,37 @@ const ToastCard: React.FC<{ item: ToastItem; reduceMotion: boolean }> = ({
 const Toaster: React.FC = () => {
   const items = useSyncExternalStore(subscribeToasts, getToasts, getToasts);
   const reduceMotion = !!useReducedMotion();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const hasToasts = items.length > 0;
+
+  // F8: focus the newest toast's first button (its action, else Dismiss).
+  // Listening only while there is a toast to go to.
+  useEffect(() => {
+    if (!hasToasts) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F8") return;
+      const cards = viewportRef.current?.querySelectorAll<HTMLElement>("[data-testid='toast']");
+      const newest = cards?.[cards.length - 1];
+      const target = newest?.querySelector<HTMLElement>("button");
+      if (!target) return;
+      e.preventDefault();
+      target.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hasToasts]);
 
   return (
     <div
+      ref={viewportRef}
       // Always mounted, so it is in the accessibility tree before the first
       // toast is added to it.
       role="region"
-      aria-label="Notifications"
+      aria-label="Notifications (F8)"
       data-testid="toast-viewport"
-      // Newest nearest the edge the stack hangs from: on top under the navbar
-      // on a phone, at the bottom of the corner stack from `sm`.
-      className="pointer-events-none fixed left-0 right-0 top-12 z-[1500] flex flex-col-reverse items-center gap-2 px-3 pt-2 sm:bottom-4 sm:left-auto sm:right-4 sm:top-auto sm:flex-col sm:items-end sm:px-0 sm:pt-0"
+      // Hung from the top, newest on top (the array is oldest first, hence the
+      // reverse). Across the navbar on a phone; over the brand from `sm`.
+      className="pointer-events-none fixed left-0 right-0 top-0 z-[1500] flex flex-col-reverse items-center gap-1.5 px-2 pt-[3px] sm:right-auto sm:items-start sm:px-3"
     >
       <AnimatePresence initial={false} mode="popLayout">
         {items.map((item) => (

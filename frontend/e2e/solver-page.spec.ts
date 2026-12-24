@@ -362,8 +362,10 @@ test.describe("when the solver cannot take a job", () => {
     });
     await pickFlop(page);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-error")).toHaveText(error);
-    await expect(page.getByTestId("solver-notice")).toHaveCount(0);
+    // One toast, and it is the refusal: nothing says "queued".
+    await expect(page.getByTestId("toast")).toHaveAttribute("data-tone", "error");
+    await expect(page.getByTestId("toast")).toContainText("Could not queue the solve");
+    await expect(page.getByTestId("toast")).toContainText(error);
   });
 
   test("a tree the API rejects says what it rejected", async ({ page }) => {
@@ -374,7 +376,8 @@ test.describe("when the solver cannot take a job", () => {
     });
     await pickFlop(page);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-error")).toContainText("engineTree.pot must be an integer");
+    await expect(page.getByTestId("toast")).toHaveAttribute("data-tone", "error");
+    await expect(page.getByTestId("toast")).toContainText("engineTree.pot must be an integer");
   });
 });
 
@@ -403,8 +406,10 @@ test.describe("queueing a solve", () => {
     limits = { ...LIMITS, openJobs: 1, usedToday: 3, refusal: "You already have a solve in progress. It has to finish before you can start another.", refusalCode: "open_limit" };
     await page.getByTestId("solver-submit").click();
 
-    await expect(page.getByTestId("solver-notice")).toContainText("Queued.");
-    await expect(page.getByTestId("solver-notice")).toContainText("recent solves took about 4 min");
+    // What happened is a toast, not a box over the Solve button.
+    await expect(page.getByTestId("toast")).toHaveAttribute("data-tone", "success");
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
+    await expect(page.getByTestId("toast")).toContainText("recent solves took about 4 min");
 
     // What was sent: a standalone tree, named, with the solver left to the API.
     expect(api.gameTrees).toHaveLength(1);
@@ -580,8 +585,8 @@ test.describe("a Pot-Limit Omaha river", () => {
     jobs = [ploJob("Extracting")];
     await page.getByTestId("solver-submit").click();
     // No PLO solve has been measured yet, so no time is promised.
-    await expect(page.getByTestId("solver-notice")).toHaveText(
-      "Queued. It will be listed below, and opens on the PLO page when it is done."
+    await expect(page.getByTestId("toast")).toContainText(
+      "It will be listed under Your solves, and opens on the PLO page when it is done."
     );
 
     expect(api.gameTrees).toHaveLength(1);
@@ -638,8 +643,8 @@ test.describe("a Pot-Limit Omaha river", () => {
     await option(page, "games", "plo").click();
     await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-error")).toHaveText(PLO_OFF);
-    await expect(page.getByTestId("solver-notice")).toHaveCount(0);
+    await expect(page.getByTestId("toast")).toHaveAttribute("data-tone", "error");
+    await expect(page.getByTestId("toast")).toContainText(PLO_OFF);
   });
 
   test("the game and both drafts survive a reload, and a game that goes away falls back", async ({ page }) => {
@@ -756,8 +761,8 @@ test.describe("a Pot-Limit Omaha flop", () => {
 
     jobs = [ploFlopJob("Solving")];
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toHaveText(
-      "Queued. It will be listed below, and opens on the PLO page when it is done."
+    await expect(page.getByTestId("toast")).toContainText(
+      "It will be listed under Your solves, and opens on the PLO page when it is done."
     );
 
     expect(api.gameTrees).toHaveLength(1);
@@ -844,8 +849,8 @@ test.describe("a Pot-Limit Omaha turn", () => {
 
     jobs = [ploTurnJob("Solving", { progress: { iteration: 100, exploitablePct: 0.26, targetPct: 0.1 } })];
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toHaveText(
-      "Queued. It will be listed below, and opens on the PLO page when it is done."
+    await expect(page.getByTestId("toast")).toContainText(
+      "It will be listed under Your solves, and opens on the PLO page when it is done."
     );
 
     expect(api.gameTrees).toHaveLength(1);
@@ -940,7 +945,7 @@ test.describe("a Pot-Limit Omaha turn", () => {
     await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toBeVisible();
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
     const sent = api.gameTrees[0] as { engineTree: { board: string; bet_sizing: Record<string, unknown> } };
     expect(sent.engineTree.board).toBe("Ah Kd 7c 4s 2d");
     expect(Object.keys(sent.engineTree.bet_sizing)).toEqual(["river"]);
@@ -980,7 +985,7 @@ test.describe("the draft", () => {
     for (const box of await bets.all()) await box.fill("");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toBeVisible();
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
     const sent = api.gameTrees[0] as {
       engineTree: {
         players: { seat: string; range: string }[];
@@ -1016,4 +1021,19 @@ test("signed out, the page asks for a sign-in and requests nothing", async ({ pa
   await expect(page.getByTestId("solver-signed-out")).toBeVisible();
   await expect(page.getByTestId("solver-submit")).toHaveCount(0);
   expect(api.unhandled).toEqual([]);
+});
+
+test("a range loaded in the editor answers with a toast, and the library keeps its room", async ({ page }) => {
+  await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+  await page.getByTitle("Player 1 starting range - click to edit").click();
+  const editor = page.getByRole("dialog", { name: "Edit starting range" });
+  await editor.getByRole("button", { name: "Built-in", exact: true }).click();
+  const row = editor.getByRole("button", { name: "Flat call", exact: true });
+  // The notice used to be a line under the list, which took its height out of it.
+  const list = row.locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
+  const before = await list.boundingBox();
+  await row.click();
+  await expect(page.getByTestId("toast")).toContainText('Loaded "Flat call"');
+  await expect(page.getByTestId("toast")).toContainText("% of hands.");
+  expect(await list.boundingBox()).toEqual(before);
 });

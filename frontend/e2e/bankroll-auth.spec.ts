@@ -78,6 +78,8 @@ test("editing and deleting a session carry the token", async ({ page }) => {
     auth: TOKEN,
   });
   await expect(page.getByPlaceholder("520")).toBeHidden();
+  // The drawer closing is not an answer by itself; the toast is.
+  await expect(page.getByTestId("toast")).toHaveText(/Session updated/);
 
   await row.getByRole("button", { name: /^Delete session/ }).click();
   await expect.poll(() => calls.find((c) => c.method === "DELETE")).toEqual({
@@ -86,4 +88,31 @@ test("editing and deleting a session carry the token", async ({ page }) => {
     auth: TOKEN,
   });
   await expect(row).toHaveCount(0);
+});
+
+test("a delete that fails says so in a toast, and moves nothing on the page", async ({ page }) => {
+  page.on("dialog", (d) => void d.accept());
+  // Registered after the beforeEach's route, so it is asked first.
+  await page.route(/\/api\/bankroll\/[^/]+$/, (route) =>
+    route.request().method() === "DELETE" ? route.fulfill({ status: 500 }) : route.fallback()
+  );
+  await page.goto("/bankroll");
+
+  const row = page
+    .locator('tr:visible, [data-testid="session-row"]:visible', { hasText: "Hard Rock Tampa" })
+    .first();
+  // In view first, so the click below does not scroll what is being measured.
+  const bin = row.getByRole("button", { name: /^Delete session/ });
+  await bin.scrollIntoViewIfNeeded();
+  const before = await row.boundingBox();
+
+  await bin.click();
+  const notice = page.getByTestId("toast");
+  await expect(notice).toHaveAttribute("data-tone", "error");
+  await expect(notice).toContainText("Could not delete the session");
+  await expect(notice).toContainText("The server returned an error (500).");
+
+  // The session is still listed, exactly where it was: the failure is not a
+  // banner above the page's content.
+  expect(await row.boundingBox()).toEqual(before);
 });

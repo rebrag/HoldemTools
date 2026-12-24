@@ -71,6 +71,18 @@ test("on desktop the panel stays beside the table, top-aligned", async ({ page, 
   expect(Math.abs(boxes.cTop - boxes.tTop)).toBeLessThanOrEqual(1); // not pushed down
 });
 
+test("saving the layout is said in a toast, and the link keeps its words", async ({ page }) => {
+  const save = page.getByRole("button", { name: "Save layout" });
+  const width = (await save.boundingBox())!.width;
+  await save.click();
+
+  await expect(page.getByTestId("toast")).toContainText("Layout saved");
+  // It used to turn into "Saved", a different width, and slide its neighbours.
+  await expect(save).toHaveText("Save layout");
+  expect((await save.boundingBox())!.width).toBe(width);
+  await expect(page.getByRole("button", { name: "Load layout" })).toBeVisible();
+});
+
 test("sizing offers 1/2, Pot and All in, a typed amount, and no nudgers", async ({ page }) => {
   await page.getByLabel("Small blind").fill("2");
   await page.getByLabel("Big blind").fill("5");

@@ -6,7 +6,9 @@
 //
 // It is the same form and the same upload as /solver's, so there is one
 // definition of what a PLO tree is; this file owns only the chrome and the
-// confirm gate. What the draft holds when it opens, and why, is
+// confirm gate. What the upload did (queued, or refused and why) is a toast
+// raised by the recorder, not a line in this footer: the footer keeps its
+// height, and "Solve queued" is still there after the form has closed. What the draft holds when it opens, and why, is
 // lib/solver/ploHandSolve.ts. Two things are said here that /solver does not
 // have to say: the board is the hand's and stays put, and where each range
 // came from. With a catalogue of range presets, each seat starts on the one
@@ -37,9 +39,6 @@ interface PloSolveModalProps {
    *  nothing. */
   settingsText: string | null;
   busy: boolean;
-  /** Success message shown after the upload lands (parent closes shortly after). */
-  notice?: string | null;
-  error?: string | null;
   onConfirm: (draft: PloDraft) => void;
   onClose: () => void;
 }
@@ -53,8 +52,6 @@ const PloSolveModal = ({
   presets,
   settingsText,
   busy,
-  notice,
-  error,
   onConfirm,
   onClose,
 }: PloSolveModalProps) => {
@@ -89,7 +86,7 @@ const PloSolveModal = ({
   const unpicked = everyone.length - picked.length;
 
   const blocker = ploDraftBlocker(draft);
-  const canConfirm = !busy && !notice && blocker === null;
+  const canConfirm = !busy && blocker === null;
 
   return (
     /* Mounted conditionally by the parent (the draft is initialized once per
@@ -171,23 +168,7 @@ const PloSolveModal = ({
         {/* Footer - pinned to the sheet's bottom edge on mobile, so pad for
             the iOS home indicator. */}
         <div className="border-t border-white/10 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {notice && (
-            <div
-              data-testid="plo-hand-notice"
-              className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
-            >
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div
-              data-testid="plo-hand-error"
-              className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-            >
-              {error}
-            </div>
-          )}
-          {blocker && !notice && (
+          {blocker && (
             <p className="mb-2 text-[11px] text-red-400" data-testid="plo-hand-blocker">
               {blocker}
             </p>

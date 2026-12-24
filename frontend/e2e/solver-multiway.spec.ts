@@ -488,9 +488,9 @@ test.describe("/solver with three players", () => {
 
     jobs = [job("Solving")];
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toContainText("a decision at a time");
+    await expect(page.getByTestId("toast")).toContainText("a decision at a time");
     // No time is promised for a solve nobody has measured.
-    await expect(page.getByTestId("solver-notice")).not.toContainText("min");
+    await expect(page.getByTestId("toast")).toContainText("when it is done.");
 
     expect(api.gameTrees).toHaveLength(1);
     expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(
@@ -525,7 +525,7 @@ test.describe("/solver with three players", () => {
     for (const box of await bets.all()) await box.fill("");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toBeVisible();
+    await expect(page.getByTestId("toast")).toContainText("Solve queued");
 
     const sent = api.gameTrees[0] as {
       engineTree: {
@@ -606,7 +606,7 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await expect(page.getByText("as many sampled deals as its tree calls for")).toBeVisible();
     await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("solver-notice")).toContainText("opens on the PLO page");
+    await expect(page.getByTestId("toast")).toContainText("opens on the PLO page");
 
     expect(api.gameTrees).toHaveLength(1);
     expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(

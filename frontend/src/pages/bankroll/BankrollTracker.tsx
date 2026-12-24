@@ -15,6 +15,8 @@ import HoursRangeFields from "@/components/filters/HoursRangeFields";
 import { parseDateBound } from "@/components/filters/dateBounds";
 import type { LocalHand } from "./SessionHandHistories";
 import { authedFetch } from "@/lib/api";
+import { toast } from "@/lib/toast";
+import { failureReason, httpFailure } from "@/lib/failureReason";
 import { buildCumulativePoints, toLocalInputValue } from "./utils";
 import type {
   BankrollSession,
@@ -115,7 +117,10 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
   // see useDelayedLoading.
   const showSpinner = useDelayedLoading(loading);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Only "the sessions could not be loaded": a state that stays true until a
+  // load succeeds, so it is drawn on the page. A save or a delete that fails is
+  // an event and goes to a toast (frontend/CLAUDE.md, "UI: no layout shift").
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
   const [mode, setMode] = useState<"draft" | "edit" | null>(null);
@@ -266,7 +271,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
 
     try {
       if (shouldBlock) setLoading(true);
-      setError(null);
+      setLoadError(null);
 
       // The API takes the caller from the token. userId is sent only for an API
       // deployed before it did, and can go once that one is live.
@@ -288,7 +293,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       setSessions(data);
     } catch (e: unknown) {
       console.error(e);
-      setError(
+      setLoadError(
         e instanceof Error
           ? e.message
           : "We couldn't load your bankroll sessions yet. Please wait about 60 seconds and refresh the page (or tap Retry)."
@@ -660,7 +665,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
 
   const handleSave = async (overrideForm?: FormState): Promise<boolean> => {
   if (!user) {
-    setError("You must be logged in to save bankroll sessions.");
+    toast.error("Log in to save bankroll sessions");
     return false;
   }
 
@@ -668,10 +673,10 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
   const currentEditingId = editingId;
   const currentActiveDraftId = activeDraftId;
   const currentForm = overrideForm ?? form;
+  const isEdit = currentMode === "edit" && !!currentEditingId;
 
   try {
     setSaving(true);
-    setError(null);
     setFormError(null);
 
     const startDate = currentForm.start ? new Date(currentForm.start) : null;
@@ -712,7 +717,6 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       profit,
     };
 
-    const isEdit = currentMode === "edit" && !!currentEditingId;
     const url = isEdit
       ? `/api/bankroll/${encodeURIComponent(currentEditingId!)}`
       : "/api/bankroll";
@@ -723,11 +727,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       body: JSON.stringify(payload),
     });
 
-    if (!res.ok) {
-      throw new Error(
-        `Failed to ${isEdit ? "update" : "save"} session (${res.status})`
-      );
-    }
+    if (!res.ok) throw httpFailure(res.status);
 
     const saved = (await res.json()) as BankrollSession;
 
@@ -748,6 +748,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
 
     // if we just saved a draft, attach its locally-logged hands to the new
     // session (now that it has a real id), then remove the draft.
+    let handsAttached = true;
     if (!isEdit && currentMode === "draft" && currentActiveDraftId) {
       const draft = drafts.find((d) => d.id === currentActiveDraftId);
       const localHands = draft?.hands ?? [];
@@ -763,9 +764,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
             })
           );
         } catch {
-          setError(
-            "Session saved, but some hands couldn't be attached. Open the session to re-add them."
-          );
+          handsAttached = false;
         }
       }
       setDrafts((prev) => prev.filter((d) => d.id !== currentActiveDraftId));
@@ -778,11 +777,24 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
     setMode(null);
     setIsModalExpanded(true);
 
+    // The drawer closing is all the page would otherwise say, and on a phone
+    // the new row is below the fold - so say it.
+    if (handsAttached) {
+      toast.success(isEdit ? "Session updated" : "Session saved");
+    } else {
+      toast.error("Session saved, but some hands could not be attached", {
+        description: "Open the session to add them again.",
+      });
+    }
+
     return true;
   } catch (e: unknown) {
     console.error(e);
-    setError(
-      e instanceof Error ? e.message : "Failed to save bankroll session"
+    // The drawer is still open over the page, so a notice on the page under it
+    // was never seen; the toast is drawn above the drawer.
+    toast.error(
+      isEdit ? "Could not update the session" : "Could not save the session",
+      { description: failureReason(e) }
     );
     return false;
   } finally {
@@ -829,23 +841,20 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
         return;
       }
       try {
-        setError(null);
         const res = await authedFetch(
           `/api/bankroll/${encodeURIComponent(id)}`,
           { method: "DELETE" }
         );
-        if (!res.ok) {
-          throw new Error(`Failed to delete session (${res.status})`);
-        }
+        if (!res.ok) throw httpFailure(res.status);
         setSessions((prev) => prev.filter((s) => s.id !== id));
         if (editingId === id) {
           cancelModal();
         }
       } catch (e: unknown) {
         console.error(e);
-        setError(
-          e instanceof Error ? e.message : "Failed to delete session"
-        );
+        toast.error("Could not delete the session", {
+          description: failureReason(e),
+        });
       }
     },
     [editingId, cancelModal]
@@ -966,7 +975,7 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
     displayStats,
     isHoveringChart,
     loading,
-    error,
+    error: loadError,
     cumulativePoints,
     chartNonce,
     onHoverIndexChange: setHoverIndex,
@@ -1030,9 +1039,9 @@ const BankrollTracker: React.FC<BankrollTrackerProps> = ({ user }) => {
       </div>
       )}
 
-      {!isDesktop && error && (
+      {!isDesktop && loadError && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-sm text-rose-100 shadow-sm shadow-rose-500/20">
-          {error}
+          {loadError}
         </div>
       )}
 
