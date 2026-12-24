@@ -212,8 +212,10 @@ export const multiwayEngineMaxRaises = (raisesAfterBet: number): number => raise
  *  tree, and three seats can already re-raise each other. */
 export const MULTIWAY_RAISE_CHOICES: readonly string[] = ["0", "1", "2", "3"];
 
-/** What stops this draft from being queued, in the user's terms, or null. */
-export function multiwayDraftBlocker(draft: MultiwayDraft): string | null {
+/** What stops this draft from being queued, in the user's terms, or null.
+ *  `names` is what the form calls the seats, in acting order, where that is
+ *  not their positions (/solver's player numbers). */
+export function multiwayDraftBlocker(draft: MultiwayDraft, names?: readonly string[]): string | null {
   if (!multiwaySeatsValid(draft.seats.map((s) => s.position))) {
     return "The seats are not three to nine positions in acting order.";
   }
@@ -224,23 +226,19 @@ export function multiwayDraftBlocker(draft: MultiwayDraft): string | null {
   const pot = chipsOf(draft.pot);
   if (pot == null || pot <= 0) return "The pot must be more than zero.";
   let canAct = 0;
-  for (const seat of draft.seats) {
+  for (const [i, seat] of draft.seats.entries()) {
+    const name = names?.[i] ?? seat.position;
     const stack = chipsOf(seat.stack);
-    if (stack == null) return `${seat.position}'s stack is not an amount.`;
+    if (stack == null) return `${name}'s stack is not an amount.`;
     if (stack > 0) canAct += 1;
-    if (!Object.values(seat.range).some((w) => w > 0)) return `${seat.position} has no hands in its range.`;
+    if (!Object.values(seat.range).some((w) => w > 0)) return `${name} has no hands in its range.`;
   }
   if (canAct < 2) return "At least two players need chips behind for there to be anything to solve.";
 
-  const issues = inspectTreeView(multiwayView(draft), { requireLeadSizePerStreet: false });
+  // An empty box is not a problem: a street nobody has a size for is checked
+  // through, and the engine builds that tree.
+  const issues = inspectTreeView(multiwayView(draft));
   if (issues.badSizes.length > 0) return "A bet size is not a percent of the pot.";
-  // Somebody has to be able to bet each street. The first seat's lead box is
-  // only ever a bet into a previous aggressor, so it does not count.
-  for (const street of ["flop", "turn", "river"] as const) {
-    if (!draft.first[street].bet.trim() && !draft.others[street].bet.trim()) {
-      return `Nobody has a bet size on the ${street}.`;
-    }
-  }
   const threshold = Number(draft.allinThresholdPct);
   if (!(threshold > 0 && threshold <= 150)) return "The all-in threshold is a percent of the stack, up to 150.";
   const cap = Number(draft.addAllinCapPct);

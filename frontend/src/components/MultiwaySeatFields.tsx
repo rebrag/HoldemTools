@@ -17,6 +17,9 @@ const labelCls = "text-[10px] font-semibold uppercase tracking-wide text-slate-4
 interface MultiwaySeatFieldsProps {
   /** The seats in the order they act, each with its stack as typed (bb). */
   seats: readonly { position: string; stack: string }[];
+  /** What to call the seats, in the same order, where that is not their
+   *  positions (/solver's player numbers). */
+  labels?: readonly string[];
   raisesAfterBet: string;
   disabled?: boolean;
   onStack: (index: number, stack: string) => void;
@@ -27,6 +30,7 @@ interface MultiwaySeatFieldsProps {
 
 const MultiwaySeatFields = ({
   seats,
+  labels,
   raisesAfterBet,
   disabled,
   onStack,
@@ -38,14 +42,14 @@ const MultiwaySeatFields = ({
   <div className="contents" data-testid={`${testIdPrefix}-stacks`}>
     {seats.map((seat, i) => (
       <label key={seat.position} className={`flex ${SEAT_CARD_W} flex-col gap-1`}>
-        <span className={labelCls}>{seat.position} (bb)</span>
+        <span className={labelCls}>{labels?.[i] ?? seat.position} (bb)</span>
         <input
           type="text"
           inputMode="decimal"
           value={seat.stack}
           disabled={disabled}
           onChange={(e) => onStack(i, e.target.value)}
-          aria-label={`${seat.position} stack behind, in big blinds`}
+          aria-label={`${labels?.[i] ?? seat.position} stack behind, in big blinds`}
           className={inputCls}
         />
       </label>

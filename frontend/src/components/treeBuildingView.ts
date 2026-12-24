@@ -123,11 +123,6 @@ const SIZE_RE = /^(a|\d+(\.\d+)?)([\s,]+(a|\d+(\.\d+)?))*$/i;
 export const sizeOk = (v: string | undefined): boolean =>
   !v || !v.trim() || SIZE_RE.test(v.trim());
 
-/** A street needs at least one lead size - a plain bet, or (OOP turn/river) a
- *  donk. Raise sizes stay optional. */
-export const streetHasLead = (s: TreeStreetView): boolean =>
-  !!(s.bet.trim() || s.donk.trim());
-
 /* ─────────────────────────── the deck ─────────────────────────── */
 
 export const RANKS = ["A", "K", "Q", "J", "T", "9", "8", "7", "6", "5", "4", "3", "2"] as const;
@@ -230,21 +225,19 @@ export interface TreeClipboardCodec {
 export interface TreeViewIssues {
   /** Boxes whose text fails the percent-list syntax check. */
   badSizes: { seat: TreeSeat; street: TreeStreet; field: "bet" | "raise" | "donk" }[];
-  /** Streets with neither a bet nor a donk size. Empty unless required. */
-  missingLead: { seat: TreeSeat; street: TreeStreet }[];
 }
 
 /**
  * Everything both screens need to decide whether to mark a box red or block a
  * confirm. Pages keep owning what they DO about it: the solver disables its
  * upload button, /compare lets buildEngineConfig throw a readable message.
+ *
+ * An empty box is never an issue. A seat with no bet size on a street checks
+ * it, and a tree where nobody can bet a street is still a tree: the engine
+ * builds it and the API takes it.
  */
-export const inspectTreeView = (
-  v: TreeBuildingView,
-  opts: { requireLeadSizePerStreet: boolean }
-): TreeViewIssues => {
+export const inspectTreeView = (v: TreeBuildingView): TreeViewIssues => {
   const badSizes: TreeViewIssues["badSizes"] = [];
-  const missingLead: TreeViewIssues["missingLead"] = [];
 
   for (const seat of ["oop", "ip"] as const) {
     for (const street of TREE_STREETS) {
@@ -252,11 +245,8 @@ export const inspectTreeView = (
       for (const field of ["bet", "raise", "donk"] as const) {
         if (!sizeOk(boxes[field])) badSizes.push({ seat, street, field });
       }
-      if (opts.requireLeadSizePerStreet && !streetHasLead(boxes)) {
-        missingLead.push({ seat, street });
-      }
     }
   }
 
-  return { badSizes, missingLead };
+  return { badSizes };
 };

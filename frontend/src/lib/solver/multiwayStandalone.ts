@@ -12,8 +12,13 @@
 // out. What /solver adds is what a hand supplied for itself - who is sitting
 // where, with what behind and holding what - and a name.
 //
-//   - The seats are the solver's own positions (POSTFLOP_ORDER), which are the
-//     API's multiway order with the recorder's two extra names left out.
+//   - Nobody picks a position. The page names the seats as MonkerSolver does
+//     (playerNames.ts: Player 1 acts first, Player 0 is the button) and asks
+//     only how many there are. Each seat is still labelled with a position in
+//     the upload, because the API holds a tree's seats to them: a count has
+//     one set of labels (solverPositions), taken from the solver's own
+//     positions (POSTFLOP_ORDER, the API's multiway order with the recorder's
+//     two extra names left out).
 //   - Each seat starts on a range for how a player in it usually gets to a
 //     three-way flop: the first seat in after the blinds opened, the big blind
 //     defended and everybody else called. They are starting points, and every
@@ -32,7 +37,7 @@ import {
   type MultiwaySeatDraft,
   type MultiwayUpload,
 } from "./multiwayHandSolve";
-import { PLO_MULTIWAY_MAX_SEATS, multiwaySeatsValid, seatsForCount, withSeatAt } from "./multiwaySeats";
+import { PLO_MULTIWAY_MAX_SEATS, multiwaySeatsValid, seatsForCount } from "./multiwaySeats";
 import { ploMultiwayFlopSizes, ploProxyRange } from "./ploHandSolve";
 import {
   defaultPloDraft,
@@ -45,8 +50,8 @@ import {
 import { cleanLabel, type StandaloneSeats } from "./standaloneSolve";
 import { POSTFLOP_ORDER, serializeRange } from "./treeConfig";
 
-/** The positions a seat may be given on /solver, in the order they act after
- *  the flop. */
+/** The positions a seat's label is taken from on /solver, in the order they
+ *  act after the flop. */
 export const SOLVER_SEATS: readonly string[] = POSTFLOP_ORDER;
 
 /** The fewest seats a tree of this kind has. */
@@ -59,6 +64,11 @@ export const MULTIWAY_START = "flop";
 
 /** The seats the page opens on: the button's open, called in both blinds. */
 const DEFAULT_POSITIONS: readonly string[] = ["SB", "BB", "BTN"];
+/** The labels the seats of a tree of `count` players carry in the upload,
+ *  first to act first: the blinds and the button, then the seats before the
+ *  button, latest first. Three are SB, BB, BTN; four add the cutoff. */
+export const solverPositions = (count: number): string[] => seatsForCount(DEFAULT_POSITIONS, count, SOLVER_SEATS);
+
 /** A 3bb open and two callers: 9bb in the middle, 97bb behind each. It is the
  *  spot the solve was measured on: with a smaller pot the same sizes are a
  *  tree half again as big, and the time budget buys a rougher answer. */
@@ -135,17 +145,6 @@ function reseated(tree: MultiwayDraft, after: readonly string[], from: readonly 
   return { ...tree, seats };
 }
 
-/** A tree with seat `index` moved to `position` (one of seatChoicesAt's). */
-export function withMultiwaySeatAt(tree: MultiwayDraft, index: number, position: string): MultiwayDraft {
-  const before = tree.seats.map((s) => s.position);
-  const after = withSeatAt(before, index, position, SOLVER_SEATS);
-  return reseated(
-    tree,
-    after,
-    after.map((_, i) => i),
-  );
-}
-
 /** A tree grown or cut to `count` seats. The same tree when it has that many. */
 export function withMultiwaySeatCount(tree: MultiwayDraft, count: number): MultiwayDraft {
   if (tree.seats.length === count) return tree;
@@ -208,6 +207,12 @@ export function readMultiwayStandaloneDraft(raw: unknown): MultiwayStandaloneDra
     seats.push({ position: seat.position, stack: text(seat.stack, DEFAULT_STACK), range: weights });
   }
   if (!multiwaySeatsValid(seats.map((s) => s.position))) return base;
+  // A draft saved while a seat's position could be picked: its seats keep
+  // their order, ranges and stacks, under the labels their count has now.
+  const labels = solverPositions(seats.length);
+  seats.forEach((s, i) => {
+    s.position = labels[i] ?? s.position;
+  });
 
   const sizes = (v: unknown, fallback: TreeSeatView): TreeSeatView => {
     const saved = record(v);
@@ -300,22 +305,6 @@ export function defaultPloMultiwayDraft(count: number = MULTIWAY_MIN_SEATS): Plo
   );
 }
 
-/** A PLO draft with seat `index` moved to `position`. Nothing else moves: a
- *  four-card range is typed for the spot, not looked up for the seat. */
-export function withPloMultiwaySeatAt(draft: PloDraft, index: number, position: string): PloDraft {
-  const seats = ploSeatsOf(draft).map(ploSeat);
-  const after = withSeatAt(
-    seats.map((s) => s.seat),
-    index,
-    position,
-    SOLVER_SEATS,
-  );
-  return withPloSeats(
-    draft,
-    seats.map((s, i) => ({ ...s, seat: after[i] })),
-  );
-}
-
 /** A PLO draft grown or cut to `count` seats. The same draft when it has that
  *  many. A seat added is as deep as the last and starts on its stand-in. */
 export function withPloMultiwaySeatCount(draft: PloDraft, count: number): PloDraft {
@@ -382,10 +371,17 @@ export function readPloMultiwayDraft(raw: unknown): PloDraft {
   ) {
     return base;
   }
-  return {
+  const draft: PloDraft = {
     ...read,
     street: "flop",
     mid,
     stacks: positions.map((_, i) => text(o.stacks instanceof Array ? o.stacks[i] : null, DEFAULT_STACK)),
   };
+  // A draft saved while a seat's position could be picked: the seats keep
+  // their order and everything typed for them, under their count's labels.
+  const labels = solverPositions(positions.length);
+  return withPloSeats(
+    draft,
+    ploSeatsOf(draft).map((s, i) => ({ ...ploSeat(s), seat: labels[i] ?? s.seat })),
+  );
 }

@@ -161,7 +161,7 @@ test("a seat on a preset needs no typed range", async ({ page }) => {
   await pickPlo(page);
   await page.getByLabel("Board").fill("Ah Kd 7c 4s 2d");
   await page.getByTestId("plo-range-ip").fill("");
-  await expect(page.getByTestId("solver-blocker")).toContainText("BTN needs a range.");
+  await expect(page.getByTestId("solver-blocker")).toContainText("Player 0 needs a range.");
   await page.getByTestId("plo-range-mode-ip-preset").click();
   await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
   await expect(page.getByTestId("solver-submit")).toBeEnabled();

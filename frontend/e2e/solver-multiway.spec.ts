@@ -29,7 +29,7 @@ import capabilities from "./fixtures/solver-capabilities.json" with { type: "jso
 import { forSeatCount, readCapabilities } from "../src/lib/solver/capabilities";
 import { getDefaultRange } from "../src/lib/solver/defaultRanges";
 import { multiwayDraftBlocker } from "../src/lib/solver/multiwayHandSolve";
-import { seatChoicesAt, seatsForCount, withSeatAt } from "../src/lib/solver/multiwaySeats";
+import { seatsForCount } from "../src/lib/solver/multiwaySeats";
 import {
   SOLVER_SEATS,
   buildMultiwayStandaloneUpload,
@@ -39,12 +39,12 @@ import {
   multiwaySeatRole,
   readMultiwayStandaloneDraft,
   readPloMultiwayDraft,
-  withMultiwaySeatAt,
+  solverPositions,
   withMultiwaySeatCount,
-  withPloMultiwaySeatAt,
   withPloMultiwaySeatCount,
   withPloPresetsOf,
 } from "../src/lib/solver/multiwayStandalone";
+import { actingOrderText, playerName, playerNames, playerNumber } from "../src/lib/solver/playerNames";
 import { ploProxyRange } from "../src/lib/solver/ploHandSolve";
 import { buildPloUpload, ploDraftBlocker, ploSeatsOf } from "../src/lib/solver/ploStandalone";
 import { gameSolveTimeHint } from "../src/lib/solver/solveTimeHint";
@@ -74,7 +74,27 @@ const pinned = (file: string, body: unknown) => {
 
 /* ─────────────────────────────── the seats ─────────────────────────────── */
 
-test.describe("seats picked by hand", () => {
+test.describe("seats are a count, and players are numbers", () => {
+  test("players are numbered as MonkerSolver numbers them: the button is 0, the first to act is 1", () => {
+    // First to act first, which is the order every form lists its seats in.
+    expect(playerNames(2)).toEqual(["Player 1", "Player 0"]);
+    expect(playerNames(3)).toEqual(["Player 1", "Player 2", "Player 0"]);
+    expect(playerNames(5)).toEqual(["Player 1", "Player 2", "Player 3", "Player 4", "Player 0"]);
+    expect(playerNumber(4, 5)).toBe(0);
+    expect(playerNumber(0, 5)).toBe(1);
+    expect(playerName(1, 3)).toBe("Player 2");
+    expect(actingOrderText(2)).toBe("Acting order: Player 1, Player 0 (the button).");
+    expect(actingOrderText(3)).toBe("Acting order: Player 1, Player 2, Player 0 (the button).");
+  });
+
+  test("a count has one set of labels in the upload, in acting order", () => {
+    expect(solverPositions(3)).toEqual(["SB", "BB", "BTN"]);
+    expect(solverPositions(4)).toEqual(["SB", "BB", "CO", "BTN"]);
+    expect(solverPositions(6)).toEqual(["SB", "BB", "LJ", "HJ", "CO", "BTN"]);
+    // Whatever the count, the last seat is the button: Player 0.
+    for (let n = 3; n <= SOLVER_SEATS.length; n += 1) expect(solverPositions(n).at(-1)).toBe("BTN");
+  });
+
   test("a table grows by the likeliest seat and shrinks by the least likely, in acting order", () => {
     expect(seatsForCount([], 3, SOLVER_SEATS)).toEqual(["SB", "BB", "BTN"]);
     expect(seatsForCount(["SB", "BB", "BTN"], 4, SOLVER_SEATS)).toEqual(["SB", "BB", "CO", "BTN"]);
@@ -83,21 +103,6 @@ test.describe("seats picked by hand", () => {
     expect(seatsForCount(["BB", "CO", "BTN"], 4, SOLVER_SEATS)).toEqual(["SB", "BB", "CO", "BTN"]);
     // Never more than there are positions.
     expect(seatsForCount([], 12, SOLVER_SEATS)).toEqual([...SOLVER_SEATS]);
-  });
-
-  test("a seat is offered every position that leaves room for the seats around it", () => {
-    expect(seatChoicesAt(3, 0, SOLVER_SEATS)).toEqual(["SB", "BB", "UTG", "UTG1", "LJ", "HJ"]);
-    expect(seatChoicesAt(3, 1, SOLVER_SEATS)).toEqual(["BB", "UTG", "UTG1", "LJ", "HJ", "CO"]);
-    expect(seatChoicesAt(3, 2, SOLVER_SEATS)).toEqual(["UTG", "UTG1", "LJ", "HJ", "CO", "BTN"]);
-  });
-
-  test("moving a seat keeps the order: the seat it runs into is pushed along", () => {
-    expect(withSeatAt(["SB", "BB", "BTN"], 0, "BB", SOLVER_SEATS)).toEqual(["BB", "UTG", "BTN"]);
-    expect(withSeatAt(["SB", "BB", "BTN"], 2, "CO", SOLVER_SEATS)).toEqual(["SB", "BB", "CO"]);
-    expect(withSeatAt(["BB", "CO", "BTN"], 2, "CO", SOLVER_SEATS)).toEqual(["BB", "HJ", "CO"]);
-    // Not one of the seat's choices: nothing moves.
-    expect(withSeatAt(["SB", "BB", "BTN"], 2, "BB", SOLVER_SEATS)).toEqual(["SB", "BB", "BTN"]);
-    expect(withSeatAt(["SB", "BB", "BTN"], 1, "XX", SOLVER_SEATS)).toEqual(["SB", "BB", "BTN"]);
   });
 
   test("each seat starts on a range for how it got to a three-way flop", () => {
@@ -164,15 +169,23 @@ test.describe("a hold'em flop of three, built by hand", () => {
     }
   });
 
-  test("a seat that moves takes its starting range along only while nobody has edited it", () => {
-    const tree = defaultMultiwayTree();
-    const moved = withMultiwaySeatAt(tree, 2, "CO");
-    expect(moved.seats.map((s) => s.position)).toEqual(["SB", "BB", "CO"]);
-    expect(serializeRange(moved.seats[2].range)).toBe(serializeRange(getDefaultRange("CO", "open")));
-    expect(moved.seats[0].range).toEqual(tree.seats[0].range);
+  test("no street needs a bet size, and what stands in the way names the player by number", () => {
+    const tree = { ...defaultMultiwayTree(), board: NLHE_BOARD };
+    const names = playerNames(3);
+    expect(multiwayDraftBlocker(tree, names)).toBeNull();
+    // Nobody bets the turn: it is a street of checks, and it is sent as one.
+    const noBet = (s: typeof tree.first) => ({ ...s, turn: { ...s.turn, bet: "", donk: "" } });
+    const checked = { ...tree, first: noBet(tree.first), others: noBet(tree.others) };
+    expect(multiwayDraftBlocker(checked, names)).toBeNull();
+    const sent = JSON.parse(JSON.stringify(buildMultiwayStandaloneUpload(checked, NLHE_LABEL).body)).engineTree;
+    expect(sent.bet_sizing.turn.oop.bets).toEqual([]);
+    expect(sent.bet_sizing.turn.ip.bets).toEqual([]);
+    expect(sent.bet_sizing.flop.ip.bets.length).toBeGreaterThan(0);
 
-    const edited = { ...tree, seats: tree.seats.map((s, i) => (i === 2 ? { ...s, range: { AA: 1 } } : s)) };
-    expect(withMultiwaySeatAt(edited, 2, "CO").seats[2].range).toEqual({ AA: 1 });
+    const noRange = { ...tree, seats: tree.seats.map((s, i) => (i === 2 ? { ...s, range: {} } : s)) };
+    expect(multiwayDraftBlocker(noRange, names)).toContain("Player 0");
+    // Without names (a recorded hand's form) a seat is its position.
+    expect(multiwayDraftBlocker(noRange)).toContain("BTN");
   });
 
   test("a fourth seat is added in order with its own range, and the caller behind it becomes one", () => {
@@ -191,9 +204,23 @@ test.describe("a hold'em flop of three, built by hand", () => {
   test("a saved draft reads back as it was, and anything else is a fresh one", () => {
     const draft = {
       label: NLHE_LABEL,
-      tree: withMultiwaySeatAt({ ...defaultMultiwayTree(), board: NLHE_BOARD, raisesAfterBet: "0" }, 0, "BB"),
+      tree: { ...defaultMultiwayTree(), board: NLHE_BOARD, raisesAfterBet: "0" },
     };
     expect(readMultiwayStandaloneDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft);
+
+    // A draft saved while a seat's position could be picked keeps its ranges
+    // and stacks, seat for seat, under the labels its count has now.
+    const picked = {
+      ...draft,
+      tree: {
+        ...draft.tree,
+        seats: ["BB", "HJ", "CO"].map((position, i) => ({ position, stack: String(40 + i), range: { AA: 1 } })),
+      },
+    };
+    const read = readMultiwayStandaloneDraft(JSON.parse(JSON.stringify(picked)));
+    expect(read.tree.seats.map((s) => s.position)).toEqual(["SB", "BB", "BTN"]);
+    expect(read.tree.seats.map((s) => s.stack)).toEqual(["40", "41", "42"]);
+    expect(read.tree.seats.every((s) => serializeRange(s.range) === serializeRange({ AA: 1 }))).toBe(true);
 
     const fresh = defaultMultiwayStandaloneDraft();
     expect(readMultiwayStandaloneDraft(null)).toEqual(fresh);
@@ -251,12 +278,8 @@ test.describe("a Pot-Limit Omaha flop of three, built by hand", () => {
     expect(Object.keys(tree.bet_sizing)).toEqual(["flop", "turn", "river"]);
   });
 
-  test("a seat moves or is added without touching anybody's range", () => {
+  test("a seat is added without touching anybody's range", () => {
     const draft = { ...defaultPloMultiwayDraft(), oopRange: "AA", oopPreset: "abcdefgh12" };
-    const moved = withPloMultiwaySeatAt(draft, 0, "BB");
-    expect(ploSeatsOf(moved).map((s) => s.seat)).toEqual(["BB", "UTG", "BTN"]);
-    expect(ploSeatsOf(moved)[0]).toMatchObject({ range: "AA", preset: "abcdefgh12" });
-
     const four = withPloMultiwaySeatCount(draft, 4);
     expect(ploSeatsOf(four).map((s) => s.seat)).toEqual(["SB", "BB", "CO", "BTN"]);
     expect(ploSeatsOf(four)[0]).toMatchObject({ range: "AA", preset: "abcdefgh12" });
@@ -280,8 +303,22 @@ test.describe("a Pot-Limit Omaha flop of three, built by hand", () => {
   });
 
   test("a saved draft reads back as it was, and anything else is a fresh one", () => {
-    const draft = withPloMultiwaySeatAt({ ...defaultPloMultiwayDraft(), board: PLO_BOARD, label: PLO_LABEL }, 0, "BB");
+    const draft = { ...defaultPloMultiwayDraft(), board: PLO_BOARD, label: PLO_LABEL };
     expect(readPloMultiwayDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft);
+
+    // A draft saved while a seat's position could be picked keeps what was
+    // typed for each seat, under the labels its count has now.
+    const picked = {
+      ...draft,
+      seats: { oop: "BB", ip: "CO" },
+      oopRange: "AA",
+      mid: [{ seat: "HJ", range: "KK" }],
+      stacks: ["60", "55", "70"],
+    };
+    const read = ploSeatsOf(readPloMultiwayDraft(JSON.parse(JSON.stringify(picked))));
+    expect(read.map((s) => s.seat)).toEqual(["SB", "BB", "BTN"]);
+    expect(read[0].range).toBe("AA");
+    expect(read[1]).toMatchObject({ range: "KK", stack: "55" });
 
     const fresh = defaultPloMultiwayDraft();
     expect(readPloMultiwayDraft(null)).toEqual(fresh);
@@ -402,7 +439,10 @@ async function open(page: Page, solver: SolverFixture, stored: Record<string, st
 
 const group = (page: Page, id: string) => page.getByTestId(`solver-${id}`);
 const option = (page: Page, groupId: string, id: string) => group(page, groupId).locator(`[data-option="${id}"]`);
-const seat = (page: Page, i: number) => page.getByTestId(`solver-seat-${i}`);
+/** The one line that says who acts when; there is nothing to pick. */
+const seatOrder = (page: Page) => page.getByTestId("solver-seat-order");
+/** Every dropdown in the Spot pane: there are none, since nobody picks a seat. */
+const spotSelects = (page: Page) => page.getByTestId("solver-pane-spot").locator("select");
 
 test.describe("/solver with three players", () => {
   test("hold'em: a seat, a stack and a range each, and the upload is the committed fixture", async ({ page }) => {
@@ -415,24 +455,24 @@ test.describe("/solver with three players", () => {
 
     // Heads-up until asked.
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("solver-seats")).toHaveCount(0);
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
     await option(page, "players", "3").click();
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
 
-    // Three seats in the order they act, each its own select.
-    await expect(page.getByTestId("solver-seats").locator("select")).toHaveCount(3);
-    await expect(seat(page, 0)).toHaveValue("SB");
-    await expect(seat(page, 1)).toHaveValue("BB");
-    await expect(seat(page, 2)).toHaveValue("BTN");
+    // Three players, numbered in the order they act. Nobody picks a seat or
+    // a street: the count is the whole choice, and three start on the flop.
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 0 (the button).");
+    await expect(spotSelects(page)).toHaveCount(0);
+    await expect(group(page, "streets")).toHaveCount(0);
 
     // A stack a seat and the raise count, above the shared panel's own fields.
     const stacks = page.getByTestId("solver-multiway-stacks");
     await expect(stacks.locator("input")).toHaveCount(3);
-    await expect(stacks.getByLabel("SB stack behind, in big blinds")).toHaveValue("97");
+    await expect(stacks.getByLabel("Player 1 stack behind, in big blinds")).toHaveValue("97");
+    await expect(stacks.getByLabel("Player 0 stack behind, in big blinds")).toBeVisible();
     await expect(page.getByTestId("solver-multiway-raises")).toHaveValue("1");
     await expect(page.getByTestId("solver-multiway-note")).toContainText("two groups");
-    await expect(page.getByTestId("solver-multiway-note")).toContainText("SB, who acts first");
+    await expect(page.getByTestId("solver-multiway-note")).toContainText("Player 1, who acts first");
 
     await expect(page.getByTestId("solver-blocker")).toHaveText("Enter the three flop cards.");
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
@@ -470,32 +510,41 @@ test.describe("/solver with three players", () => {
     await expect(openLink).toHaveAttribute("href", `/solutions/multiway?solve=${JOB_ID}`);
   });
 
-  test("moving a seat keeps the order and gives the seat its own starting range", async ({ page }) => {
+  test("a player is a number on the form and a fixed seat in the upload, and a street may have no bet", async ({
+    page,
+  }) => {
     const api = await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS }, upload: uploadOk() });
     await option(page, "players", "3").click();
 
-    // The first seat cannot be the button: two seats have to act after it.
-    await expect(seat(page, 0).locator("option")).toHaveText(["SB", "BB", "UTG", "UTG1", "LJ", "HJ"]);
-    await seat(page, 0).selectOption("BB");
-    await expect(seat(page, 0)).toHaveValue("BB");
-    await expect(seat(page, 1)).toHaveValue("UTG");
-    await expect(seat(page, 2)).toHaveValue("BTN");
-    await expect(page.getByTestId("solver-multiway-note")).toContainText("BB, who acts first");
-    await seat(page, 1).selectOption("CO");
-
     await page.getByLabel("Board").fill(NLHE_BOARD);
-    await page.getByTestId("solver-multiway-stacks").getByLabel("BB stack behind, in big blinds").fill("40");
+    await page.getByTestId("solver-multiway-stacks").getByLabel("Player 2 stack behind, in big blinds").fill("40");
+    // Nobody bets, on any street. That used to be refused; it is a hand
+    // checked down, and what the solver is asked is who wins it.
+    const bets = page.getByTestId("solver-pane-tree").getByLabel(/^(Bet|Donk) sizes, percent of pot$/);
+    expect(await bets.count()).toBeGreaterThanOrEqual(6);
+    for (const box of await bets.all()) await box.fill("");
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await page.getByTestId("solver-submit").click();
     await expect(page.getByTestId("solver-notice")).toBeVisible();
 
-    const sent = api.gameTrees[0] as { engineTree: { players: { seat: string; stack: number; range: string }[] } };
+    const sent = api.gameTrees[0] as {
+      engineTree: {
+        players: { seat: string; stack: number; range: string }[];
+        bet_sizing: Record<string, Record<string, { bets: number[] }>>;
+      };
+    };
+    // Player 1, Player 2, Player 0: the blinds and the button, whatever the form calls them.
     expect(sent.engineTree.players.map((p) => [p.seat, p.stack])).toEqual([
+      ["SB", 9700],
       ["BB", 4000],
-      ["CO", 9700],
       ["BTN", 9700],
     ]);
     // Three ranges, each the seat's own.
     expect(new Set(sent.engineTree.players.map((p) => p.range)).size).toBe(3);
+    for (const street of ["flop", "turn", "river"]) {
+      expect(sent.engineTree.bet_sizing[street].oop.bets).toEqual([]);
+      expect(sent.engineTree.bet_sizing[street].ip.bets).toEqual([]);
+    }
   });
 
   test("the choice and both drafts survive a reload, and two players is the form it always was", async ({ page }) => {
@@ -503,20 +552,21 @@ test.describe("/solver with three players", () => {
     await option(page, "players", "3").click();
     await page.getByTestId("solver-name").fill(NLHE_LABEL);
     await page.getByLabel("Board").fill(NLHE_BOARD);
-    await seat(page, 2).selectOption("CO");
+    const lastStack = () =>
+      page.getByTestId("solver-multiway-stacks").getByLabel("Player 0 stack behind, in big blinds");
+    await lastStack().fill("55");
 
     await page.reload();
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
-    await expect(seat(page, 2)).toHaveValue("CO");
+    await expect(lastStack()).toHaveValue("55");
     await expect(page.getByTestId("solver-name")).toHaveValue(NLHE_LABEL);
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
 
-    // Heads-up is another draft: no name, no flop, two positions.
+    // Heads-up is another draft: no name, no flop, two players.
     await option(page, "players", "2").click();
-    await expect(page.getByTestId("solver-seats")).toHaveCount(0);
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
     await expect(page.getByTestId("solver-multiway-stacks")).toHaveCount(0);
     await expect(page.getByTestId("solver-name")).toHaveValue("");
-    await expect(page.getByLabel("Out of position")).toBeVisible();
 
     await option(page, "players", "3").click();
     await expect(page.getByTestId("solver-name")).toHaveValue(NLHE_LABEL);
@@ -531,20 +581,19 @@ test.describe("/solver with three players", () => {
       upload: uploadOk({ game: "plo", label: PLO_LABEL, board: "Kh9h4c" }),
     });
     await option(page, "games", "plo").click();
-    // Heads-up it opens on the river.
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
+    // Heads-up, the board has a river's five slots and says the street.
+    await expect(page.getByTestId("plo-board-hint")).toBeVisible();
 
     await option(page, "players", "3").click();
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
-    // Three players start on the flop; the other streets are drawn, off.
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
-    await expect(option(page, "streets", "turn")).toHaveAttribute("data-enabled", "false");
-    await option(page, "streets", "river").click({ force: true });
-    await expect(page.getByTestId("solver-streets-reason")).toContainText("A tree of 3 players starts on the flop.");
-    await expect(option(page, "streets", "flop")).toHaveAttribute("aria-pressed", "true");
+    // Three players start on the flop: three slots, and no street to read off them.
+    await expect(group(page, "streets")).toHaveCount(0);
+    await expect(page.getByTestId("plo-board-hint")).toHaveCount(0);
+    await expect(page.getByTestId("plo-board-street")).toHaveCount(0);
 
     await expect(page.getByTestId("plo-form")).toBeVisible();
-    await expect(page.getByTestId("solver-seats").locator("select")).toHaveCount(3);
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 0 (the button).");
+    await expect(spotSelects(page)).toHaveCount(0);
     await expect(page.getByTestId("plo-seat-stacks").locator("input")).toHaveCount(3);
     await expect(page.getByTestId("plo-stack-0")).toHaveValue("97");
     await expect(page.getByTestId("plo-multiway-note")).toBeVisible();
@@ -564,10 +613,10 @@ test.describe("/solver with three players", () => {
       fs.readFileSync(PLO_FIXTURE, "utf8").replace(/\r\n/g, "\n"),
     );
 
-    // Back to two players: the heads-up draft, on the street it was left on.
+    // Back to two players: the heads-up draft, with its own board.
     await option(page, "players", "2").click();
-    await expect(page.getByTestId("solver-seats")).toHaveCount(0);
-    await expect(option(page, "streets", "river")).toHaveAttribute("aria-pressed", "true");
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
+    await expect(page.getByTestId("plo-board-hint")).toBeVisible();
     await expect(page.getByTestId("plo-seat-stacks")).toHaveCount(0);
   });
 
@@ -592,8 +641,8 @@ test.describe("/solver with three players", () => {
     await expect(option(page, "players", "3")).toHaveAttribute("data-enabled", "false");
     await expect(option(page, "players", "2")).toHaveAttribute("aria-pressed", "true");
     // The heads-up form, which is what can be solved.
-    await expect(page.getByTestId("solver-seats")).toHaveCount(0);
-    await expect(page.getByLabel("Out of position")).toBeVisible();
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
+    await expect(page.getByTestId("solver-multiway-stacks")).toHaveCount(0);
     await option(page, "players", "3").click({ force: true });
     await expect(page.getByTestId("solver-players-reason")).toContainText(WORKER);
   });

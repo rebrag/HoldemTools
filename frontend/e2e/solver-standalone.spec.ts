@@ -70,19 +70,18 @@ import {
   ploSizes,
   ploStreetSizes,
   ploStreetsFrom,
+  ploStreetOfBoard,
   readPloDraft,
-  withPloStreet,
+  withBoardStreet,
   withPloStreetSizes,
   type PloDraft,
 } from "../src/lib/solver/ploStandalone";
 import {
   DEFAULT_SEATS,
-  OOP_CHOICES,
   buildStandaloneUpload,
   cleanLabel,
   defaultStandaloneParams,
   elapsedText,
-  ipChoicesFor,
   isOpenJob,
   isViewable,
   jobSolutionUrl,
@@ -430,10 +429,11 @@ test.describe("a response this build has never seen", () => {
 /* ──────────────────────────────── the spot ──────────────────────────────── */
 
 test.describe("seats", () => {
-  test("OOP is any position with someone behind it, IP is anyone behind OOP", () => {
-    expect(OOP_CHOICES).toEqual(POSTFLOP_ORDER.slice(0, -1));
-    expect(ipChoicesFor("BB")).toEqual(["UTG", "UTG1", "LJ", "HJ", "CO", "BTN"]);
-    expect(ipChoicesFor("CO")).toEqual(["BTN"]);
+  test("nobody picks a position: every heads-up tree is the big blind against the button", () => {
+    // The labels the API, the library and the workers key a heads-up tree
+    // on. The form names the players by number instead (playerNames below).
+    expect(DEFAULT_SEATS).toEqual({ oop: "BB", ip: "BTN" });
+    expect(POSTFLOP_ORDER.indexOf(DEFAULT_SEATS.oop)).toBeLessThan(POSTFLOP_ORDER.indexOf(DEFAULT_SEATS.ip));
     expect(seatsValid({ oop: "BB", ip: "BTN" })).toBe(true);
     expect(seatsValid({ oop: "BTN", ip: "BB" })).toBe(false);
     expect(seatsValid({ oop: "BB", ip: "BB" })).toBe(false);
@@ -630,7 +630,11 @@ test.describe("a Pot-Limit Omaha river", () => {
     expect(ploDraftBlocker(draft({ stack: "" }))).toBe("The stacks have to be more than zero.");
     expect(ploDraftBlocker(draft({ oop: { bet: "50 150", raise: "100" } }))).toMatch(/pot-limit allows no bigger bet/);
     expect(ploDraftBlocker(draft({ ip: { bet: "50", raise: "a" } }))).toMatch(/percent of the pot/);
-    expect(ploDraftBlocker(draft({ ip: { bet: "", raise: "100" } }))).toBe("Each player needs at least one bet size.");
+    // No bet size is a tree, not a mistake: that player checks or calls.
+    expect(ploDraftBlocker(draft({ ip: { bet: "", raise: "100" } }))).toBeNull();
+    expect(buildPloUpload(draft({ ip: { bet: "", raise: "100" } })).engineTree.bet_sizing.river.ip.bets).toEqual([]);
+    // And the seats are called what the page calls them, when it says.
+    expect(ploDraftBlocker(draft({ ipRange: "" }), ["Player 1", "Player 0"])).toBe("Player 0 needs a range.");
 
     // The upload is the check that cannot be skipped.
     expect(() => buildPloUpload(draft({ board: "" }))).toThrow(/five board cards/);
@@ -776,31 +780,36 @@ test.describe("a Pot-Limit Omaha turn", () => {
 
     const turn = (sizes: Partial<PloDraft["turn"]>) => draft({ turn: { ...draft().turn, ...sizes } });
     expect(ploDraftBlocker(turn({ oop: { bet: "150", raise: "" } }))).toMatch(/pot-limit allows no bigger bet/);
-    expect(ploDraftBlocker(turn({ ip: { bet: "", raise: "100" } }))).toBe(
-      "Each player needs at least one bet size on each street."
-    );
-    expect(ploDraftBlocker(draft({ ip: { bet: "", raise: "100" } }))).toBe(
-      "Each player needs at least one bet size on each street."
-    );
+    // A street nobody bets on is a street of checks, and it is sent as one.
+    expect(ploDraftBlocker(turn({ ip: { bet: "", raise: "100" } }))).toBeNull();
+    const checked = buildPloUpload(turn({ oop: { bet: "", raise: "" }, ip: { bet: "", raise: "" } })).engineTree;
+    expect(checked.bet_sizing.turn!.oop.bets).toEqual([]);
+    expect(checked.bet_sizing.turn!.ip.bets).toEqual([]);
+    expect(checked.bet_sizing.river.oop.bets.length).toBeGreaterThan(0);
     // A turn's sizes are not read, or checked, for a tree that starts on the river.
     expect(
       ploDraftBlocker({ ...turn({ oop: { bet: "junk", raise: "" } }), street: "river", board: "Ah Kd 7c 4s 2d" })
     ).toBeNull();
   });
 
-  test("moving the street moves the board with it, and nothing else", () => {
-    const river = { ...draft(), street: "river" as const, board: "Ah Kd 7c 4s 2d" };
-    // Back to the turn: the first four cards of a river board are a turn board.
-    const back = withPloStreet(river, "turn");
-    expect(back).toEqual({ ...river, street: "turn", board: TURN_BOARD });
+  test("the board says the street: three cards a flop, four a turn, five a river", () => {
+    expect(ploStreetOfBoard("Ah Kd 7c")).toBe("flop");
+    expect(ploStreetOfBoard(TURN_BOARD)).toBe("turn");
+    expect(ploStreetOfBoard("Ah Kd 7c 4s 2d")).toBe("river");
+    // A board still being picked is a flop that is short of cards.
+    expect(ploStreetOfBoard("")).toBe("flop");
+    expect(ploStreetOfBoard("Ah Kd")).toBe("flop");
+
+    // A card added or taken off moves the draft's street, and nothing else.
+    const river = withBoardStreet({ ...draft(), board: "Ah Kd 7c 4s 2d" });
+    expect(river).toEqual({ ...draft(), street: "river", board: "Ah Kd 7c 4s 2d" });
+    expect(ploDraftBlocker(river)).toBeNull();
+    const back = withBoardStreet({ ...river, board: TURN_BOARD });
+    expect(back).toEqual(draft());
     expect(ploDraftBlocker(back)).toBeNull();
-    // On to the river: one card short, and the form says so.
-    const on = withPloStreet(draft(), "river");
-    expect(on).toEqual({ ...draft(), street: "river" });
-    expect(ploDraftBlocker(on)).toBe("Pick the five board cards.");
     // The street it is already on is the same draft.
     const same = draft();
-    expect(withPloStreet(same, "turn")).toBe(same);
+    expect(withBoardStreet(same)).toBe(same);
   });
 
   test("a saved turn draft is read back whole, and a street the form has not got is a river", () => {
@@ -901,7 +910,7 @@ test.describe("a Pot-Limit Omaha flop", () => {
     const noLead = withPloStreetSizes(draft(), "turn", { ...sizes, oop: { ...sizes.oop, donk: "" } });
     const tree = buildPloUpload(noLead).engineTree;
     expect(tree.bet_sizing.turn!.oop).toEqual({ bets: [50, 100], raises: [100] });
-    expect(tree.bet_sizing.river!.oop.donks).toEqual([50, 100]);
+    expect(tree.bet_sizing.river.oop.donks).toEqual([50, 100]);
 
     const bad = withPloStreetSizes(draft(), "river", {
       ...ploStreetSizes(draft(), "river"),
@@ -926,12 +935,15 @@ test.describe("a Pot-Limit Omaha flop", () => {
     expect(turnTree.bet_sizing.river.oop).toEqual({ bets: [50, 100], raises: [100] });
   });
 
-  test("moving to the flop keeps the flop cards, and back keeps the flop sizes", () => {
+  test("three board cards are a flop tree, with the flop's own sizes", () => {
     const river = { ...draft(), street: "river" as const, board: "Kh 9h 4c 2d 7s" };
-    const flop = withPloStreet(river, "flop");
-    expect(flop.board).toBe(FLOP_BOARD);
+    const flop = withBoardStreet({ ...river, board: FLOP_BOARD });
+    expect(flop.street).toBe("flop");
     expect(ploDraftBlocker(flop)).toBeNull();
-    expect(ploDraftBlocker(withPloStreet(draft(), "turn"))).toBe("Pick the four board cards: the flop and the turn.");
+    expect(buildPloUpload(flop).engineTree.bet_sizing.flop).toEqual(buildPloUpload(draft()).engineTree.bet_sizing.flop);
+    // A street a draft names without its cards is still said, wherever a
+    // draft comes from that does not follow its board (a recorded hand's).
+    expect(ploDraftBlocker({ ...draft(), street: "turn" })).toBe("Pick the four board cards: the flop and the turn.");
   });
 
   test("a saved flop draft is read back whole, and an older draft takes the flop defaults", () => {

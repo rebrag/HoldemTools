@@ -44,22 +44,27 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `CLAUDE.md`. Keep `capabilities.ts`, `standaloneSolve.ts` and `ploStandalone.ts` free of the
   API client so the pure-logic specs can import them; the fetchers are in `solverApi.ts`.
   It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
-  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street` is
-  what the page's "Starts on" control sets for that game, and a flop keeps its own sizing
-  block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
+  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street`
+  follows the board - three cards a flop, four a turn, five a river, `withBoardStreet` - and a
+  flop keeps its own sizing block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
   Solution Library.
   The Players control picks a second tree of each game: with THREE OR MORE players the page
   edits another draft (kept under its own `localStorage` key, so two players and three never
   overwrite each other) in the same two forms - `TreeBuilding` with a range card and a stack a
   seat (`components/MultiwaySeatFields.tsx` in its `seatSlot`, shared with the recorder's
-  modal) and `PloTreeForm` on a `PloDraft` with `mid` seats. The drafts, the seat pickers'
-  rules and hold'em's upload are `src/lib/solver/multiwayStandalone.ts` (pure); they ARE the
-  drafts a recorded hand's multiway offer edits, with the seats, stacks and ranges picked by
-  hand instead of read from a hand. A tree of three starts on the flop, which the capabilities
+  modal) and `PloTreeForm` on a `PloDraft` with `mid` seats. The drafts, the seats'
+  labels and hold'em's upload are `src/lib/solver/multiwayStandalone.ts` (pure); they ARE the
+  drafts a recorded hand's multiway offer edits, with the stacks and ranges set by hand
+  instead of read from a hand. A tree of three starts on the flop, which the capabilities
   response says per seat count (`players[].startsOn`, `forSeatCount`), and its result opens on
   `/solutions/multiway` (hold'em) or `/solutions/plo`. `PAGE_BUILDS` lists the most seats each
   form can draw; how many are offered is the API's answer, so nothing here changes when the
   worker's ceiling is raised.
+  The page asks for no position, no street and no minimum of bet sizes: seats are named by
+  `src/lib/solver/playerNames.ts` (MonkerSolver's numbers: Player 1 acts first, Player 0 is the
+  button) while the upload carries fixed positions, the board says the street, and an empty
+  Bet box is a player who checks - see "`/solver`" in the monorepo `CLAUDE.md` before adding a
+  control or a blocker for any of the three.
 - The hand recorder (`src/pages/handhistory/create/`) offers a solve in the hand's own game:
   the hold'em tree panel for a hold'em hand, `PloSolveModal.tsx` (the same `PloTreeForm`, its
   board locked with `lockBoard`) for a Pot-Limit Omaha hand, nothing for a game with no solver.

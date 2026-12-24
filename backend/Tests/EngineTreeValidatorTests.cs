@@ -329,6 +329,30 @@ namespace HoldemToolsAPI.Tests
             Assert.Empty(result["bet_sizing"]!["turn"]!.AsObject());
         }
 
+        /// <summary>No bet size is a tree, not a mistake. Since 2026-12-24 the
+        /// forms no longer insist on one, and send an empty list for a player
+        /// who checks or calls; the engine builds that tree, in both games.</summary>
+        [Fact]
+        public void Accepts_AStreetNobodyBets_AsTheEmptyListsTheFormsSend()
+        {
+            var tree = ValidTree();
+            var flop = tree["bet_sizing"]!["flop"]!;
+            flop["oop"]!["bets"] = new JsonArray();
+            flop["oop"]!["donks"] = new JsonArray();
+            flop["ip"]!["bets"] = new JsonArray();
+            var (result, error) = Run(tree);
+            Assert.Null(error);
+            Assert.Empty(result!["bet_sizing"]!["flop"]!["oop"]!["bets"]!.AsArray());
+            Assert.Empty(result["bet_sizing"]!["flop"]!["ip"]!["bets"]!.AsArray());
+
+            var plo = ValidPloTree();
+            plo["bet_sizing"]!["river"]!["oop"]!["bets"] = new JsonArray();
+            plo["bet_sizing"]!["river"]!["ip"]!["bets"] = new JsonArray();
+            var (ploResult, ploError) = Run(plo, expectedBoard: null);
+            Assert.Null(ploError);
+            Assert.Empty(ploResult!["bet_sizing"]!["river"]!["ip"]!["bets"]!.AsArray());
+        }
+
         [Fact]
         public void Rejects_DonksUnderIp_WhichTheEngineRefuses()
         {

@@ -6,12 +6,15 @@
 // edits exists here. A PLO range is text (there are 270,725 four-card hands,
 // so there is no 13x13 grid to paint), the tree is one street to three, and
 // pot-limit sizing has no "a" for all-in: the pot decides whether one is
-// allowed. Which street the tree starts on is the page's control (it is drawn
-// from what the solver reports), and arrives here in the draft: a flop asks
-// for three board cards and sizes for every street, with OOP's leads after the
-// flop; a turn for four and two streets; a river for five and one. What the
-// form does share with the panel is borrowed rather than rebuilt: the board
-// slots and card picker, and the panel's input and button styles.
+// allowed. Which street the tree starts on arrives here in the draft: a flop
+// asks for sizes for every street, with OOP's leads after the flop; a turn for
+// two streets; a river for one. On /solver nobody picks that street: the board
+// has five slots (`boardSlots`) and the page reads the street off how many
+// hold a card - three a flop, four a turn, five a river - so the sizes under
+// the board follow the board. A recorded hand's form has its flop and no
+// more. What the form does share with the panel is borrowed rather than
+// rebuilt: the board slots and card picker, and the panel's input and button
+// styles.
 //
 // A draft with seats between OOP and IP (a flop of three or more players,
 // from a recorded hand or picked on /solver) is drawn by the same form: a range box
@@ -182,6 +185,14 @@ export interface PloTreeFormProps {
    *  hand's pick for the seat. Without it, the first in the list. `mid` is
    *  the seats between OOP and IP, in order. */
   suggested?: { oop?: string; ip?: string; mid?: (string | undefined)[] };
+  /** How many cards the board may hold, when that is more than the draft's
+   *  street has: /solver passes five and reads the street off the board
+   *  (ploStreetOfBoard), so the fourth and fifth slots say which street a
+   *  card there starts the tree on. Without it the board is the street's. */
+  boardSlots?: number;
+  /** What to call the seats, first to act first, where that is not their
+   *  positions: /solver's player numbers. Test ids never change. */
+  seatNames?: readonly string[];
   /** Extra classes on the form's root, a flex column, and the card picker's
    *  height rule in place of its 160px cap: the same two props `TreeBuilding`
    *  takes, for the same host - a pane of fixed height, where the form is the
@@ -202,17 +213,24 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   lockBoard,
   presets,
   suggested,
+  boardSlots,
+  seatNames,
   className = "",
   pickerClassName = "max-h-[160px]",
 }) => {
   const offered = presets && presets.length > 0 ? presets : null;
   const board = useMemo(() => ploBoardCards(value.board), [value.board]);
   const used = useMemo(() => new Set(board), [board]);
-  const boardCount = ploBoardCount(value.street);
+  /* `streetCards` is the board the draft's street needs; `boardCount` is how
+     many slots are drawn. They differ only where the board says the street:
+     there the slots past the flop are optional, and each names its street. */
+  const streetCards = ploBoardCount(value.street);
+  const boardSaysStreet = !lockBoard && boardSlots !== undefined;
+  const boardCount = boardSaysStreet ? Math.max(streetCards, boardSlots ?? streetCards) : streetCards;
   const streets = ploStreetsFrom(value.street);
   // The default sizes of this tree, as each box's placeholder.
   const defaults = useMemo(() => ({ ...defaultPloDraft(), street: value.street }), [value.street]);
-  const [pickerOpen, setPickerOpen] = useState(() => !lockBoard && board.length < boardCount);
+  const [pickerOpen, setPickerOpen] = useState(() => !lockBoard && board.length < streetCards);
 
   const set = <K extends keyof PloDraft>(key: K, next: PloDraft[K]) =>
     onChange({ ...value, [key]: next });
@@ -229,6 +247,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
 
   const multiway = ploIsMultiway(value);
   const seatsOfTree = ploSeatsOf(value);
+  const nameAt = (i: number) => seatNames?.[i] ?? seatsOfTree[i].seat;
+  const firstName = nameAt(0);
+  const lastName = nameAt(seatsOfTree.length - 1);
 
   /* The note at the foot of the form: a sentence on the form, the whole of
      it behind the "i" with what every tree's sizes mean. */
@@ -272,11 +293,11 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               body: null,
             };
 
-  const rangeBox = (at: PloSeatOfDraft) => {
+  const rangeBox = (at: PloSeatOfDraft, order: number) => {
     // "oop" and "ip", as the boxes were always called; a seat between them
     // is "mid-0", "mid-1".
     const role = at.slot === "mid" ? `mid-${at.index}` : at.slot;
-    const seat = at.seat;
+    const seat = nameAt(order);
     const text = at.range;
     // An empty box is not painted red: the line beside the button says it
     // needs a range. Red is for something typed that cannot be sent.
@@ -373,7 +394,13 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
     const sizes = all[role];
     // Past two seats the two blocks are groups, not seats: the engine reads
     // the first for the seat that acts first and the second for the rest.
-    const seat = !multiway ? value.seats[role] : role === "oop" ? `First to act (${value.seats.oop})` : "Everyone else";
+    const seat = !multiway
+      ? role === "oop"
+        ? firstName
+        : lastName
+      : role === "oop"
+        ? `First to act (${firstName})`
+        : "Everyone else";
     const setSizes = (next: PloSeatSizes) =>
       onChange(withPloStreetSizes(value, street, { ...all, [role]: next }));
     const placeholder = ploStreetSizes(defaults, street)[role];
@@ -477,7 +504,18 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className={labelCls}>Board ({value.street})</span>
+            <span className={labelCls}>
+              Board{" "}
+              {/* Said once there is a street to say: fewer than three cards
+                  are a board still being picked. */}
+              {!boardSaysStreet ? (
+                `(${value.street})`
+              ) : board.length >= 3 ? (
+                <span data-testid="plo-board-street" data-street={value.street} className="text-emerald-300/90">
+                  · starts on the {value.street}
+                </span>
+              ) : null}
+            </span>
             {!lockBoard && (
               <button
                 type="button"
@@ -513,19 +551,48 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
                   );
                 }
                 const isNext = idx === board.length;
+                // Past the flop a slot is a choice, not a gap: a card there
+                // starts the tree a street later, and the slot says which.
+                const later = boardSaysStreet && idx >= 3 ? (idx === 3 ? "turn" : "river") : null;
                 return (
                   <button
                     key={`slot-${idx}`}
                     type="button"
                     disabled={disabled}
                     onClick={() => setPickerOpen(true)}
-                    className={`relative inline-flex aspect-[3/4] items-center justify-center rounded-xl border border-dashed bg-white/10 ${
-                      isNext ? "border-emerald-400 ring-2 ring-emerald-400/70" : "border-gray-500"
+                    data-slot={later ?? "flop"}
+                    aria-label={later ? `Add the ${later} card to start on the ${later}` : undefined}
+                    className={`relative inline-flex aspect-[3/4] items-center justify-center rounded-xl border border-dashed ${
+                      later ? "bg-white/5" : "bg-white/10"
+                    } ${
+                      !isNext
+                        ? later
+                          ? "border-gray-600"
+                          : "border-gray-500"
+                        : later
+                          ? "border-emerald-400/60"
+                          : "border-emerald-400 ring-2 ring-emerald-400/70"
                     }`}
                     style={{ width: "clamp(32px, 6vw, 48px)" }}
-                    title={isNext ? "Next card goes here" : "Empty slot"}
+                    title={
+                      later
+                        ? `Optional: a card here starts the tree on the ${later}`
+                        : isNext
+                          ? "Next card goes here"
+                          : "Empty slot"
+                    }
                   >
-                    <span className={`text-sm ${isNext ? "text-emerald-300" : "text-gray-300"}`}>+</span>
+                    {later ? (
+                      <span
+                        className={`text-[8px] font-medium uppercase leading-none tracking-wide ${
+                          isNext ? "text-emerald-300/90" : "text-slate-500"
+                        }`}
+                      >
+                        {later}
+                      </span>
+                    ) : (
+                      <span className={`text-sm ${isNext ? "text-emerald-300" : "text-gray-300"}`}>+</span>
+                    )}
                   </button>
                 );
               })}
@@ -538,7 +605,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               <>
                 <button
                   type="button"
-                  onClick={() => setBoard(randomBoard(boardCount))}
+                  onClick={() => setBoard(randomBoard(streetCards))}
                   className={buttonCls}
                   disabled={disabled}
                 >
@@ -557,6 +624,12 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               </>
             )}
           </div>
+
+          {boardSaysStreet && (
+            <p className="text-[11px] leading-snug text-slate-500" data-testid="plo-board-hint">
+              Three cards start on the flop, four on the turn, five on the river.
+            </p>
+          )}
 
           {pickerOpen && !lockBoard && (
             <div
@@ -592,13 +665,13 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
                     className="flex min-w-[3.75rem] flex-1 flex-col gap-1"
                     title="What this player has behind when the flop is dealt, in big blinds."
                   >
-                    <span className={`${labelCls} whitespace-nowrap`}>{s.seat} stack</span>
+                    <span className={`${labelCls} whitespace-nowrap`}>{nameAt(i)} stack</span>
                     <input
                       type="text"
                       inputMode="decimal"
                       value={s.stack}
                       disabled={disabled}
-                      aria-label={`${s.seat} stack (bb)`}
+                      aria-label={`${nameAt(i)} stack (bb)`}
                       onChange={(e) =>
                         set(
                           "stacks",
@@ -684,7 +757,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               lockBoard ? (seatsOfTree.length > 2 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2") : "@[38rem]:grid-cols-1 sm:grid-cols-2"
             }`}
           >
-            {seatsOfTree.map((s) => rangeBox(s))}
+            {seatsOfTree.map((s, i) => rangeBox(s, i))}
           </div>
         </div>
 
@@ -706,12 +779,12 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               <span
                 className={`${labelCls} hidden @[38rem]:col-start-1 @[38rem]:row-start-1 @[38rem]:block @[66rem]:row-start-auto ${SIZING_SPAN[streets.length]}`}
               >
-                {multiway ? `First to act (${value.seats.oop})` : `${value.seats.oop} (OOP)`}
+                {multiway ? `First to act (${firstName})` : `${firstName} (OOP)`}
               </span>
               <span
                 className={`${labelCls} hidden @[38rem]:order-2 @[38rem]:row-start-1 @[38rem]:block @[66rem]:col-start-auto @[66rem]:row-start-auto @[66rem]:mt-1 ${SIZING_SPAN[streets.length]} ${SIZING_SECOND[streets.length]}`}
               >
-                {multiway ? "Everyone else" : `${value.seats.ip} (IP)`}
+                {multiway ? "Everyone else" : `${lastName} (IP)`}
               </span>
             </>
           )}
