@@ -41,6 +41,11 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `/solutions` is the section and redirects there with its query (`SolutionsRedirect` in `App.tsx`,
   and `vercel.json`); it was this page's own address until 2026-12-25, and notes that still say
   `/solutions` of the hold'em viewer mean `/solutions/nlh`. Link to the full address.
+  A board from `/solver` may start on the turn or the river (four or five cards in
+  `manifest.board`, a root bundle whose `street` says so). Never count a street from three
+  cards: `cardsOutAt` / `streetDealtAt` in `src/lib/solver/postflopNode.ts` count from the
+  manifest's board, and `PostflopLine` takes the root's label and cards
+  (`e2e/later-street-boards.spec.ts`; the monorepo `CLAUDE.md`, "A hold'em turn or river").
 - `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
   Its game and player controls are rendered from `GET /api/solver/capabilities`
   (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo
@@ -73,8 +78,9 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   "slots" board and by `PloTreeForm`. On `/solver` it has five slots in both games at every
   seat count, and the street is how many hold a card (`startStreetFor`); whether the solver
   can start there is the capabilities' answer at the Solve button, never a shorter board (a
-  hold'em turn or river can be laid out and is blocked with the worker's and the API's
-  reason). Its card picker stays when the board is full - picking never closes it, a full
+  turn of three players can be laid out and is blocked with the seat count's reason, and
+  against a worker from before 2026-12-25 so is a heads-up hold'em turn, with that worker's).
+  Its card picker stays when the board is full - picking never closes it, a full
   board only makes the other cards unavailable - so do not add an auto-close, and change the
   board in that one file, not in a form.
 - The hand recorder (`src/pages/handhistory/create/`) offers a solve in the hand's own game:
