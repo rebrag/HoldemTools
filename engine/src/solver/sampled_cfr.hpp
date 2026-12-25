@@ -98,6 +98,92 @@ class SampledCfrSolver final : public StrategySource {
 
   std::vector<double> sampled_ev(std::uint64_t num_deals, std::uint64_t seed) const;
 
+  // ---- The trained best response (docs/roadmap.md, "A trained best
+  // response") ----
+  // A rating for solves that have no exact best response (four or more
+  // hold'em seats, three or more PLO seats). Make THIS solver a responder to
+  // `source`, a finished solve of the same game object: every seat here then
+  // trains ALONE against the other seats held at the source's average
+  // strategy. Seat i's walk reads the other seats' rows from the source's
+  // strategy sums and its own from this solver's regrets, so the N seats'
+  // rows in this store are N independent single-agent problems trained on the
+  // same deals - one optimizer against a fixed environment each, which is the
+  // case regret minimization has a guarantee for at any seat count.
+  //
+  // What differs from a solve's walk, and why:
+  //   - Another seat's action comes from the SOURCE's average row, never from
+  //     this store, and this store accumulates nothing at that node.
+  //   - A responder's average strategy accumulates at its OWN nodes, weighted
+  //     by the walk's weight times its own reach. A solve cannot do that (its
+  //     opponents move, and a node below an action they stopped taking would
+  //     keep a stale average); here the opponents never move, so the nodes a
+  //     walk cannot reach are nodes the responder never plays.
+  //
+  // `warm` starts the responder as the solve itself: this store is a copy of
+  // the source's and the iteration counter continues from the source's, so
+  // training is the solve carried on with every other seat frozen. The
+  // solve's regrets were accumulated against those seats' iterates, whose
+  // time average is the strategy they are frozen at, so they are already most
+  // of a best response's worth of evidence; a cold responder has to deal the
+  // solve's own deal count again before it knows what the solve knew, and on
+  // the three-seat river gate it was still BELOW zero gain at half the
+  // solve's deals where a warm one had found half the exact figure with none.
+  // It needs the source's own row layout and a pinned-hero source (the
+  // vectorized hero's strategy sums are in other units). A cold responder
+  // may use any layout: the source's rows are read through its own indexer.
+  //
+  // Pinned hero only; teams and frozen seats are refused on either side.
+  // `source` must outlive this solver and must not train while it is read.
+  void respond_to(const SampledCfrSolver& source, bool warm = false);
+  bool responding() const { return respond_source_ != nullptr; }
+  // Deals this responder has trained on: its iterations, less the solve's
+  // that a warm start began from.
+  std::uint64_t response_deals() const { return t_ - response_base_; }
+
+  // What the responders are worth, on `num_deals` fresh deals shared by every
+  // profile: per seat, its value under the source's average profile (`ev`,
+  // what sampled_ev returns) and its value when it alone switches to its
+  // responder (`response_ev`). `gain` is the difference and `lower_bound`
+  // the sum of the gains.
+  //
+  // THAT SUM IS A LOWER BOUND ON THE SOURCE'S NASHCONV, never an estimate of
+  // it: any strategy a seat could switch to earns at most what its best
+  // response earns, and a responder is one such strategy - restricted to the
+  // rows of the layout it was trained in, and only as good as its training.
+  // It is unbiased as a measurement of that bound (the deals are independent
+  // of both training streams) and its noise is `lower_bound_se`: the gains are
+  // paired differences on the same deals, so the deal-to-deal variance of the
+  // values themselves cancels. A gain may come out negative for an
+  // undertrained responder; it is reported as measured, not clamped.
+  //
+  // The responder is read out PURE: each row plays the action its average
+  // strategy weights most. A best response against fixed opponents is a pure
+  // strategy (the value is linear in each row's distribution), so nothing a
+  // trained responder has is lost, and what regret matching leaves mixed
+  // between near-equal actions - sampling noise - is not carried into the
+  // number. Measured on the river gate it is the tighter bound at every mark
+  // (docs/roadmap.md). The `mixed_*` fields are the same responder read as
+  // its average strategy, beside it as a check: both are valid lower bounds,
+  // and the pure one is the rating. A row nothing accumulated in plays
+  // uniformly in both.
+  //
+  // Bitwise the same at any thread count: the deals are split into a fixed
+  // number of chunks, each summed serially, and the chunks added in order.
+  struct ResponseRating {
+    std::uint64_t deals = 0;    // deals drawn
+    std::uint64_t counted = 0;  // of which carried weight
+    std::vector<double> ev;
+    std::vector<double> response_ev;
+    std::vector<double> gain;
+    std::vector<double> gain_se;
+    double lower_bound = 0.0;
+    double lower_bound_se = 0.0;
+    std::vector<double> mixed_gain;
+    double mixed_lower_bound = 0.0;
+    double mixed_lower_bound_se = 0.0;
+  };
+  ResponseRating rate_response(std::uint64_t num_deals, std::uint64_t seed) const;
+
   // The conditioned chart for a hand-sharing team: for every team decision
   // node, reach-weighted action frequencies per (partner class, own class)
   // cell, aggregated from the joint rows. Empty json when there is no team.
@@ -297,6 +383,25 @@ class SampledCfrSolver final : public StrategySource {
   // hero's value.
   double traverse_pinned(NodeId id, int hero, Lane& lane, std::uint64_t t, double opp_w,
                          int chance_depth);
+  // The responder's walk (respond_to): traverse_pinned with the other seats
+  // read from the source's average rows and the hero's own average
+  // accumulated at its own nodes, weighted by `opp_w * own` - `own` being the
+  // product of the hero's strategy along the path. Same log, same fold, same
+  // root-street sums.
+  double traverse_response(NodeId id, int hero, Lane& lane, std::uint64_t t, double opp_w,
+                           double own, int chance_depth);
+  // The source's average row for `hand` at decision node `id`, as
+  // pinned_sigma reads its own: strategy sums over their total, uniform
+  // where nothing accumulated.
+  void source_sigma(NodeId id, std::uint16_t actions, std::uint32_t hand, float* out) const;
+  // One deal of rate_response: every profile at once. `w[0]` is the weight of
+  // the path under the source's profile, `w[1 + i]` under the profile where
+  // seat i alone plays its responder's pure readout and `w[1 + N + i]` its
+  // average strategy; `out[q]`, `out[N + q]` and `out[2N + q]` take seat q's
+  // payoff under the source's profile and under its own two.
+  void rate_walk(NodeId id, const double* w, const Deal& deal,
+                 const std::vector<std::uint32_t>& strengths, int chance_depth,
+                 std::vector<double>& pinned_scratch, double* out) const;
   // Fold the lanes' logs into the master, parallel over cell-range shards,
   // lanes in lane order and entries in append order inside each; with row
   // EVs on, the EV logs into ev_store_ the same way. Then the root street's
@@ -453,6 +558,18 @@ class SampledCfrSolver final : public StrategySource {
     kWalkTerminal = 3,
   };
   std::vector<WalkNode> walk_;  // pinned hero only
+  // A responder's source (respond_to), and per node id where the SOURCE keeps
+  // a decision's rows: its first store cell and its hand->row map, the two
+  // WalkNode fields, read from the source's own indexer so the two solvers
+  // may be laid out differently.
+  struct SourceRows {
+    std::uint32_t row_base = 0;
+    std::uint32_t map = 0;
+  };
+  const SampledCfrSolver* respond_source_ = nullptr;
+  std::uint64_t response_base_ = 0;  // the source's iterations a warm start began from
+  float response_strat_scale_ = 1.0f;  // seats - 1: see traverse_response
+  std::vector<SourceRows> source_rows_;
   // One canonical (action-major per group) half of an interleaved array.
   std::vector<float> canonical(const std::vector<float>& interleaved, std::size_t half) const;
   static std::size_t cell_index(std::size_t offset, std::uint16_t actions, std::size_t row,

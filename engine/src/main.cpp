@@ -927,6 +927,307 @@ int run_solve(const SolveConfig& config, bool dry_run) {
   return 0;
 }
 
+// `engine rate`: a TRAINED best response against a checkpointed sampled solve
+// (SampledCfrSolver::respond_to has the method, docs/roadmap.md the gate and
+// the measurements). The solve is read from its checkpoint, which holds the
+// real strategy sums - an artifact's average is quantized - and a second
+// solver trains every seat alone against the others' average strategy. At
+// each mark the responders are valued on fresh deals, and the summed gain is
+// printed as what it is: a lower bound on the solve's nashconv, within the
+// rows the responder was trained in.
+//
+// Progress goes to stderr and the document to stdout (or --out), so a caller
+// can pipe the JSON.
+int run_rate(const SolveConfig& config, const CliArgs& args) {
+  if (!config.sampled.enabled) {
+    std::cerr << "error: rate reads a sampled solve's checkpoint; this config's "
+                 "algorithm.family is not \"sampled\" (the vectorized core's solves are rated "
+                 "by their exact best response)\n";
+    return 1;
+  }
+  const std::string ck_path =
+      !args.rate_checkpoint.empty() ? args.rate_checkpoint : config.checkpoint_path;
+  if (ck_path.empty()) {
+    std::cerr << "error: rate needs the solve's checkpoint: pass --checkpoint <file.htck>, or "
+                 "set output.checkpoint_path / output.checkpoint_dir in the config the solve "
+                 "ran with\n";
+    return 1;
+  }
+  SolveConfig run = config;
+  if (args.threads != 0) run.threads = args.threads;
+  const int threads = resolve_thread_count(run.threads);
+  const auto setup_start = std::chrono::steady_clock::now();
+  const auto since = [](std::chrono::steady_clock::time_point from) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+  };
+  const std::unique_ptr<Game> game = make_game(run);
+  const DealGame* deals = dynamic_cast<const DealGame*>(game.get());
+  if (deals == nullptr) {
+    std::cerr << "error: game \"" << run.game << "\" has no deal interface\n";
+    return 1;
+  }
+  if (AgentMap::from_config(run, game->num_seats()).has_team()) {
+    std::cerr << "error: rate measures per-seat deviations; a hand-sharing team's joint "
+                 "strategy is not rated this way\n";
+    return 1;
+  }
+
+  // The responder's settings: the solve's own unless another config lends
+  // its algorithm.sampled (a different row layout, most usefully). Always the
+  // pinned hero; never row EVs, which a responder has no use for.
+  SampledConfig rc = run.sampled;
+  if (!args.rate_responder.empty()) {
+    const SolveConfig other = load_config(args.rate_responder);
+    if (!other.sampled.enabled) {
+      std::cerr << "error: --responder config has no algorithm.family \"sampled\"\n";
+      return 1;
+    }
+    rc = other.sampled;
+  } else {
+    rc.update = UpdateScheme::External;
+  }
+  rc.hero = HeroMode::Pinned;
+  rc.row_ev = false;
+  rc.partition_team.clear();
+  // A stream of its own: not the solve's training deals, and not the deals
+  // the rating is measured on.
+  rc.seed = args.rate_seed ? *args.rate_seed : (run.sampled.seed ^ 0x7B5E3A1D9C4F2E60ULL);
+  if (args.rate_batch != 0) rc.batch = args.rate_batch;
+  if (args.rate_lanes != 0) rc.lanes = args.rate_lanes;
+  const std::uint64_t ev_seed = run.sampled.seed ^ 0x9E3779B97F4A7C15ULL;
+  if (rc.seed == ev_seed || rc.seed == run.sampled.seed) {
+    std::cerr << "error: --seed must differ from the solve's seed and from the rating's deal "
+                 "stream\n";
+    return 1;
+  }
+
+  // Two solvers are resident at once. The export and best-response terms are
+  // a solve's, not a rating's, except the best response under --exact.
+  const bool exact_available = game->vectorized_terminals();
+  const bool want_exact = args.rate_exact && exact_available;
+  const MemoryEstimate source_est =
+      estimate_memory(*game, run.threads, false, run.update.precision, &run.sampled, true,
+                      want_exact);
+  const MemoryEstimate responder_est =
+      estimate_memory(*game, run.threads, false, run.update.precision, &rc, true, false);
+  const double gib = 1024.0 * 1024.0 * 1024.0;
+  const double need_gb =
+      (static_cast<double>(source_est.total()) + static_cast<double>(responder_est.total()) -
+       static_cast<double>(responder_est.tree_bytes) -
+       static_cast<double>(responder_est.showdown_bytes)) / gib;
+  const double limit_gb =
+      args.rate_memory_limit_gb > 0.0 ? args.rate_memory_limit_gb : 2.0 * run.memory_limit_gb;
+  std::cerr << "rate: memory estimate " << need_gb << " GB (the solve and its responder), limit "
+            << limit_gb << " GB\n";
+  if (need_gb > limit_gb) {
+    std::cerr << "error: the rating's estimate exceeds its limit ("
+              << (args.rate_memory_limit_gb > 0.0 ? "--memory-limit-gb"
+                                                  : "twice the config's memory_limit_gb")
+              << "); raise it with --memory-limit-gb\n";
+    return 1;
+  }
+
+  SampledCfrSolver source(*game, *deals, run.sampled, run.threads);
+  {
+    CheckpointExtras extras;
+    std::string err;
+    if (!read_checkpoint(ck_path, source, run, extras, err)) {
+      std::cerr << "error: cannot read the solve's checkpoint " << ck_path << ": " << err << "\n";
+      return 1;
+    }
+  }
+  if (source.iteration() == 0) {
+    std::cerr << "error: the checkpoint holds no iterations; there is no strategy to rate\n";
+    return 1;
+  }
+  SampledCfrSolver responder(*game, *deals, rc, run.threads);
+  // Warm unless told otherwise: the responder starts as the solve itself and
+  // carries on with every other seat frozen. Another layout, or a solve whose
+  // strategy sums a pinned walk cannot continue, starts cold.
+  const bool warm = !args.rate_cold && args.rate_responder.empty() &&
+                    run.sampled.hero == HeroMode::Pinned;
+  if (!warm && !args.rate_cold) {
+    std::cerr << "rate: a cold start ("
+              << (args.rate_responder.empty() ? "the solve's hero is not pinned"
+                                              : "--responder names its own layout")
+              << ")\n";
+  }
+  responder.respond_to(source, warm);
+  const double setup_s = since(setup_start);
+  const int seats = game->num_seats();
+  const double pot = static_cast<double>(run.pot);
+  std::cerr << "rate: solve " << run.solve_id << " at " << source.iteration() << " iterations, "
+            << seats << " seats, " << source.store_total() << " cells; responder "
+            << responder.store_total() << " cells, seed " << rc.seed << ", batch " << rc.batch
+            << ", lanes " << rc.lanes << ", "
+            << (rc.update == UpdateScheme::External ? "external" : "chance") << " sampling, "
+            << threads << " threads (setup " << setup_s << " s)\n";
+
+  // The marks: the caller's, or five that double up to the solve's own deal
+  // count - a responder given what the solve was given.
+  std::vector<std::uint64_t> marks = args.rate_deals;
+  if (marks.empty()) {
+    const std::uint64_t batch = std::max<std::uint64_t>(1, rc.batch);
+    for (int shift = 4; shift >= 0; --shift) {
+      std::uint64_t m = source.iteration() >> shift;
+      m = std::max<std::uint64_t>(batch, (m / batch) * batch);
+      if (marks.empty() || m > marks.back()) marks.push_back(m);
+    }
+  }
+
+  // The rating's deals: one stream for every mark, so the curve's points
+  // differ by the responder alone. Sized by what a deal's walk costs, as the
+  // solve's own EV pass is, with ten times its budget since this pass runs
+  // across the pool.
+  std::uint64_t ev_deals = args.rate_ev_deals;
+  if (ev_deals == 0) {
+    const std::uint64_t per_deal =
+        std::max<std::uint64_t>(1, runout_nodes(game->tree(), game->tree().root()));
+    ev_deals = std::min<std::uint64_t>(
+        200000, std::max<std::uint64_t>(20000, 20000000000ULL / per_deal));
+  }
+
+  nlohmann::json exact_json = nullptr;
+  if (args.rate_exact && !exact_available) {
+    std::cerr << "rate: --exact asked, but this game has no exact best response at " << seats
+              << " seats; the trained bound stands alone\n";
+  } else if (want_exact) {
+    const auto exact_start = std::chrono::steady_clock::now();
+    game->prepare_exact_terminals(threads);
+    const BrResult br = compute_best_response(*game, source);
+    std::vector<double> gains;
+    for (std::size_t q = 0; q < br.ev.size(); ++q) gains.push_back(br.br_value[q] - br.ev[q]);
+    exact_json = {{"nashconv", br.nashconv()},
+                  {"exploitable", br.nashconv() / seats},
+                  {"pct_of_pot", pot > 0.0 ? 100.0 * br.nashconv() / seats / pot : 0.0},
+                  {"ev", br.ev},
+                  {"gain", gains},
+                  {"seconds", since(exact_start)}};
+    std::cerr << "rate: exact best response: nashconv " << br.nashconv() << ", exploitable "
+              << br.nashconv() / seats;
+    if (pot > 0.0) std::cerr << " (" << 100.0 * br.nashconv() / seats / pot << "% of pot)";
+    std::cerr << " in " << since(exact_start) << " s\n";
+  }
+
+  nlohmann::json curve = nlohmann::json::array();
+  SlicePacer pacer(rc.batch);
+  double train_s = 0.0;
+  bool out_of_time = false;
+  // A warm responder is rated before it trains at all: its first point is the
+  // solve's own average, each row played pure.
+  if (warm && (marks.empty() || marks.front() != 0)) marks.insert(marks.begin(), 0);
+  for (const std::uint64_t mark : marks) {
+    while (responder.response_deals() < mark) {
+      const std::uint64_t slice = pacer.next(mark - responder.response_deals());
+      const auto run_start = std::chrono::steady_clock::now();
+      responder.run(slice);
+      const double slice_s = since(run_start);
+      train_s += slice_s;
+      pacer.observe(slice, slice_s);
+      if (args.rate_max_seconds > 0.0 && train_s >= args.rate_max_seconds) {
+        out_of_time = responder.response_deals() < mark;
+        break;
+      }
+    }
+    const auto rate_start = std::chrono::steady_clock::now();
+    const SampledCfrSolver::ResponseRating r = responder.rate_response(ev_deals, ev_seed);
+    const double rate_s = since(rate_start);
+    const double exploitable = r.lower_bound / seats;
+    const double exploitable_se = r.lower_bound_se / seats;
+    const double mixed = r.mixed_lower_bound / seats;
+    const double mixed_se = r.mixed_lower_bound_se / seats;
+    nlohmann::json point = {{"responder_deals", responder.response_deals()},
+                            {"train_seconds", train_s},
+                            {"rate_seconds", rate_s},
+                            {"nashconv_lower_bound", r.lower_bound},
+                            {"nashconv_lower_bound_se", r.lower_bound_se},
+                            {"exploitable_lower_bound", exploitable},
+                            {"exploitable_lower_bound_se", exploitable_se},
+                            {"pct_of_pot", pot > 0.0 ? 100.0 * exploitable / pot : 0.0},
+                            {"pct_of_pot_se", pot > 0.0 ? 100.0 * exploitable_se / pot : 0.0},
+                            {"ev", r.ev},
+                            {"response_ev", r.response_ev},
+                            {"gain", r.gain},
+                            {"gain_se", r.gain_se},
+                            {"mixed",
+                             {{"nashconv_lower_bound", r.mixed_lower_bound},
+                              {"nashconv_lower_bound_se", r.mixed_lower_bound_se},
+                              {"exploitable_lower_bound", mixed},
+                              {"pct_of_pot", pot > 0.0 ? 100.0 * mixed / pot : 0.0},
+                              {"pct_of_pot_se", pot > 0.0 ? 100.0 * mixed_se / pot : 0.0},
+                              {"gain", r.mixed_gain}}}};
+    curve.push_back(point);
+    std::cerr << "responder deals " << responder.response_deals() << "  nashconv >= " << r.lower_bound
+              << " +- " << r.lower_bound_se << "  exploitable >= " << exploitable;
+    if (pot > 0.0) {
+      std::cerr << " (" << 100.0 * exploitable / pot << "% of pot +- "
+                << 100.0 * exploitable_se / pot << ")";
+    }
+    std::cerr << "  gain";
+    for (double g : r.gain) std::cerr << " " << g;
+    std::cerr << "  (mixed readout " << r.mixed_lower_bound << ")  train " << train_s << " s, rated in " << rate_s << " s\n" << std::flush;
+    if (out_of_time) {
+      std::cerr << "rate: stopping at the " << args.rate_max_seconds
+                << " s training budget\n";
+      break;
+    }
+  }
+
+  const AbstractionConfig& ab = rc.abstraction;
+  nlohmann::json doc = {
+      {"rating", "trained_best_response"},
+      {"schema", 1},
+      {"statement",
+       "A lower bound on the solve's nashconv, never an estimate of it: each seat's responder "
+       "was trained alone against the other seats' average strategy, within the responder's "
+       "row layout, and its gain was measured on deals neither training saw. The true "
+       "nashconv is at least this (up to the stated standard error) and may be far more. "
+       "Read the curve, not a point: the bound rises with the responder's deals."},
+      {"solve_id", run.solve_id},
+      {"solve_key", config_solve_key(run)},
+      {"engine_build", engine_build_id()},
+      {"solve_iterations", source.iteration()},
+      {"seats", seats},
+      {"pot", run.pot},
+      {"ev_deals", ev_deals},
+      {"ev_seed", ev_seed},
+      {"threads", threads},
+      {"stopped_reason", out_of_time ? nlohmann::json("time_budget") : nlohmann::json(nullptr)},
+      {"responder",
+       {{"start", warm ? "warm" : "cold"},
+        {"readout", "pure"},
+        {"seed", rc.seed},
+        {"batch", rc.batch},
+        {"lanes", rc.lanes},
+        {"update", rc.update == UpdateScheme::External ? "external" : "chance"},
+        {"storage_cells", responder.store_total()},
+        {"solve_storage_cells", source.store_total()},
+        {"abstraction", ab.enabled ? nlohmann::json({{"method", ab.method},
+                                                     {"flop", ab.flop},
+                                                     {"turn", ab.turn},
+                                                     {"river", ab.river},
+                                                     {"tiers", ab.tiers},
+                                                     {"preset", ab.preset.empty()
+                                                                    ? nlohmann::json(nullptr)
+                                                                    : nlohmann::json(ab.preset)}})
+                                   : nlohmann::json(nullptr)}}},
+      {"exact", exact_json},
+      {"curve", curve},
+      {"peak_rss_bytes", peak_rss_bytes()}};
+  const std::string text = doc.dump(2);
+  if (args.out_path) {
+    std::ofstream out(*args.out_path, std::ios::binary);
+    if (!out) throw std::runtime_error("cannot open --out path: " + *args.out_path);
+    out << text << "\n";
+    out.close();
+    if (!out) throw std::runtime_error("failed writing --out path: " + *args.out_path);
+    std::cerr << "wrote " << *args.out_path << "\n";
+  } else {
+    std::cout << text << "\n";
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1070,6 +1371,7 @@ int main(int argc, char** argv) {
       std::cout << make_plan(config, *game, request, setup_s).dump(2) << "\n";
       return 0;
     }
+    if (args.subcommand == "rate") return run_rate(config, args);
     return run_solve(config, args.subcommand == "dry-run");
   } catch (const std::bad_alloc& e) {
     // Not a config error: the tree (or the store) did not fit on THIS

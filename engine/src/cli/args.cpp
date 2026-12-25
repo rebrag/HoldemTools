@@ -1,7 +1,9 @@
 #include "cli/args.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 
 namespace engine {
 
@@ -13,6 +15,20 @@ const char* usage() {
          "                                  JSON on stdout: tree size, per-core memory and predicted\n"
          "                                  rate, and the recommended core/abstraction/batch for the\n"
          "                                  budget (no solving, no clustering)\n"
+         "  engine rate <config.json> [--checkpoint <file.htck>] [--deals N[,N...]] [--max-seconds S]\n"
+         "                   [--ev-deals N] [--seed S] [--batch B] [--lanes L] [--responder <config.json>]\n"
+         "                   [--cold] [--exact] [--threads T] [--memory-limit-gb G] [--out <path>]\n"
+         "                                  a TRAINED best response against a checkpointed sampled solve:\n"
+         "                                  every seat trains alone against the others' average strategy,\n"
+         "                                  and the summed gain, measured on fresh deals, is a LOWER BOUND\n"
+         "                                  on the solve's nashconv within the responder's row layout -\n"
+         "                                  the rating for trees with no exact best response. --deals are\n"
+         "                                  the responder deal counts to rate at (a curve, never a point).\n"
+         "                                  The responder starts as the solve itself and trains on from\n"
+         "                                  there; --cold starts it from nothing, and so does --responder,\n"
+         "                                  which takes another config's algorithm.sampled as its row\n"
+         "                                  layout. --exact prints the exact figure where the game has\n"
+         "                                  one. JSON on stdout or --out, progress on stderr\n"
          "  engine dump-json <file.hta> [--node <id>] [--runouts <n>] [--meta-only]\n"
          "                   [--compact] [--fields full|detail|gate|rollup] [--out <path>]\n"
          "                                  dump an artifact as JSON (stdout, or --out file);\n"
@@ -66,7 +82,8 @@ CliArgs parse_args(int argc, const char* const* argv) {
   }
   if (args.subcommand != "solve" && args.subcommand != "dry-run" &&
       args.subcommand != "dump-json" && args.subcommand != "plan" &&
-      args.subcommand != "dump-streets" && args.subcommand != "spot") {
+      args.subcommand != "dump-streets" && args.subcommand != "spot" &&
+      args.subcommand != "rate") {
     args.error = "unknown subcommand '" + args.subcommand + "'";
     return args;
   }
@@ -76,6 +93,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
   }
   args.input_path = argv[2];
   const bool spot = args.subcommand == "spot";
+  const bool rate = args.subcommand == "rate";
   for (int i = 3; i < argc; ++i) {
     const std::string flag = argv[i];
     if (flag == "--node" && i + 1 < argc && args.subcommand == "dump-json") {
@@ -96,7 +114,8 @@ CliArgs parse_args(int argc, const char* const* argv) {
         args.error = "--fields must be full, detail, gate, or rollup (got '" + value + "')";
         return args;
       }
-    } else if (flag == "--out" && i + 1 < argc && (args.subcommand == "dump-json" || spot)) {
+    } else if (flag == "--out" && i + 1 < argc &&
+               (args.subcommand == "dump-json" || spot || rate)) {
       args.out_path = argv[++i];
     } else if (flag == "--response" && i + 1 < argc && spot) {
       const std::string value = argv[++i];
@@ -146,8 +165,46 @@ CliArgs parse_args(int argc, const char* const* argv) {
     } else if (flag == "--equity" && args.subcommand == "dump-streets") {
       args.equity = true;
     } else if (flag == "--threads" && i + 1 < argc &&
-               (args.subcommand == "plan" || args.subcommand == "dump-streets")) {
+               (args.subcommand == "plan" || args.subcommand == "dump-streets" || rate)) {
       args.threads = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    } else if (flag == "--checkpoint" && i + 1 < argc && rate) {
+      args.rate_checkpoint = argv[++i];
+    } else if (flag == "--responder" && i + 1 < argc && rate) {
+      args.rate_responder = argv[++i];
+    } else if (flag == "--deals" && i + 1 < argc && rate) {
+      // Ascending totals, comma-separated: the responder is rated at each.
+      const std::string list = argv[++i];
+      std::size_t pos = 0;
+      while (pos <= list.size()) {
+        const std::size_t comma = std::min(list.find(',', pos), list.size());
+        const std::string item = list.substr(pos, comma - pos);
+        char* end = nullptr;
+        const unsigned long long value = std::strtoull(item.c_str(), &end, 10);
+        if (item.empty() || end == nullptr || *end != '\0' || value == 0 ||
+            (!args.rate_deals.empty() && value <= args.rate_deals.back())) {
+          args.error = "--deals takes ascending positive deal counts, comma-separated (got '" +
+                       list + "')";
+          return args;
+        }
+        args.rate_deals.push_back(value);
+        pos = comma + 1;
+      }
+    } else if (flag == "--ev-deals" && i + 1 < argc && rate) {
+      args.rate_ev_deals = std::strtoull(argv[++i], nullptr, 10);
+    } else if (flag == "--seed" && i + 1 < argc && rate) {
+      args.rate_seed = std::strtoull(argv[++i], nullptr, 10);
+    } else if (flag == "--batch" && i + 1 < argc && rate) {
+      args.rate_batch = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    } else if (flag == "--lanes" && i + 1 < argc && rate) {
+      args.rate_lanes = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    } else if (flag == "--max-seconds" && i + 1 < argc && rate) {
+      args.rate_max_seconds = std::strtod(argv[++i], nullptr);
+    } else if (flag == "--memory-limit-gb" && i + 1 < argc && rate) {
+      args.rate_memory_limit_gb = std::strtod(argv[++i], nullptr);
+    } else if (flag == "--exact" && rate) {
+      args.rate_exact = true;
+    } else if (flag == "--cold" && rate) {
+      args.rate_cold = true;
     } else {
       args.error = "unexpected argument '" + flag + "'";
       return args;

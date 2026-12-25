@@ -10,8 +10,8 @@
 namespace engine {
 
 struct CliArgs {
-  std::string subcommand;                 // solve | dry-run | plan | dump-json | dump-streets | spot | version
-  std::string input_path;                 // config (solve/dry-run/plan) or artifact (dump-json, spot)
+  std::string subcommand;                 // solve | dry-run | plan | rate | dump-json | dump-streets | spot | version
+  std::string input_path;                 // config (solve/dry-run/plan/rate) or artifact (dump-json, spot)
   double time_budget_s = 0.0;             // plan --time-budget-seconds
   double target_pct = 0.0;                // plan --target-pct
   int threads = 0;                        // plan / dump-streets --threads (0 = the config's / all)
@@ -28,6 +28,18 @@ struct CliArgs {
   SpotOptions spot;                       // spot: the line, the response and its limits
   bool spot_response_given = false;       // spot --response is required (one request)
   std::string spot_batch;                 // spot --batch <requests.json> (with --out-dir)
+  // rate: a trained best response against a checkpointed sampled solve.
+  std::string rate_checkpoint;            // --checkpoint (default: the config's own)
+  std::string rate_responder;             // --responder <config.json>: its algorithm.sampled
+  std::vector<std::uint64_t> rate_deals;  // --deals N[,N...]: responder deals at each rating
+  std::uint64_t rate_ev_deals = 0;        // --ev-deals (0 = sized from the tree)
+  std::optional<std::uint64_t> rate_seed; // --seed: the responder's training stream
+  std::uint32_t rate_batch = 0;           // --batch (0 = the responder config's)
+  std::uint32_t rate_lanes = 0;           // --lanes (0 = the responder config's)
+  double rate_max_seconds = 0.0;          // --max-seconds of responder training (0 = none)
+  double rate_memory_limit_gb = 0.0;      // --memory-limit-gb (0 = twice the config's)
+  bool rate_exact = false;                // --exact: the exact best response beside it
+  bool rate_cold = false;                 // --cold: start the responder from nothing
   bool valid = false;
   std::string error;
 };
