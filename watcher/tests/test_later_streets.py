@@ -611,3 +611,53 @@ def test_a_real_river_board_is_what_the_viewers_fixture_holds(tmp_path):
     # Check or bet, call or fold: every line ends the hand.
     types = {m["type"] for m in bundle["meta"].values()}
     assert types == {"OOP_DEC", "IP_DEC", "terminal"}
+
+
+@needs_engine_only
+def test_a_real_turn_kept_on_demand_serves_the_rivers_a_whole_one_publishes(tmp_path):
+    """The path a turn over the line takes, with engine.exe behind it: the
+    turn street alone at Done, a river read from the kept artifact when it is
+    asked for, and - with the artifact gone - the board solved again from
+    solve.json, pinned to the iterations the first solve ran. Either way the
+    river is the one a board published whole holds, number for number: every
+    strategy, EV and equity. (`global_freq` alone is absent from a street
+    served by itself, as it is on a flop board's on-demand river: the root's
+    reach is not in that dump, and the viewer does not read the field.)"""
+    board, key = "Ks 7d 2c 5h", "Ks7d2c5h"
+    base = f"piosolutions/{PAGE_STACKS}/{PAGE_NODE}/{key}"
+    job = {"id": "job-1", "blobPath": PAGE_BLOB_PATH, "attemptCount": 1}
+
+    whole, whole_fs = _real_worker(tmp_path / "whole")
+    whole_fs.put_json(PAGE_BLOB_PATH, _small_blob(board))
+    whole.process_job(job)
+    assert len(whole_fs.json(f"{base}/manifest.json")["streets"]) == 1 + 3 * 48
+
+    worker, fs = _real_worker(tmp_path / "kept", nlhe_whole_tree_max_decisions=1)
+    fs.put_json(PAGE_BLOB_PATH, _small_blob(board))
+    worker.process_job(job)
+    assert worker.api.statuses()[-1] == "Done", worker.api.reports[-1]
+    assert set(fs.json(f"{base}/manifest.json")["streets"]) == {"r.0"}
+    artifact = worker.registry.lookup(PAGE_STACKS, PAGE_NODE, key)
+    assert artifact and os.path.exists(artifact)
+
+    def ask(node_id):
+        worker.handle_node_request(
+            {"stacks": PAGE_STACKS, "node_name": PAGE_NODE, "board": key, "node_id": node_id})
+        suffix = node_id.replace(":", ".")
+        entry = fs.json(f"{base}/manifest.json")["streets"][suffix]
+        assert entry["extracted"] is True and entry["street"] == "river", entry
+        served = fs.json(f"{base}/streets/{suffix}.json.gz")
+        published = whole_fs.json(f"{base}/streets/{suffix}.json.gz")
+        assert served["street"] == "river" and served["board"] == published["board"]
+        assert served["meta"] == published["meta"]
+        assert set(served["nodes"]) == set(published["nodes"])
+        for node, doc in served["nodes"].items():
+            assert doc["global_freq"] is None, node
+            assert {**published["nodes"][node], "global_freq": None} == doc, node
+
+    # From the artifact the solve left.
+    ask("r:0:c:c:9s")
+    # And with it evicted: solved again, to the same bits.
+    os.remove(artifact)
+    ask("r:0:b363:c:Ah")
+    assert os.path.exists(worker.registry.lookup(PAGE_STACKS, PAGE_NODE, key))

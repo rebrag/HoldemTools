@@ -138,6 +138,15 @@ A rebuild from a pinned re-solve is measured against the ORIGINAL target out of 
 Coordinates come from the blob path exactly as on the Pio path, and the manifest is built by the same `extraction.py` builders from the same blob, plus an `engine` block and a `cfr` block saying there is no `.cfr`.
 The worker never writes `piosolutions-index.json`; the API upserts the entries it reports into `enginesolutions-index.json`.
 
+A heads-up hold'em tree may also **start on the turn or the river** (a four- or five-card board; from `/solver` only).
+It is the same job and the same library board, published one street later: the root street and the street after it at solve time, anything deeper on demand.
+A river is one bundle, `r.0`.
+A turn is its turn street and then every river - each chance node of the turn street with decisions under it, times each card not on the board (`ht_bundles.deal_seeds`), dumped in batches of `DEAL_SEED_BATCH` seeds - and a board published whole keeps no artifact, since nothing is left to serve from it.
+A turn of more than `HT_NLHE_WHOLE_TREE_MAX_DECISIONS` decisions (20,000, read from the artifact's `decision_node_count`) publishes its turn street alone and keeps its rivers on demand, exactly as a flop's are.
+Each street has its own accuracy target (`HT_NLHE_TURN_ACCURACY_POT_PCT`, 0.05% of the pot; `HT_NLHE_RIVER_ACCURACY_POT_PCT`, 0.02%) and the two share an iteration cap (`HT_NLHE_STREET_MAX_ITERATIONS`, 6000); the report states them under `pipeline.solve.per_game.nlhe.per_street`.
+Measured through this code (2026-12-25, twenty threads, the `/solver` page's default tree): a river is 10 decisions and 0.7 s as a job; a turn is 1,350 decisions, 5.6 s to solve, 145 bundles and 18 MB gzipped, 26 s as a job.
+`tests/test_later_streets.py` holds it, with the real engine when `HT_ENGINE_EXE` is set, and writes the two boards the viewer's specs read (`frontend/e2e/fixtures/postflop-turn-root.json`, `postflop-river-root.json`; `UPDATE_FIXTURES=1`).
+
 A **Pot-Limit Omaha** job (`EngineTree.game: "plo"`, a heads-up river, turn or flop) takes the same claim and the same stages and ends in a different publication, because there is no 13x13 grid for a four-card hand and so no schema-4 bundle to build.
 After the solve the worker asks `engine spot` for every decision of the tree, starting at the root and following each action that stays on the street - and, in a tree that starts on the turn, each action that ends the turn once for every river card (`plo_spots.walk`) - and uploads the engine's own bytes, gzipped, under the job's id:
 
