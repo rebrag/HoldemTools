@@ -28,6 +28,15 @@ import GameSwitch, { type Game } from "./GameSwitch";
 /** The box's width beside the line strip, for the two pages' wrappers. */
 export const SOLUTION_BOX_W = "w-[6rem] flex-shrink-0 sm:w-[15.5rem]";
 
+/** The two frames, which the box wears whether or not it has a solution to
+ *  name yet (SolutionBoxOpening). */
+const CARD_FRAME =
+  "flex h-full w-full flex-col justify-between gap-0.5 rounded-xl border border-hairline bg-surface/85 p-1.5 text-left shadow-md";
+const PANEL_FRAME =
+  "relative flex h-full flex-col justify-between gap-1 overflow-visible rounded-xl border border-hairline bg-surface/85 p-2 shadow-md backdrop-blur-md";
+const CARD_FOOT =
+  "flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1 py-0.5 text-[10px] font-semibold text-slate-200";
+
 /** A heading inside the phone's drawer. */
 export const DRAWER_HEADING = "mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400";
 
@@ -118,7 +127,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
           title={title}
           data-testid={testId}
           data-layout="card"
-          className="flex h-full w-full flex-col justify-between gap-0.5 rounded-xl border border-hairline bg-surface/85 p-1.5 text-left shadow-md transition-colors hover:border-white/25 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          className={`${CARD_FRAME} transition-colors hover:border-white/25 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60`}
         >
           <span
             className="line-clamp-2 break-words text-[11px] font-semibold leading-tight text-slate-100"
@@ -138,7 +147,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
               note ?? facts[0]
             )}
           </span>
-          <span className="flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1 py-0.5 text-[10px] font-semibold text-slate-200">
+          <span className={CARD_FOOT}>
             <span className="min-w-0 flex-1 truncate">Solutions</span>
             <ChevronDown size={11} strokeWidth={2.4} className="flex-shrink-0 text-slate-400" aria-hidden />
           </span>
@@ -204,7 +213,7 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
   return (
     <div
       ref={panelRef}
-      className="relative flex h-full flex-col justify-between gap-1 overflow-visible rounded-xl border border-hairline bg-surface/85 p-2 shadow-md backdrop-blur-md"
+      className={PANEL_FRAME}
       data-testid={testId}
       data-layout="panel"
     >
@@ -291,6 +300,59 @@ const SolutionBox: React.FC<SolutionBoxProps> = ({
       {badges && <div className="flex min-w-0 flex-wrap items-center gap-1">{badges}</div>}
 
       <div className="flex items-stretch gap-1">{controls}</div>
+    </div>
+  );
+};
+
+/** One placeholder bar. It says nothing for the first tenth of a second - an
+ *  answer that is already on its way should not flash grey - and pulses only
+ *  while it is there, for a reader who has not asked for less motion. */
+const Bar: React.FC<{ className: string }> = ({ className }) => (
+  <span
+    aria-hidden
+    className={`block rounded bg-white/[0.08] motion-safe:animate-pulse animate-in fade-in fill-mode-both delay-100 duration-300 ${className}`}
+  />
+);
+
+/**
+ * The box while the page does not yet know which solution it is opening: the
+ * same frame in the same place, with the game switch already saying which half
+ * of Solutions this is. Switching between the halves therefore never takes the
+ * box off the screen; its name and controls fill in when the list answers.
+ */
+export const SolutionBoxOpening: React.FC<{
+  game: Game;
+  switchHome?: boolean;
+  testId?: string;
+}> = ({ game, switchHome = false, testId = "solution-box-opening" }) => {
+  const isMobile = useIsMobile();
+  if (isMobile) {
+    return (
+      <div className={CARD_FRAME} role="status" aria-label="Loading the solution" data-testid={testId} data-layout="card">
+        <span className="grid gap-1">
+          <Bar className="h-3 w-full" />
+          <Bar className="h-3 w-2/3" />
+        </span>
+        <Bar className="h-2.5 w-3/4" />
+        <span className={CARD_FOOT} aria-hidden>
+          <span className="min-w-0 flex-1 truncate">Solutions</span>
+          <ChevronDown size={11} strokeWidth={2.4} className="flex-shrink-0 text-slate-400" />
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className={PANEL_FRAME} role="status" aria-label="Loading the solution" data-testid={testId} data-layout="panel">
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <Bar className="h-4 w-28 max-w-full" />
+          </div>
+          <GameSwitch current={game} currentIsLink={switchHome} />
+        </div>
+        <Bar className="mt-1.5 h-3 w-40 max-w-full" />
+      </div>
+      <Bar className="h-9 w-full rounded-lg" />
     </div>
   );
 };

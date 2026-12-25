@@ -490,7 +490,7 @@ test.describe("queueing a solve", () => {
     await expect(row).toContainText("Solved");
     await expect(link).toHaveAttribute(
       "href",
-      `/solutions?open=${encodeURIComponent(`97BB_97BTN|${NODE}|Ks7d2c`)}`
+      `/solutions/nlh?open=${encodeURIComponent(`97BB_97BTN|${NODE}|Ks7d2c`)}`
     );
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });

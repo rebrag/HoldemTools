@@ -39,7 +39,7 @@ export const HERO = {
   titleAccent: "Get the solution.",
   sub: "Track your bankroll, record and replay the hands you play, keep notes on the regulars you face, and send a hand you recorded straight to our own solver for multiway No-Limit Hold'em and Pot-Limit Omaha - with no game tree to build.",
   primaryCta: "Open Solutions",
-  primaryRoute: "/solutions",
+  primaryRoute: "/solutions/nlh",
   secondaryCta: "Record a hand",
   secondaryRoute: "/hand-history/create",
 } as const;
@@ -119,7 +119,7 @@ export const TOOLS: ToolMeta[] = [
       "HoldemTools runs its own private solver for No-Limit Hold'em and Pot-Limit Omaha, heads-up or multiway. Record a hand and the tree is built for you - the pot, stacks, ranges and bet sizes come from the hand - then read the solution one decision at a time. Solving is included with Pro.",
     bullets: ["Multiway Hold'em", "Pot-Limit Omaha", "Solve a recorded hand", "Included with Pro"],
     cta: "Open the Solver",
-    secondary: { label: "Browse Solutions", route: "/solutions" },
+    secondary: { label: "Browse Solutions", route: "/solutions/nlh" },
     accentRgb: "16,185,129",
     accentHex: "#10b981",
     gradient: "from-emerald-300 via-emerald-400 to-teal-300",

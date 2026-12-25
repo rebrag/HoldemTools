@@ -217,7 +217,7 @@ export const jobSolutionUrl = (
     ? `/solutions/plo?solve=${encodeURIComponent(job.id)}`
     : (job.seats ?? 2) > 2 && job.id
     ? `/solutions/multiway?solve=${encodeURIComponent(job.id)}`
-    : `/solutions?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
+    : `/solutions/nlh?open=${encodeURIComponent(`${job.resultStacks}|${job.resultNodeName}|${job.board}`)}`;
 
 /** What a job row says about where the job is. */
 export function jobStageText(

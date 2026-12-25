@@ -182,13 +182,13 @@ test.describe("the documents the build writes", () => {
 
 test.describe("the head on a client-side navigation", () => {
   test("an indexed page, an unindexed route and an unknown URL", () => {
-    expect(pageHeadFor("/solutions", false)).toEqual({
-      title: pageFor("/solutions")!.title,
-      description: pageFor("/solutions")!.description,
-      canonical: "https://www.holdemtools.com/solutions",
+    expect(pageHeadFor("/solutions/nlh", false)).toEqual({
+      title: pageFor("/solutions/nlh")!.title,
+      description: pageFor("/solutions/nlh")!.description,
+      canonical: "https://www.holdemtools.com/solutions/nlh",
       noindex: false,
     });
-    expect(pageHeadFor("/solutions/", false).canonical).toBe("https://www.holdemtools.com/solutions");
+    expect(pageHeadFor("/solutions/nlh/", false).canonical).toBe("https://www.holdemtools.com/solutions/nlh");
     expect(pageHeadFor("/players/p1", false)).toMatchObject({ title: DEFAULT_TITLE, canonical: null, noindex: true });
     // A shared hand keeps the title its document was served with.
     expect(pageHeadFor("/hand-history/shared/tok", true).title).toBeNull();
@@ -219,7 +219,7 @@ test.describe("in the app", () => {
     const links = page.getByRole("group", { name: "Tools" }).getByRole("link");
     await expect(links).toHaveCount(5);
     const hrefs = await links.evaluateAll((els) => els.map((el) => el.getAttribute("href")));
-    expect(hrefs).toEqual(["/bankroll", "/hand-history", "/players", "/solutions", "/solver"]);
+    expect(hrefs).toEqual(["/bankroll", "/hand-history", "/players", "/solutions/nlh", "/solver"]);
   });
 
   test("a tool opens in-app on a click and from the keyboard, and the head follows", async ({ page }) => {
@@ -230,11 +230,11 @@ test.describe("in the app", () => {
     const tools = page.getByRole("group", { name: "Tools" });
 
     await tools.getByRole("link", { name: "Solutions" }).click();
-    await expect(page).toHaveURL(/\/solutions$/);
+    await expect(page).toHaveURL(/\/solutions\/nlh$/);
     await expect.poll(() => head(page)).toEqual({
-      title: pageFor("/solutions")!.title,
-      description: pageFor("/solutions")!.description,
-      canonical: "https://www.holdemtools.com/solutions",
+      title: pageFor("/solutions/nlh")!.title,
+      description: pageFor("/solutions/nlh")!.description,
+      canonical: "https://www.holdemtools.com/solutions/nlh",
       robots: null,
     });
 
@@ -255,7 +255,7 @@ test.describe("in the app", () => {
     await open(page, "/");
     const main = page.getByRole("main");
     await expect(main.getByRole("link", { name: "Record a hand" }).first()).toHaveAttribute("href", "/hand-history/create");
-    await expect(main.getByRole("link", { name: "Open Solutions" }).first()).toHaveAttribute("href", "/solutions");
+    await expect(main.getByRole("link", { name: "Open Solutions" }).first()).toHaveAttribute("href", "/solutions/nlh");
     await expect(main.getByRole("link", { name: /Open Bankroll/ })).toHaveAttribute("href", "/bankroll");
     await expect(main.getByRole("link", { name: /Open Hand Histories/ })).toHaveAttribute("href", "/hand-history");
     await expect(main.getByRole("link", { name: /Open Players/ })).toHaveAttribute("href", "/players");

@@ -129,7 +129,7 @@ export const solutionKey = (e: PostflopIndexEntry): string =>
 
 /** Deep link that opens this solved board on the Solutions page. */
 export const solutionOpenUrl = (e: PostflopIndexEntry): string =>
-  `/solutions?open=${encodeURIComponent(solutionKey(e))}`;
+  `/solutions/nlh?open=${encodeURIComponent(solutionKey(e))}`;
 
 export type PostflopIndex = {
   schema: number;

@@ -5,7 +5,7 @@
 // The three spot requests are GTO Wizard's, field for field
 // (docs/reference/gtowizard-api/); the one difference is `solve`, which names
 // one solved spot where theirs names a catalogue entry with `gametype` + `depth`.
-import { authedFetch } from "@/lib/api";
+import { authedFetch, currentUid } from "@/lib/api";
 import type {
   NextActionsResponse,
   PlayersResponse,
@@ -92,6 +92,10 @@ export interface SpotApiOptions {
 
 export interface SpotApi {
   fetchSolves(): Promise<SolvesResult>;
+  /** The list as it was last answered for the signed-in account in this page
+   *  session, or null. A page opens on it at once and asks again behind it, so
+   *  coming back to a page does not start from an empty one. */
+  knownSolves(): SolvesResult | null;
   fetchNextActions(address: SpotAddress, signal?: AbortSignal): Promise<NextActionsResponse>;
   fetchSolution(address: SpotAddress, options: SolutionOptions, signal?: AbortSignal): Promise<SolutionResponse>;
   fetchPlayers(address: SpotAddress, signal?: AbortSignal): Promise<PlayersResponse>;
@@ -106,23 +110,46 @@ export interface SolutionOptions {
 }
 
 export function spotApi({ base, game }: SpotApiOptions): SpotApi {
+  /* The last list answered, and the request for one that is still out, each
+     with the account it is for. Only a list is kept: a failure is asked again. */
+  let known: { uid: string; result: SolvesResult } | null = null;
+  let asking: { uid: string | null; request: Promise<SolvesResult> } | null = null;
+
+  async function askSolves(): Promise<SolvesResult> {
+    let res: Response;
+    try {
+      res = await authedFetch(`${base}/solves${game ? `?game=${encodeURIComponent(game)}` : ""}`);
+    } catch {
+      return { state: "error", message: "The solved spots could not be loaded. Check your connection." };
+    }
+    if (res.status === 404) return { state: "off" };
+    if (!res.ok) return { state: "error", message: `The solved spots could not be loaded (${res.status}).` };
+    try {
+      const body = (await res.json()) as { solves?: PloSolve[] };
+      return { state: "ok", solves: Array.isArray(body.solves) ? body.solves : [] };
+    } catch {
+      return { state: "error", message: "The solved spots could not be read." };
+    }
+  }
+
   return {
-    /** GET {base}/solves. Resolves - never rejects - with what to show. */
-    async fetchSolves() {
-      let res: Response;
-      try {
-        res = await authedFetch(`${base}/solves${game ? `?game=${encodeURIComponent(game)}` : ""}`);
-      } catch {
-        return { state: "error", message: "The solved spots could not be loaded. Check your connection." };
-      }
-      if (res.status === 404) return { state: "off" };
-      if (!res.ok) return { state: "error", message: `The solved spots could not be loaded (${res.status}).` };
-      try {
-        const body = (await res.json()) as { solves?: PloSolve[] };
-        return { state: "ok", solves: Array.isArray(body.solves) ? body.solves : [] };
-      } catch {
-        return { state: "error", message: "The solved spots could not be read." };
-      }
+    /** GET {base}/solves. Resolves - never rejects - with what to show. Two
+     *  callers at once (the switch warming the list, the page it leads to) are
+     *  one request. */
+    fetchSolves() {
+      const uid = currentUid();
+      if (asking && asking.uid === uid) return asking.request;
+      const request = askSolves().then((result) => {
+        if (uid && result.state === "ok") known = { uid, result };
+        if (asking?.request === request) asking = null;
+        return result;
+      });
+      asking = { uid, request };
+      return request;
+    },
+
+    knownSolves() {
+      return known && known.uid === currentUid() ? known.result : null;
     },
 
     /** GET {base}/next-actions: who is to act, the pot, and the actions there are. */

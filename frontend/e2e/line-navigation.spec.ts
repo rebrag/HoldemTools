@@ -54,7 +54,7 @@ test.describe("preflop line", () => {
       window.localStorage.setItem("singleRangeView", "1");
     });
     api = await stubSolverApi(page);
-    await page.goto("/solutions");
+    await page.goto("/solutions/nlh");
     // The strip is only navigable once the plates behind it have loaded.
     await expect(seatCard(page, "UTG")).toHaveAttribute("data-active", "true");
   });
@@ -169,7 +169,7 @@ test.describe("postflop line", () => {
     api = await stubSolverApi(page, {
       postflop: { index, manifest, streets: { "r.0": flopBundle }, stacks },
     });
-    await page.goto("/solutions");
+    await page.goto("/solutions/nlh");
 
     await openSolutionLibrary(page);
     // Boards render as PlayingCards, so the button's title is the only text.

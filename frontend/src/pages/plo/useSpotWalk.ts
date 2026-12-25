@@ -135,10 +135,16 @@ export function useSpotWalk(opts: {
     [setSearchParams, decorate]
   );
 
-  /* The solved spots there are. */
-  const [solves, setSolves] = useState<SolvesResult | null>(null);
+  /* The solved spots there are. The page opens on the list this account was
+     last answered, if it was in this page session, and asks again behind it:
+     coming back from the other half of Solutions then draws the solve at once
+     instead of an empty page and, a moment later, the same solve. */
+  const [solves, setSolves] = useState<SolvesResult | null>(() => (signedIn ? api.knownSolves() : null));
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn) {
+      setSolves(null);
+      return;
+    }
     let alive = true;
     void api.fetchSolves().then((result) => {
       if (alive) setSolves(result);

@@ -116,7 +116,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "Solutions",
-    path: "/solutions",
+    path: "/solutions/nlh",
     ready: async (page) => {
       await expect(page.getByTestId("hand-cell").first()).toBeVisible();
     },

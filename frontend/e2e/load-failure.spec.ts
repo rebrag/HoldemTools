@@ -130,7 +130,7 @@ test("solutions: a failed load is said on the solution box's own line, and nothi
   };
 
   // With the sims: where the solution box and the line strip beside it sit.
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await expect(simBox).toBeVisible();
   await expect(page.getByTestId("line-card").first()).toBeVisible();
   await expect(failure(page)).toHaveCount(0);

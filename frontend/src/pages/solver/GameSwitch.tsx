@@ -1,19 +1,29 @@
 // src/pages/solver/GameSwitch.tsx
 //
-// Hold'em | PLO: the two halves of Solutions. Hold'em is /solutions, the
-// library of solved boards; Pot-Limit Omaha is /solutions/plo, the account's
+// Hold'em | PLO: the two halves of Solutions. Hold'em is /solutions/nlh (where
+// /solutions lands), the library of solved boards; Pot-Limit Omaha is /solutions/plo, the account's
 // own solved spots. The game being looked at is the lit half and the other is
 // a link, so the switch reads the same on both pages.
 import React from "react";
 import { Link } from "react-router-dom";
 import { preloadRoute } from "@/lib/routePreload";
+import { ploApi } from "@/lib/plo/ploApi";
 
 export type Game = "holdem" | "plo";
 
-const HALVES: { game: Game; label: string; to: "/solutions" | "/solutions/plo"; testId: string }[] = [
-  { game: "holdem", label: "Hold'em", to: "/solutions", testId: "plo-to-holdem" },
+const HALVES: { game: Game; label: string; to: "/solutions/nlh" | "/solutions/plo"; testId: string }[] = [
+  { game: "holdem", label: "Hold'em", to: "/solutions/nlh", testId: "plo-to-holdem" },
   { game: "plo", label: "PLO", to: "/solutions/plo", testId: "holdem-to-plo" },
 ];
+
+/** A pointer over a half, or focus on it, is a fair sign of where the reader
+ *  is going: fetch the page's code, and for PLO the list of solved spots the
+ *  page opens on, so the switch lands on a drawn page. The list is asked for
+ *  once; after that the page keeps its own copy fresh. */
+const warm = (to: (typeof HALVES)[number]["to"]) => {
+  preloadRoute(to);
+  if (to === "/solutions/plo" && !ploApi.knownSolves()) void ploApi.fetchSolves();
+};
 
 /** `lg` is the switch with room around it: the phone's drawer, where it is a
  *  thing to tap rather than a label that happens to be a link. */
@@ -40,8 +50,8 @@ const GameSwitch: React.FC<{
           <Link
             key={h.game}
             to={h.to}
-            onPointerEnter={() => preloadRoute(h.to)}
-            onFocus={() => preloadRoute(h.to)}
+            onPointerEnter={() => warm(h.to)}
+            onFocus={() => warm(h.to)}
             className={`${half} bg-emerald-400/15 text-emerald-200 transition-colors hover:bg-emerald-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60`}
             data-testid="game-switch-home"
           >
@@ -55,8 +65,8 @@ const GameSwitch: React.FC<{
           <Link
             key={h.game}
             to={h.to}
-            onPointerEnter={() => preloadRoute(h.to)}
-            onFocus={() => preloadRoute(h.to)}
+            onPointerEnter={() => warm(h.to)}
+            onFocus={() => warm(h.to)}
             className={`${half} text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60`}
             data-testid={h.testId}
           >

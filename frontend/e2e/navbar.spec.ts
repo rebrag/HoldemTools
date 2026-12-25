@@ -150,7 +150,7 @@ test("Players and Solver are their own sections, and Solver is no longer Solutio
   await expect(tool("Hand Histories")).not.toHaveAttribute("aria-current", "page");
 
   await tool("Solutions").click();
-  await expect(page).toHaveURL(/\/solutions$/);
+  await expect(page).toHaveURL(/\/solutions\/nlh$/);
   await expect(tool("Solutions")).toHaveAttribute("aria-current", "page");
   await expect(tool("Solver")).not.toHaveAttribute("aria-current", "page");
 

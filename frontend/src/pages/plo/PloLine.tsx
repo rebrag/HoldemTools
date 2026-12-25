@@ -291,4 +291,16 @@ const PloLine: React.FC<PloLineProps> = ({ address, ownBoard, rootPot, trail, aw
   );
 };
 
+/** The strip before the page knows which solve it is opening: the same strip,
+ *  as tall as it is about to be, with its first card on the way. */
+export const PloLineOpening: React.FC = () => (
+  <nav className="mx-auto w-full select-none" aria-label="Line" data-testid="plo-line-opening">
+    <div className="no-scrollbar w-full overflow-x-auto">
+      <div className="flex flex-nowrap items-stretch gap-1">
+        <LineCardSkeleton className={cardClass("")} />
+      </div>
+    </div>
+  </nav>
+);
+
 export default PloLine;

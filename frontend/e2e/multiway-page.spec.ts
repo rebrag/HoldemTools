@@ -277,7 +277,7 @@ test.describe("a solved three-way flop", () => {
   }) => {
     await open(page);
     await openSolutionBox(page);
-    await expect(page.getByTestId("game-switch-home").first()).toHaveAttribute("href", "/solutions");
+    await expect(page.getByTestId("game-switch-home").first()).toHaveAttribute("href", "/solutions/nlh");
     await expect(page.getByTestId("holdem-to-plo").first()).toHaveAttribute("href", "/solutions/plo");
     await expect(page.getByTestId("plo-solve-another").first()).toHaveAttribute("href", "/hand-history/create");
     await expect(page.getByTestId("plo-from-hand-badge").first()).toBeVisible();

@@ -77,7 +77,7 @@ test.beforeEach(async ({ page }) => {
     },
     nodeRequestStatus: 503,
   });
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 
   await openSolutionLibrary(page);
   await page.locator(`button[title="Open ${board}"]`).click();

@@ -19,6 +19,7 @@
     }
   ],
   "redirects": [
+    { "source": "/solutions", "destination": "/solutions/nlh", "permanent": true },
     { "source": "/plo", "destination": "/solutions/plo", "permanent": true },
     { "source": "/hand-history/advanced", "destination": "/hand-history/create", "permanent": true },
     { "source": "/hand-history/players", "destination": "/players", "permanent": true },
@@ -42,7 +43,7 @@
       "source": "/api/og/hand/:token",
       "destination": "/api/og-hand?token=:token"
     },
-    { "source": "/solutions", "destination": "/solutions.html" },
+    { "source": "/solutions/nlh", "destination": "/solutions/nlh.html" },
     { "source": "/solver", "destination": "/solver.html" },
     { "source": "/equity", "destination": "/equity.html" },
     { "source": "/bankroll", "destination": "/bankroll.html" },

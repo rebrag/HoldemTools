@@ -7,6 +7,13 @@ import { DEV_AUTH_BYPASS, devAuthUser } from "@/lib/devAuth";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
 
+/** The uid authedFetch would send a request as, or null signed out. What a
+ *  cache of one account's data is kept under, so it is never read by another. */
+export function currentUid(): string | null {
+  const user = DEV_AUTH_BYPASS ? devAuthUser() : getAuth().currentUser;
+  return user?.uid ?? null;
+}
+
 export async function authedFetch(
   path: string,
   init: RequestInit = {}

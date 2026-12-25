@@ -4,9 +4,10 @@ import { openSolutionBox } from "./fixtures/solutionBox";
 import ploFixture from "./fixtures/plo-spots.json" with { type: "json" };
 
 /**
- * The Hold'em | PLO switch on /solutions.
+ * The Hold'em | PLO switch on /solutions/nlh.
  *
- * Solutions has two halves: Hold'em on /solutions, and the account's own
+ * Solutions has two halves: Hold'em on /solutions/nlh (where /solutions
+ * lands), and the account's own
  * solved Pot-Limit Omaha spots on /solutions/plo. The PLO page always shows
  * the way back; the Hold'em page shows the way there only to an account that
  * has something there, because PLO is not open to every account and for one
@@ -54,7 +55,7 @@ test("signed out: no switch, and nothing is asked", async ({ page }) => {
   });
   const asked = solvesRequests(page);
   const api = await stubSolverApi(page, { ploSolves: PLO_SOLVES });
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await booted(page);
   await expect(page.getByTestId("game-switch")).toHaveCount(0);
   await expect(page.getByTestId("holdem-to-plo")).toHaveCount(0);
@@ -66,7 +67,7 @@ test("an account with no PLO solve is not shown a way to an empty page", async (
   await signIn(page);
   const asked = solvesRequests(page);
   const api = await stubSolverApi(page);
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await booted(page);
   await expect.poll(() => asked.length).toBe(1);
   await expect(page.getByTestId("game-switch")).toHaveCount(0);
@@ -85,7 +86,7 @@ test.describe("an account with a solved PLO spot", () => {
     await signIn(page);
     const asked = solvesRequests(page);
     const api = await stubSolverApi(page, { ploSolves: PLO_SOLVES });
-    await page.goto("/solutions");
+    await page.goto("/solutions/nlh");
     await booted(page);
 
     const panel = page.locator('[data-intro-target="folder-selector"]');
@@ -124,14 +125,14 @@ test.describe("an account with a solved PLO spot", () => {
     // And it goes where it says, to the page with the way back.
     await panel.getByTestId("holdem-to-plo").click();
     await expect(page).toHaveURL(/\/solutions\/plo(\?|$)/);
-    await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
+    await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions/nlh");
   });
 
   test("phone: the box stays one narrow card, and the switch heads its drawer", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "the drawer is the phone form");
     await signIn(page);
     const api = await stubSolverApi(page, { ploSolves: PLO_SOLVES });
-    await page.goto("/solutions");
+    await page.goto("/solutions/nlh");
     await booted(page);
 
     const panel = page.locator('[data-intro-target="folder-selector"]');
@@ -155,6 +156,137 @@ test.describe("an account with a solved PLO spot", () => {
     // this page's.
     await expect(page.getByTestId("solution-drawer")).toHaveCount(0);
     await openSolutionBox(page);
-    await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
+    await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions/nlh");
+  });
+});
+
+/**
+ * Switching games must not take the solution box or the line strip off the
+ * screen. The PLO page used to draw a bare spinner until its list of solved
+ * spots had answered, so going Hold'em -> PLO blanked both for a moment and
+ * drew them again. It now opens as the page it is about to be - the box in
+ * its frame, the strip beside it - and fills them in.
+ *
+ * The list is held back here so the page is looked at WHILE it waits, and
+ * every animation frame from the click on is sampled: one frame without a box
+ * or without a strip fails the test.
+ */
+test.describe("switching games keeps the box and the line on screen", () => {
+  const BOX = '[data-testid="sim-box"], [data-testid="plo-solve"], [data-testid="plo-solve-opening"]';
+  const LINE = '[data-testid="line-card"], [data-testid="plo-line"], [data-testid="plo-line-opening"]';
+
+  /** Record, once a frame, whether a box and a strip are in the document. */
+  const startSampling = (page: Page) =>
+    page.evaluate(
+      ([box, line]) => {
+        const w = window as unknown as { __frames: { box: boolean; line: boolean }[]; __sampling: boolean };
+        w.__frames = [];
+        w.__sampling = true;
+        const tick = () => {
+          if (!w.__sampling) return;
+          w.__frames.push({ box: !!document.querySelector(box), line: !!document.querySelector(line) });
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      },
+      [BOX, LINE]
+    );
+  const stopSampling = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __frames: { box: boolean; line: boolean }[]; __sampling: boolean };
+      w.__sampling = false;
+      return w.__frames;
+    });
+
+  const rect = async (page: Page, testId: string) => {
+    const box = await page.getByTestId(testId).boundingBox();
+    expect(box, testId).not.toBeNull();
+    return box!;
+  };
+
+  test("Hold'em to PLO and back", async ({ page }) => {
+    await signIn(page);
+    // An account that is known to have PLO solves, as a returning one is: the
+    // hold'em page draws the switch without asking, so the PLO page's list
+    // has not been fetched by anything when the switch is first used.
+    await page.addInitScript(() => window.localStorage.setItem("ht.plo.hasSolves:dev-user", "1"));
+    await stubSolverApi(page, { ploSolves: PLO_SOLVES });
+    // The PLO page's list, answered only when the test lets it be. Its other
+    // documents are not this test's subject: the strip is drawn from the list.
+    let holding = false;
+    let release = () => {};
+    let held = Promise.resolve();
+    const hold = () => {
+      holding = true;
+      held = new Promise<void>((resolve) => (release = resolve));
+    };
+    let asks = 0;
+    await page.route("**/api/plo/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (!pathname.endsWith("/api/plo/solves")) return route.fulfill({ status: 404, json: { error: "not stubbed" } });
+      asks += 1;
+      if (holding) await held;
+      return route.fulfill({ json: { solves: PLO_SOLVES } });
+    });
+
+    await page.goto("/solutions/nlh");
+    await booted(page);
+    await expect(page.getByTestId("line-card").first()).toBeVisible();
+    const holdemBox = await rect(page, "sim-box");
+    expect(asks).toBe(0);
+
+    /* 1. The first switch of a page session: nothing is known of the PLO
+          solves yet, and the answer is slow. */
+    hold();
+    await openSolutionBox(page);
+    await startSampling(page);
+    await page.getByTestId("holdem-to-plo").click();
+    await expect(page).toHaveURL(/\/solutions\/plo(\?|$)/);
+    await expect(page.getByTestId("plo-opening")).toBeVisible();
+    // The box is in its frame, where the hold'em one was, and already says PLO.
+    await expect(page.getByTestId("plo-solve-opening")).toBeVisible();
+    expect(await rect(page, "plo-solve-opening")).toEqual(holdemBox);
+    await expect(page.getByTestId("plo-line-opening")).toBeVisible();
+    const opening = page.getByTestId("plo-solve-opening");
+    if ((await opening.getAttribute("data-layout")) === "panel") {
+      await expect(opening.locator('[aria-current="page"]')).toHaveText("PLO");
+    }
+
+    release();
+    holding = false;
+    await expect(page.getByTestId("plo-page")).toBeVisible();
+    await expect(page.getByTestId("plo-line")).toBeVisible();
+    // The real box took the placeholder's place, to the pixel.
+    expect(await rect(page, "plo-solve")).toEqual(holdemBox);
+    await expect(page.getByTestId("plo-solve-opening")).toHaveCount(0);
+
+    /* 2. Back to Hold'em, which was never the problem, and is still not. */
+    await openSolutionBox(page);
+    await page.getByTestId("plo-to-holdem").click();
+    await expect(page).toHaveURL(/\/solutions\/nlh(\?|$)/);
+    await booted(page);
+    expect(await rect(page, "sim-box")).toEqual(holdemBox);
+
+    /* 3. PLO again: the list is known now, so the real box is drawn at once,
+          for the solve that is about to open, while the page asks again
+          behind it. No placeholder at all. */
+    const before = asks;
+    hold();
+    await openSolutionBox(page);
+    await page.getByTestId("holdem-to-plo").click();
+    await expect(page).toHaveURL(/\/solutions\/plo\?solve=/);
+    await expect(page.getByTestId("plo-solve")).toBeVisible();
+    await expect(page.getByTestId("plo-solve-opening")).toHaveCount(0);
+    await expect(page.getByTestId("plo-page")).toBeVisible();
+    expect(await rect(page, "plo-solve")).toEqual(holdemBox);
+    release();
+    holding = false;
+    // And the list is still asked for again, so a new solve shows up.
+    await expect.poll(() => asks).toBeGreaterThan(before);
+
+    const frames = await stopSampling(page);
+    expect(frames.length).toBeGreaterThan(10);
+    expect(frames.filter((f) => !f.box)).toEqual([]);
+    expect(frames.filter((f) => !f.line)).toEqual([]);
   });
 });

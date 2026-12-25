@@ -6,7 +6,7 @@ import { useAppNavigate } from "@/components/layout/RouteProgress";
 import { appLinkProps } from "@/components/layout/appLink";
 
 const DESTINATIONS: { label: string; path: string; Icon: LucideIcon }[] = [
-  { label: "Solutions", path: "/solutions", Icon: Grid3x3 },
+  { label: "Solutions", path: "/solutions/nlh", Icon: Grid3x3 },
   { label: "Solver", path: "/solver", Icon: Cpu },
   { label: "Equity Calculator", path: "/equity", Icon: Calculator },
   { label: "Hand Histories", path: "/hand-history", Icon: History },

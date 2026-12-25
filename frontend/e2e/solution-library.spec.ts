@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
     handHistories: [{ id: HAND_ID, rawText: HAND_TEXT }],
   });
 
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 test.afterEach(() => {

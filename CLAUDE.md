@@ -45,8 +45,14 @@ The watcher is operational tooling only: never deployed, never imported by front
 ## The navbar's five tools
 
 Brand on the far left, the tool pills on the right, the menu last, at every width.
-The tools, in order: Bankroll Tracker (`/bankroll`), Hand Histories (`/hand-history`), Players (`/players`), Solutions (`/solutions`), Solver (`/solver`).
+The tools, in order: Bankroll Tracker (`/bankroll`), Hand Histories (`/hand-history`), Players (`/players`), Solutions (`/solutions/nlh`), Solver (`/solver`).
 Each is its own section; `/hand-history/players` is a redirect to `/players`, and `/solver` is no longer one to `/solutions`.
+
+**Solutions is a section with a page a game** (2026-12-25): `/solutions/nlh` is the No-Limit Hold'em viewer, `/solutions/plo` the Pot-Limit Omaha one, `/solutions/multiway` a hold'em flop of three or more.
+`/solutions` itself is a redirect to `/solutions/nlh`, the default, carrying its query and hash (`SolutionsRedirect` in `App.tsx`, and a permanent redirect in `vercel.json`), so every `?open=` link minted before the move still opens its board.
+The game is lowercase in the address, as `plo` is. There is deliberately no redirect from `/solutions/NLH`: whether `vercel.json` matches a source's case could not be confirmed from Vercel's documentation, and if it does not, that rule would redirect the page to itself forever (in the app the router matches either case).
+It was the hold'em viewer's own address until then, and the rest of this file still calls that page `/solutions`: read it as `/solutions/nlh`.
+New links name the full address (`solutionOpenUrl`, `jobSolutionUrl`, the navbar, `GameSwitch`); the indexed page, its canonical URL and its sitemap entry are `/solutions/nlh` (`lib/seo/pages.ts`).
 
 Two names are easy to cross.
 **Solutions** is the viewer of solved boards and lives in `frontend/src/pages/solver/` (it predates the split).
@@ -381,6 +387,12 @@ What it lists is the signed-in user's own PLO solves, from `/solver` and from re
 Its first address was `/plo`, which still redirects with its query, since a spot is a link (`PloRedirect` in `App.tsx`); the navbar lights Solutions on it.
 The two halves of Solutions are joined by one switch, Hold'em | PLO (`pages/solver/GameSwitch.tsx`): always in the PLO page's solve box, and in `/solutions`' sim panel **only for an account that has a solved PLO spot** (`lib/plo/useHasPloSolves.ts`, one request to `api/plo/solves`, a yes remembered in `localStorage`).
 PLO is not open to every account, and for one with nothing solved the PLO page is empty and points at a solver that refuses the game, so the switch is drawn when there is something on the other side; a solved job's "Open" on `/solver` is the other way in.
+**The switch never takes the box or the line off the screen** (2026-12-25).
+The PLO page used to draw a bare spinner until `api/plo/solves` had answered, so going Hold'em to PLO blanked the strip and drew it again a moment later.
+It now opens as the page it is about to be (`DashboardFrame` / `StackedFrame` in `PloSolutions.tsx`, `data-testid="plo-opening"`): the box in its frame with the switch already on PLO (`SolutionBoxOpening`), the strip with its first card on the way (`PloLineOpening`), and every panel as its own skeleton.
+The list is also kept for the page session, per account (`spotApi`'s `knownSolves`, which `useSpotWalk` opens on while it asks again behind it), and the switch warms it with the page's chunk on hover or focus (`warm` in `GameSwitch.tsx`), so after the first visit the real box is drawn in the first frame, for the solve about to open.
+The strip is in the same place on both halves to the pixel, phone and desktop; `e2e/solutions-game-switch.spec.ts` holds the list back, samples every frame from the click on and compares the box's rectangle.
+A new state of either page that has no solution to show yet draws the frame, never a spinner in its place.
 The switch is in the solution box, which both halves share (`pages/solver/SolutionBox.tsx`, "The solution box" below): beside the name on the panel, and at the head of the drawer on a phone.
 
 **It is a dashboard, laid out the way players already read a PLO solution** (2026-12-08): from 1024px wide the page is exactly the window under the navbar and never scrolls.
@@ -420,7 +432,7 @@ GTO Wizard's is the model, and theirs is a field on the request (`docs/reference
 The tree arrives first, so the line strip, the table and the names of the actions are drawn at once; the strategy columns, the seats' EVs and the range report are grey placeholders in their own layout until their documents arrive, never an empty panel with a spinner in it.
 The placeholders pulse only while they are on screen (`motion-safe`), and fade in after a tenth of a second so an answer that is already there never flashes them.
 
-Below 1024px the same parts stack and the page scrolls: the solve box and the line strip in one row as on `/solutions`, then one action's hands at a time, picked from the action tiles (`StrategyTiles`).
+Below 1024px the same parts stack and the page scrolls: the solve box and the line strip in one row as on `/solutions` (the full width of the window, with hold'em's own padding, so the box does not move when the game is switched), then, no wider than 48rem, one action's hands at a time, picked from the action tiles (`StrategyTiles`).
 While a line waits for its card, a street is being worked out or a line is not in the tree, that takes the columns' place and the table stays, drawn from the last decision with the action that closed it (`gameAfter` in `lib/plo/spot.ts`).
 
 **Those documents and their requests are GTO Wizard's, field for field** (`docs/reference/gtowizard-api/`), because the owner may end up working with them:
@@ -468,7 +480,7 @@ The address in the URL, the three requests a decision makes, the deal picker and
 What differs is what a decision draws.
 Hold'em has a 13x13 grid, so the page asks for the acting seat's whole `range` document and `lib/spots/holdemGrid.ts` rolls it up to the 169 classes: `DecisionMatrix` (a class's cell as tall as the share of it the seat still holds), `ActionSummary` under it, whose panels play the action, and `HandBreakdown` beside it, combo by combo, for the class under the pointer or the one clicked.
 It says "Sampled, N deals. Similar hands share a strategy on the turn and river; accuracy is not measured." and never prints an accuracy; the other seats' EVs are a dash, with a line saying why.
-It lists the caller's hold'em documents jobs (`api/spots/solves?game=nlhe`), its empty state points at the hand recorder and at `/solver`, and its game switch goes to `/solutions` and `/solutions/plo`.
+It lists the caller's hold'em documents jobs (`api/spots/solves?game=nlhe`), its empty state points at the hand recorder and at `/solver`, and its game switch goes to `/solutions/nlh` and `/solutions/plo`.
 The route is URL-only (no navbar slot of its own; Solutions stays lit) and unindexed.
 
 **The solution box** (`pages/solver/SolutionBox.tsx`) is the frame at the head of the line strip on both halves of Solutions (and on `/solutions/multiway`); `SimSelect` fills it with a sim and `PloSolveBox` with a solved spot, so the two cannot drift apart.

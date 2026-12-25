@@ -999,7 +999,7 @@ test.describe("job rows", () => {
 
   test("the link is the Solutions deep link for the job's own coordinates", () => {
     expect(jobSolutionUrl(job("Done"))).toBe(
-      "/solutions?open=97BB_97BTN%7C101500_sa%3D0123456789abcdef_line%3DRoot_pos%3DBTN_icm%3D0%7CKs7d2c"
+      "/solutions/nlh?open=97BB_97BTN%7C101500_sa%3D0123456789abcdef_line%3DRoot_pos%3DBTN_icm%3D0%7CKs7d2c"
     );
   });
 
@@ -1028,7 +1028,7 @@ test.describe("job rows", () => {
     expect(gameSolveTimeHint(undefined, "htsolver", 240)).toBe("recent solves took about 4 min");
 
     // A row from an API older than PLO has no game, and is a hold'em board.
-    expect(jobSolutionUrl(job("Done", { id: "x" }))).toContain("/solutions?open=");
+    expect(jobSolutionUrl(job("Done", { id: "x" }))).toContain("/solutions/nlh?open=");
     expect(jobStageText(job("Extracting", { game: "nlhe" }))).toBe("Preparing turns");
   });
 

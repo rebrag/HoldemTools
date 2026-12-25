@@ -3,7 +3,7 @@ import { stubSolverApi, type ApiStub } from "./fixtures/api";
 import fixture from "./fixtures/postflop.json" with { type: "json" };
 
 /**
- * /solutions?open=<stacks|node|board> is the deep link the hand-history and
+ * /solutions/nlh?open=<stacks|node|board> is the deep link the hand-history and
  * bankroll "view solution" buttons mint (see solutionOpenUrl): landing on it
  * must open that solved board directly, then consume the param so history
  * navigation cannot re-trigger it. A key that matches nothing (deleted or
@@ -55,17 +55,17 @@ test("a valid ?open= link opens the solved board and consumes the param", async 
 }) => {
   test.skip(!!isMobile, "asserts on the opened study matrix - desktop-only");
 
-  await page.goto(`/solutions?open=${encodeURIComponent(openKey)}`);
+  await page.goto(`/solutions/nlh?open=${encodeURIComponent(openKey)}`);
 
   // The board opens without any clicking: the postflop matrix renders.
   await expect(page.getByTestId("hand-cell").first()).toBeVisible({ timeout: 45_000 });
 
-  // The param was consumed (replace, so Back leaves /solutions cleanly).
+  // The param was consumed (replace, so Back leaves the page cleanly).
   await expect(page).not.toHaveURL(/open=/);
 });
 
 test("an unknown ?open= key lands in the solved-flops library", async ({ page }) => {
-  await page.goto(`/solutions?open=${encodeURIComponent("no|such|board")}`);
+  await page.goto(`/solutions/nlh?open=${encodeURIComponent("no|such|board")}`);
 
   // The library modal opens instead of a silent no-op...
   await expect(page.getByRole("heading", { name: "Solution Library" })).toBeVisible({
@@ -77,4 +77,20 @@ test("an unknown ?open= key lands in the solved-flops library", async ({ page })
   ).toBeVisible();
 
   await expect(page).not.toHaveURL(/open=/);
+});
+
+/* /solutions was the hold'em viewer's own address until it became the section
+   and No-Limit Hold'em its default half. Links minted before that are in chat
+   logs and bookmarks, so the old address still opens the board it names. */
+test("the old address still works: /solutions lands on /solutions/nlh", async ({ page }) => {
+  await page.goto("/solutions");
+  await expect(page).toHaveURL(/\/solutions\/nlh$/);
+  await expect(page.getByTestId("hand-cell").first()).toBeVisible({ timeout: 45_000 });
+});
+
+test("the old address carries its ?open= link with it", async ({ page }) => {
+  await page.goto(`/solutions?open=${encodeURIComponent("no|such|board")}`);
+  // The key reached the viewer: an unknown one opens the library, as above.
+  await expect(page.getByRole("heading", { name: "Solution Library" })).toBeVisible({ timeout: 45_000 });
+  await expect(page).toHaveURL(/\/solutions\/nlh$/);
 });
