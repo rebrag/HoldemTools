@@ -358,13 +358,15 @@ namespace PokerRangeAPI2.Services
                 // One of those limits is that PioSOLVER has no Omaha, which
                 // holds whoever asks and whatever the caller was told.
                 response.Available = true;
+                // Another is that its watcher publishes a flop with its
+                // turns: a hold'em tree that starts later is htsolver's alone.
                 response.Games = BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null, ploRefusal ?? PloSolves.SolverReason,
-                    multiwayRefusal ?? MultiwaySolves.SolverReason);
+                    multiwayRefusal ?? MultiwaySolves.SolverReason, LaterStreetSolves.SolverReason);
                 response.HandHistory = BuildHandHistory(BuildGames(
                     new List<Worker>(), applyWorkerLayers: false, null,
                     ploHandRefusal ?? PloSolves.HandSolverReason,
-                    multiwayRefusal ?? MultiwaySolves.SolverReason));
+                    multiwayRefusal ?? MultiwaySolves.SolverReason, LaterStreetSolves.SolverReason));
                 // PioSOLVER reads no preset (and solves no game that has one).
                 response.RangePresets = BuildRangePresets(new List<Worker>(), PloSolves.SolverReason);
                 return response;
@@ -545,9 +547,12 @@ namespace PokerRangeAPI2.Services
         /// own, so the two are built with two refusals.</param>
         /// <param name="multiwayRefusal">Why it would refuse a tree of three
         /// or more players, of either game and from either page.</param>
+        /// <param name="laterStreetRefusal">Why it would refuse a hold'em tree
+        /// that starts on the turn or the river (LaterStreetSolves: only
+        /// htsolver publishes one), or null when it would not.</param>
         private static List<GameOption> BuildGames(
             List<Worker> workers, bool applyWorkerLayers, string? unavailableReason, string? ploRefusal,
-            string? multiwayRefusal = null)
+            string? multiwayRefusal = null, string? laterStreetRefusal = null)
         {
             // Candidates: named games first, then anything a layer mentions
             // that has a postflop tree to build (the engine also lists its toy
@@ -648,6 +653,9 @@ namespace PokerRangeAPI2.Services
                 foreach (var s in streetIds)
                 {
                     var street = new Option { Id = s, Label = char.ToUpperInvariant(s[0]) + s[1..] };
+                    var streetClosed = id == SolveJobGame.Nlhe && s != EngineTreeValidator.Limits.MultiwayStart
+                        ? laterStreetRefusal
+                        : null;
                     Restrict(street, applyWorkerLayers, workers, unavailableReason,
                         engine: w => w.EngineStreets.TryGetValue(id, out var es) && es.Contains(s),
                         engineReason: w => w.EngineStreetsAnyCore.TryGetValue(id, out var any) && any.Contains(s)
@@ -655,8 +663,8 @@ namespace PokerRangeAPI2.Services
                             : $"The solver engine{Version(w)} cannot start a {label} tree on the {s}.",
                         worker: w => w.StreetsOf(id).Allowed.Contains(s),
                         workerReason: w => w.StreetsOf(id).Reason ?? "The solver worker's pipeline cannot start a tree on this street.",
-                        apiOk: api.StartsOn(s),
-                        apiReason: api.BoardReason);
+                        apiOk: api.StartsOn(s) && streetClosed == null,
+                        apiReason: api.StartsOn(s) ? streetClosed ?? api.BoardReason : api.BoardReason);
                     game.StartingStreets.Add(street);
                 }
 

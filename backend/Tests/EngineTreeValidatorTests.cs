@@ -8,6 +8,16 @@ using Xunit;
 
 namespace HoldemToolsAPI.Tests
 {
+    internal static class TreeTestExtensions
+    {
+        /// <summary>The tree with an (empty) sizing block added for a street.</summary>
+        public static JsonObject WithSizing(this JsonObject tree, string street)
+        {
+            tree["bet_sizing"]![street] = new JsonObject();
+            return tree;
+        }
+    }
+
     public class EngineTreeValidatorTests
     {
         /// <summary>The contract's section-1 example, as a client would send it.</summary>
@@ -45,6 +55,20 @@ namespace HoldemToolsAPI.Tests
             },
             ["preflop_aggressor"] = "none",
         };
+
+        /// <summary>A hold'em tree that starts on the turn (four board cards)
+        /// or the river (five), as /solver sends one: the contract example's
+        /// spot with the flop's sizing moved to the street it now starts on,
+        /// and a block for exactly the streets it bets on.</summary>
+        public static JsonObject ValidLaterStreetTree(string board = "Qh Jh Th 2c")
+        {
+            var tree = ValidTree(board);
+            var first = tree["bet_sizing"]!["flop"]!.DeepClone();
+            tree["bet_sizing"] = board.Split(' ').Length == 4
+                ? new JsonObject { ["turn"] = first, ["river"] = new JsonObject() }
+                : new JsonObject { ["river"] = first };
+            return tree;
+        }
 
         /// <summary>A Pot-Limit Omaha river, as /solver sends one: five board
         /// cards, ranges in the engine's PLO syntax, and river sizing alone.</summary>
@@ -426,9 +450,58 @@ namespace HoldemToolsAPI.Tests
             Assert.Contains("Duplicate", error);
         }
 
+        [Fact]
+        public void Accepts_AHoldemTurnAndRiver_WhichSizeTheStreetsTheyBetOn()
+        {
+            // Four cards are a turn: it sizes the turn and the river, and its
+            // board is the Pio text's, card for card.
+            var (turn, turnError) = Run(ValidLaterStreetTree(), "QhJhTh2c");
+            Assert.Null(turnError);
+            Assert.Equal(ValidLaterStreetTree().ToJsonString(), turn!.ToJsonString());
+            Assert.Equal(new[] { "turn", "river" }, turn["bet_sizing"]!.AsObject().Select(kv => kv.Key));
+            Assert.Equal("turn", EngineTreeValidator.StartStreetOf(turn));
+
+            // Five are a river, which sizes itself alone.
+            var (river, riverError) = Run(ValidLaterStreetTree("Qh Jh Th 2c 5d"), "QhJhTh2c5d");
+            Assert.Null(riverError);
+            Assert.Equal(new[] { "river" }, river!["bet_sizing"]!.AsObject().Select(kv => kv.Key));
+            Assert.Equal("river", EngineTreeValidator.StartStreetOf(river));
+            Assert.Equal("flop", EngineTreeValidator.StartStreetOf(ValidTree()));
+
+            // A block for a street the tree does not have, or none for one it
+            // has, is a tree that says two things.
+            var (_, withFlop) = Run(ValidTree("Qh Jh Th 2c"), "QhJhTh2c");
+            Assert.Contains("\"flop\"", withFlop);
+            var (_, turnOnRiver) = Run(ValidLaterStreetTree("Qh Jh Th 2c 5d").WithSizing("turn"), "QhJhTh2c5d");
+            Assert.Contains("\"turn\"", turnOnRiver);
+            var noRiver = ValidLaterStreetTree();
+            noRiver["bet_sizing"]!.AsObject().Remove("river");
+            AssertRejected(noRiver, "QhJhTh2c");
+            var (_, flopUnsized) = Run(ValidLaterStreetTree("Qh Jh Th"), "QhJhTh");
+            Assert.Contains("\"flop\"", flopUnsized);
+
+            // The board is still the text's: the same cards, all of them.
+            AssertRejected(ValidLaterStreetTree(), "QhJhTh");
+            AssertRejected(ValidLaterStreetTree(), "QhJhTh3c");
+            AssertRejected(ValidLaterStreetTree(), null);
+            AssertRejected(ValidLaterStreetTree("Qh Jh Th Qh"), "QhJhThQh");
+
+            // Three players start on the flop, in this game as in Omaha.
+            var three = ValidLaterStreetTree();
+            three["players"]!.AsArray().Add(
+                new JsonObject { ["seat"] = "CO", ["stack"] = 583, ["range"] = "AA" });
+            var (_, threeError) = Run(three, null);
+            Assert.Contains("starts on the flop", threeError);
+
+            Assert.Equal(4, EngineTreeValidator.BoardCardsOf(El(ValidLaterStreetTree())));
+            Assert.Equal(3, EngineTreeValidator.BoardCardsOf(El(ValidTree())));
+            Assert.Equal(0, EngineTreeValidator.BoardCardsOf(null));
+            Assert.Equal(0, EngineTreeValidator.BoardCardsOf(El(new JsonObject { ["board"] = 7 })));
+        }
+
         [Theory]
         [InlineData("Qh Jh", "QhJh")]          // two cards
-        [InlineData("Qh Jh Th 2c", "QhJhTh2c")] // a turn
+        [InlineData("Qh Jh Th 2c 5d 9s", "QhJhTh2c5d9s")] // six
         [InlineData("Qh Qh Th", "QhQhTh")]      // repeated card
         [InlineData("Qx Jh Th", "QxJhTh")]      // bad suit
         [InlineData("Qh Jh Th", "AsKdQc")]      // disagrees with the text

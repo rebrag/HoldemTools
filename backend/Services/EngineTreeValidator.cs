@@ -49,12 +49,21 @@ namespace PokerRangeAPI2.Services
             // (SolveJobGame.IsDocuments), which have a player per seat where
             // the library's bundles have OOP and IP. A sim line never has:
             // which kinds may is the upload's to say (GameTreesController).
+            //
+            // A heads-up tree may also start on the turn or the river
+            // (2026-12-25): the board says which, as it does for Pot-Limit
+            // Omaha, and the solve is published as a Solution Library board
+            // whose root bundle is that street (the worker's side of it is
+            // watcher/ht_solve_watcher.py). Only a tree typed in on /solver
+            // may, and only on htsolver: LaterStreetSolves says who is
+            // refused, since the other kinds can be routed to PioSOLVER.
             public static readonly Limits Nlhe = new(
                 Game: "nlhe",
                 Players: 2,
-                Starts: new[] { new Start("flop", 3) },
+                Starts: new[] { new Start("flop", 3), new Start("turn", 4), new Start("river", 5) },
                 PlayersReason: "The site's upload accepts a No-Limit Hold'em tree of two to nine players.",
-                BoardReason: "The site's upload accepts a three-card (flop) board only for No-Limit Hold'em.",
+                BoardReason: "The site's upload accepts a three-card (flop), four-card (turn) or five-card " +
+                             "(river) board only for No-Limit Hold'em.",
                 MaxPlayers: 9);
 
             // A river or a turn is published one decision at a time when it is
@@ -233,15 +242,16 @@ namespace PokerRangeAPI2.Services
             // river tree has no earlier street to size, a turn tree has one and
             // a flop tree all three.
             var start = limits.StartFor(outTree["board"]!.GetValue<string>().Split(' ').Length)!;
-            // Hold'em starts nowhere else; Pot-Limit Omaha's turn and river
-            // are heads-up in the engine, which would fail the job at load.
+            // A multiway hold'em solve is published a flop at a time and has
+            // no later start; Pot-Limit Omaha's turn and river are heads-up in
+            // the engine, which would fail the job at load.
             if (multiway && start.Street != Limits.MultiwayStart)
                 throw new Invalid(
                     "engineTree.players: a tree of three or more players starts on the flop " +
                     "(a three-card board).");
             outTree["bet_sizing"] = BetSizing(
                 Required(props, "bet_sizing", ""),
-                plo ? Streets.SkipWhile(s => s != start.Street).ToArray() : Streets);
+                Streets.SkipWhile(s => s != start.Street).ToArray());
 
             if (props.TryGetValue("preflop_aggressor", out var aggressor))
             {
@@ -278,6 +288,24 @@ namespace PokerRangeAPI2.Services
                 throw new Invalid("engineTree.board disagrees with the tree text's #Board#.");
             return string.Join(" ", cards);
         }
+
+        /// <summary>The street a VALIDATED tree starts on ("flop", "turn" or
+        /// "river"), read off its board as the checks above read it.</summary>
+        public static string StartStreetOf(JsonObject tree)
+        {
+            var cards = (tree["board"]?.GetValue<string>() ?? "")
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+            return Limits.For(tree["game"]?.GetValue<string>())?.StartFor(cards)?.Street ?? Limits.MultiwayStart;
+        }
+
+        /// <summary>How many cards a raw tree's board holds, or 0 when it has
+        /// none to read. Read before validation, like <see cref="GameOf"/>, to
+        /// pick the upload path; never trusted beyond that.</summary>
+        public static int BoardCardsOf(JsonElement? tree) =>
+            tree is { ValueKind: JsonValueKind.Object } t
+            && t.TryGetProperty("board", out var b) && b.ValueKind == JsonValueKind.String
+                ? (b.GetString() ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length
+                : 0;
 
         /// <summary>The ids of the range presets a validated tree names, in
         /// seat order, for the upload to resolve.</summary>
