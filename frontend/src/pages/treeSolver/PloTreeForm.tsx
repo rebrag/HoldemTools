@@ -47,6 +47,7 @@ import {
   type PloSeatSizes,
   type PloStreet,
 } from "@/lib/solver/ploStandalone";
+import { MULTIWAY_SMALL_TREE_SEATS } from "@/lib/solver/multiwaySeats";
 import { presetOptionLabel, presetTags, type RangePreset } from "@/lib/solver/rangePresets";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
@@ -263,6 +264,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               "That is how the solver reads a tree of three or more players. " +
               "The tree starts small - one bet size a street, and a raise on the flop only - because every seat multiplies it, " +
               "and the solve is a number of sampled deals under a time budget, with similar hands grouped: a bigger tree is a rougher answer in the same time. " +
+              (seatsOfTree.length >= MULTIWAY_SMALL_TREE_SEATS
+                ? "From four players it starts smaller still: nobody raises and the river has no bet size, so it is checked down, which is the largest tree the solver finishes in its time. A raise or a river size can be added, for a rougher answer. "
+                : "") +
               "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.",
           }
         : value.street === "flop"

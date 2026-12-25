@@ -33,6 +33,15 @@ export const MULTIWAY_MAX_SEATS = 9;
  *  engine deals a flop to. */
 export const PLO_MULTIWAY_MAX_SEATS = 6;
 
+/** From this many players both games' default trees have no raise after a
+ *  bet and leave the river unbet (it is checked down). A fourth seat makes the three-way defaults 8 to 14
+ *  million decisions where the worker takes 4 million, and a tree that fits
+ *  under that with a river bet is still 205 million storage cells, which the
+ *  solver's 45 minutes deal four times each where it asks for ten. What it
+ *  does deal ten times, measured on the server (2026-12-25), is a flop and a
+ *  turn: engine/docs/roadmap.md (M8g, "Four-way flops"). */
+export const MULTIWAY_SMALL_TREE_SEATS = 4;
+
 /** Whether the seats are ones the API will take: three to `max`, each a known
  *  position, in acting order with none twice. */
 export function multiwaySeatsValid(positions: readonly string[], max: number = MULTIWAY_MAX_SEATS): boolean {

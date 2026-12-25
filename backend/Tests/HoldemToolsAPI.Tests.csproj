@@ -98,6 +98,12 @@
           Link="Fixtures\frontend\solver-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\frontend\e2e\fixtures\solver-plo-multiway-upload.json"
           Link="Fixtures\frontend\solver-plo-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for its default FOUR-player flop of each game, from the same spec: a smaller tree,
+         with the river checked down. The same two test classes post them. -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-multiway4-upload.json"
+          Link="Fixtures\frontend\solver-multiway4-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\solver-plo-multiway4-upload.json"
+          Link="Fixtures\frontend\solver-plo-multiway4-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Range presets. The catalogue as the page gets it is written by
          RangePresetTests and drives the frontend's preset specs; the job a
          preset upload becomes is written by PloPresetSolveTests and run by

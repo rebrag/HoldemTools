@@ -389,7 +389,11 @@ test.describe("the draft, without a browser", () => {
       ["mid", "CO", "120"],
       ["ip", "BTN", "97"],
     ]);
-    expect(draft.flopTree).toEqual(ploMultiwayFlopSizes());
+    // Four players open on the smaller tree: the three-way one with no raise and the river checked down.
+    expect(draft.flopTree).toEqual(ploMultiwayFlopSizes(4));
+    expect(draft.flopTree.flop).toEqual({ ...ploMultiwayFlopSizes().flop, maxRaises: 0 });
+    expect(draft.flopTree.turn).toEqual(ploMultiwayFlopSizes().turn);
+    expect(draft.flopTree.river.ip.bet).toBe("");
     expect(ploDraftBlocker(draft)).toBeNull();
 
     const { engineTree, body } = buildPloHandUpload(draft, { handHistoryId: 7, bigBlind: 5 });
@@ -402,6 +406,24 @@ test.describe("the draft, without a browser", () => {
     ]);
     // Two sizing keys however many seats: the first seat's, and everyone else's.
     expect(Object.keys(engineTree.bet_sizing.flop!)).toEqual(["oop", "ip", "allin_threshold", "max_raises"]);
+    expect(engineTree.bet_sizing.river!.oop.bets).toEqual([]);
+    expect(engineTree.bet_sizing.river!.ip.bets).toEqual([]);
+    expect(engineTree.bet_sizing.flop!.max_raises).toBe(1);
+  });
+
+  test("a size the hand used replaces a default; with four players its river bet is not put back", () => {
+    const observed = [
+      { street: "flop" as const, role: "ip" as const, kind: "bet" as const, pct: 75, allIn: false },
+      { street: "river" as const, role: "ip" as const, kind: "bet" as const, pct: 80, allIn: false },
+    ];
+    const four = ploMultiwayDraftFromHand({ ...spot, observed });
+    expect(four.flopTree.flop.ip.bet).toBe("75");
+    expect(four.flopTree.river).toEqual(ploMultiwayFlopSizes(4).river);
+
+    // Three players keep their river, and the hand's size goes on it.
+    const three = ploMultiwayDraftFromHand({ ...spot, seats: spot.seats.filter((s) => s.position !== "CO"), observed });
+    expect(three.flopTree.river.ip.bet).toBe("80");
+    expect(three.flopTree.flop.ip.bet).toBe("75");
   });
 
   test("a preset for a seat in the middle is named in the upload, and can be taken off again", () => {

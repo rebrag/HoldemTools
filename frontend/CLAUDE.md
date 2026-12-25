@@ -69,6 +69,15 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `/solutions/multiway` (hold'em) or `/solutions/plo`. `PAGE_BUILDS` lists the most seats each
   form can draw; how many are offered is the API's answer, so nothing here changes when the
   worker's ceiling is raised.
+  From FOUR players both forms open on a smaller tree (`MULTIWAY_SMALL_TREE_SEATS` in
+  `multiwaySeats.ts`): nobody raises after a bet, and the river's boxes start empty, so it is
+  checked down. The pot is three big blinds a seat. An untouched tree follows the
+  Players control from one shape to the other (`withMultiwaySeatCount`,
+  `withPloMultiwaySeatCount`); one that was edited is left alone. The recorder's drafts start
+  the same way, and a size the hand used never puts the river back. These are the trees the
+  four-way solves were measured on (monorepo `CLAUDE.md`, "Four players"): change a default
+  only with a new measurement, and regenerate `solver-multiway4-upload.json` and
+  `solver-plo-multiway4-upload.json` with the three-way fixtures.
   The page asks for no position, no street and no minimum of bet sizes: seats are named by
   `src/lib/solver/playerNames.ts` (MonkerSolver's numbers: Player 1 acts first, Player 0 is the
   button) while the upload carries fixed positions, the board says the street, and an empty

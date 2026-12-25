@@ -23,6 +23,10 @@
 //   - The tree starts small: one bet size a street and one raise after it.
 //     Seats multiply a tree's size, and the time on screen was measured on
 //     this tree. A size the hand actually used REPLACES the default.
+//   - From four players it starts smaller still (defaultMultiwaySizes): the
+//     flop and the turn are bet, nobody raises and the river is checked down.
+//     That is the largest four-way tree whose deals fit the solver's time
+//     (engine/docs/roadmap.md, M8g, "Four-way flops").
 //   - Names and hole cards never leave the hand: the upload carries positions
 //     and ranges, and the API lists the solve by its positions.
 import {
@@ -34,7 +38,7 @@ import {
   type TreeStreet,
 } from "@/components/treeBuildingView";
 import { buildEngineTree, type EngineTree } from "./engineTree";
-import { multiwaySeatsValid } from "./multiwaySeats";
+import { MULTIWAY_SMALL_TREE_SEATS, multiwaySeatsValid } from "./multiwaySeats";
 import type { ObservedSize } from "./ploHandSolve";
 import { bbText } from "./ploHandSolve";
 import type { UploadGameTreeBody } from "./uploadGameTree";
@@ -43,7 +47,7 @@ import type { UploadGameTreeBody } from "./uploadGameTree";
 export const MULTIWAY_CHIP_SCALE = 100;
 
 // The seats' names and order are both games' (multiwaySeats.ts).
-export { MULTIWAY_MAX_SEATS, MULTIWAY_ORDER, multiwaySeatsValid } from "./multiwaySeats";
+export { MULTIWAY_MAX_SEATS, MULTIWAY_ORDER, MULTIWAY_SMALL_TREE_SEATS, multiwaySeatsValid } from "./multiwaySeats";
 
 export interface MultiwaySeatDraft {
   /** The seat's position, one of MULTIWAY_ORDER. */
@@ -80,14 +84,34 @@ const DEFAULT_BETS: Record<TreeStreet, string> = { flop: "50", turn: "66", river
 const DEFAULT_RAISE = "100";
 export const MULTIWAY_DEFAULT_RAISES_AFTER_BET = "1";
 
-export function defaultMultiwaySizes(): { first: TreeSeatView; others: TreeSeatView } {
+/** The streets the default tree of `seats` players has a bet size for: from
+ *  four players the river is checked down (MULTIWAY_SMALL_TREE_SEATS). */
+const defaultBetStreets = (seats: number): readonly TreeStreet[] =>
+  seats >= MULTIWAY_SMALL_TREE_SEATS ? ["flop", "turn"] : ["flop", "turn", "river"];
+
+/** How many raises after a bet the default tree of `seats` players allows.
+ *  None from four: hold'em deals a four-way tree with a flop raise in it at
+ *  about 200,000 deals a second against 440,000 without, so the raise is
+ *  what does not fit the time. The raise boxes keep their size for whoever
+ *  turns one on. */
+export const multiwayDefaultRaisesAfterBet = (seats: number): string =>
+  seats >= MULTIWAY_SMALL_TREE_SEATS ? "0" : MULTIWAY_DEFAULT_RAISES_AFTER_BET;
+
+/** The sizes a tree of `seats` players opens on. A street the default does
+ *  not bet has empty boxes: everybody checks it, and filling a box in puts
+ *  it back in the tree. */
+export function defaultMultiwaySizes(seats: number = 3): { first: TreeSeatView; others: TreeSeatView } {
+  const bet = defaultBetStreets(seats);
   const seat = (lead: boolean): TreeSeatView => {
-    const street = (s: TreeStreet) => ({
-      ...emptyStreetView(),
-      bet: DEFAULT_BETS[s],
-      raise: DEFAULT_RAISE,
-      donk: lead && s !== "flop" ? DEFAULT_BETS[s] : "",
-    });
+    const street = (s: TreeStreet) =>
+      bet.includes(s)
+        ? {
+            ...emptyStreetView(),
+            bet: DEFAULT_BETS[s],
+            raise: DEFAULT_RAISE,
+            donk: lead && s !== "flop" ? DEFAULT_BETS[s] : "",
+          }
+        : { ...emptyStreetView(), bet: "", raise: "", donk: "" };
     return { flop: street("flop"), turn: street("turn"), river: street("river") };
   };
   return { first: seat(true), others: seat(false) };
@@ -97,10 +121,18 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** The default sizes with the hand's own written in. `role` "oop" is the
  *  first seat to act and "ip" every other one; where two of the others bet a
- *  street, the first of them to do it is the size kept. */
-export function multiwaySizesFromHand(observed: ObservedSize[]): { first: TreeSeatView; others: TreeSeatView } {
-  const sizes = defaultMultiwaySizes();
+ *  street, the first of them to do it is the size kept. A size replaces a
+ *  default and never adds a street: on one the default for `seats` players
+ *  leaves unbet (the river, from four), what the hand did there is left out,
+ *  so a recorded hand is never a bigger tree than the one that was measured. */
+export function multiwaySizesFromHand(
+  observed: ObservedSize[],
+  seats: number = 3
+): { first: TreeSeatView; others: TreeSeatView } {
+  const sizes = defaultMultiwaySizes(seats);
+  const bet = defaultBetStreets(seats);
   for (const size of observed) {
+    if (!bet.includes(size.street)) continue;
     const boxes = (size.role === "oop" ? sizes.first : sizes.others)[size.street];
     if (size.kind === "raise") {
       boxes.raise = size.allIn ? "a" : String(clamp(Math.round(size.pct), 5, 400));
@@ -131,7 +163,7 @@ export interface MultiwayHandSpot {
 
 /** The draft the offer opens on. */
 export function multiwayDraftFromHand(spot: MultiwayHandSpot): MultiwayDraft {
-  const sizes = multiwaySizesFromHand(spot.observed);
+  const sizes = multiwaySizesFromHand(spot.observed, spot.seats.length);
   return {
     seats: spot.seats.map((s) => ({
       position: s.position,
@@ -144,7 +176,7 @@ export function multiwayDraftFromHand(spot: MultiwayHandSpot): MultiwayDraft {
     others: sizes.others,
     allinThresholdPct: "67",
     addAllinCapPct: "250",
-    raisesAfterBet: MULTIWAY_DEFAULT_RAISES_AFTER_BET,
+    raisesAfterBet: multiwayDefaultRaisesAfterBet(spot.seats.length),
   };
 }
 

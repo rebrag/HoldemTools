@@ -944,6 +944,83 @@ On `/solutions/plo` the walk is a heads-up flop's: three seats in the table, a s
 - **A row a hand on the flop.** Hold'em's three-way flops gained a point of the pot from it the same day, at no memory (`docs/roadmap.md`, M8g). Here it is a seat's ninety thousand hands at each of the flop's 33 decisions, about a tenth more cells on this tree; the abstraction takes `flop: 0`, it can be rated heads-up, and it has not been.
 - **Four and more seats on the server**, a turn or a river past two seats, and unequal stacks heads-up.
 
+## A flop of four players (2026-12-25)
+
+The engine has dealt a PLO flop to six seats since the three-player work, and every layer above it takes four; the worker's ceiling (`HT_PLO_MAX_SEATS`) stayed at 3 until a four-way flop had been measured on the server.
+This is that measurement. Nothing in the engine changed for it.
+Hold'em's half, and the reasoning the two share, is `docs/roadmap.md` (M8g, "Four-way flops").
+
+### The tree a fourth seat leaves room for
+
+A single-raised pot four ways: SB / BB / CO / BTN, the stand-in ranges (the cutoff's 46% open, 42% for each of the three who called), `Kh 9h 4c`, pot 12bb, 97bb behind each, the three-way default's sizes (half the pot on the flop, two thirds on the turn and the river, a pot raise).
+Sized by `dry-run` through the worker's composer (`_compose_plo_flop_config`: `monker_plo`, row EVs, ten deals a cell); "leads" are the first seat's on the turn and the river, and the longest street is in decisions between two deals.
+
+| streets bet | raise after a bet (flop / turn / river) | leads | behind | decisions | cells | longest street (flop / turn / river) | estimate |
+|---|---|---|---|---|---|---|---|
+| all three | 1 / 1 / 1 | yes | 97bb | 16,195,146 | 1,023.2M | 156 / 156 / 156 | 24.11 GB |
+| all three | 1 / 1 / 1 | no | 97bb | 13,488,239 | 839.6M | 156 / 156 / 156 | 19.92 GB |
+| all three | 1 / 1 / 1 | yes | 47bb | 12,488,394 | 787.2M | 156 / 156 / 156 | 18.87 GB |
+| all three | 1 / 1 / 0 | yes | 97bb | 12,269,658 | 744.4M | 156 / 156 / 32 | 17.97 GB |
+| all three | 1 / 0 / 0 (the three-way default) | yes | 97bb or 47bb | 7,928,356 | 480.8M | 156 / 32 / 32 | 11.83 GB |
+| all three | 1 / 0 / 0 | no | 97bb or 47bb | 6,493,587 | 386.8M | 156 / 32 / 32 | 9.71 GB |
+| all three | none | yes | 97bb or 47bb | 5,015,574 | 296.8M | 32 / 32 / 32 | 7.42 GB |
+| all three | none | no | 97bb or 47bb | 3,588,204 | 204.8M | 32 / 32 / 32 | 5.37 GB |
+| all three | none | no | 30bb or 20bb | 1,396,140 | 84.3M | 32 / 32 / 32 | 2.67 GB |
+| all three | none | no | 12bb | 841,068 | 52.7M | 32 / 32 / 32 | 1.96 GB |
+| all three | 1 / 1 / 1 | yes | 20bb | 1,794,830 | 112.8M | 156 / 156 / 156 | 3.44 GB |
+| flop and turn | 1 / 1 | no | 97bb | 3,480,479 | 123.5M | 156 / 156 / 4 | 4.18 GB |
+| flop and turn | 1 / 0 | yes | 97bb | 2,361,172 | 84.8M | 156 / 32 / 4 | 3.12 GB |
+| flop and turn | 1 / 0 | no | 97bb | 2,104,755 | 74.7M | 156 / 32 / 4 | 2.81 GB |
+| **flop and turn** | **none** | **yes** | **97bb** | **1,555,782** | **49.8M** | **32 / 32 / 4** | **1.96 GB** |
+| flop and turn | none | no | 97bb | 1,306,764 | 41.8M | 32 / 32 / 4 | 1.76 GB |
+| flop and river | none | no | 97bb | 831,856 | 50.2M | 32 / 4 / 32 | 1.83 GB |
+| flop only | 1 | no | 97bb | 960,556 | 30.6M | 156 / 4 / 4 | 1.51 GB |
+
+The three-way default with a seat added is twice the worker's 4 million decisions.
+As in hold'em, the only tree that bets three streets at a real depth and stays under the ceiling is the one with no raise and no leads, and it is 205 million cells: the 2,700 s deal those about four times each (hold'em's rate on that shape, 305k deals a second; the PLO one was not timed).
+Leaving the river unbet is what brings a tree back under the ceiling: it is checked down.
+Which of those trees then runs its ten deals a cell in 2,700 s had to be timed (below), and it is the bold row: the flop and the turn bet, the first seat's turn lead, no raise.
+It is the tree `/solver` and the recorder open on with four players (`ploMultiwayFlopSizes(4)` in the frontend; the river's boxes are there, empty, and the raise counts are on the form), and it is hold'em's four-player tree too.
+### Which of them the budget deals ten times
+
+The worker asks for ten deals a cell and stops at 2,700 s, and the deal rate is the tree's shape as much as its size, so two trees were run through the worker's own code with an in-memory store, twenty threads pinned to one socket of the server, another session's solve on the other.
+
+| tree | cells | deals asked | deals/s | what 2,700 s carry |
+|---|---|---|---|---|
+| flop and turn, a flop raise, leads | 84.8M | 848M | 293k over the first 225 million of a full run; 310k over a 210 s probe | about 790M, nine a cell |
+| **flop and turn, no raise, leads** | **49.8M** | **498M** | **323k over the run, about 400k while the socket was quiet** | **all of them, in 1,540 s** |
+
+The first was the default until its full run showed the rate: it was stopped at 325 million deals and 1,208 s, where it would have reached the budget short of its deals even before another session's engine tests slowed it further.
+A flop raise costs PLO less than it costs hold'em (about a quarter of the rate against more than half; hold'em's flop is a row a hand), but 85 million cells at ten deals each is 848 million and that is past the budget either way.
+The same tree without its lead is 74.7 million cells and would be within a few percent of the budget at that rate; it was not run.
+
+### Measured through the worker
+
+The upload `/solver` emits for four players (`frontend/e2e/fixtures/solver-plo-multiway4-upload.json`: SB / BB / CO / BTN, 87,497 / 87,497 / 97,425 / 87,497 combos of the stand-in ranges, `Kh 9h 4c`, pot 12bb, 97bb behind each):
+
+| | |
+|---|---|
+| decisions / cells | 1,555,782 / 49,799,520 |
+| deals (ten a cell) | 497,995,776, all of them run |
+| solve | 1,540 s: 323k deals a second over the whole run |
+| whole job | 28.2 minutes (a 36 s dry run, 11 s setup, 53 s for the sampled EV pass, 13 s export, 19 s to read the flop) |
+| memory | 1.90 GB at the peak, 1.96 GB estimated |
+| artifact | 0.99 GB |
+| the flop's 32 decisions | 18.6 s |
+| a turn (32 decisions) / a river (4) | 16.9 to 17.1 s / 6.1 to 6.4 s |
+| documents, the flop and four streets | 525, 18.5 MB gzipped |
+
+Twenty-five million deals took 61 to 66 s each for the first 150 million, 70 to 125 s for the next 200 million while an unrelated session ran engine tests across both sockets, and mostly 60 to 66 s after; alone the solve is about 1,250 s and the job about 23 minutes.
+The sampled EV pass's values sum to the pot (302.033 + 290.800 + 278.931 + 328.236 = 1,200.000), and `engine spot`'s EV for the first seat at the root is 3.05bb against the pass's 3.02bb.
+The 240 s probe of the tree with a flop raise read the same way: its four values sum to 1,200.0, its peak was 3.04 GB against 3.12 GB estimated, its artifact 1.59 GB, and its flop of 156 decisions took 42.7 s to read (685 documents, 20.2 MB).
+
+### What this did not do
+
+- **An accuracy.** There is no PLO best response past two seats and no hold'em one past three, so nothing rates a four-way flop; ten deals a cell is the three-way figure, which is itself unrated in this game.
+- **What the missing raise and river cost the answer.** A tree with neither is a flop and a turn of bet, call or fold played for a showdown. Whether the larger tree at nine deals a cell, or the three-street one at four, is nearer the truth on the flop was not compared, and cannot be without the rating.
+- **Five and six seats.** The four-player shape at five seats is 7.4 million decisions and 235 million cells by `dry-run` (6.62 GB), which the worker refuses; a five-way tree that fits was not looked for.
+- A clean timing: the box was shared all night, so the rates above are a floor for a quiet socket and about right for a busy one. More deals a cell (the budget would carry about a billion on the default, twenty a cell), a row a hand on the flop, and a job of four queued from the deployed page.
+
 ## A faster exact turn (2026-12-05)
 
 The same exact turn, cheaper: the same iterations to the same numbers, bit for bit, in less time.
