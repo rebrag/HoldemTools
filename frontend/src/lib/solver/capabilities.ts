@@ -329,10 +329,16 @@ export function handSolveOffer(
  * What THIS BUILD of the page can put into a tree, per game. The API's answer
  * is what the system can solve; the builder below it is one more layer, with a
  * limit of its own: for hold'em it draws a range card a seat for two to nine
- * seats and a three-card board, for Pot-Limit Omaha a range box a seat for two
- * to six and a three-, four- or five-card board. If the API one day enables a
- * hold'em turn before this page learns to build one, the option has to stay
- * off here rather than queue a tree the page cannot describe.
+ * seats, for Pot-Limit Omaha a range box a seat for two to six, and for both
+ * a board of three, four or five cards - a flop, a turn or a river, read off
+ * the board (engineTree.ts startStreetFor). A street or a seat count the API
+ * enables that is not listed here stays off on the page rather than queue a
+ * tree the page cannot describe.
+ *
+ * Listing a street says the page can BUILD the tree, not that anything solves
+ * it: a hold'em turn or river is listed since 2026-12-25 and is still off on
+ * the page, because the worker and the API each take a hold'em flop only, and
+ * the option carries their reasons (whyDisabled).
  *
  * The seat counts are the most the forms can draw, not what is offered: how
  * many players the solver takes today is the API's answer, a count at a time.
@@ -340,7 +346,7 @@ export function handSolveOffer(
 export const PAGE_BUILDS: Readonly<
   Record<string, { players: readonly string[]; startingStreets: readonly string[] }>
 > = {
-  nlhe: { players: ["2", "3", "4", "5", "6", "7", "8", "9"], startingStreets: ["flop"] },
+  nlhe: { players: ["2", "3", "4", "5", "6", "7", "8", "9"], startingStreets: ["flop", "turn", "river"] },
   plo: { players: ["2", "3", "4", "5", "6"], startingStreets: ["flop", "turn", "river"] },
 };
 

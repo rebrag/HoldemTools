@@ -164,9 +164,14 @@ export function withMultiwaySeatCount(tree: MultiwayDraft, count: number): Multi
  * says the same thing first). `folder`, `line`, `actingPos` and
  * `alivePositions` are empty because the API derives them from the tree, and
  * there is no Pio text because PioSOLVER builds heads-up trees only.
+ *
+ * The board is /solver's: three to five cards, and the tree starts where they
+ * stop. Only a flop has been queued for real - no layer past the page takes a
+ * tree of three on a turn or a river yet (MULTIWAY_START), and the page asks
+ * the running system before it gets here.
  */
 export function buildMultiwayStandaloneUpload(tree: MultiwayDraft, label: string): MultiwayUpload {
-  const engineTree = multiwayEngineTree(tree);
+  const engineTree = multiwayEngineTree(tree, 5);
   return {
     engineTree,
     body: {

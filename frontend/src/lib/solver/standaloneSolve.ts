@@ -107,19 +107,27 @@ export interface StandaloneUpload {
  * `folder`, `line`, `actingPos` and `alivePositions` are empty on purpose: for
  * a standalone upload the API ignores whatever is sent and derives them from
  * the engine tree.
+ *
+ * `boardCards` is the whole board, three to five cards, and the tree starts
+ * where they stop: a flop, a turn or a river, in both the Pio text (`#Board#`)
+ * and the engine tree (sizing for that street and those after it). Only a
+ * flop has ever been accepted: the API and the worker each take a hold'em
+ * flop and nothing else today, so the page asks the capabilities before it
+ * builds a later street, and the turn and river uploads are unverified past
+ * this function.
  */
 export function buildStandaloneUpload(args: {
   params: TreeParams;
-  flopCards: string[];
+  boardCards: string[];
   seats: StandaloneSeats;
   label: string;
 }): StandaloneUpload {
-  const { params, flopCards, seats } = args;
+  const { params, boardCards, seats } = args;
   if (!seatsValid(seats)) {
     throw new Error(`${seats.oop} does not act before ${seats.ip} after the flop.`);
   }
-  if (flopCards.length !== 3 || new Set(flopCards).size !== 3) {
-    throw new Error("Pick three different flop cards.");
+  if (boardCards.length < 3 || boardCards.length > 5 || new Set(boardCards).size !== boardCards.length) {
+    throw new Error("Pick three to five different board cards.");
   }
   // Pio matches the stacks literal positionally against Range0 / Range1.
   const withStacks: TreeParams = {
@@ -130,7 +138,7 @@ export function buildStandaloneUpload(args: {
       stacksLiteral: `${params.effectiveStackChips}\\n${params.effectiveStackChips}`,
     },
   };
-  const engineTree = engineTreeFromParams(withStacks, flopCards, seats);
+  const engineTree = engineTreeFromParams(withStacks, boardCards, seats);
   return {
     engineTree,
     body: {
@@ -140,7 +148,7 @@ export function buildStandaloneUpload(args: {
       line: [],
       actingPos: "",
       isICM: false,
-      text: buildTreeConfigText(withStacks, flopCards),
+      text: buildTreeConfigText(withStacks, boardCards),
       alivePositions: [],
       engineTree,
     },
