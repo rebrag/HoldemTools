@@ -1541,12 +1541,137 @@ The budget would carry about 1.17 billion deals on this tree, 23 a cell.
 
 Not measured, and each is a reason to read the default as a starting point:
 
-- **Any exploitability at four seats.** The exact best response is three seats' (`vectorized_terminals()`), so nothing here is rated, and "ten deals a cell" is the three-way figure carried over, where it rated 3.0% to 4.3% of the pot. A trained best response that gives a lower bound is another branch's work (`engine rate`, rebrag/HoldemTools#139).
+- **An exact exploitability at four seats.** The exact best response is three seats' (`vectorized_terminals()`), and "ten deals a cell" is the three-way figure carried over, where it rated 3.0% to 4.3% of the pot. What four seats have is a LOWER BOUND from a trained best response (`engine rate`, "A trained best response" below), on the first row's tree, run to the time budget, and on the default: at least 0.78% and at least 0.05% of the pot, from a rating that read two fifths of the true figure at like effort on the three-seat tree of each shape (2.03% and 0.36% exact).
 - **What the river costs in the answer.** A tree with no river betting plays its flop and turn for a showdown with no bluff and no value bet behind it. Whether a rougher three-street solve (four deals a cell) is nearer the truth on the flop than a finished two-street one was not compared; it would take the rating above.
 - **Five and more seats.** The pages give them the four-player shape, and at five seats it is 7,396,532 decisions and 234.9 million cells by `dry-run` (longest street 80 / 80 / 5, 6.01 GB): over the worker's ceiling, so it would be refused. A five-way tree that fits was not looked for.
 - A shape between the two no-raise trees (a river bet for one group only, or a turn raise with the flop's left out), the deal rate of a short-stacked three-street tree, more deals a cell on the default, and a job of four queued from the deployed page.
 
 Pot-Limit Omaha's four-way flop opens on the same shape, for a reason of its own (its flop raise costs a quarter of the deal rate, not half, and its tree with one is 85 million cells): `docs/plo-plan.md`, "A flop of four players".
+
+### A trained best response: a rating where there is no exact one. Landed 2026-12-25.
+
+A three-seat hold'em flop is rated offline by the exact three-seat best response.
+Four or more hold'em seats and three or more PLO seats have no such figure (`Game::vectorized_terminals()` is false there), so every page prints "accuracy is not measured" and the worker's seat ceilings cannot be raised on a number.
+`engine rate` (`SampledCfrSolver::respond_to` / `rate_response`, `run_rate` in `main.cpp`) gives those solves one.
+
+**What the number is: a LOWER BOUND on nashconv, within the row layout the responder uses.**
+Freeze every seat but one at the solve's average strategy and train the remaining seat alone, with the same pinned-hero MCCFR the solve ran on.
+That seat faces a fixed environment, which is the one case regret minimization has a guarantee for at any seat count.
+Its value against the frozen profile, less its value under the average profile, is what that seat can gain by deviating, and the sum over seats is nashconv - if the responder is the best response.
+A trained responder is only some strategy the seat could switch to, so it earns at most what the best response earns: the sum is at most nashconv, whatever the training did.
+It is short of it for two reasons, and neither can be read off the number: the responder is not trained to the end, and it can only play differently where its rows differ, so a responder that shares the solve's buckets cannot see what the buckets hide.
+Say that wherever the figure appears. It can show that a solve is at least so exploitable; it cannot show that a solve is good.
+
+**How it is built.**
+- A second `SampledCfrSolver` on the same game object becomes the responder (`respond_to(source)`). In seat i's walk the other seats' actions are read from the SOURCE's strategy sums, through the source's own indexer, and nothing is written at their nodes; seat i does regret matching on its own rows. All N seats' responders live in one store and train on the same deals: N independent single-agent problems.
+- A responder's average strategy accumulates at its OWN nodes, weighted by the walk's weight times its own reach. A solve cannot do that (the pinned hero's rule, M8g above); here the opponents never move, so the nodes a walk cannot reach are nodes the responder never plays.
+- The rating pass (`rate_response`) walks one fresh deal for every profile at once: the path's weight under the source's profile, and under each profile where one seat alone plays its responder. The gains are paired differences on the same deals, so the deal-to-deal variance of the values cancels, and the standard error is the ratio estimator's. The deals are independent of both training streams (the solve's seed, the responder's and the rating's are three streams), which is what makes the measured figure unbiased for the bound. 256 fixed chunks, summed serially and added in order: bitwise the same at any thread count.
+- **Warm start.** By default the responder starts as the solve itself - its regrets, its sums, its deal count - and trains on with every other seat frozen. The solve's regrets were accumulated against those seats' iterates, whose time average is what they are now frozen at, so they are most of a best response's evidence already. A cold responder has to deal the solve's own deal count again before it knows what the solve knew.
+- **Pure readout.** A best response against fixed opponents is pure (a seat's value is linear in each row's distribution, bucketed or not), so each responder row is read as the action its average weights most. What regret matching leaves mixed between near-equal actions is sampling noise, and the pure readout does not carry it into the number. At no responder deals this is the solve's own average with each row purified, which is already a deviation worth something; the same responder read as its mixed average is printed beside it and is exactly zero there.
+- It reads the solve's CHECKPOINT. An artifact's strategy is u8-quantized and holds no regrets, so `rate` takes the config the solve ran with and its `.htck`. The worker keeps no checkpoint today, so rating a published solve means solving it again with `output.checkpoint_path` set.
+
+**The gate, where the exact figure exists** (`tests/test_response.cpp`, in the suite; and through the CLI with `--exact`).
+The bound must never sit above the exact best response beyond its own standard error, seat by seat and in total, and must approach it as responder deals grow.
+
+| game | solve | exact nashconv | trained bound at responder deals |
+|---|---|---|---|
+| Kuhn, both sampling schemes | 2,048 deals | 0.0981 | 0.0977 +- 0.0008 at 200k (cold) |
+| Kuhn, an untrained (uniform) profile | 0 | 0.9167 | 0.9166 at 200k (cold) |
+| Leduc, cold | 20,000 | 0.2854 | 0.206 / 0.273 / 0.284 at 20k / 200k / 2M |
+| Leduc, warm | | | 0.141 / 0.227 / 0.273 / 0.284 at 0 / 20k / 200k / 2M |
+| three-seat hold'em river (`9c 5d Jc 7s 2h`, pot 90), cold | 60,000 | 2.322 | 0.47 / 2.08 / 2.318 at 50k / 400k / 3.2M |
+| the same, warm | | | 1.18 / 1.51 / 2.13 / 2.318 at 0 / 50k / 400k / 3.2M |
+
+The same test file holds training and rating bitwise identical at one thread and eight (and one fold shard and sixty-four), warm and cold, under both sampling schemes, and holds a bucketed river to "a per-hand responder finds more than one that shares the solve's six buckets, and neither passes the exact figure" (0.37 within the buckets, 1.38 with a row a hand, 1.52 exact).
+
+**Through the CLI, on two trees with an exact figure** (2026-12-25, `engine rate --exact`, warm, twenty threads on CPUs 0-19).
+The river is three seats on 15% ranges, pot 90, solved to 200,000 deals. The turn is `configs/multiway3_turn_bucketed.json` on the pinned hero (`Ts 6h 9h 9c`, full ranges, pot 100, histogram 200 / 200 buckets, 11.6M cells), solved to 50 million deals.
+Its solve and its responder shared the socket with the test suite, so its times are not timings; each rating pass took 3.3 to 4.2 s and the exact best response 11.3 s.
+
+| tree | exact nashconv | responder deals | trained bound (pure readout) | share of exact | mixed readout |
+|---|---|---|---|---|---|
+| river, 200k-deal solve | 0.967 (0.36% of pot) | 0 | 0.458 | 47% | 0 |
+| | | 100k | 0.551 | 57% | 0.146 |
+| | | 400k (2x the solve) | 0.717 | 74% | 0.462 |
+| | | 1.6M | 0.791 | 82% | 0.713 |
+| | | 6.4M (32x) | 0.890 | 92% | 0.846 |
+| turn, 50M-deal solve | 3.291 (1.10% of pot) | 0 | 1.499 | 46% | 0 |
+| | | 12.5M | 1.556 | 47% | 0.153 |
+| | | 50M (1x) | 1.748 | 53% | 0.560 |
+| | | 200M (4x) | 2.563 | 78% | 1.690 |
+
+Standard errors are 0.03 to 0.05 chips on the river and 0.09 to 0.15 on the turn.
+Two things beside the table. A cold responder read as its mixed average is negative for the first few hundred thousand deals on the river (-0.93 at 100k) and ends where the warm one does (0.846 at 6.4M): the warm start and the pure readout are both worth having at short budgets and neither changes where the curve ends.
+And a cold responder with a row a HAND on the turn (65M cells against the solve's 11.6M, `--responder`) is -14.9 at 12.5 million deals and -7.6 at 50 million: a wider layout sees more in the limit and is nowhere near it at any budget a rating can spend. Only the warm responder in the solve's own layout is practical today.
+
+**Five flops on the server** (2026-12-25).
+Each was composed by the worker's own code at its own settings (`compose_solve_config`, `Settings.from_env({})`) with `output.checkpoint_path` added, solved on twenty threads pinned to CPUs 0-19 (2 x Xeon E5-2630 v4; other sessions' solves were on the other socket for the first three, and the two default trees ran with nothing else on the machine), then rated warm, in the solve's own row layout, on 200,000 rating deals.
+
+- **Hold'em, four seats, three streets**: the "three streets, no raise, no leads" row of the four-way table above (SB / BB / CO / BTN on `Ks 7d 2c`, pot 12bb, 97bb behind, 3,588,204 decisions, 204.9M cells). It is the ALTERNATIVE tree there, the one that runs into the time budget, not the tree four players open on.
+- **Hold'em, three seats, three streets**: that tree with the cutoff taken out (pot 9bb, 562,728 decisions, 32.3M cells). It is here because three seats have an exact best response: the same solver, layout and settings, with the true figure beside the bound.
+- **Hold'em, four seats, the default**: the tree four players open on (`frontend/e2e/fixtures/solver-multiway4-upload.json`, the bold row above: the flop and the turn bet, the first seat's leads, no raise, the river checked down; 1,555,782 decisions, 49.8M cells).
+- **Hold'em, three seats, the default's shape**: the default with the cutoff taken out (pot 9bb, 292,640 decisions, 9.5M cells), for the same reason.
+- **Pot-Limit Omaha, three seats**: the recorder's default three-way flop (`frontend/e2e/fixtures/handhistory-plo-multiway-upload.json`: SB / BB / BTN on `Kh 9h 4c`, pot 9bb, 1,237,185 decisions, 74.6M cells, `monker_plo`).
+
+| solve | cells | deals run | a cell | solve time | deals/s | peak | sampled EVs |
+|---|---|---|---|---|---|---|---|
+| hold'em, three seats, three streets | 32.3M | 323.0M | 10 | 529 s | 611k | 0.85 GB | 273.0 + 245.4 + 381.6 = 900.0 |
+| hold'em, four seats, three streets | 204.9M | 773.5M of the 1.5B asked (time budget) | 3.8 | 2,664 s | 290k | 4.87 GB | 277.9 + 220.8 + 332.4 + 368.9 = 1,200.0 |
+| hold'em, three seats, the default's shape | 9.5M | 94.8M | 10 | 111 s | 854k | 0.34 GB | 294.9 + 248.0 + 357.0 = 900.0 |
+| hold'em, four seats, the default | 49.8M | 498.3M | 10 | 1,082 s | 461k | 1.37 GB | 292.1 + 229.7 + 330.8 + 347.4 = 1,200.0 |
+| PLO, three seats | 74.6M | 746.3M | 10 | 1,664 s | 448k | 2.41 GB | 277.2 + 295.0 + 327.8 = 900.0 |
+
+The default's four EVs are, digit for digit, the ones the four-way section above printed for its own run of that upload (292.089, 229.717, 330.836, 347.357): the same solve, bit for bit, from another session's build.
+
+The ratings. Every figure is a lower bound on what the solve is exploitable for, as a percent of the pot (nashconv over the seats, over the pot), with its standard error; "mixed" is the same responder read as its average instead of purified.
+
+| solve | responder deals | of the solve's | exploitable, at least | mixed | training | share of exact |
+|---|---|---|---|---|---|---|
+| hold'em, three seats, three streets (exact: 2.03%) | 0 | 0 | 0.35% +- 0.05 | 0 | 0 | 17% |
+| | 20.2M | 1/16 | 0.37% +- 0.05 | 0.02% | 27 s | 18% |
+| | 80.7M | 1/4 | 0.47% +- 0.05 | 0.08% | 106 s | 23% |
+| | 323.0M | 1 | 0.85% +- 0.07 | 0.34% | 404 s | 42% |
+| | 645.9M | 2 | 1.04% +- 0.08 | 0.60% | 722 s | 51% |
+| | 1,291.9M | 4 | 1.28% +- 0.09 | 0.91% | 1,435 s | 63% |
+| hold'em, four seats, three streets | 0 | 0 | 0.39% +- 0.04 | 0 | 0 | |
+| | 93.7M | 0.12 | 0.42% +- 0.04 | 0.03% | 207 s | |
+| | 375.0M | 0.48 | 0.59% +- 0.05 | 0.15% | 799 s | |
+| | 773.5M | 1 | 0.78% +- 0.06 | 0.32% | 1,386 s | |
+| hold'em, three seats, the default's shape (exact: 0.36%) | 0 | 0 | 0.09% +- 0.02 | 0 | 0 | 24% |
+| | 23.7M | 1/4 | 0.10% +- 0.03 | 0.02% | 19 s | 26% |
+| | 94.8M | 1 | 0.14% +- 0.03 | 0.07% | 77 s | 40% |
+| hold'em, four seats, the default | 0 | 0 | 0.03% +- 0.02 | 0 | 0 | |
+| | 124.6M | 1/4 | 0.02% +- 0.02 | 0.01% | 171 s | |
+| | 498.3M | 1 | 0.05% +- 0.02 | 0.03% | 683 s | |
+| PLO, three seats | 0 | 0 | 0.44% +- 0.05 | 0 | 0 | |
+| | 46.6M | 1/16 | 0.47% +- 0.05 | 0.02% | 67 s | |
+| | 186.6M | 1/4 | 0.53% +- 0.05 | 0.07% | 268 s | |
+| | 373.1M | 1/2 | 0.56% +- 0.06 | 0.13% | 528 s | |
+| | 746.3M | 1 | 0.64% +- 0.07 | 0.22% | 1,038 s | |
+
+What a rating costs, beside the training column: 15 s, 83 s and 39 s to read the checkpoint and build the two solvers (the three-street trees of three and four seats, then PLO), then 1.6 s, 11 s and 4.6 s for each rating pass; on the default's two trees 6 s and 24 s, then 0.8 s and 4.8 s.
+A responder deals faster than the solve did (800k, 558k and 719k deals a second against 611k, 290k and 448k; 1.22M and 729k against 854k and 461k on the default's two trees).
+Each curve is one run that trains from the solve, so the last row's training time is the whole run's; the untrained row comes back to the same digits in every run.
+The exact three-seat best response took 78 s on the three-street tree and 13 s on the default's shape.
+One timing is not clean: an unpinned solve from an unrelated session was running on all forty CPUs when the four-seat rating started, so its 207 s and 799 s overlapped a neighbour (469k deals a second; the 1,386 s row was taken later with nothing else running). The driver logged neighbours only at the start of each step, so the four-seat solve's 290k deals a second may have had one too (the four-way section above measured 296k to 305k on this tree). The bounds themselves do not depend on timing: they are bitwise the same at any thread count.
+`engine rate` peaked at 1.40, 8.42 and 3.73 GB against its own estimates of 1.25, 6.95 and 3.65 GB (0.50 and 2.22 GB against 0.51 and 1.99 GB on the default's two trees): the estimate is the two solvers', and something uncounted while the checkpoint is read is as large as a fifth of it on the big store.
+
+**What the figures say.**
+- **On a flop the bound is loose, and the three-seat tree says how loose.** Untrained it reads a sixth of the exact figure. After as many responder deals as the solve ran it reads two fifths, and after four times as many, which costs 2.7 times the solve's own time, it reads 63% and is still rising. The river and the turn above read 46% to 47% untrained and 53% to 74% at one to two times the solve's deals, so the bound gets looser as the tree gets deeper. Read a flop figure as a floor, with the truth plausibly two to five times above it.
+- **Where the exact best response exists it is both cheaper and tighter** (78 s against 404 s for 42% of the answer). Three hold'em seats should go on being rated by it; the trained rating is for the trees that have nothing else.
+- **The default four-player tree is the best converged flop rated here, by a wide margin.** Its bound is 0.05% of the pot at the solve's own deal count, two standard errors from nothing, where the three-street four-seat tree reads 0.78%. The three-seat tree of its shape says how to read that: 0.36% of the pot by the exact figure, with the bound at 0.14% (40% of it, the share the three-street tree showed at the same effort). So a tree with no river betting and ten deals a cell converges five to six times closer than the three-street tree at three seats (0.36% against 2.03%), and at four seats the rating finds less in it than it finds at three. This is convergence within the tree. What a tree with no river betting costs the flop's answer is a different question, and nothing here measures it.
+- **Four seats, on the three-street tree, do not look like a different regime from three.** The four-seat curve runs beside the three-seat one at like responder effort (0.39% against 0.35% untrained, 0.59% at half the solve's deals against 0.47% at a quarter, 0.78% against 0.85% at the solve's own), on a solve that got 3.8 deals a cell where the three-seat one got 10. If the three-seat tree's share at the solve's own deals carried over (42%), 0.78% would stand for about 1.9% of the pot. That is an extrapolation from one tree, not a measurement, and it is the most this rating can say.
+- **The PLO figure is the loosest of the three and should be read that way.** A PLO flop is bucketed on the flop too, the responder shares those buckets, and a heads-up PLO flop's exact rating is 2.6% to 6% of the pot, much of it what the buckets hide (`docs/plo-plan.md`). The bound sees none of that. 0.64%, at the solve's own deal count and still rising, says the three-way PLO solve is not converged within its own layout; it says nothing about the layout.
+- **It cannot be a number on a solve's page.** It needs the checkpoint (0.52, 3.28 and 1.19 GB here, which the worker does not keep), and a responder budget of at least the solve's own deals before it reads half the truth on the one tree where the truth is known. It is an offline instrument for reference trees.
+
+**For the worker, the API and the seat ceilings** (nothing in them changed here).
+A lower bound cannot clear a seat count: it can show a solve is bad, never that it is good.
+What it adds to the ceiling decision: the default four-player tree, the one `HT_NLHE_MAX_SEATS = 4` would put in front of users, reads at least 0.05% of the pot, and its three-seat counterpart is 0.36% by the exact figure, against the 3.0% to 4.3% the three-way trees already offered were rated at. Nothing measured argues for holding the ceiling at three on accuracy grounds; the open questions are the ones the four-way section lists (what the unbet river costs the answer, and cost). The alternative three-street tree is at least 0.78% and tracks its three-seat counterpart, whose true figure is 2.0%; the extrapolated 1.9% would sit inside what the three-way trees ship at, and it is an extrapolation.
+For PLO the bound gives `HT_PLO_MAX_SEATS` nothing: three seats are at least 0.64% within the buckets, and no four-seat PLO flop was rated.
+The pages' "accuracy is not measured" stays true of every solve. If a reference rating is ever quoted, the field has to carry "at least", the responder's deals and the layout, and the API should refuse to print it as an accuracy.
+Keeping checkpoints on the worker so that published solves could be rated is not worth its disk on these figures.
+
+Not done: a four-seat PLO flop; a second board or seed for any of them; a responder that sees more than the solve's rows at a budget a flop can afford (a per-hand responder warm-started by broadcasting each bucket's row to its hands is the obvious next thing, and is what would make the PLO figure mean something); the rating's memory estimate; and a responder checkpoint, without which every longer curve trains again from the solve.
 
 ### Work-based forking, and the parallel export encode. Landed 2026-11-22.
 

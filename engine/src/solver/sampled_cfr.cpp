@@ -1,6 +1,7 @@
 #include "solver/sampled_cfr.hpp"
 
 #include "cards/combos.hpp"
+#include "game/types.hpp"
 #include "io/base64.hpp"
 #include "solver/sample.hpp"
 
@@ -530,7 +531,11 @@ void SampledCfrSolver::run_iteration_pinned(std::uint64_t t, Lane& lane) {
     // proportional deal every hand is already drawn by its range, so `w`
     // (the conditioning masses) completes the measure; under the uniform
     // deal `w` holds every seat's range weight explicitly.
-    traverse_pinned(game_.tree().root(), hero, lane, t, w, 0);
+    if (respond_source_ != nullptr) {
+      traverse_response(game_.tree().root(), hero, lane, t, w, 1.0, 0);
+    } else {
+      traverse_pinned(game_.tree().root(), hero, lane, t, w, 0);
+    }
   }
 }
 
@@ -702,6 +707,401 @@ double SampledCfrSolver::traverse_pinned(NodeId id, int hero, Lane& lane, std::u
                            static_cast<float>(opp_w)});
   }
   return v;
+}
+
+void SampledCfrSolver::respond_to(const SampledCfrSolver& source, bool warm) {
+  if (!pinned_) {
+    throw std::runtime_error("a trained best response needs the pinned hero");
+  }
+  if (&source == this) throw std::runtime_error("a responder cannot respond to itself");
+  if (&source.game_ != &game_) {
+    throw std::runtime_error("a responder and its source must share one game object");
+  }
+  if (agents_.has_team() || source.agents_.has_team()) {
+    throw std::runtime_error(
+        "a trained best response rates per-seat strategies; a hand-sharing team's joint "
+        "strategy is not one");
+  }
+  for (std::size_t q = 0; q < frozen_seat_.size(); ++q) {
+    if (frozen_seat_[q] || source.frozen_seat_[q]) {
+      throw std::runtime_error("a trained best response does not combine with frozen seats");
+    }
+  }
+  if (source.respond_source_ != nullptr) {
+    throw std::runtime_error("a responder's source must be a solve, not another responder");
+  }
+  if (t_ != 0) throw std::runtime_error("respond_to must come before the first iteration");
+  if (source.store_total_ > static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max())) {
+    throw std::runtime_error("the source's store exceeds 4G cells, past a responder's index");
+  }
+  const PublicTree& tree = game_.tree();
+  source_rows_.assign(tree.size(), SourceRows{});
+  for (std::size_t i = 0; i < tree.size(); ++i) {
+    const Node& node = tree[static_cast<NodeId>(i)];
+    if (node.kind != NodeKind::Decision) continue;
+    const std::uint32_t d = node.decision_index;
+    source_rows_[i].row_base = static_cast<std::uint32_t>(source.store_offset_[d]);
+    source_rows_[i].map = source.indexer_.map_of[d];
+  }
+  if (warm) {
+    if (!source.pinned_) {
+      throw std::runtime_error(
+          "a warm responder needs a pinned-hero source: the vectorized hero's strategy sums "
+          "are in other units");
+    }
+    if (source.store_.size() != store_.size() ||
+        source.indexer_.fingerprint() != indexer_.fingerprint()) {
+      throw std::runtime_error("a warm responder needs the source's own row layout");
+    }
+    store_ = source.store_;
+    t_ = source.t_;
+    response_base_ = source.t_;
+  }
+  // A solve adds to a seat's strategy sums once per OTHER seat's walk of a
+  // deal; a responder adds once per deal, at its own. Scaled by seats - 1 a
+  // responder's deal weighs what a solve's deal weighs, which is what lets a
+  // warm start's average move at the rate the linear weighting intends. It
+  // is one factor on every strategy weight this solver writes, so a cold
+  // responder's rows - normalized one at a time - cannot see it.
+  response_strat_scale_ = static_cast<float>(std::max(1, game_.num_seats() - 1));
+  respond_source_ = &source;
+}
+
+void SampledCfrSolver::source_sigma(NodeId id, std::uint16_t actions, std::uint32_t hand,
+                                    float* out) const {
+  const SampledCfrSolver& src = *respond_source_;
+  const SourceRows& rows = source_rows_[static_cast<std::size_t>(id)];
+  const std::size_t row =
+      src.indexer_.map_storage[static_cast<std::size_t>(rows.map) * src.indexer_.num_hands + hand];
+  const std::size_t r0 = cell_index(rows.row_base, actions, row, 0);
+  const float* const store = src.store_.data();
+  float sum = 0.0f;
+  for (std::uint16_t a = 0; a < actions; ++a) {
+    out[a] = store[2 * (r0 + a) + kStrat];
+    sum += out[a];
+  }
+  if (sum > 0.0f) {
+    for (std::uint16_t a = 0; a < actions; ++a) out[a] /= sum;
+  } else {
+    const float uniform = 1.0f / static_cast<float>(actions);
+    for (std::uint16_t a = 0; a < actions; ++a) out[a] = uniform;
+  }
+}
+
+double SampledCfrSolver::traverse_response(NodeId id, int hero, Lane& lane, std::uint64_t t,
+                                           double opp_w, double own, int chance_depth) {
+  const WalkNode& wn = walk_[static_cast<std::size_t>(id)];
+  if (wn.kind == kWalkTerminal) {
+    const Node& node = game_.tree()[id];
+    if (node.terminal_kind == TerminalKind::Fold) {
+      const double share = node.fold_winner == hero ? static_cast<double>(node.pot) : 0.0;
+      return opp_w * (share - static_cast<double>(node.commit[hero]));
+    }
+    return opp_w * deals_.deal_showdown_seat(id, hero, lane.deal, lane.strengths);
+  }
+  if (wn.kind != kWalkDecision) {
+    const int card = lane.deal.board[static_cast<std::size_t>(chance_depth)];
+    NodeId child = kNoNode;
+    if (wn.kind == kWalkChance && card >= 0 && card < 64) {
+      const std::uint64_t below = (std::uint64_t{1} << card) - 1;
+      const auto index = static_cast<NodeId>(std::popcount(~wn.aux & below));
+      if (!(wn.aux & (std::uint64_t{1} << card)) && index < wn.num_children) {
+        child = wn.first_child + index;
+      }
+    } else {
+      child = chance_child(game_.tree(), game_.tree()[id], card);
+    }
+    if (child == kNoNode) {
+      throw std::runtime_error("response traversal: no chance child matches the dealt card");
+    }
+    return traverse_response(child, hero, lane, t, opp_w, own, chance_depth + 1);
+  }
+
+  const int actor = wn.actor;
+  const std::uint16_t actions = wn.num_children;
+  const std::uint32_t hq = lane.deal.hand[static_cast<std::size_t>(actor)];
+  if (hq == kNoHand) return 0.0;
+
+  std::array<float, kMaxActionsSampled> sigma{};
+  if (actor != hero) {
+    // Another seat: the SOURCE's average row, and nothing is written here.
+    // The seat's own responder lives in this store's rows for this node, but
+    // this path was not taken by it.
+    source_sigma(id, actions, hq, sigma.data());
+    if (external_) {
+      const double u =
+          static_cast<double>(sample_draw(static_cast<std::uint64_t>(id), t, 0) >> 11) *
+          0x1.0p-53;
+      double acc = 0.0;
+      std::uint16_t pick = static_cast<std::uint16_t>(actions - 1);
+      for (std::uint16_t a = 0; a < actions; ++a) {
+        acc += static_cast<double>(sigma[a]);
+        if (u < acc) {
+          pick = a;
+          break;
+        }
+      }
+      // An average row can hold an exact zero where the draw's last-action
+      // fallback would land (float sums short of 1): never walk an action
+      // the source does not take.
+      while (pick > 0 && sigma[pick] == 0.0f) --pick;
+      return traverse_response(wn.first_child + pick, hero, lane, t, opp_w, own, chance_depth);
+    }
+    double v = 0.0;
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      if (sigma[a] == 0.0f) continue;
+      v += traverse_response(wn.first_child + a, hero, lane, t,
+                             opp_w * static_cast<double>(sigma[a]), own, chance_depth);
+    }
+    return v;
+  }
+
+  // The responder: regret matching on its own row, every action walked.
+  const std::size_t row =
+      indexer_.map_storage[static_cast<std::size_t>(wn.map) * indexer_.num_hands + hq];
+  const std::size_t r0 = cell_index(wn.row_base, actions, row, 0);
+  {
+    const float* const master = store_.data();
+    float pos_sum = 0.0f;
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      const float r = master[2 * (r0 + a) + kRegret];
+      sigma[a] = r > 0.0f ? r : 0.0f;
+      pos_sum += sigma[a];
+    }
+    if (pos_sum > 0.0f) {
+      for (std::uint16_t a = 0; a < actions; ++a) sigma[a] /= pos_sum;
+    } else {
+      const float uniform = 1.0f / static_cast<float>(actions);
+      for (std::uint16_t a = 0; a < actions; ++a) sigma[a] = uniform;
+    }
+  }
+  std::array<double, kMaxActionsSampled> vals{};
+  double v = 0.0;
+  for (std::uint16_t a = 0; a < actions; ++a) {
+    vals[a] = traverse_response(wn.first_child + a, hero, lane, t, opp_w,
+                                own * static_cast<double>(sigma[a]), chance_depth);
+    v += static_cast<double>(sigma[a]) * vals[a];
+  }
+  // The average strategy, at the responder's own node: the walk's weight (the
+  // deal's measure and, under chance sampling, the other seats' reach - under
+  // external sampling the node was reached in proportion to it) times the
+  // responder's own reach.
+  const float sw = static_cast<float>(opp_w * own) * response_strat_scale_;
+  if (wn.aux != 0) {
+    const std::size_t hb = static_cast<std::size_t>(wn.aux - 1) + (r0 - wn.row_base);
+    double* const h = hot_row(lane, hb, actions);
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      const float r = static_cast<float>(vals[a] - v);
+      const float s = sw * sigma[a];
+      h[2 * static_cast<std::size_t>(a) + kRegret] += static_cast<double>(r);
+      h[2 * static_cast<std::size_t>(a) + kStrat] += static_cast<double>(s);
+    }
+    return v;
+  }
+  for (std::uint16_t a = 0; a < actions; ++a) {
+    lane.log.push_back({static_cast<std::uint32_t>(r0 + a), static_cast<float>(vals[a] - v),
+                        sw * sigma[a]});
+  }
+  return v;
+}
+
+void SampledCfrSolver::rate_walk(NodeId id, const double* w, const Deal& deal,
+                                 const std::vector<std::uint32_t>& strengths, int chance_depth,
+                                 std::vector<double>& pinned_scratch, double* out) const {
+  const PublicTree& tree = game_.tree();
+  const Node& node = tree[id];
+  const int seats = game_.num_seats();
+  if (node.kind == NodeKind::Terminal) {
+    if (node.terminal_kind != TerminalKind::Fold) {
+      deals_.deal_showdown_pinned(id, deal, strengths, seats, pinned_scratch);
+    }
+    for (int q = 0; q < seats; ++q) {
+      double pay;
+      if (node.terminal_kind == TerminalKind::Fold) {
+        const double share = node.fold_winner == q ? static_cast<double>(node.pot) : 0.0;
+        pay = share - static_cast<double>(node.commit[q]);
+      } else {
+        pay = pinned_scratch[static_cast<std::size_t>(q)];
+      }
+      out[q] += w[0] * pay;
+      out[seats + q] += w[1 + q] * pay;
+      out[2 * seats + q] += w[1 + seats + q] * pay;
+    }
+    return;
+  }
+  if (node.kind == NodeKind::Chance) {
+    const NodeId child =
+        chance_child(tree, node, deal.board[static_cast<std::size_t>(chance_depth)]);
+    if (child == kNoNode) {
+      throw std::runtime_error("rating walk: no chance child matches the dealt card");
+    }
+    rate_walk(child, w, deal, strengths, chance_depth + 1, pinned_scratch, out);
+    return;
+  }
+  const int actor = node.actor;
+  const std::uint16_t actions = node.num_children;
+  const std::uint32_t hq = deal.hand[static_cast<std::size_t>(actor)];
+  float src[kMaxActionsSampled];
+  float own[kMaxActionsSampled];
+  source_sigma(id, actions, hq, src);
+  // The actor's responder, read both ways from its strategy sums here: the
+  // average strategy, and the one action it weights most (the lowest index
+  // among equals; kNoPick where nothing accumulated, which plays uniformly).
+  constexpr std::uint16_t kNoPick = std::numeric_limits<std::uint16_t>::max();
+  std::uint16_t pick = kNoPick;
+  {
+    const std::uint32_t d = node.decision_index;
+    const std::size_t r0 = cell_index(store_offset_[d], actions, indexer_.map(d)[hq], 0);
+    float sum = 0.0f;
+    for (std::uint16_t a = 0; a < actions; ++a) {
+      own[a] = store_[2 * (r0 + a) + kStrat];
+      sum += own[a];
+    }
+    if (sum > 0.0f) {
+      pick = 0;
+      for (std::uint16_t a = 1; a < actions; ++a) {
+        if (own[a] > own[pick]) pick = a;
+      }
+      for (std::uint16_t a = 0; a < actions; ++a) own[a] /= sum;
+    } else {
+      const float uniform = 1.0f / static_cast<float>(actions);
+      for (std::uint16_t a = 0; a < actions; ++a) own[a] = uniform;
+    }
+  }
+  std::array<double, 2 * kMaxSeats + 1> next{};
+  const std::size_t profiles = 2 * static_cast<std::size_t>(seats) + 1;
+  for (std::uint16_t a = 0; a < actions; ++a) {
+    const double s = static_cast<double>(src[a]);
+    const double mixed = static_cast<double>(own[a]);
+    const double pure = pick == kNoPick ? mixed : (a == pick ? 1.0 : 0.0);
+    for (std::size_t k = 0; k < profiles; ++k) next[k] = w[k] * s;
+    next[static_cast<std::size_t>(1 + actor)] = w[1 + actor] * pure;
+    next[static_cast<std::size_t>(1 + seats + actor)] = w[1 + seats + actor] * mixed;
+    bool any = false;
+    for (std::size_t k = 0; k < profiles; ++k) any = any || next[k] > 0.0;
+    if (!any) continue;
+    rate_walk(node.first_child + a, next.data(), deal, strengths, chance_depth, pinned_scratch,
+              out);
+  }
+}
+
+SampledCfrSolver::ResponseRating SampledCfrSolver::rate_response(std::uint64_t num_deals,
+                                                                 std::uint64_t seed) const {
+  if (respond_source_ == nullptr) {
+    throw std::runtime_error("rate_response: this solver is not a responder (respond_to)");
+  }
+  const int seats = game_.num_seats();
+  const std::size_t S = static_cast<std::size_t>(seats);
+  // A fixed number of chunks, whatever the pool: deal t belongs to chunk
+  // t % kChunks, a chunk sums its deals in ascending t, and the chunks are
+  // added in chunk order below.
+  constexpr int kChunks = 256;
+  // A paired difference and what its standard error needs.
+  struct Diff {
+    double x = 0.0, xx = 0.0, xw = 0.0;
+    void add(double v, double w) {
+      x += v;
+      xx += v * v;
+      xw += v * w;
+    }
+    void add(const Diff& o) {
+      x += o.x;
+      xx += o.xx;
+      xw += o.xw;
+    }
+  };
+  struct Acc {
+    std::uint64_t counted = 0;
+    double w = 0.0, ww = 0.0;
+    std::array<double, kMaxSeats> base{}, resp{};
+    std::array<Diff, kMaxSeats> pure{}, mixed{};
+    Diff pure_total, mixed_total;
+  };
+  std::vector<Acc> chunks(kChunks);
+  pool_->parallel_for(kChunks, [&](int c) {
+    Acc& acc = chunks[static_cast<std::size_t>(c)];
+    Deal deal;
+    std::vector<std::uint32_t> strengths;
+    std::vector<double> pinned_scratch;
+    std::array<double, 2 * kMaxSeats + 1> w0{};
+    std::array<double, 3 * kMaxSeats> out{};
+    for (std::uint64_t t = static_cast<std::uint64_t>(c); t < num_deals; t += kChunks) {
+      double w = 1.0;
+      if (!deals_.sample_ev_deal(seed, t, deal, w)) {
+        for (int q = 0; q < seats; ++q) {
+          const std::uint32_t hq = deal.hand[static_cast<std::size_t>(q)];
+          w *= hq == kNoHand ? 0.0 : static_cast<double>(game_.initial_range(q)[hq]);
+        }
+      }
+      if (w <= 0.0) continue;
+      deals_.deal_strengths(deal, strengths);
+      w0.fill(w);
+      out.fill(0.0);
+      rate_walk(game_.tree().root(), w0.data(), deal, strengths, 0, pinned_scratch, out.data());
+      ++acc.counted;
+      acc.w += w;
+      acc.ww += w * w;
+      double pure_total = 0.0;
+      double mixed_total = 0.0;
+      for (std::size_t q = 0; q < S; ++q) {
+        const double pure = out[S + q] - out[q];
+        const double mixed = out[2 * S + q] - out[q];
+        acc.base[q] += out[q];
+        acc.resp[q] += out[S + q];
+        acc.pure[q].add(pure, w);
+        acc.mixed[q].add(mixed, w);
+        pure_total += pure;
+        mixed_total += mixed;
+      }
+      acc.pure_total.add(pure_total, w);
+      acc.mixed_total.add(mixed_total, w);
+    }
+  });
+  Acc sum;
+  for (const Acc& acc : chunks) {
+    sum.counted += acc.counted;
+    sum.w += acc.w;
+    sum.ww += acc.ww;
+    for (std::size_t q = 0; q < S; ++q) {
+      sum.base[q] += acc.base[q];
+      sum.resp[q] += acc.resp[q];
+      sum.pure[q].add(acc.pure[q]);
+      sum.mixed[q].add(acc.mixed[q]);
+    }
+    sum.pure_total.add(acc.pure_total);
+    sum.mixed_total.add(acc.mixed_total);
+  }
+  ResponseRating r;
+  r.deals = num_deals;
+  r.counted = sum.counted;
+  r.ev.assign(S, 0.0);
+  r.response_ev.assign(S, 0.0);
+  r.gain.assign(S, 0.0);
+  r.gain_se.assign(S, 0.0);
+  r.mixed_gain.assign(S, 0.0);
+  if (!(sum.w > 0.0)) return r;
+  // Every figure is a ratio of sums over the deals (the deal weights are the
+  // denominator), so its standard error is the ratio estimator's: the
+  // residuals x - R w, squared and summed, over the squared weight total.
+  const double n = static_cast<double>(sum.counted);
+  const double small = n > 1.0 ? n / (n - 1.0) : 1.0;
+  const auto ratio_se = [&](const Diff& d) {
+    const double ratio = d.x / sum.w;
+    const double ss = d.xx - 2.0 * ratio * d.xw + ratio * ratio * sum.ww;
+    return std::sqrt(std::max(0.0, small * ss)) / sum.w;
+  };
+  for (std::size_t q = 0; q < S; ++q) {
+    r.ev[q] = sum.base[q] / sum.w;
+    r.response_ev[q] = sum.resp[q] / sum.w;
+    r.gain[q] = sum.pure[q].x / sum.w;
+    r.gain_se[q] = ratio_se(sum.pure[q]);
+    r.mixed_gain[q] = sum.mixed[q].x / sum.w;
+  }
+  r.lower_bound = sum.pure_total.x / sum.w;
+  r.lower_bound_se = ratio_se(sum.pure_total);
+  r.mixed_lower_bound = sum.mixed_total.x / sum.w;
+  r.mixed_lower_bound_se = ratio_se(sum.mixed_total);
+  return r;
 }
 
 void SampledCfrSolver::fold_logs(float weight) {

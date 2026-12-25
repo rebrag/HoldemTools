@@ -201,6 +201,28 @@ The file is `{"requests": [{"response": ..., "out": "<file name>", ...}]}` with 
 The artifact's metadata and node table are read once for the whole batch, and a request that does not resolve stops it with exit 1 naming the request, so a caller publishes all of a tree or none of it.
 Measured on the default PLO turn solved to the worker's target (2026-12-05, 200 iterations): reading back its 6,360 documents went from 132-134 s with one process a document on the deployed engine to 60 s through `--batch`, eight readers at a time either way (`docs/plo-plan.md`, "Reading a turn back in one process").
 
+### `engine rate`
+
+```
+engine rate <config.json> [--checkpoint <file.htck>] [--deals N[,N...]] [--max-seconds S]
+            [--ev-deals N] [--seed S] [--batch B] [--lanes L] [--responder <config.json>]
+            [--cold] [--exact] [--threads T] [--memory-limit-gb G] [--out <path>]
+```
+
+A rating for sampled solves that have no exact best response (four or more hold'em seats, three or more PLO seats): a **trained** best response.
+It reads the solve's checkpoint (`output.checkpoint_path` or `--checkpoint`; an artifact will not do, its strategy is quantized and it holds no regrets), freezes every seat but one at the solve's average strategy and trains the remaining seat alone with the same pinned-hero MCCFR, for every seat at once.
+At each mark of `--deals` it values the responders on fresh deals and prints the summed gain.
+
+**That number is a lower bound on the solve's nashconv, within the row layout the responder uses, and never an estimate of it.**
+Any strategy a seat could switch to earns at most what its best response earns, so the true figure is at least this and may be far more; a responder that shares the solve's buckets cannot see what the buckets hide.
+The bound rises with the responder's deals, so the output is a curve and a single point of it says little.
+`exploitable_lower_bound` is the nashconv bound divided by the seats, and `pct_of_pot` that over the pot: the same units as the exact figure a three-seat hold'em solve is rated in.
+
+- The responder starts **warm**: as the solve itself (its regrets and sums, its deal count), carried on with the other seats frozen. Its first point, at no deals, is the solve's own average with each row played pure. `--cold` starts from nothing, and so does `--responder`, which lends another config's `algorithm.sampled` as the responder's row layout (a row a hand where the solve was bucketed, say).
+- Each row is read out **pure** (the action its average weights most), since a best response is pure; `mixed` in each point is the same responder's average strategy, beside it as a check.
+- `--exact` runs the exact best response first where the game has one (two seats, three hold'em seats), which is how the bound is gated: `docs/roadmap.md`, "A trained best response".
+- JSON goes to stdout or `--out`, progress to stderr. Deterministic at any thread count for a given `--lanes`, `--batch` and `--seed`.
+
 ## Config reference
 
 See the commented `configs/example_river_hu.json`. Summary:
