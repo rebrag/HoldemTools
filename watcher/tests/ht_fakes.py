@@ -252,6 +252,42 @@ def river_street(seed: str = RIVER_SEED) -> Dict[str, Any]:
     }
 
 
+# A board whose tree STARTS on the turn or the river (a heads-up hold'em
+# tree from /solver on four or five cards): the root street is `r:0` there,
+# and a river is one dealt card below a turn root.
+TURN_ROOT_BOARD = BOARD + ["Th"]
+RIVER_ROOT_BOARD = BOARD + ["Th", "3d"]
+TURN_ROOT_RIVER_SEED = "r:0:c:c:3d"
+
+
+def turn_root_street() -> Dict[str, Any]:
+    """The turn street of a turn-rooted tree: a check-through that reaches
+    the river with decisions behind it, a bet that is folded to, and a bet
+    called all-in, whose runout has nothing to decide."""
+    doc = flop_street()
+    doc["street"], doc["board"] = "turn", list(TURN_ROOT_BOARD)
+    return doc
+
+
+def turn_root_river(seed: str) -> Dict[str, Any]:
+    """One river of that tree: `seed` is a chance node of the turn street
+    plus the card dealt."""
+    doc = river_street(seed)
+    doc["board"] = TURN_ROOT_BOARD + [seed.split(":")[-1]]
+    return doc
+
+
+def river_root_street() -> Dict[str, Any]:
+    """The only street of a river-rooted tree."""
+    doc = river_street("r:0")
+    doc["board"] = list(RIVER_ROOT_BOARD)
+    return doc
+
+
+def root_metadata(board: List[str], decisions: int) -> Dict[str, Any]:
+    return {**METADATA, "board": " ".join(board), "decision_node_count": decisions}
+
+
 def empty_street(seed: str) -> Dict[str, Any]:
     """A street the engine wrote with no decision node (nothing to show)."""
     return {"seed": seed, "street": "river", "board": BOARD + ["Th", seed.split(":")[-1]], "nodes": []}
@@ -313,7 +349,13 @@ class FakeEngine:
     def __init__(self, *, dry_ok: bool = True, dry_message: str = "",
                  solve_exit: int = 0, metadata: Optional[Dict[str, Any]] = None,
                  rivers: Optional[Dict[str, Dict[str, Any]]] = None,
-                 solve_gate: Optional[threading.Event] = None) -> None:
+                 solve_gate: Optional[threading.Event] = None,
+                 root_street: str = "flop") -> None:
+        # The street the artifact's tree starts on. "turn" and "river" play
+        # a later-street root: `r:0` is that street, `--through` refuses a
+        # street before it as the real engine does, and on a turn root every
+        # other seed is a river.
+        self.root_street = root_street
         self.dry_ok = dry_ok
         self.dry_message = dry_message
         self.solve_exit = solve_exit
@@ -474,6 +516,8 @@ class FakeEngine:
         self.calls.append(f"dump:{through or ','.join(seeds or [])}")
         self.dumps.append({"through": through, "seeds": list(seeds or []), "equity": equity})
         assert os.path.exists(artifact), "dump-streets on a missing artifact"
+        if self.root_street != "flop":
+            return write_dump(out_dir, self._later_root_docs(through, seeds or []), self.metadata)
         if through == "flop":
             docs = [flop_street()]
         elif through == "turn":
@@ -481,6 +525,17 @@ class FakeEngine:
         else:
             docs = [self.rivers.get(s) or empty_street(s) for s in seeds or []]
         return write_dump(out_dir, docs, self.metadata)
+
+    def _later_root_docs(self, through: Optional[str], seeds: List[str]) -> List[Dict[str, Any]]:
+        order = ["flop", "turn", "river"]
+        if through is not None:
+            if order.index(through) < order.index(self.root_street):
+                # engine/src/io/dump_streets.cpp, word for word.
+                raise RuntimeError(f"engine dump-streets failed (exit 1): error: --through {through} "
+                                   f"is before this artifact's root street ({self.root_street})")
+            return [turn_root_street()]
+        root = turn_root_street if self.root_street == "turn" else river_root_street
+        return [root() if s == "r:0" else self.rivers.get(s) or turn_root_river(s) for s in seeds]
 
 
 # ---------------------------------------------------------------------------

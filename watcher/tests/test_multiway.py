@@ -25,7 +25,8 @@ from ht_fakes import (
     FakeMessage, FakeQueue, flop_engine, plo_gametree_blob,
 )
 from ht_solve_watcher import (
-    MAX_MULTIWAY_DECISIONS, NLHE_MULTIWAY_SAMPLED, PIPELINE_LIMITS, EngineCli, Settings, Worker,
+    MAX_MULTIWAY_DECISIONS, NLHE_MULTIWAY_SAMPLED, NLHE_MULTIWAY_STREET_REASON, PIPELINE_LIMITS, EngineCli,
+    Settings, Worker,
     capabilities_report, compose_solve_config, is_multiway, limits_for, parse_plo_request,
     pipeline_limits, pipeline_refusal, recorded_config, spot_seats,
 )
@@ -127,8 +128,11 @@ def test_three_seats_are_carried_and_a_fourth_waits_for_its_measurement():
 
 
 def test_a_multiway_tree_still_starts_on_the_flop():
-    refusal = pipeline_refusal({**MW_TREE, "board": PLO_FLOP_BOARD + " 2h"})
-    assert refusal is not None and PIPELINE_LIMITS["starting_streets"]["reason"] in refusal
+    # A heads-up hold'em tree may start on the turn or the river; three seats
+    # may not, and are told so in their own words.
+    for board in (PLO_FLOP_BOARD + " 2h", PLO_FLOP_BOARD + " 2h 3d"):
+        refusal = pipeline_refusal({**MW_TREE, "board": board})
+        assert refusal is not None and NLHE_MULTIWAY_STREET_REASON in refusal
 
 
 def test_the_report_says_what_the_worker_is_set_to(tmp_path):

@@ -112,8 +112,10 @@ import ht_bundles  # noqa: E402
 from ht_bundles import (  # noqa: E402
     CANONICAL_HANDS,
     board_from_tree,
+    deal_seeds,
     engine_block,
     extract_from_dump,
+    load_street,
     parse_gametree_blob,
 )
 import plo_spots  # noqa: E402
@@ -122,6 +124,8 @@ from publish import BoardPublisher  # noqa: E402
 
 BASE_PREFIX = "gametrees"
 SOLVER = "htsolver"
+# The colon id of a tree's root, and so the seed of a board's root street.
+ROOT_SEED = "r:0"
 # A queue message dequeued this many times without being deleted is parked on
 # the poison queue instead of being retried forever (as the Pio watcher does).
 QUEUE_MAX_DEQUEUE = 5
@@ -130,8 +134,8 @@ NODEREQ_POLL_SECS = 1.0
 PROGRESS_REPORT_MIN_SECS = 5.0
 
 # What THIS PIPELINE can carry, whatever the engine can solve. The engine
-# already solves multiway postflop and turn- and river-rooted trees; this
-# queue cannot publish them, and the difference has to be said by the layer
+# solves more than this queue publishes (a hold'em turn of three players, for
+# one), and the difference has to be said by the layer
 # that owns it. It is stated here once: `pipeline_refusal` enforces it on
 # every job, and `capabilities_report` sends it to the API beside the engine's
 # own document, so the page that offers a solve and the worker that would
@@ -151,10 +155,14 @@ PIPELINE_LIMITS: Dict[str, Any] = {
         "reason": "Solutions are published as schema-4 street bundles, which are keyed "
                   "OOP / IP, so this queue carries heads-up trees only.",
     },
+    # A heads-up hold'em tree starts on any of the three (2026-12-25): the
+    # board it is published as has that street as its root (`_publish_board`).
+    # An API from before that reads this list for hold'em and still refuses a
+    # turn or a river itself, so the two deploy in either order.
     "starting_streets": {
-        "allowed": ["flop"],
-        "reason": "The worker publishes a flop with its turns and serves rivers on demand, "
-                  "so a tree has to start on the flop.",
+        "allowed": ["flop", "turn", "river"],
+        "reason": "The worker publishes a hold'em board from the street its tree starts on, "
+                  "which has to be the flop, the turn or the river.",
     },
     # A game whose limits differ from the two above states its own here, and
     # `limits_for` reads them. The two above stay No-Limit Hold'em's so that an
@@ -291,6 +299,20 @@ PLO_ENGINE_MAX_SEATS = 6
 # Why a Pot-Limit Omaha tree of three or more seats on a later street is not carried.
 PLO_MULTIWAY_STREET_REASON = ("This queue carries a Pot-Limit Omaha tree of three or more players "
                               "from the flop only; a turn or a river is heads-up.")
+# The same for hold'em: three seats and more are the sampled core's flop,
+# published a street at a time as documents, and have no later start.
+NLHE_MULTIWAY_STREET_REASON = ("This queue carries a hold'em tree of three or more players from the "
+                               "flop only; a turn or a river is heads-up.")
+# A heads-up hold'em tree that starts on the turn publishes EVERY river when
+# it is solved, as a flop publishes every turn, unless it is too big to: past
+# this many decisions (the artifact's own count, the turn's and every river's)
+# the rivers are served on demand, exactly as a flop's are. The page's default
+# turn is 1,350; `HT_NLHE_WHOLE_TREE_MAX_DECISIONS` moves the line.
+NLHE_WHOLE_TREE_MAX_DECISIONS = 20_000
+# River seeds handed to one `dump-streets` call when a turn is published whole:
+# one line's 48 cards. It bounds a command line (Windows stops at about 32,000
+# characters) and how many streets are held in memory between two uploads.
+DEAL_SEED_BATCH = 48
 # Games the engine has no suit isomorphism for: it refuses the key set true.
 _NO_ISOMORPHISM = frozenset({PLO})
 
@@ -468,6 +490,19 @@ class Settings:
     multiway_deals_per_cell: float = MULTIWAY_DEALS_PER_CELL
     multiway_min_deals: int = MULTIWAY_MIN_DEALS
     max_iterations: int = 2000
+    # A heads-up hold'em tree that starts on the turn or the river is solved
+    # further than a flop, because it can be: the page's default river reaches
+    # the flop's 0.2% in 0.08 s and its default turn in 2.3 s. So a river goes
+    # to 0.02% of the pot and a turn to 0.05% (seconds on the default tree,
+    # under ninety on a turn of 17,000 decisions), under an iteration cap of
+    # their own: 2000 was chosen for a flop's iterations of about a second
+    # each, and stops these a little short of those targets.
+    nlhe_turn_accuracy_pot_pct: float = 0.05
+    nlhe_river_accuracy_pot_pct: float = 0.02
+    nlhe_street_max_iterations: int = 6000
+    # The most decisions a turn tree may have and still publish all its rivers
+    # when it is solved (NLHE_WHOLE_TREE_MAX_DECISIONS).
+    nlhe_whole_tree_max_decisions: int = NLHE_WHOLE_TREE_MAX_DECISIONS
     checkpoint_every: int = 25
     solve_timeout_secs: float = 1800.0
     claim_poll_secs: float = 5.0
@@ -525,6 +560,11 @@ class Settings:
             multiway_deals_per_cell=_env_float(env, "HT_MULTIWAY_DEALS_PER_CELL", MULTIWAY_DEALS_PER_CELL),
             multiway_min_deals=_env_int(env, "HT_MULTIWAY_MIN_DEALS", MULTIWAY_MIN_DEALS),
             max_iterations=_env_int(env, "HT_MAX_ITERATIONS", 2000),
+            nlhe_turn_accuracy_pot_pct=_env_float(env, "HT_NLHE_TURN_ACCURACY_POT_PCT", 0.05),
+            nlhe_river_accuracy_pot_pct=_env_float(env, "HT_NLHE_RIVER_ACCURACY_POT_PCT", 0.02),
+            nlhe_street_max_iterations=_env_int(env, "HT_NLHE_STREET_MAX_ITERATIONS", 6000),
+            nlhe_whole_tree_max_decisions=max(0, _env_int(
+                env, "HT_NLHE_WHOLE_TREE_MAX_DECISIONS", NLHE_WHOLE_TREE_MAX_DECISIONS)),
             checkpoint_every=_env_int(env, "HT_CHECKPOINT_EVERY", 25),
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
             claim_poll_secs=_env_float(env, "HT_CLAIM_POLL_SECS", 5.0),
@@ -537,10 +577,23 @@ class Settings:
 
     def accuracy_for(self, game: Optional[str], street: Optional[str] = None) -> float:
         """The accuracy a solve of this game stops at, in percent of the pot.
-        `street` is the one the tree starts on; no street is a PLO river."""
+        `street` is the one the tree starts on; no street is a hold'em flop
+        or a PLO river."""
         if game != PLO:
+            if street == "turn":
+                return self.nlhe_turn_accuracy_pot_pct
+            if street == "river":
+                return self.nlhe_river_accuracy_pot_pct
             return self.accuracy_pot_pct
         return self.plo_turn_accuracy_pot_pct if street == "turn" else self.plo_accuracy_pot_pct
+
+    def iterations_for(self, game: Optional[str], street: Optional[str] = None) -> int:
+        """The most iterations an exact solve runs: a hold'em tree that starts
+        after the flop has its own cap, since its iterations are a hundredth
+        of a flop's and its target is tighter."""
+        if game != PLO and street in ("turn", "river"):
+            return self.nlhe_street_max_iterations
+        return self.max_iterations
 
     def memory_limit_for(self, game: Optional[str]) -> float:
         """The memory limit the engine holds a solve of this game to."""
@@ -642,7 +695,7 @@ def compose_solve_config(
         cfg["isomorphism"] = True
     cfg["qre"] = {"mode": "nash"}
     budget: Dict[str, Any] = {
-        "iterations": settings.max_iterations,
+        "iterations": settings.iterations_for(game, street_of(cfg)),
         "target_exploitable_pct": settings.accuracy_for(game, street_of(cfg)),
         "checkpoint_every": settings.checkpoint_every,
         "max_seconds": settings.engine_max_seconds(),
@@ -813,6 +866,8 @@ def pipeline_refusal(engine_tree: Dict[str, Any], table: Optional[Dict[str, Any]
                 f"{limits['starting_streets']['reason']}")
     if is_multiway_plo(engine_tree) and street != "flop":
         return f"{seats} players on the {street}: {PLO_MULTIWAY_STREET_REASON}"
+    if is_multiway(engine_tree) and street != "flop":
+        return f"{seats} players on the {street}: {NLHE_MULTIWAY_STREET_REASON}"
     if range_presets.names_preset(engine_tree) and game not in table["range_presets"]["games"]:
         return f"a range preset in a {game!r} tree: {table['range_presets']['reason']}"
     return None
@@ -839,7 +894,15 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
                 "timeout_secs": settings.solve_timeout_secs,
                 "slots": settings.solve_slots,
                 "per_game": {NLHE: {
-                    # Heads-up hold'em is the top level's. Three seats and
+                    # A heads-up hold'em FLOP is the top level's. A tree that
+                    # starts on the turn or the river is solved further, and
+                    # says how far here; an API from before the entry prints
+                    # the top level's figure for every hold'em tree.
+                    "per_street": {
+                        "turn": {"target_exploitable_pct": settings.accuracy_for(NLHE, "turn")},
+                        "river": {"target_exploitable_pct": settings.accuracy_for(NLHE, "river")},
+                    },
+                    # Three seats and
                     # more are solved another way, said here: to a number of
                     # deals inside a time budget, with no accuracy target.
                     "multiway": {
@@ -1135,10 +1198,22 @@ def download_text(fs: Any, path: str) -> Optional[str]:
         return None
 
 
-def street_of_seed(node_id: str) -> str:
-    """'r:0:c:c:Th' -> 'turn'; two dealt cards -> 'river'."""
-    deals = sum(1 for seg in node_id.split(":")[2:] if CARD_SEG_RE.match(seg))
-    return "river" if deals >= 2 else "turn"
+def deals_in_seed(node_id: str) -> int:
+    """How many cards a colon id deals below the root: 'r:0:c:c:Th' -> 1."""
+    return sum(1 for seg in node_id.split(":")[2:] if CARD_SEG_RE.match(seg))
+
+
+def street_of_seed(node_id: str, root_cards: int = 3) -> str:
+    """The street a dealt-card seed opens on a board whose ROOT has
+    `root_cards` cards: on a flop board 'r:0:c:c:Th' is a turn and two dealt
+    cards a river; on a board that starts on the turn, one dealt card is
+    already the river."""
+    return "river" if root_cards + deals_in_seed(node_id) >= 5 else "turn"
+
+
+def board_card_count(board: str) -> int:
+    """'Ks7d2c5h' (or 'Ks 7d 2c 5h') -> 4."""
+    return len("".join(str(board or "").split())) // 2
 
 
 def parse_node_request(content: str) -> Optional[Dict[str, str]]:
@@ -1430,6 +1505,10 @@ class Worker:
             return {"stacks": stacks, "node_name": node_name, "board": board}, None
         key = self.registry.key(stacks, node_name, board)
         artifact = self.registry.path_for(stacks, node_name, board)
+        # The street the tree starts on is the board's ROOT street: a flop
+        # for every board until 2026-12-25, and since then a turn or a river
+        # for a tree built on four or five cards.
+        root_street = street_of(tree) or "flop"
 
         with self.registry.pinned(key), self.artifact_lock(key):
             config = compose_solve_config(
@@ -1447,30 +1526,50 @@ class Worker:
                 t0 = time.perf_counter()
                 self._solve(config_path, artifact, slot, timeout=self.settings.solve_timeout_secs,
                             on_line=ProgressReporter(
-                                self.api, job_id, target_pct=self.settings.accuracy_pot_pct))
+                                self.api, job_id,
+                                target_pct=self.settings.accuracy_for(tree.get("game") or NLHE, root_street)))
                 log(f"  solved in {time.perf_counter() - t0:.1f}s")
 
                 self.api.report(job_id, status="Extracting")
-                flop_dir = os.path.join(run_dir, "dump-flop")
-                flop = extract_from_dump(
-                    self.engine.dump_streets(artifact, flop_dir, through="flop", equity=True), flop_dir)
-                metadata = flop["metadata"]
+                # The root street alone first, so the board opens early.
+                # `--through` names a street to stop at and is refused when
+                # the tree starts after it, so a later root is asked for by
+                # its seed.
+                root_dir = os.path.join(run_dir, "dump-flop" if root_street == "flop" else "dump-root")
+                root_dump = (
+                    self.engine.dump_streets(artifact, root_dir, through="flop", equity=True)
+                    if root_street == "flop"
+                    else self.engine.dump_streets(artifact, root_dir, seeds=[ROOT_SEED], equity=True))
+                root = extract_from_dump(root_dump, root_dir)
+                metadata = root["metadata"]
                 shortfall = convergence_shortfall(metadata)
                 if shortfall:
                     log(f"  not converged: {shortfall}; publishing it marked as such")
                 publisher = self._board_publisher(
                     board=board, key=key, metadata=metadata,
                     build_ctx=self._blob_ctx_builder(board, blob, blob_path))
-                entry = publisher.publish(flop)
-                # The board lists as soon as its flop is up, minutes before Done.
+                entry = publisher.publish(root)
+                # The board lists as soon as its first street is up, minutes
+                # before Done on a flop.
                 self.api.report(job_id, heartbeat=True, index_entry=entry)
 
-                turn_dir = os.path.join(run_dir, "dump-turn")
-                full = extract_from_dump(
-                    self.engine.dump_streets(artifact, turn_dir, through="turn", equity=True),
-                    turn_dir, root_weight=flop.get("root_weight"))
-                self.api.report(job_id, status="Uploading")
-                entry = publisher.publish(full)
+                # Then the street after it. A flop's turns are one call
+                # (`--through turn`); a turn's rivers are named seed by seed;
+                # a river has no street after it. `complete` is a board with
+                # every street up, of which nothing can ever be requested.
+                complete = root_street == "river"
+                if root_street == "flop":
+                    turn_dir = os.path.join(run_dir, "dump-turn")
+                    full = extract_from_dump(
+                        self.engine.dump_streets(artifact, turn_dir, through="turn", equity=True),
+                        turn_dir, root_weight=root.get("root_weight"))
+                    self.api.report(job_id, status="Uploading")
+                    entry = publisher.publish(full)
+                elif root_street == "turn":
+                    self.api.report(job_id, status="Uploading")
+                    rivers = self._publish_rivers(publisher, artifact, run_dir, root_dir, root_dump, root)
+                    complete = rivers is not None
+                    entry = rivers or entry
 
                 version, build = engine_identity(metadata)
                 record = {
@@ -1486,11 +1585,66 @@ class Worker:
                 if not upload_json(self.fs, f"{base}/solve.json", record):
                     raise JobFailed("could not upload solve.json (rivers would not be re-solvable)")
 
-            self.registry.touch(stacks, node_name, board)
+            if complete:
+                # Every street of the board is published, so no request will
+                # ever read this artifact: it is not kept, and takes none of
+                # the disk budget a flop's rivers are served from. (A street
+                # whose upload failed is the one case that asks again, and it
+                # is re-solved from solve.json like any evicted board.)
+                try:
+                    os.remove(artifact)
+                except OSError as e:
+                    log(f"  could not remove {artifact}: {e}")
+            else:
+                self.registry.touch(stacks, node_name, board)
             for evicted in self.registry.enforce_budget():
                 log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
                     "its rivers will re-solve on demand")
         return {"stacks": publisher.stacks, "node_name": publisher.node_name, "board": board}, entry
+
+    def _publish_rivers(self, publisher: BoardPublisher, artifact: str, run_dir: str, root_dir: str,
+                        root_dump: Dict[str, Any], root: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Publish every river of a board whose tree starts on the turn, the
+        way a flop board's every turn is published when it is solved. Returns
+        the board's index entry, or None when the tree is too big for that
+        (settings.nlhe_whole_tree_max_decisions): its rivers are then served
+        on demand, as a flop's are, and nothing here was published.
+
+        `dump-streets --through` stops at the turn, so the rivers are named
+        here: each line of the turn street that reaches a deal with decisions
+        behind it, times each card left (ht_bundles.deal_seeds). They go a
+        line's worth at a time, which bounds the command line and what is
+        held in memory between two uploads."""
+        decisions = root["metadata"].get("decision_node_count")
+        cap = self.settings.nlhe_whole_tree_max_decisions
+        if not isinstance(decisions, int) or isinstance(decisions, bool) or decisions > cap:
+            log(f"  {decisions} decisions is past the {cap} a turn publishes whole; "
+                "its rivers are served on demand")
+            return None
+        root_entry = next((e for e in root_dump.get("streets") or [] if e.get("seed") == ROOT_SEED), None)
+        if root_entry is None:
+            raise JobFailed("the turn street is missing from its own dump")
+        seeds = deal_seeds(load_street(root_dir, root_entry))
+        t0 = time.perf_counter()
+        entry: Optional[Dict[str, Any]] = None
+        published = 0
+        for start in range(0, len(seeds), DEAL_SEED_BATCH):
+            batch_dir = os.path.join(run_dir, f"dump-rivers-{start // DEAL_SEED_BATCH}")
+            part = extract_from_dump(
+                self.engine.dump_streets(artifact, batch_dir, seeds=seeds[start:start + DEAL_SEED_BATCH],
+                                         equity=True),
+                batch_dir, root_weight=root.get("root_weight"))
+            published += len(part["streets"])
+            # The root street rides along (the publisher skips it, as already
+            # up): the manifest's pot is read off its first node on every pass.
+            part["streets"] = {ROOT_SEED: root["streets"][ROOT_SEED], **part["streets"]}
+            entry = publisher.publish(part)
+            shutil.rmtree(batch_dir, ignore_errors=True)
+        log(f"  published {published} river street(s) of {decisions} decision(s) "
+            f"in {time.perf_counter() - t0:.1f}s")
+        # No line reaches a deal with decisions behind it (every line folds
+        # or is all-in): the turn street is the whole board.
+        return entry if entry is not None else publisher.publish(root)
 
     def _solve_and_publish_plo(self, job_id: str, tree: Dict[str, Any], run_dir: str, slot: int,
                                presets: Optional[List[Dict[str, Any]]] = None) -> None:
@@ -1853,6 +2007,13 @@ class Worker:
             if (streets.get(suffix) or {}).get("extracted"):
                 log(f"  [nodereq] {board} {node_id}: already extracted")
                 return
+            # A board's root may be the turn or the river, and then fewer
+            # cards can come: none below a river, one below a turn. A request
+            # past the river names no street, and must not cost a re-solve.
+            root_cards = board_card_count(manifest.get("board") or board)
+            if root_cards + deals_in_seed(node_id) > 5:
+                log(f"  [nodereq] {board} {node_id}: deals past the river; dropping it")
+                return
             # Requests are handled one at a time on one thread, so a second
             # request for this board cannot start a second re-solve here; a
             # job re-solving the same coordinates is serialized by the
@@ -1860,7 +2021,7 @@ class Worker:
             held = self.registry.lookup(stacks, node_name, board) is not None
             if not held:
                 streets[suffix] = {
-                    "street": street_of_seed(node_id),
+                    "street": street_of_seed(node_id, root_cards),
                     "file": f"streets/{suffix}.json.gz",
                     "extracted": False,
                     "status": "resolving",
@@ -1957,7 +2118,12 @@ class Worker:
                    artifact: str, run_dir: str, key: str, keep_suffix: str, base: str) -> Dict[str, Any]:
         """The engine build moved since this board was published: republish
         flop and turns from the new artifact and drop every river extracted
-        from the old one, so no board mixes two engines' output."""
+        from the old one, so no board mixes two engines' output. A board
+        whose root is the turn republishes that one street (`--through turn`
+        is everything of it down to the turn) and drops its rivers the same
+        way; one whose root is the river has only the street being served,
+        which is asked for by its seed, since `--through` refuses a root
+        past the street it names."""
         board = manifest["board"]
         log(f"  [nodereq] {board}: engine changed ({record.get('engine_version')}/"
             f"{record.get('engine_build')} -> {metadata.get('solver_version')}/"
@@ -1969,7 +2135,10 @@ class Worker:
 
         turn_dir = os.path.join(run_dir, "dump-turn")
         full = extract_from_dump(
-            self.engine.dump_streets(artifact, turn_dir, through="turn", equity=True), turn_dir)
+            self.engine.dump_streets(artifact, turn_dir, seeds=[ROOT_SEED], equity=True)
+            if board_card_count(board) >= 5
+            else self.engine.dump_streets(artifact, turn_dir, through="turn", equity=True),
+            turn_dir)
         # The artifact in hand is a pinned re-solve with no target of its own;
         # the board keeps the one its original solve was measured against, so
         # a board that stopped short still says so after the rebuild.
