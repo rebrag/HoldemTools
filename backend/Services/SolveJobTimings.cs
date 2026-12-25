@@ -41,11 +41,14 @@ namespace PokerRangeAPI2.Services
         /// Omaha river is hundreds of thousands of hands a seat and no kin to
         /// a hold'em flop, so neither's history says anything about the other.
         ///
-        /// And for Pot-Limit Omaha so is the street the tree starts on, which
-        /// the row's board says: a turn holds a river for each of the 48 cards
-        /// and takes minutes where a river takes seconds. Pass the job's
-        /// <paramref name="board"/> and only solves with as many cards count;
-        /// a hold'em job's is always a flop, so it is not asked there.
+        /// So is the street the tree starts on, which the row's board says.
+        /// A Pot-Limit Omaha turn holds a river for each of the 48 cards and
+        /// takes minutes where a river takes seconds; a hold'em river is a
+        /// second and a turn a few, where a flop is minutes. Pass the job's
+        /// <paramref name="board"/> and only solves with as many cards count.
+        /// (Until hold'em trees could start after the flop every hold'em
+        /// board was three cards, and a hold'em row that recorded no board is
+        /// counted as a flop, so this changes no figure taken before.)
         ///
         /// A Pot-Limit Omaha solve is NOT its own population by kind. A flop
         /// from /solver and a flop from a recorded hand are the same tree
@@ -67,17 +70,21 @@ namespace PokerRangeAPI2.Services
         {
             var multiway = seats > 2;
             // Cards are two characters each on the row ("AhKd7c4s").
-            var boardChars = game == SolveJobGame.Plo && !string.IsNullOrEmpty(board) ? board.Length : 0;
+            var boardChars = !string.IsNullOrEmpty(board) ? board.Length : 0;
             // A row from an API build that predates the Kind column says 'sim'
             // whatever it was; seat metadata is what told a recorded hand from
             // a sim then, so it still decides between those two.
             var wantsSeatMeta = kind != SolveJobKind.Sim;
             var anyKind = game != SolveJobGame.Nlhe || multiway;
+            // A hold'em row with no board on it is from a Pio text that named
+            // none: a flop, as every hold'em job was then.
+            var boardlessIsThisStreet = game == SolveJobGame.Nlhe && boardChars == LaterStreetSolves.FlopBoardChars;
             var rows = await db.SolveJobs.AsNoTracking()
                 .Where(j => j.Solver == solver &&
                             j.Game == game &&
                             (multiway ? j.Seats == seats : j.Seats <= 2) &&
-                            (boardChars == 0 || (j.Board != null && j.Board.Length == boardChars)) &&
+                            (boardChars == 0 ||
+                             (j.Board != null ? j.Board.Length == boardChars : boardlessIsThisStreet)) &&
                             (anyKind ||
                              ((j.Kind == kind ||
                                (kind == SolveJobKind.HandHistory && j.Kind == SolveJobKind.Sim)) &&

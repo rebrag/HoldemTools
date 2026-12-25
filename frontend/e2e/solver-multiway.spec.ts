@@ -18,7 +18,13 @@
 //   fixtures/solver-plo-multiway-upload.json  the same for Pot-Limit Omaha
 //     (PloMultiwaySolveTests, test_plo_multiway).
 //
-// Regenerate both with WRITE_SOLVER_FIXTURE=1 after a deliberate change. The
+//   fixtures/solver-multiway4-upload.json and solver-plo-multiway4-upload.json
+//     the same two for FOUR players, which open on a smaller tree: the river
+//     is checked down, and hold'em allows no raise. They are the trees the
+//     four-way solves were measured on (root CLAUDE.md, "Four players"), read
+//     by the same suites.
+//
+// Regenerate them with WRITE_SOLVER_FIXTURE=1 after a deliberate change. The
 // page tests below hold the page to exactly those bytes.
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
@@ -28,8 +34,12 @@ import { stubSolverApi, type ApiStub, type SolverFixture } from "./fixtures/api"
 import capabilities from "./fixtures/solver-capabilities.json" with { type: "json" };
 import { forSeatCount, readCapabilities } from "../src/lib/solver/capabilities";
 import { getDefaultRange } from "../src/lib/solver/defaultRanges";
-import { multiwayDraftBlocker } from "../src/lib/solver/multiwayHandSolve";
-import { seatsForCount } from "../src/lib/solver/multiwaySeats";
+import {
+  defaultMultiwaySizes,
+  multiwayDraftBlocker,
+  multiwaySizesFromHand,
+} from "../src/lib/solver/multiwayHandSolve";
+import { MULTIWAY_SMALL_TREE_SEATS, seatsForCount } from "../src/lib/solver/multiwaySeats";
 import {
   SOLVER_SEATS,
   buildMultiwayStandaloneUpload,
@@ -45,7 +55,7 @@ import {
   withPloPresetsOf,
 } from "../src/lib/solver/multiwayStandalone";
 import { actingOrderText, playerName, playerNames, playerNumber } from "../src/lib/solver/playerNames";
-import { ploProxyRange } from "../src/lib/solver/ploHandSolve";
+import { ploMultiwayDraftFromHand, ploMultiwayFlopSizes, ploProxyRange } from "../src/lib/solver/ploHandSolve";
 import { buildPloUpload, ploDraftBlocker, ploSeatsOf } from "../src/lib/solver/ploStandalone";
 import { gameSolveTimeHint } from "../src/lib/solver/solveTimeHint";
 import { jobSolutionUrl, jobStageText } from "../src/lib/solver/standaloneSolve";
@@ -59,9 +69,18 @@ const NLHE_LABEL = "BTN opens, both blinds call";
 const NLHE_BOARD = "Ks 7d 2c";
 const PLO_LABEL = "Three-way single-raised pot";
 const PLO_BOARD = "Kh 9h 4c";
+/** What a draft with no board is told, in every form of the page. */
+const PICK_BOARD = "Pick the board: three cards start on the flop, four on the turn, five on the river.";
+
+const NLHE4_FIXTURE = path.join(here, "fixtures", "solver-multiway4-upload.json");
+const PLO4_FIXTURE = path.join(here, "fixtures", "solver-plo-multiway4-upload.json");
+const NLHE4_LABEL = "CO opens, three callers";
+const PLO4_LABEL = "Four-way single-raised pot";
 
 const nlheUpload = () => buildMultiwayStandaloneUpload({ ...defaultMultiwayTree(), board: NLHE_BOARD }, NLHE_LABEL);
 const ploUpload = () => buildPloUpload({ ...defaultPloMultiwayDraft(), board: PLO_BOARD, label: PLO_LABEL });
+const nlhe4Upload = () => buildMultiwayStandaloneUpload({ ...defaultMultiwayTree(4), board: NLHE_BOARD }, NLHE4_LABEL);
+const plo4Upload = () => buildPloUpload({ ...defaultPloMultiwayDraft(4), board: PLO_BOARD, label: PLO4_LABEL });
 
 const pinned = (file: string, body: unknown) => {
   const json = JSON.stringify(body, null, 1) + "\n";
@@ -123,6 +142,33 @@ test.describe("a hold'em flop of three, built by hand", () => {
     expect(tree.seats.map((s) => s.stack)).toEqual(["97", "97", "97"]);
     expect(multiwayDraftBlocker(tree)).toBe("Enter the three flop cards.");
     expect(multiwayDraftBlocker({ ...tree, board: NLHE_BOARD })).toBeNull();
+  });
+
+  test("on /solver the board is three to five cards, and the tree starts where they stop", () => {
+    const tree = defaultMultiwayTree();
+    const on = (board: string) => ({ ...tree, board });
+    const BOARD_RULE = "Enter the board: three cards for a flop, four for a turn, five for a river.";
+
+    // A recorded hand's form is its flop and nothing else; /solver's has a
+    // river's five slots.
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h"))).toBe("Enter the three flop cards.");
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h"), undefined, 5)).toBeNull();
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h 4s"), undefined, 5)).toBeNull();
+    expect(multiwayDraftBlocker(on("Ks 7d"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h 4s 3d"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c Ks"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9"), undefined, 5)).toBe(BOARD_RULE);
+
+    // The upload is the same tree with the whole board, sized for the street
+    // it starts on and those after it. No layer past the page takes a tree of
+    // three off the flop yet, which is the page's to ask, not this builder's.
+    const turn = buildMultiwayStandaloneUpload(on("Ks 7d 2c 9h"), NLHE_LABEL).engineTree;
+    expect(turn.board).toBe("Ks 7d 2c 9h");
+    expect(Object.keys(turn.bet_sizing).sort()).toEqual(["river", "turn"]);
+    expect(turn.players).toEqual(nlheUpload().engineTree.players);
+    const river = buildMultiwayStandaloneUpload(on("Ks 7d 2c 9h 4s"), NLHE_LABEL).engineTree;
+    expect(Object.keys(river.bet_sizing)).toEqual(["river"]);
+    expect(() => buildMultiwayStandaloneUpload(on("Ks 7d"), NLHE_LABEL)).toThrow(BOARD_RULE);
   });
 
   test("the default spot is exactly the committed fixture the other layers read", () => {
@@ -330,6 +376,180 @@ test.describe("a Pot-Limit Omaha flop of three, built by hand", () => {
   });
 });
 
+/* ─────────────────────────── four players ─────────────────────────── */
+
+type SentSizing = Record<
+  string,
+  { oop: { bets: number[]; raises: number[]; donks?: number[] }; ip: { bets: number[] }; max_raises: number }
+>;
+
+test.describe("four players open on a smaller tree", () => {
+  test("hold'em: a 12bb pot, the flop and the turn bet, no raise, the river checked down", () => {
+    expect(MULTIWAY_SMALL_TREE_SEATS).toBe(4);
+    const tree = defaultMultiwayTree(4);
+    expect(tree.seats.map((s) => [s.position, s.stack])).toEqual([
+      ["SB", "97"],
+      ["BB", "97"],
+      ["CO", "97"],
+      ["BTN", "97"],
+    ]);
+    // A 3bb open and three callers.
+    expect(tree.pot).toBe("12");
+    expect(tree.raisesAfterBet).toBe("0");
+    expect([tree.first.flop.bet, tree.first.turn.bet, tree.first.river.bet]).toEqual(["50", "66", ""]);
+    expect([tree.others.flop.bet, tree.others.turn.bet, tree.others.river.bet]).toEqual(["50", "66", ""]);
+    // The first seat still leads the turn; nobody has a size on the river.
+    expect([tree.first.turn.donk, tree.first.river.donk, tree.first.river.raise]).toEqual(["66", "", ""]);
+    expect(multiwayDraftBlocker({ ...tree, board: NLHE_BOARD }, playerNames(4))).toBeNull();
+
+    const sizing = (nlhe4Upload().engineTree as unknown as { bet_sizing: SentSizing }).bet_sizing;
+    expect(sizing.river.oop.bets).toEqual([]);
+    expect(sizing.river.ip.bets).toEqual([]);
+    expect(sizing.turn.ip.bets).toEqual([66]);
+    // The engine counts the bet itself: 1 is a bet nobody can raise.
+    expect(["flop", "turn", "river"].map((s) => sizing[s].max_raises)).toEqual([1, 1, 1]);
+
+    // Three players are what they were, and five start as four do.
+    expect(defaultMultiwayTree(3).pot).toBe("9");
+    expect(defaultMultiwayTree(3).raisesAfterBet).toBe("1");
+    expect(defaultMultiwayTree(3).first.river.bet).toBe("66");
+    expect(defaultMultiwayTree(5).first.river.bet).toBe("");
+    expect(defaultMultiwayTree(5).pot).toBe("15");
+  });
+
+  test("hold'em: the default spot of four is exactly the committed fixture the other layers read", () => {
+    pinned(NLHE4_FIXTURE, nlhe4Upload().body);
+  });
+
+  test("hold'em: a tree nobody edited follows the count, and one somebody did keeps what they typed", () => {
+    // Untouched: three become four's default, and four become three's again.
+    const four = withMultiwaySeatCount(defaultMultiwayTree(), 4);
+    expect(four).toEqual(defaultMultiwayTree(4));
+    expect(withMultiwaySeatCount(four, 3)).toEqual(defaultMultiwayTree());
+
+    // The board and the stacks are not sizes: typing them leaves the tree a default.
+    const dealt = withMultiwaySeatCount({ ...defaultMultiwayTree(), board: NLHE_BOARD }, 4);
+    expect(dealt.first).toEqual(defaultMultiwayTree(4).first);
+    expect(dealt.board).toBe(NLHE_BOARD);
+
+    // A size somebody typed is theirs: every size stays, the river's too.
+    const base = defaultMultiwayTree();
+    const sized = { ...base, first: { ...base.first, flop: { ...base.first.flop, bet: "33" } } };
+    const kept = withMultiwaySeatCount(sized, 4);
+    expect(kept.first.flop.bet).toBe("33");
+    expect(kept.first.river.bet).toBe("66");
+    expect(kept.raisesAfterBet).toBe("1");
+    // ... while the pot, which nobody touched, is four players'.
+    expect(kept.pot).toBe("12");
+    // The same for the raise count alone, and for a pot that was typed.
+    expect(withMultiwaySeatCount({ ...base, raisesAfterBet: "2" }, 4).first.river.bet).toBe("66");
+    expect(withMultiwaySeatCount({ ...base, pot: "20" }, 4).pot).toBe("20");
+    expect(withMultiwaySeatCount({ ...base, pot: "20" }, 4).first.river.bet).toBe("");
+
+    // A saved draft of four reads back as it was; what it lacks is four's default.
+    const draft = { label: NLHE4_LABEL, tree: { ...defaultMultiwayTree(4), board: NLHE_BOARD } };
+    expect(readMultiwayStandaloneDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft);
+    const bare = { label: "", tree: { seats: draft.tree.seats } };
+    expect(readMultiwayStandaloneDraft(JSON.parse(JSON.stringify(bare))).tree).toEqual(defaultMultiwayTree(4));
+  });
+
+  test("hold'em: a recorded hand's sizes replace a default and never add the river back", () => {
+    const observed = [
+      { street: "flop", role: "ip", kind: "bet", pct: 40, allIn: false },
+      { street: "turn", role: "oop", kind: "bet", pct: 75, allIn: false },
+      { street: "river", role: "ip", kind: "bet", pct: 80, allIn: false },
+      { street: "river", role: "oop", kind: "donk", pct: 30, allIn: false },
+    ] as Parameters<typeof multiwaySizesFromHand>[0];
+    const four = multiwaySizesFromHand(observed, 4);
+    expect(four.others.flop.bet).toBe("40");
+    expect([four.first.turn.bet, four.first.turn.donk]).toEqual(["75", "75"]);
+    expect(four.others.river).toEqual(defaultMultiwaySizes(4).others.river);
+    expect(four.first.river).toEqual(defaultMultiwaySizes(4).first.river);
+    // Three players bet the river by default, so the hand's size goes in.
+    const three = multiwaySizesFromHand(observed, 3);
+    expect(three.others.river.bet).toBe("80");
+    expect(three.first.river.donk).toBe("30");
+    expect(multiwaySizesFromHand(observed)).toEqual(three);
+  });
+
+  test("Pot-Limit Omaha: the same shape - the flop and the turn bet, no raise, the river checked down", () => {
+    const draft = defaultPloMultiwayDraft(4);
+    expect(ploSeatsOf(draft).map((s) => [s.seat, s.stack])).toEqual([
+      ["SB", "97"],
+      ["BB", "97"],
+      ["CO", "97"],
+      ["BTN", "97"],
+    ]);
+    expect(draft.pot).toBe("12");
+    expect(draft.flopTree).toEqual(ploMultiwayFlopSizes(4));
+    // The three-way tree with the flop's raise off and the river's boxes empty.
+    expect(draft.flopTree.flop).toEqual({ ...ploMultiwayFlopSizes(3).flop, maxRaises: 0 });
+    expect(ploMultiwayFlopSizes(3).flop.maxRaises).toBe(1);
+    expect(draft.flopTree.turn).toEqual(ploMultiwayFlopSizes(3).turn);
+    expect(draft.flopTree.river.oop.bet).toBe("");
+    expect(draft.flopTree.river.ip.bet).toBe("");
+    expect(ploMultiwayFlopSizes()).toEqual(ploMultiwayFlopSizes(3));
+    expect(ploDraftBlocker({ ...draft, board: PLO_BOARD }, playerNames(4))).toBeNull();
+
+    const sizing = (plo4Upload().engineTree as unknown as { bet_sizing: SentSizing }).bet_sizing;
+    // Nobody raises: the engine's count is the opening bet alone, on every street.
+    expect(["flop", "turn", "river"].map((s) => sizing[s].max_raises)).toEqual([1, 1, 1]);
+    expect(sizing.turn.oop.donks).toEqual([66]);
+    expect(sizing.river.oop.bets).toEqual([]);
+    expect(sizing.river.ip.bets).toEqual([]);
+    expect(sizing.river.oop.donks).toBeUndefined();
+  });
+
+  test("Pot-Limit Omaha: the default spot of four is exactly the committed fixture the other layers read", () => {
+    pinned(PLO4_FIXTURE, plo4Upload().body);
+  });
+
+  test("Pot-Limit Omaha: an untouched draft follows the count, an edited one stays, a hand never adds the river", () => {
+    const four = withPloMultiwaySeatCount(defaultPloMultiwayDraft(), 4);
+    expect(four).toEqual(defaultPloMultiwayDraft(4));
+    expect(withPloMultiwaySeatCount(four, 3)).toEqual(defaultPloMultiwayDraft());
+
+    const base = defaultPloMultiwayDraft();
+    const sized = {
+      ...base,
+      flopTree: { ...base.flopTree, flop: { ...base.flopTree.flop, maxRaises: 0 } },
+    };
+    const kept = withPloMultiwaySeatCount(sized, 4);
+    expect(kept.flopTree.river.ip.bet).toBe("66");
+    expect(kept.flopTree.flop.maxRaises).toBe(0);
+    expect(kept.pot).toBe("12");
+    expect(withPloMultiwaySeatCount({ ...base, pot: "20" }, 4).pot).toBe("20");
+
+    // A saved draft of four reads back as it was.
+    const saved = { ...defaultPloMultiwayDraft(4), board: PLO_BOARD, label: PLO4_LABEL };
+    expect(readPloMultiwayDraft(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    // ... and still follows the count afterwards: storage does not make it "edited".
+    const read = readPloMultiwayDraft(JSON.parse(JSON.stringify(defaultPloMultiwayDraft(4))));
+    expect(withPloMultiwaySeatCount(read, 3).flopTree).toEqual(ploMultiwayFlopSizes(3));
+
+    // A recorded hand of four: the river bet it saw is not a box the tree has.
+    const spot = {
+      seats: ["SB", "BB", "CO", "BTN"].map((position) => ({ position, stackMoney: 970, role: "flatCall" as const })),
+      flopCards: ["Kh", "9h", "4c"],
+      potMoney: 120,
+      bigBlind: 10,
+      observed: [
+        { street: "flop", role: "ip", kind: "bet", pct: 40, allIn: false },
+        { street: "river", role: "ip", kind: "bet", pct: 80, allIn: false },
+        { street: "river", role: "oop", kind: "donk", pct: 30, allIn: false },
+      ],
+    } as Parameters<typeof ploMultiwayDraftFromHand>[0];
+    const hand = ploMultiwayDraftFromHand(spot);
+    expect(hand.flopTree.flop.ip.bet).toBe("40");
+    expect(hand.flopTree.river).toEqual(ploMultiwayFlopSizes(4).river);
+    expect(hand.flopTree.turn).toEqual(ploMultiwayFlopSizes(4).turn);
+    // Three players at the flop keep the river and take the hand's size for it.
+    const three = ploMultiwayDraftFromHand({ ...spot, seats: spot.seats.slice(1) });
+    expect(three.flopTree.river.ip.bet).toBe("80");
+    expect(three.flopTree.river.oop.donk).toBe("30");
+  });
+});
+
 /* ───────────────────────── what the page is told ───────────────────────── */
 
 test.describe("a seat count and where its tree starts", () => {
@@ -460,7 +680,7 @@ test.describe("/solver with three players", () => {
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
 
     // Three players, numbered in the order they act. Nobody picks a seat or
-    // a street: the count is the whole choice, and three start on the flop.
+    // a street: the count is the whole choice, and the board says the street.
     await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 0 (the button).");
     await expect(spotSelects(page)).toHaveCount(0);
     await expect(group(page, "streets")).toHaveCount(0);
@@ -474,10 +694,14 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("solver-multiway-note")).toContainText("two groups");
     await expect(page.getByTestId("solver-multiway-note")).toContainText("Player 1, who acts first");
 
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Enter the three flop cards.");
+    // The board is the one every form has: a river's five slots.
+    await expect(page.getByTestId("tree-board").locator("button[data-slot]")).toHaveCount(5);
+    await expect(page.getByTestId("tree-board-hint")).toBeVisible();
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
     await page.getByTestId("solver-name").fill(NLHE_LABEL);
     await page.getByLabel("Board").fill(NLHE_BOARD);
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "flop");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
 
     // With nothing in the way, how it is solved is the worker's own sentence
@@ -586,9 +810,11 @@ test.describe("/solver with three players", () => {
 
     await option(page, "players", "3").click();
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
-    // Three players start on the flop: three slots, and no street to read off them.
+    // Three players have the same board: no street control, five slots, and
+    // the street said once there are cards to say it.
     await expect(group(page, "streets")).toHaveCount(0);
-    await expect(page.getByTestId("plo-board-hint")).toHaveCount(0);
+    await expect(page.getByTestId("plo-board").locator("button[data-slot]")).toHaveCount(5);
+    await expect(page.getByTestId("plo-board-hint")).toBeVisible();
     await expect(page.getByTestId("plo-board-street")).toHaveCount(0);
 
     await expect(page.getByTestId("plo-form")).toBeVisible();
@@ -600,9 +826,10 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
 
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
     await page.getByTestId("solver-name").fill(PLO_LABEL);
     await page.getByLabel("Board").fill(PLO_BOARD);
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "flop");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await expect(page.getByText("as many sampled deals as its tree calls for")).toBeVisible();
     await page.getByTestId("solver-submit").click();
@@ -617,7 +844,53 @@ test.describe("/solver with three players", () => {
     await option(page, "players", "2").click();
     await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
     await expect(page.getByTestId("plo-board-hint")).toBeVisible();
+    await expect(page.getByLabel("Board")).toHaveValue("");
     await expect(page.getByTestId("plo-seat-stacks")).toHaveCount(0);
+  });
+
+  test("a fourth card is a turn, which no tree of three starts on yet: the board takes it and Solve says why", async ({
+    page,
+  }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await option(page, "players", "3").click();
+    const blocker = page.getByTestId("solver-blocker");
+
+    // Hold'em. The board is not held back to what can be solved: four cards
+    // are a turn tree. Heads-up the solver starts one there, so what stands
+    // in the way is the seat count's own reason, as it is for Omaha below.
+    await page.getByLabel("Board").fill("Ks 7d 2c 9h");
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(
+      "The solver cannot start on the turn yet. A tree of 3 players starts on the flop."
+    );
+    // The card off again, and it is the flop that solves.
+    await page.getByTestId("tree-board").getByTitle("Remove 9h").click();
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "flop");
+    await expect(blocker).toHaveCount(0);
+
+    // Pot-Limit Omaha, still three players. Heads-up a PLO turn is on, so
+    // here the reason is the seat count's: the draft follows its board (the
+    // flop's sizes give way to the turn's) and Solve names the count.
+    await option(page, "games", "plo").click();
+    await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
+    await page.getByLabel("Board").fill("Kh 9h 4c 2d");
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-flop")).toHaveCount(0);
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(
+      "The solver cannot start on the turn yet. A tree of 3 players starts on the flop."
+    );
+    // It is the same draft when the page is opened again: a turn, not a flop
+    // the reader put back.
+    await page.reload();
+    await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c 2d");
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await page.getByTestId("plo-board").getByTitle("Remove 2d").click();
+    await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
+    await expect(blocker).toHaveCount(0);
   });
 
   test("a worker that carries two seats leaves three off, whatever was chosen last", async ({ page }) => {
@@ -645,5 +918,95 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("solver-multiway-stacks")).toHaveCount(0);
     await option(page, "players", "3").click({ force: true });
     await expect(page.getByTestId("solver-players-reason")).toContainText(WORKER);
+  });
+
+  /* The committed capabilities are a worker that carries three seats. Four
+     is the same response with the worker's ceiling raised: nothing else in
+     the page changes, which is the point of reading the count from it. */
+  const withFour = () => {
+    const caps = structuredClone(capabilities) as { games: { id: string; players: Record<string, unknown>[] }[] };
+    for (const g of caps.games) {
+      Object.assign(g.players.find((p) => p.id === "4")!, {
+        enabled: true,
+        restrictedBy: [],
+        reasons: [],
+        reason: null,
+      });
+    }
+    return caps;
+  };
+
+  test("hold'em with four players: the smaller tree, said on the form, and the upload is the committed fixture", async ({
+    page,
+  }) => {
+    const api = await open(page, {
+      capabilities: withFour(),
+      standalone: { jobs: [], limits: LIMITS },
+      upload: uploadOk(),
+    });
+    await option(page, "players", "3").click();
+    await expect(page.getByTestId("solver-multiway-raises")).toHaveValue("1");
+    const pot = page.getByTestId("solver-pane-tree").getByLabel(/^Pot/);
+    await expect(pot).toHaveValue("9");
+
+    await option(page, "players", "4").click();
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 3, Player 0 (the button).");
+    await expect(page.getByTestId("solver-multiway-stacks").locator("input")).toHaveCount(4);
+    // The untouched tree of three became the tree four open on.
+    await expect(page.getByTestId("solver-multiway-raises")).toHaveValue("0");
+    await expect(pot).toHaveValue("12");
+    const bets = page.getByTestId("solver-pane-tree").getByLabel(/^Bet sizes, percent of pot$/);
+    expect((await Promise.all((await bets.all()).map((b) => b.inputValue()))).sort()).toEqual(
+      ["", "", "50", "50", "66", "66"],
+    );
+
+    // Why the river is empty is behind the note's "i".
+    await page.getByTestId("solver-multiway-note").getByRole("button").click();
+    await expect(page.getByTestId("solver-multiway-small-tree")).toContainText("the river is checked down");
+    await page.keyboard.press("Escape");
+
+    await page.getByTestId("solver-name").fill(NLHE4_LABEL);
+    await page.getByLabel("Board").fill(NLHE_BOARD);
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("toast")).toContainText("a decision at a time");
+    expect(api.gameTrees).toHaveLength(1);
+    expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(
+      fs.readFileSync(NLHE4_FIXTURE, "utf8").replace(/\r\n/g, "\n"),
+    );
+
+    // Back to three: the draft was edited (a board, a name), its sizes were not.
+    await option(page, "players", "3").click();
+    await expect(page.getByTestId("solver-multiway-raises")).toHaveValue("1");
+    await expect(pot).toHaveValue("9");
+  });
+
+  test("Pot-Limit Omaha with four players: the river starts empty, and the upload is the committed fixture", async ({
+    page,
+  }) => {
+    const api = await open(page, {
+      capabilities: withFour(),
+      standalone: { jobs: [], limits: LIMITS },
+      upload: uploadOk({ game: "plo", label: PLO4_LABEL, board: "Kh9h4c" }),
+    });
+    await option(page, "games", "plo").click();
+    await option(page, "players", "4").click();
+    await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 3, Player 0 (the button).");
+    await expect(page.getByTestId("plo-seat-stacks").locator("input")).toHaveCount(4);
+    await expect(page.getByTestId("plo-stack-3")).toHaveValue("97");
+    // The river's block is there, with nothing in it.
+    const river = page.getByTestId("plo-sizing-river");
+    await expect(river).toBeVisible();
+    for (const box of await river.locator("input").all()) await expect(box).toHaveValue("");
+
+    await page.getByTestId("solver-name").fill(PLO4_LABEL);
+    await page.getByLabel("Board").fill(PLO_BOARD);
+    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+    await page.getByTestId("solver-submit").click();
+    await expect(page.getByTestId("toast")).toContainText("opens on the PLO page");
+    expect(api.gameTrees).toHaveLength(1);
+    expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(
+      fs.readFileSync(PLO4_FIXTURE, "utf8").replace(/\r\n/g, "\n"),
+    );
   });
 });

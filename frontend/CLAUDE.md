@@ -41,13 +41,18 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   `/solutions` is the section and redirects there with its query (`SolutionsRedirect` in `App.tsx`,
   and `vercel.json`); it was this page's own address until 2026-12-25, and notes that still say
   `/solutions` of the hold'em viewer mean `/solutions/nlh`. Link to the full address.
+  A board from `/solver` may start on the turn or the river (four or five cards in
+  `manifest.board`, a root bundle whose `street` says so). Never count a street from three
+  cards: `cardsOutAt` / `streetDealtAt` in `src/lib/solver/postflopNode.ts` count from the
+  manifest's board, and `PostflopLine` takes the root's label and cards
+  (`e2e/later-street-boards.spec.ts`; the monorepo `CLAUDE.md`, "A hold'em turn or river").
 - `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
   Its game and player controls are rendered from `GET /api/solver/capabilities`
   (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo
   `CLAUDE.md`. Keep `capabilities.ts`, `standaloneSolve.ts` and `ploStandalone.ts` free of the
   API client so the pure-logic specs can import them; the fetchers are in `solverApi.ts`.
-  It has two forms, picked by the game control: the shared `TreeBuilding` panel for a hold'em
-  flop, and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street`
+  It has two forms, picked by the game control: the shared `TreeBuilding` panel for hold'em,
+  and `PloTreeForm.tsx` for a Pot-Limit Omaha river, turn or flop (one draft; its `street`
   follows the board - three cards a flop, four a turn, five a river, `withBoardStreet` - and a
   flop keeps its own sizing block per street in `flopTree`), whose result opens on `/solutions/plo`, not in the
   Solution Library.
@@ -59,15 +64,34 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   labels and hold'em's upload are `src/lib/solver/multiwayStandalone.ts` (pure); they ARE the
   drafts a recorded hand's multiway offer edits, with the stacks and ranges set by hand
   instead of read from a hand. A tree of three starts on the flop, which the capabilities
-  response says per seat count (`players[].startsOn`, `forSeatCount`), and its result opens on
+  response says per seat count (`players[].startsOn`, `forSeatCount`; the board still takes
+  five cards, and Solve is blocked with that reason), and its result opens on
   `/solutions/multiway` (hold'em) or `/solutions/plo`. `PAGE_BUILDS` lists the most seats each
   form can draw; how many are offered is the API's answer, so nothing here changes when the
   worker's ceiling is raised.
+  From FOUR players both forms open on a smaller tree (`MULTIWAY_SMALL_TREE_SEATS` in
+  `multiwaySeats.ts`): nobody raises after a bet, and the river's boxes start empty, so it is
+  checked down. The pot is three big blinds a seat. An untouched tree follows the
+  Players control from one shape to the other (`withMultiwaySeatCount`,
+  `withPloMultiwaySeatCount`); one that was edited is left alone. The recorder's drafts start
+  the same way, and a size the hand used never puts the river back. These are the trees the
+  four-way solves were measured on (monorepo `CLAUDE.md`, "Four players"): change a default
+  only with a new measurement, and regenerate `solver-multiway4-upload.json` and
+  `solver-plo-multiway4-upload.json` with the three-way fixtures.
   The page asks for no position, no street and no minimum of bet sizes: seats are named by
   `src/lib/solver/playerNames.ts` (MonkerSolver's numbers: Player 1 acts first, Player 0 is the
   button) while the upload carries fixed positions, the board says the street, and an empty
   Bet box is a player who checks - see "`/solver`" in the monorepo `CLAUDE.md` before adding a
   control or a blocker for any of the three.
+  **One board for every form**: `src/components/BoardField.tsx`, drawn by `TreeBuilding`'s
+  "slots" board and by `PloTreeForm`. On `/solver` it has five slots in both games at every
+  seat count, and the street is how many hold a card (`startStreetFor`); whether the solver
+  can start there is the capabilities' answer at the Solve button, never a shorter board (a
+  turn of three players can be laid out and is blocked with the seat count's reason, and
+  against a worker from before 2026-12-25 so is a heads-up hold'em turn, with that worker's).
+  Its card picker stays when the board is full - picking never closes it, a full
+  board only makes the other cards unavailable - so do not add an auto-close, and change the
+  board in that one file, not in a form.
 - The hand recorder (`src/pages/handhistory/create/`) offers a solve in the hand's own game:
   the hold'em tree panel for a hold'em hand, `PloSolveModal.tsx` (the same `PloTreeForm`, its
   board locked with `lockBoard`) for a Pot-Limit Omaha hand, nothing for a game with no solver.
@@ -324,6 +348,12 @@ Prefer this for card entry in tight/mobile UIs; used by the Equity Calculator an
 Hand History seat editor. Props: `used` (Set of taken codes), `onPick(code)`, `targetLabel`.
 - `CardPicker` - full 52-card grid selector. Better when there's room to show every card
 (e.g. board editors). Props: `used`, `onPick(code)`, plus sizing (`minCardWidth`, `size`, ...).
+`full` says nothing more fits: the grid stays, the cards not in `used` are drawn unavailable
+and do nothing, and the ones in it can still be pressed (to take them off).
+- `BoardField` - a tree form's whole board: a slot a card, Random, a typed box and the
+`CardPicker` under them, which stays open on a full board. Controlled by the board's text
+(`value` / `onChange`); `maxCards`, `saysStreet` (five slots where the board decides the
+street), `locked` (a board that is given). Use it rather than building a second board.
 
 ## Reusable overlay components (src/components/)
 - `ResponsiveDrawer` - the shared overlay shell: bottom sheet under 640px, centered modal

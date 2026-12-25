@@ -21,6 +21,7 @@ import ResponsiveDrawer from "@/components/ResponsiveDrawer";
 import TreeBuilding from "@/components/TreeBuilding";
 import { pioRangeCodec } from "@/lib/solver/rangeTokens";
 import {
+  MULTIWAY_SMALL_TREE_SEATS,
   multiwayDraftBlocker,
   multiwayView,
   withMultiwayView,
@@ -99,8 +100,16 @@ const MultiwaySolveModal = ({
           >
             Bet sizes are set for two groups, not per player: <span className="font-semibold text-slate-100">{first}</span>,
             who acts first, and everybody else ({rest}). The tree starts small, with one bet size a street, because
-            every extra size or raise multiplies a multiway tree. The ranges are charts picked by how each player
-            entered the pot, so narrow them to what these players would really hold.
+            every extra size or raise multiplies a multiway tree.{" "}
+            {draft.seats.length >= MULTIWAY_SMALL_TREE_SEATS && (
+              <span data-testid="multiway-hand-small-tree">
+                With {draft.seats.length} players it starts smaller still: the flop and the turn are bet, nobody
+                raises and the river is checked down, which is the largest tree the solver finishes in its time. A
+                river size or a raise can be added, for a rougher answer.{" "}
+              </span>
+            )}
+            The ranges are charts picked by how each player entered the pot, so narrow them to what these players
+            would really hold.
           </p>
         </div>
 

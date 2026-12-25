@@ -133,6 +133,28 @@ def load_street(out_dir: str, entry: Dict[str, Any]) -> Dict[str, Any]:
         return json.load(f)
 
 
+def deal_seeds(street_doc: Dict[str, Any]) -> List[str]:
+    """The seed of every street ONE deal below this one: each chance node of
+    the document that has decisions under it, times each card its board does
+    not hold, as the colon ids `dump-streets --seed` takes.
+
+    `--through` stops at the turn, which is every street a flop board
+    publishes when it is solved. A board whose tree starts on the turn
+    publishes its rivers then too, and these are their names. A chance node
+    with no decisions below it (both players all-in) has no street to dump,
+    and a river document has no chance nodes at all, so its list is empty.
+    Cards run in the engine's own order (card_code), so the list is the same
+    on every run."""
+    board = set(street_doc.get("board") or [])
+    cards = [card for card in (card_str(code) for code in range(52)) if card not in board]
+    return [
+        f"{node['id']}:{card}"
+        for node in street_doc.get("nodes") or []
+        if node.get("kind") == "chance" and node.get("has_decisions")
+        for card in cards
+    ]
+
+
 # =========================
 # Reach helpers
 # =========================

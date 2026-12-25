@@ -16,7 +16,22 @@
     "perGame": {
       "nlhe": {
         "targetExploitablePct": null,
-        "perStreet": {},
+        "perStreet": {
+          "turn": {
+            "targetExploitablePct": 0.05,
+            "deals": null,
+            "maxSeconds": null,
+            "core": null,
+            "abstraction": null
+          },
+          "river": {
+            "targetExploitablePct": 0.02,
+            "deals": null,
+            "maxSeconds": null,
+            "core": null,
+            "abstraction": null
+          }
+        },
         "multiway": {
           "minSeats": 3,
           "deals": 1500000000,
@@ -196,42 +211,18 @@
         {
           "id": "turn",
           "label": "Turn",
-          "enabled": false,
-          "restrictedBy": [
-            "worker",
-            "api"
-          ],
-          "reasons": [
-            {
-              "layer": "worker",
-              "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts a three-card (flop) board only for No-Limit Hold\u0027em."
-            }
-          ],
-          "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
         },
         {
           "id": "river",
           "label": "River",
-          "enabled": false,
-          "restrictedBy": [
-            "worker",
-            "api"
-          ],
-          "reasons": [
-            {
-              "layer": "worker",
-              "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
-            },
-            {
-              "layer": "api",
-              "reason": "The site\u0027s upload accepts a three-card (flop) board only for No-Limit Hold\u0027em."
-            }
-          ],
-          "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+          "enabled": true,
+          "restrictedBy": [],
+          "reasons": [],
+          "reason": null
         }
       ],
       "id": "nlhe",

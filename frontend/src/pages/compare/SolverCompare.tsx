@@ -21,7 +21,8 @@ import MultiwayResultView from "@/pages/multiwayPostflop/MultiwayResultView";
 import type { PushFoldDump } from "@/pages/multiway/pushfoldResult";
 import { MAX_COMPARE_SEATS, seatCoreNote } from "./multiwaySeats";
 import PostflopLine from "@/pages/solver/PostflopLine";
-import TreeBuilding, { Check, inputCls } from "@/components/TreeBuilding";
+import TreeBuilding, { Check } from "@/components/TreeBuilding";
+import { inputCls } from "@/components/treeFormStyles";
 import { useLocalStorageState } from "@/hooks/useLocalStorageState";
 import {
   buildChildIndex,

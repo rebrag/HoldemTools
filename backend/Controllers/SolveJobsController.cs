@@ -227,9 +227,11 @@ namespace PokerRangeAPI2.Controllers
         // a backlog follows the switch (or is pulled back on rollback). A job
         // moves to htsolver only when its upload carried a valid engine tree
         // and it is not ICM - the same eligibility the upload route applies -
-        // and a job moves to pio only when it is heads-up hold'em: PioSOLVER
-        // has no Omaha and builds no tree of three players, and neither kind
-        // of job carries any Pio text to solve. The
+        // and a job moves to pio only when it is a heads-up hold'em FLOP:
+        // PioSOLVER has no Omaha and builds no tree of three players, and
+        // neither kind of job carries any Pio text to solve; and its watcher
+        // publishes a flop with its turns, so a tree that starts on the turn
+        // or the river stays with htsolver (LaterStreetSolves). The
         // rest are reported as skipped. Claimed and later jobs are never
         // touched: their watcher already owns them.
         // --------------------------------------------------------------------
@@ -254,7 +256,8 @@ namespace PokerRangeAPI2.Controllers
                 .Where(j => j.Solver == from && j.Status == SolveJobStatus.Queued);
             var eligible = toHt
                 ? candidates.Where(j => j.HasEngineTree && !j.IsIcm)
-                : candidates.Where(j => j.Game == SolveJobGame.Nlhe && j.Seats <= 2);
+                : candidates.Where(j => j.Game == SolveJobGame.Nlhe && j.Seats <= 2 &&
+                                        (j.Board == null || j.Board.Length <= LaterStreetSolves.FlopBoardChars));
 
             int moved;
             if (_db.Database.IsRelational())

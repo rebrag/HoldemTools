@@ -71,6 +71,7 @@ import {
   pooledCommitChips,
   potSplitChips,
 } from "@/lib/solver/postflopNode";
+import { startStreetFor } from "@/lib/solver/engineTree";
 import {
   loadMatrixHeightMode,
   saveMatrixHeightMode,
@@ -1559,6 +1560,9 @@ const Solver = ({ user }: SolverProps) => {
    * chips; the chip scale turns it into display money (big blinds for a sim),
    * and the chips/bb toggle follows from there. */
   const pfChipScale = pf.view?.chipScale ?? 100;
+  /* The cards the open board's tree started with, as the manifest keys it. */
+  const pfRootBoard = pfManifest?.board ?? "";
+  const pfRootCards = useMemo(() => boardToCards(pfRootBoard), [pfRootBoard]);
   const pfStoppedEarly = useMemo(() => {
     const stopped = stoppedEarly(pfManifest?.engine);
     if (!stopped) return null;
@@ -1688,6 +1692,12 @@ const Solver = ({ user }: SolverProps) => {
       onActionClick={(display) => void pf.clickAction(display)}
       actionsDisabled={!!pf.view.pendingStreet}
       playedAction={playedHints.action}
+      /* The board the tree STARTS on: a flop for every solve from a sim or a
+         recorded hand, and for one built on /solver the turn or the river
+         when its board had four or five cards. The first card of the strip
+         names that street and shows all its cards. */
+      rootLabel={startStreetFor(pfRootCards.length).toUpperCase()}
+      rootCards={pfRootCards}
     />
   ) : (
     <Line

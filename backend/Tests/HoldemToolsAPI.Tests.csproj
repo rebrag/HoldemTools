@@ -61,6 +61,14 @@
          these very bytes, so the API is tested against what the page sends. -->
     <None Include="..\..\frontend\e2e\fixtures\solver-default-upload.json"
           Link="Fixtures\frontend\solver-default-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The same default tree on a turn board and on a river board: a
+         hold'em tree that starts after the flop. LaterStreetSolveTests posts
+         both; the worker's suite solves each with the real engine
+         (watcher/tests/test_later_streets.py). -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-nlhe-turn-upload.json"
+          Link="Fixtures\frontend\solver-nlhe-turn-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\solver-nlhe-river-upload.json"
+          Link="Fixtures\frontend\solver-nlhe-river-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- And the one it emits for its default Pot-Limit Omaha river, pinned by
          the same spec. PloSolveTests posts it; the worker's suite runs the
          real engine over its tree (watcher/tests/test_plo_job.py). -->
@@ -90,6 +98,12 @@
           Link="Fixtures\frontend\solver-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\frontend\e2e\fixtures\solver-plo-multiway-upload.json"
           Link="Fixtures\frontend\solver-plo-multiway-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- And for its default FOUR-player flop of each game, from the same spec: a smaller tree,
+         with the river checked down. The same two test classes post them. -->
+    <None Include="..\..\frontend\e2e\fixtures\solver-multiway4-upload.json"
+          Link="Fixtures\frontend\solver-multiway4-upload.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\solver-plo-multiway4-upload.json"
+          Link="Fixtures\frontend\solver-plo-multiway4-upload.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Range presets. The catalogue as the page gets it is written by
          RangePresetTests and drives the frontend's preset specs; the job a
          preset upload becomes is written by PloPresetSolveTests and run by

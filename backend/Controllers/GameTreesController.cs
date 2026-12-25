@@ -66,6 +66,11 @@ namespace PokerRangeAPI2.Controllers
         // (MultiwaySolves says when) and is read by its job's id, on
         // /solutions/multiway. Like a Pot-Limit Omaha tree it comes from
         // /solver or from a recorded hand, and has to say which.
+        //
+        // A heads-up hold'em tree on a TURN or RIVER board (four or five
+        // cards) is still a library board, with that street as its root. It
+        // comes from /solver only and goes to htsolver only: LaterStreetSolves
+        // says who is refused.
         // --------------------------------------------------------------------
         [HttpPost]
         [Authorize]
@@ -112,6 +117,18 @@ namespace PokerRangeAPI2.Controllers
                     return StatusCode(StatusCodes.Status403Forbidden,
                         new { error = closed.Reason, code = closed.Code });
             }
+            // A heads-up hold'em tree that starts after the flop, by either
+            // serialization: the Pio text's board or the engine tree's. Only
+            // /solver queues one; whether htsolver would run it is asked once
+            // the routing is known, below.
+            var laterStreet = !documents &&
+                (LaterStreetSolves.IsLaterStreet(board) || EngineTreeValidator.BoardCardsOf(req.EngineTree) > 3);
+            if (laterStreet && !standalone)
+                return BadRequest(new
+                {
+                    error = LaterStreetSolves.KindReason,
+                    code = LaterStreetSolves.CodeKind,
+                });
             if (multiway)
             {
                 // Never a sim line's: a tree of three or more seats has no
@@ -244,6 +261,11 @@ namespace PokerRangeAPI2.Controllers
                 if (routing.RejectInvalidTree)
                     return BadRequest($"Invalid engineTree: {engineTreeError}");
                 solver = routing.Solver;
+                // The PioSOLVER watcher publishes a flop with its turns; a
+                // tree that starts later is htsolver's or nobody's.
+                if (laterStreet && LaterStreetSolves.Refusal(kind, solver) is { } notHere)
+                    return StatusCode(StatusCodes.Status403Forbidden,
+                        new { error = notHere.Reason, code = notHere.Code });
             }
             var game = plo ? SolveJobGame.Plo : SolveJobGame.Nlhe;
             var seatCount = engineTree?["players"] is JsonArray treePlayers ? treePlayers.Count : 2;
@@ -502,14 +524,21 @@ namespace PokerRangeAPI2.Controllers
         /// '#Board#4h Jh 5s' -> '4hJh5s'. Same pattern the watcher uses
         /// (get_board_name in watch_adls_and_run_pio_headless.py), so the job
         /// row and the eventual manifest agree on the board key.
+        ///
+        /// A fourth and a fifth card on the line are part of the board:
+        /// '#Board#4h Jh 5s 2c' -> '4hJh5s2c', the tree of a turn. It used to
+        /// stop at three, which would have filed a turn tree under its flop.
+        /// Only cards on the same line count, so a card-shaped word at the
+        /// start of the next line is never read as one.
         /// </summary>
         public static string? ParseBoard(string text)
         {
+            const string card = @"[2-9TJQKA][shdc]";
             var m = System.Text.RegularExpressions.Regex.Match(
                 text,
-                @"#Board#([2-9TJQKA][shdc])\s+([2-9TJQKA][shdc])\s+([2-9TJQKA][shdc])");
+                $@"#Board#({card})[ \t]+({card})[ \t]+({card})(?:[ \t]+({card}))?(?:[ \t]+({card}))?(?![ \t]*[2-9TJQKA][shdc])");
             return m.Success
-                ? string.Concat(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value)
+                ? string.Concat(m.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).Select(g => g.Value))
                 : null;
         }
 

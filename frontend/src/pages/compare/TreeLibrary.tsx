@@ -19,7 +19,7 @@
 // and ENGINE_PRESETS, and nothing in src/components may import from src/pages.
 import { useMemo, useState } from "react";
 import PlayingCard from "@/components/PlayingCard";
-import { buttonCls, inputCls } from "@/components/TreeBuilding";
+import { buttonCls, inputCls } from "@/components/treeFormStyles";
 import { parseBoardCards } from "@/components/treeBuildingView";
 import {
   createFolder,

@@ -225,9 +225,11 @@
   },
   "starting_streets": {
    "allowed": [
-    "flop"
+    "flop",
+    "turn",
+    "river"
    ],
-   "reason": "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop."
+   "reason": "The worker publishes a hold'em board from the street its tree starts on, which has to be the flop, the turn or the river."
   },
   "per_game": {
    "nlhe": {
@@ -277,6 +279,14 @@
    "slots": 1,
    "per_game": {
     "nlhe": {
+     "per_street": {
+      "turn": {
+       "target_exploitable_pct": 0.05
+      },
+      "river": {
+       "target_exploitable_pct": 0.02
+      }
+     },
      "multiway": {
       "min_seats": 3,
       "target_exploitable_pct": null,

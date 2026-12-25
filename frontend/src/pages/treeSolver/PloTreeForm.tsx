@@ -12,9 +12,10 @@
 // has five slots (`boardSlots`) and the page reads the street off how many
 // hold a card - three a flop, four a turn, five a river - so the sizes under
 // the board follow the board. A recorded hand's form has its flop and no
-// more. What the form does share with the panel is borrowed rather than
-// rebuilt: the board slots and card picker, and the panel's input and button
-// styles.
+// more. What the form does share with the panel is the same code, not a copy
+// of it: the board (components/BoardField.tsx - the slots, the typed box and
+// the card picker, which stays open on a full board in both games) and the
+// input and button styles.
 //
 // A draft with seats between OOP and IP (a flop of three or more players,
 // from a recorded hand or picked on /solver) is drawn by the same form: a range box
@@ -23,17 +24,14 @@
 //
 // Purely a view of a PloDraft: what a draft means, what blocks it and what it
 // uploads live in lib/solver/ploStandalone.ts.
-import React, { useMemo, useState } from "react";
-import CardPicker from "@/components/CardPicker";
+import React, { useMemo } from "react";
+import BoardField from "@/components/BoardField";
 import InfoButton from "@/components/InfoButton";
-import PlayingCard from "@/components/PlayingCard";
-import { buttonCls, inputCls } from "@/components/TreeBuilding";
-import { randomBoard } from "@/components/treeBuildingView";
+import { buttonCls, inputCls } from "@/components/treeFormStyles";
 import {
   PLO_ALLIN_THRESHOLD,
   PLO_MAX_RAISES,
   defaultPloDraft,
-  ploBoardCards,
   ploBoardCount,
   ploIsMultiway,
   ploOffersLead,
@@ -49,6 +47,7 @@ import {
   type PloSeatSizes,
   type PloStreet,
 } from "@/lib/solver/ploStandalone";
+import { MULTIWAY_SMALL_TREE_SEATS } from "@/lib/solver/multiwaySeats";
 import { presetOptionLabel, presetTags, type RangePreset } from "@/lib/solver/rangePresets";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
@@ -190,6 +189,9 @@ export interface PloTreeFormProps {
    *  (ploStreetOfBoard), so the fourth and fifth slots say which street a
    *  card there starts the tree on. Without it the board is the street's. */
   boardSlots?: number;
+  /** Whether the board opens with its card picker showing; see BoardField.
+   *  Unsaid, it does while the board has room. Picking never closes it. */
+  pickerStartsOpen?: boolean;
   /** What to call the seats, first to act first, where that is not their
    *  positions: /solver's player numbers. Test ids never change. */
   seatNames?: readonly string[];
@@ -214,13 +216,12 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   presets,
   suggested,
   boardSlots,
+  pickerStartsOpen,
   seatNames,
   className = "",
   pickerClassName = "max-h-[160px]",
 }) => {
   const offered = presets && presets.length > 0 ? presets : null;
-  const board = useMemo(() => ploBoardCards(value.board), [value.board]);
-  const used = useMemo(() => new Set(board), [board]);
   /* `streetCards` is the board the draft's street needs; `boardCount` is how
      many slots are drawn. They differ only where the board says the street:
      there the slots past the flop are optional, and each names its street. */
@@ -230,20 +231,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   const streets = ploStreetsFrom(value.street);
   // The default sizes of this tree, as each box's placeholder.
   const defaults = useMemo(() => ({ ...defaultPloDraft(), street: value.street }), [value.street]);
-  const [pickerOpen, setPickerOpen] = useState(() => !lockBoard && board.length < streetCards);
 
   const set = <K extends keyof PloDraft>(key: K, next: PloDraft[K]) =>
     onChange({ ...value, [key]: next });
-  const setBoard = (cards: string[]) => set("board", cards.join(" "));
-
-  const onPick = (code: string) => {
-    if (board.includes(code)) return setBoard(board.filter((c) => c !== code));
-    if (board.length >= boardCount) return;
-    const next = [...board, code];
-    setBoard(next);
-    // The last card is the last thing the picker is for.
-    if (next.length === boardCount) setPickerOpen(false);
-  };
 
   const multiway = ploIsMultiway(value);
   const seatsOfTree = ploSeatsOf(value);
@@ -274,6 +264,9 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               "That is how the solver reads a tree of three or more players. " +
               "The tree starts small - one bet size a street, and a raise on the flop only - because every seat multiplies it, " +
               "and the solve is a number of sampled deals under a time budget, with similar hands grouped: a bigger tree is a rougher answer in the same time. " +
+              (seatsOfTree.length >= MULTIWAY_SMALL_TREE_SEATS
+                ? "From four players it starts smaller still: nobody raises and the river has no bet size, so it is checked down, which is the largest tree the solver finishes in its time. A raise or a river size can be added, for a rougher answer. "
+                : "") +
               "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.",
           }
         : value.street === "flop"
@@ -498,155 +491,21 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
         }`}
       >
         {/* ── board ──────────────────────────────────────────────── */}
-        <div
-          className={`flex min-w-0 flex-col gap-1.5 ${
-            lockBoard ? "" : "@[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className={labelCls}>
-              Board{" "}
-              {/* Said once there is a street to say: fewer than three cards
-                  are a board still being picked. */}
-              {!boardSaysStreet ? (
-                `(${value.street})`
-              ) : board.length >= 3 ? (
-                <span data-testid="plo-board-street" data-street={value.street} className="text-emerald-300/90">
-                  · starts on the {value.street}
-                </span>
-              ) : null}
-            </span>
-            {!lockBoard && (
-              <button
-                type="button"
-                onClick={() => setPickerOpen((o) => !o)}
-                className="rounded text-[10px] font-medium uppercase tracking-wide text-slate-500 transition-colors hover:text-emerald-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
-                aria-expanded={pickerOpen}
-              >
-                {pickerOpen ? "Hide picker" : "Select"}
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2" data-testid="plo-board">
-            <div className="flex items-center gap-1.5">
-              {Array.from({ length: boardCount }).map((_, idx) => {
-                const code = board[idx];
-                if (code && lockBoard) {
-                  return (
-                    <PlayingCard key={`slot-${idx}-${code}`} code={code} width="clamp(32px, 6vw, 48px)" />
-                  );
-                }
-                if (code) {
-                  return (
-                    <button
-                      key={`slot-${idx}-${code}`}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => setBoard(board.filter((_c, i) => i !== idx))}
-                      className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                      title={`Remove ${code}`}
-                    >
-                      <PlayingCard code={code} width="clamp(32px, 6vw, 48px)" />
-                    </button>
-                  );
-                }
-                const isNext = idx === board.length;
-                // Past the flop a slot is a choice, not a gap: a card there
-                // starts the tree a street later, and the slot says which.
-                const later = boardSaysStreet && idx >= 3 ? (idx === 3 ? "turn" : "river") : null;
-                return (
-                  <button
-                    key={`slot-${idx}`}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => setPickerOpen(true)}
-                    data-slot={later ?? "flop"}
-                    aria-label={later ? `Add the ${later} card to start on the ${later}` : undefined}
-                    className={`relative inline-flex aspect-[3/4] items-center justify-center rounded-xl border border-dashed ${
-                      later ? "bg-white/5" : "bg-white/10"
-                    } ${
-                      !isNext
-                        ? later
-                          ? "border-gray-600"
-                          : "border-gray-500"
-                        : later
-                          ? "border-emerald-400/60"
-                          : "border-emerald-400 ring-2 ring-emerald-400/70"
-                    }`}
-                    style={{ width: "clamp(32px, 6vw, 48px)" }}
-                    title={
-                      later
-                        ? `Optional: a card here starts the tree on the ${later}`
-                        : isNext
-                          ? "Next card goes here"
-                          : "Empty slot"
-                    }
-                  >
-                    {later ? (
-                      <span
-                        className={`text-[8px] font-medium uppercase leading-none tracking-wide ${
-                          isNext ? "text-emerald-300/90" : "text-slate-500"
-                        }`}
-                      >
-                        {later}
-                      </span>
-                    ) : (
-                      <span className={`text-sm ${isNext ? "text-emerald-300" : "text-gray-300"}`}>+</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            {lockBoard ? (
-              <span className="text-[11px] text-slate-400" data-testid="plo-board-locked">
-                The flop this hand was played on.
-              </span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setBoard(randomBoard(streetCards))}
-                  className={buttonCls}
-                  disabled={disabled}
-                >
-                  Random
-                </button>
-                <input
-                  type="text"
-                  value={value.board}
-                  onChange={(e) => set("board", e.target.value)}
-                  placeholder={["Ah", "Kd", "7c", "4s", "2d"].slice(0, boardCount).join(" ")}
-                  aria-label="Board"
-                  disabled={disabled}
-                  data-testid="plo-board-text"
-                  className={`${inputCls} min-w-[8rem] flex-1`}
-                />
-              </>
-            )}
-          </div>
-
-          {boardSaysStreet && (
-            <p className="text-[11px] leading-snug text-slate-500" data-testid="plo-board-hint">
-              Three cards start on the flop, four on the turn, five on the river.
-            </p>
-          )}
-
-          {pickerOpen && !lockBoard && (
-            <div
-              className={`${pickerClassName} overflow-y-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-950/40 p-1.5 animate-in fade-in duration-150`}
-            >
-              <CardPicker
-                used={used}
-                onPick={onPick}
-                size="sm"
-                fitToWidth
-                cardWidth="100%"
-                gapPx={3}
-                className="mx-auto inline-grid w-full"
-              />
-            </div>
-          )}
-        </div>
+        <BoardField
+          value={value.board}
+          onChange={(text) => set("board", text)}
+          maxCards={boardCount}
+          saysStreet={boardSaysStreet}
+          label={`Board (${value.street})`}
+          strict
+          locked={lockBoard}
+          lockedNote="The flop this hand was played on."
+          disabled={disabled}
+          pickerStartsOpen={pickerStartsOpen}
+          pickerClassName={pickerClassName}
+          testId="plo-board"
+          className={lockBoard ? "" : "@[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1"}
+        />
 
         {/* ── money and ranges ───────────────────────────────────── */}
         <div

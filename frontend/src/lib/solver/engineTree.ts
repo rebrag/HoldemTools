@@ -44,6 +44,13 @@ export const activeStreetsFor = (cardCount: number): Set<EngineStreet> => {
   return active;
 };
 
+/** The street a board of `cardCount` cards starts a tree on: five are a river,
+ *  four a turn, and anything less a flop (a board still being picked reads as
+ *  the flop it is on its way to). The one rule for every game and every form:
+ *  /solver has no street control, so this is where the street comes from. */
+export const startStreetFor = (cardCount: number): EngineStreet =>
+  cardCount >= 5 ? "river" : cardCount === 4 ? "turn" : "flop";
+
 /** 169-class weights -> the engine's range string ("AA:1,AKs:0.5,...").
  *  Zero-weight classes are skipped. */
 export const engineRange = (weights: Record<string, number>): string =>

@@ -1478,6 +1478,76 @@ The worker's `NLHE_MULTIWAY_SAMPLED` asks for `flop: 0` now; `engine spot` reads
 The estimate is 90 MB under the peak on this layout (the peak includes the rating, which the worker does not run).
 Not done: the per-hand root street's deal rate, finer turn and river rows at a budget long enough to pay for them, both sockets on one solve, and a row a hand on a PLO flop (`docs/plo-plan.md`, "A flop of three players").
 
+**Four-way flops: what one costs, and the tree that fits the worker's budget (2026-12-25).**
+Every layer above the engine takes four seats; the worker's ceiling stayed at three until one had been measured.
+The spot is a single-raised pot four ways: SB / BB / CO / BTN, the chart ranges for a cutoff open called in three places (133.5, 632.5, 358 and 133.5 combos), `Ks 7d 2c`, pot 12bb, 97bb behind each, at the worker's settings (`NLHE_MULTIWAY_SAMPLED`: a row a hand on the flop, `monker` on the turn and the river, ten deals a storage cell, 1.5 billion at most, 2,700 s).
+Sized by `dry-run` through the worker's own composer; half the pot on the flop, two thirds on the turn and the river, a pot raise.
+"Leads" are the first seat's on the turn and the river, and the longest street is in decisions between two deals (the worker reads a street at once and refuses more than 400).
+
+| streets bet | raise after a bet (flop / turn / river) | leads | behind | decisions | cells | longest street (flop / turn / river) | estimate |
+|---|---|---|---|---|---|---|---|
+| all three | 1 / 1 / 1 | yes | 97bb | 14,174,778 | 896.7M | 156 / 156 / 156 | 20.64 GB |
+| all three | 1 / 1 / 1 | no | 97bb | 12,025,295 | 751.0M | 156 / 156 / 156 | 17.34 GB |
+| all three | 1 / 1 / 1 | yes | 47bb | 8,206,186 | 520.4M | 156 / 156 / 156 | 12.20 GB |
+| all three | 1 / 1 / 0 | yes | 97bb | 10,491,546 | 639.7M | 156 / 156 / 32 | 15.01 GB |
+| all three | 1 / 0 / 0 | yes | 97bb | 7,928,356 | 481.0M | 156 / 32 / 32 | 11.25 GB |
+| all three | 1 / 0 / 0 | no | 97bb | 6,493,587 | 386.9M | 156 / 32 / 32 | 9.12 GB |
+| all three | 1 / 0 / 0 | no | 47bb | 4,582,391 | 267.3M | 156 / 32 / 32 | 6.35 GB |
+| all three | none | yes | 97bb or 47bb | 5,015,574 | 296.9M | 32 / 32 / 32 | 6.75 GB |
+| all three | none | no | 97bb or 47bb | 3,588,204 | 204.9M | 32 / 32 / 32 | 4.71 GB |
+| all three | none | no | 30bb, 20bb or 12bb | 1,396,140 | 84.3M | 32 / 32 / 32 | 2.03 GB |
+| all three | 1 / 1 / 1 | yes | 20bb | 1,794,830 | 112.9M | 156 / 156 / 156 | 2.92 GB |
+| flop and turn | 1 / 1 | no | 97bb | 2,887,775 | 105.9M | 156 / 156 / 4 | 3.22 GB |
+| flop and turn | 1 / 0 | yes | 97bb | 2,361,172 | 85.0M | 156 / 32 / 4 | 2.59 GB |
+| flop and turn | 1 / 0 | no | 97bb | 2,104,755 | 74.9M | 156 / 32 / 4 | 2.30 GB |
+| **flop and turn** | **none** | **yes** | **97bb** | **1,555,782** | **49.8M** | **32 / 32 / 4** | **1.34 GB** |
+| flop and turn | none | no | 97bb | 1,306,764 | 41.9M | 32 / 32 / 4 | 1.14 GB |
+| flop and river | none | no | 97bb | 831,856 | 50.2M | 32 / 4 / 32 | 1.20 GB |
+| flop only | 1 | no | 97bb | 960,556 | 30.8M | 156 / 4 / 4 | 1.00 GB |
+
+A street nobody bets is a street of checks (an empty Bet box on the forms), and it is the lever that matters: the river is most of a tree's cells, so leaving it unbet divides them by five to six.
+A shallower stack does nothing until it is short enough to take a street away. With one size a street and no raise a seat has 30bb in after the flop and the turn bets, so 47bb behind a 12bb pot builds the tree 97bb does (its river bet is what is left), and at 30bb and under the turn bet is all-in and the river has none.
+No tree that bets three streets at 47bb or more is under the worker's 4 million decisions except the smallest (no raise, no leads), and that one is 205 million cells.
+
+What the deals cost was measured, because it does not follow from the cells: external sampling walks every action of the pinned hero, so a flop raise more than halves the deal rate.
+Each run is the worker's own code with an in-memory store, twenty threads pinned to one socket (2 x Xeon E5-2630 v4), another session's solve on the other socket; the first two were stopped at 240 s to read a rate.
+
+| tree | cells | deals asked | deals/s | 2,700 s carry | deals a cell |
+|---|---|---|---|---|---|
+| three streets, no raise, no leads | 204.9M | 1.5B (the cap; ten a cell is 2.05B) | 305k (296k once warm) | about 0.8B | 3.9 |
+| flop and turn, a flop raise, leads | 85.0M | 850M | 184k (212k once warm) | about 0.5B | 5.8 to 6.6 |
+| **flop and turn, no raise, leads** | **49.8M** | **498M** | **439k** | **all of them, in 1,140 s** | **10** |
+
+So the largest shape of the sweep that runs its ten deals a cell inside the budget is the third, and it is the tree `/solver` and the recorder open on with four players (`frontend/src/lib/solver/multiwayHandSolve.ts`, `MULTIWAY_SMALL_TREE_SEATS`): the flop and the turn bet, the first seat's turn lead, nobody raises, the river checked down.
+The first row is the alternative: it runs to the time budget and is published with about four deals a cell, for 4.75 GB and a 2.28 GB artifact. A user gets it by typing a river size.
+
+The default, end to end (`frontend/e2e/fixtures/solver-multiway4-upload.json`, the upload the page emits):
+
+| | |
+|---|---|
+| decisions / cells | 1,555,782 / 49,832,992 |
+| deals (ten a cell) | 498,331,648, all of them run |
+| solve | 1,320 s: 377k deals a second over the whole run, 439k over its last 398 million |
+| whole job | 23.7 minutes (a 19 s dry run, 1 s setup, 47 s for the sampled EV pass, 10 s export, 8 s to read the flop) |
+| memory | 1.34 GB at the peak, 1.34 GB estimated |
+| artifact | 0.75 GB |
+| the flop's 32 decisions | 7.6 s |
+| a turn (32 decisions) / a river (4) | 7.7 to 8.8 s / 3.4 to 3.8 s |
+| documents, the flop and four streets | 317, 0.48 MB gzipped |
+
+The first 100 million deals shared the socket with an unpinned twenty-thread solve from an unrelated session (25 million deals took 119 s, 133 s and 93 s, then 55 to 59 s each to the end bar one of 68 s when it came back), which is why there are two rates; alone the solve is about 1,140 s and the job about twenty minutes.
+The sampled EV pass's values sum to the pot (292.089 + 229.717 + 330.836 + 347.357 = 1,199.999), and `engine spot`'s EV for the first seat at the root is 2.92bb against the pass's 2.92bb.
+The budget would carry about 1.17 billion deals on this tree, 23 a cell.
+
+Not measured, and each is a reason to read the default as a starting point:
+
+- **An exact exploitability at four seats.** The exact best response is three seats' (`vectorized_terminals()`), and "ten deals a cell" is the three-way figure carried over, where it rated 3.0% to 4.3% of the pot. What four seats have is a LOWER BOUND from a trained best response (`engine rate`, "A trained best response" below), and so far only on the first row's tree, run to the time budget: at least 0.59% of the pot, from a rating that read between a quarter and two fifths of the true figure at like effort on the three-seat tree of the same shape. The default tree has not been rated.
+- **What the river costs in the answer.** A tree with no river betting plays its flop and turn for a showdown with no bluff and no value bet behind it. Whether a rougher three-street solve (four deals a cell) is nearer the truth on the flop than a finished two-street one was not compared; it would take the rating above.
+- **Five and more seats.** The pages give them the four-player shape, and at five seats it is 7,396,532 decisions and 234.9 million cells by `dry-run` (longest street 80 / 80 / 5, 6.01 GB): over the worker's ceiling, so it would be refused. A five-way tree that fits was not looked for.
+- A shape between the two no-raise trees (a river bet for one group only, or a turn raise with the flop's left out), the deal rate of a short-stacked three-street tree, more deals a cell on the default, and a job of four queued from the deployed page.
+
+Pot-Limit Omaha's four-way flop opens on the same shape, for a reason of its own (its flop raise costs a quarter of the deal rate, not half, and its tree with one is 85 million cells): `docs/plo-plan.md`, "A flop of four players".
+
 ### A trained best response: a rating where there is no exact one. Landed 2026-12-25.
 
 A three-seat hold'em flop is rated offline by the exact three-seat best response.

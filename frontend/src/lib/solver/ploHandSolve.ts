@@ -42,6 +42,7 @@ import {
   type PloStreet,
   type PloUpload,
 } from "./ploStandalone";
+import { MULTIWAY_SMALL_TREE_SEATS } from "./multiwaySeats";
 import type { StandaloneSeats } from "./standaloneSolve";
 
 /** One bet or raise the hand's players made after the flop, as a size the
@@ -113,14 +114,31 @@ const withSize = (text: string, pct: number): string =>
  * three seats have already multiplied, and a solve is a number of deals, so
  * a bigger tree is a rougher answer in the same time. `oop` is the seat that
  * acts first and `ip` every other seat.
+ *
+ * From four players (MULTIWAY_SMALL_TREE_SEATS) nobody raises and the river
+ * has no bet size, so it is checked down: hold'em's four-player tree. With
+ * its river the three-way tree is 7.9 million decisions against the 4 million
+ * the worker takes, and with no raise at all it is still 205 million storage
+ * cells. A flop with its raise and a turn are 85 million, and the time budget
+ * dealt those about nine times each where the worker asks for ten; without
+ * the raise they are 50 million, which it deals ten times with time to spare
+ * (measured on the server, 2026-12-25; engine/docs/plo-plan.md, "A flop of
+ * four players"). The river's boxes are there and empty and the raise counts
+ * are on the form: either puts its part of the tree back.
  */
-export function ploMultiwayFlopSizes(): PloFlopSizes {
+export function ploMultiwayFlopSizes(seats: number = 3): PloFlopSizes {
   const street = (bet: string, lead: boolean, maxRaises: number) => ({
     oop: { bet, raise: "100", ...(lead ? { donk: bet } : {}) },
     ip: { bet, raise: "100" },
     maxRaises,
   });
-  return { flop: street("50", false, 1), turn: street("66", true, 0), river: street("66", true, 0) };
+  const small = seats >= MULTIWAY_SMALL_TREE_SEATS;
+  const unbet = { oop: { bet: "", raise: "", donk: "" }, ip: { bet: "", raise: "" }, maxRaises: 0 };
+  return {
+    flop: street("50", false, small ? 0 : 1),
+    turn: street("66", true, 0),
+    river: small ? unbet : street("66", true, 0),
+  };
 }
 
 /** The flop tree's default sizing with the hand's own sizes written in.
@@ -197,10 +215,17 @@ export interface PloMultiwayHandSpot {
 export function ploMultiwayDraftFromHand(spot: PloMultiwayHandSpot): PloDraft {
   const first = spot.seats[0];
   const last = spot.seats[spot.seats.length - 1];
-  const sizes = ploSizesFromHand(spot.observed, ploMultiwayFlopSizes());
+  const base = ploMultiwayFlopSizes(spot.seats.length);
+  // A size the hand used replaces a default and never adds a street: on one
+  // the tree of this many players leaves unbet (the river, from four), what
+  // the hand did there is left out, so the tree stays the one that was
+  // measured.
+  const bet = (street: "flop" | "turn" | "river") => base[street].ip.bet !== "";
+  const observed = spot.observed.filter((s) => bet(s.street));
+  const sizes = ploSizesFromHand(observed, base);
   // The first seat's lead follows its bet until the hand shows another.
   for (const street of ["turn", "river"] as const) {
-    const led = spot.observed.some((s) => s.street === street && s.role === "oop" && s.kind === "donk");
+    const led = observed.some((s) => s.street === street && s.role === "oop" && s.kind === "donk");
     if (!led) sizes[street].oop.donk = sizes[street].oop.bet;
   }
   return {
