@@ -156,7 +156,7 @@ PIPELINE_LIMITS: Dict[str, Any] = {
                   "OOP / IP, so this queue carries heads-up trees only.",
     },
     # A heads-up hold'em tree starts on any of the three (2026-12-25): the
-    # board it is published as has that street as its root (`_publish_board`).
+    # board it is published as has that street as its root (`_solve_and_publish`).
     # An API from before that reads this list for hold'em and still refuses a
     # turn or a river itself, so the two deploy in either order.
     "starting_streets": {

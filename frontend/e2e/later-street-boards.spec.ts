@@ -138,6 +138,54 @@ test.describe("a board that starts on the turn", () => {
   });
 });
 
+test.describe("a turn too big to publish whole", () => {
+  test("the river that is dealt is asked of the worker, by the board the tree started on", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("tourSeen", "1");
+      window.localStorage.setItem("singleRangeView", "1");
+      window.localStorage.setItem("ht_dev_signed_in", "true");
+    });
+    // What the worker publishes for a turn over its line: the turn street
+    // alone. The manifest lists no river until one is asked for.
+    const postflop = {
+      index: indexOf(turn, TURN_LABEL),
+      manifest: { ...turn.manifest, streets: { "r.0": turn.manifest.streets["r.0"] } } as Board["manifest"],
+      streets: { "r.0": turn.streets["r.0"] } as Record<string, unknown>,
+      stacks: turn.stacks,
+    };
+    api = await stubSolverApi(page, { postflop });
+    await page.goto("/solutions/nlh");
+    await openSolutionLibrary(page);
+    await page.getByTestId("library-custom-solve").getByText(TURN_LABEL).click();
+    await expect(page.getByTitle("Back to the turn decision")).toBeVisible();
+
+    await page.getByTitle("BB: Check", { exact: true }).click();
+    await page.getByTitle("BTN: Check", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Pick the river card" })).toBeVisible();
+    await page.getByRole("button", { name: "9s", exact: true }).click();
+
+    // One request, for that street, keyed on the four cards the board is
+    // published under: it is what the API routes on and the worker finds the
+    // artifact by.
+    await expect.poll(() => api.nodeRequests.length).toBe(1);
+    expect(api.nodeRequests[0]).toEqual({
+      stacks: turn.stacks,
+      node: turn.node_name,
+      board: "Ks7d2c5h",
+      nodeId: "r:0:c:c:9s",
+    });
+    await expect(page.getByText(/Dealing the 9s/)).toBeVisible();
+
+    // The worker publishes the street; the viewer's next look at the manifest
+    // finds it and plays the river.
+    postflop.manifest = turn.manifest;
+    postflop.streets = turn.streets;
+    await expect(page.getByTitle("Jump to the 9s deal")).toContainText("RIVER", { timeout: 15_000 });
+    await expect(page.getByTitle("BB: Check", { exact: true })).toBeVisible();
+    expect(api.nodeRequests).toHaveLength(1);
+  });
+});
+
 test.describe("a board that starts on the river", () => {
   test.beforeEach(async ({ page }) => {
     await open(page, river, RIVER_LABEL);
