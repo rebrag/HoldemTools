@@ -355,8 +355,14 @@ TEST_CASE("dump-streets --equity matches brute-force enumeration on flop, turn a
 }
 
 TEST_CASE("dump-streets: a river seed reads only that street's blobs") {
+  // What dump-streets reads before any street: the reader's opening, and
+  // the node table, which it takes whole. The reader opens lazily, so the
+  // table is asked for here as dump-streets asks for it.
   CountingStore boot;
-  { ArtifactReader reader(boot, artifact_path()); }
+  {
+    ArtifactReader reader(boot, artifact_path());
+    CHECK_FALSE(reader.nodes().empty());
+  }
   const std::uint64_t bootstrap = boot.reads.load();
 
   LocalStore plain;
@@ -380,7 +386,9 @@ TEST_CASE("dump-streets: a river seed reads only that street's blobs") {
   CHECK(index.at("streets")[0].at("street") == "river");
   const std::uint64_t decisions = index.at("streets")[0].at("decision_nodes");
   CHECK(decisions > 0);
-  CHECK(counting.reads.load() == bootstrap + decisions);
+  // ... then the blob index, once, at the first blob, and one read a
+  // decision of the street: nothing that grows with the tree.
+  CHECK(counting.reads.load() == bootstrap + 1 + decisions);
 }
 
 TEST_CASE("dump-streets output does not depend on the thread count") {

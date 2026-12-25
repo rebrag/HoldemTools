@@ -25,6 +25,7 @@
 #include "io/spot.hpp"
 #include "solver/sampled_cfr.hpp"
 #include "solver/updates.hpp"
+#include "spot_street_check.hpp"
 
 // Pot-Limit Omaha past two seats: a flop on the sampled core with the pinned
 // hero (game/plo_river.*). Three things are new against the heads-up flop and
@@ -786,6 +787,13 @@ TEST_CASE("multiway PLO: engine spot reads a three-seat bucketed flop") {
   CHECK(turn.at("next_actions").at("game").at("current_street").at("type") == "TURN");
   CHECK(turn.at("next_actions").at("game").at("active_position") == "SB");
   CHECK(turn.at("next_actions").at("game").at("players").size() == 3);
+
+  // A street read in one process is the batch's documents, byte for byte: the
+  // flop, a turn and a river, as a worker reads them (spot_street_check.hpp).
+  const street_check::Totals streets =
+      street_check::check_streets(store, path, "plo_mw_flop", {"5c", "Ad"}, 1);
+  CHECK(streets.streets == 3);
+  CHECK(streets.decisions > 6);
 }
 
 TEST_CASE("config: multiway PLO is a sampled flop of two to six seats, with a stack a seat") {

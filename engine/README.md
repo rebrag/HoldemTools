@@ -102,6 +102,9 @@ engine spot <file.hta> --response next-actions|plo|players|range
             [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]
             [--limit N] [--weight-from W] [--show-zero-action-combos] [--compact] [--out <path>]
 engine spot <file.hta> --batch <requests.json> --out-dir <dir> [--compact]
+engine spot <file.hta> --street <documents.json> --out-dir <dir>
+            [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]
+            [--max-decisions N] [--threads N] [--compact]
 ```
 
 One decision of an artifact of two to nine seats, as JSON in the shapes GTO Wizard's API serves a spot in.
@@ -200,6 +203,59 @@ The file is `{"requests": [{"response": ..., "out": "<file name>", ...}]}` with 
 `out` is a plain file name, so a batch writes nowhere but its own directory.
 The artifact's metadata and node table are read once for the whole batch, and a request that does not resolve stops it with exit 1 naming the request, so a caller publishes all of a tree or none of it.
 Measured on the default PLO turn solved to the worker's target (2026-12-05, 200 iterations): reading back its 6,360 documents went from 132-134 s with one process a document on the deployed engine to 60 s through `--batch`, eight readers at a time either way (`docs/plo-plan.md`, "Reading a turn back in one process").
+
+**`--street` reads ONE STREET in one process** (2026-12-25), which is how the worker reads a street the first time its card is dealt.
+A street is the decisions between two deals: its first decision (the root, or the decision a dealt card leads to) and every decision reached from it by actions that neither end the hand nor deal a card.
+The line flags and `--board` name the street's FIRST decision, exactly as they name one spot, and the engine walks the rest itself:
+
+```
+engine spot flop.hta --street documents.json --out-dir out --compact                      # the flop
+engine spot flop.hta --street documents.json --out-dir out --flop-actions X-X --board "Kh 9h 4c 2d"
+engine spot flop.hta --street documents.json --out-dir out --flop-actions X-X --turn-actions X-R5-C \
+            --board "Kh 9h 4c 2d 7s" --max-decisions 400 --threads 8
+```
+
+The file says which documents a decision gets, each a response with the single form's options:
+
+```json
+{"documents": [
+  {"name": "next-actions",  "response": "next-actions"},
+  {"name": "solutions-200", "response": "plo", "limit": 200, "weight_from": 0.01},
+  {"name": "players",       "response": "players"},
+  {"name": "range",         "response": "range", "first": 60}]}
+```
+
+- `name` goes into a file name, so it is a plain word (letters, digits, `_`, `-`) and no two are alike; `limit`, `weight_from` and `show_zero_action_combos` are the flags of the same names; `first` gives the document to the street's first that-many decisions only (a whole range is megabytes for Pot-Limit Omaha). An unknown key is refused.
+- **The order is breadth first**: the street's first decision, then the decisions one action below it in the order of its actions, then theirs, a level's decisions in the order of their parents. It is the order a client walking the tree documents a level at a time arrives at.
+- The decision at place N gets `<dir>/<N, six digits>.<name>.json` for each of its documents, and last of all the index is written to `<dir>/street.json`, so an index means a whole street:
+
+```json
+{ "street": "TURN", "board": "Kh9h4c2d",
+  "start": {"flop_actions": "X-X", "turn_actions": "", "river_actions": "", "board": "Kh 9h 4c 2d"},
+  "decisions": [
+    {"line": "",  "flop_actions": "X-X", "turn_actions": "",  "river_actions": "",
+     "files": [{"document": "next-actions", "file": "000000.next-actions.json"}, ...]},
+    {"line": "X", "flop_actions": "X-X", "turn_actions": "X", "river_actions": "",
+     "files": [...]}, ...] }
+```
+
+  `line` is the street's own line to the decision (the same string as that street's `*_actions`), which with `start` is the decision's whole address.
+- **Every document is byte for byte what `--batch` writes for the same request**, and neither the documents nor the index depend on `--threads` (0, the default, is one a hardware thread). Documents are answered across a pool, a task a document; a decision's per-hand data is read once for all of its documents. `tests/spot_street_check.hpp` holds a street to a batch on every spot artifact the tests build - per-hand and bucketed, two seats and three, both games - at one thread and at eight.
+- A street that cannot be read whole is refused whole, exit 1, before a file is written: a line the tree does not have (in the single form's words), a line that does not stop at a street's first decision, and a street of more than `--max-decisions` decisions (`the turn has more than 400 decisions, which is more than --max-decisions allows`, which a worker reads). An engine from before the flag rejects it as a usage error, exit 2, which is how a caller finds out and falls back to `--batch`.
+- On stderr: `wrote 50 documents of 10 decisions (27751782 bytes) to out in 0.79 s (open 0.003 s, walk 0.002 s, documents 0.776 s on 8 threads)`.
+
+**It is one opening of the artifact, and the opening no longer reads the file through** (`src/io/artifact_reader.hpp`).
+A reader used to load the node table, the blob index and, on a bucketed artifact, every hand-to-row map before the first number was looked at: 0.96 s for a 0.69 GB Pot-Limit Omaha flop (its maps are 0.52 GB of it), 1.28 s for a 1.56 GB three-way hold'em flop (its node table is 0.42 GB) and 0.25 s for a 5.4 GB heads-up hold'em flop, on every process.
+It now reads a node record by the page of the table that holds it, a bucket map when a node on that board is read, and the blob index at the first blob, so all three forms of `spot` open in milliseconds.
+A bucketed artifact still takes one pass over its node table's bytes, at the first per-hand read, to number its decisions.
+Measured on kept artifacts with eight threads against the level-at-a-time walk it replaces, eight readers (`docs/plo-plan.md`, "Reading a street in one process", has the tables):
+
+| Street | Decisions, documents | Level-at-a-time walk | `--street` |
+|---|---|---|---|
+| Pot-Limit Omaha turn, 1.12 GB bucketed flop | 10, 50 | 6.00 s | 0.67 s |
+| Pot-Limit Omaha turn, 0.69 GB bucketed flop (211,876 hands a seat) | 8, 40 | 9.32 s | 0.98 s |
+| Heads-up hold'em river, 5.38 GB per-hand flop | 10, 30 | 1.70 s | 0.14 s (0.05 s by the engine's clock) |
+| Three-way hold'em turn, 1.56 GB bucketed flop | 33, 99 | 11.79 s | 0.41 s |
 
 ### `engine rate`
 

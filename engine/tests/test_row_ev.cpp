@@ -17,6 +17,7 @@
 #include "solver/best_response.hpp"
 #include "solver/memory.hpp"
 #include "solver/sampled_cfr.hpp"
+#include "spot_street_check.hpp"
 
 // ROW EVs (algorithm.sampled.row_ev): the pinned hero's walk holds every
 // action's sampled value at each of its own nodes, and with the key set the
@@ -566,6 +567,15 @@ TEST_CASE("row EVs travel in the bucketed artifact, and engine spot prints them"
   const nlohmann::json none = spot_json(store, plain_path, options);
   CHECK(none.at("players_report")[0].at("ev").is_null());
   CHECK(none.at("players_report")[1].at("ev").is_null());
+
+  // And a street of either, read in one process, is the batch's documents
+  // byte for byte - row EVs, thin rows and all (spot_street_check.hpp).
+  const street_check::Totals with_evs =
+      street_check::check_streets(store, path, "row_ev_flop", {"5c", "Ad"}, 1);
+  CHECK(with_evs.streets == 3);
+  const street_check::Totals without =
+      street_check::check_streets(store, plain_path, "row_ev_plain", {"5c", "Ad"}, 1);
+  CHECK(without.streets == 3);
 }
 
 TEST_CASE("config: row_ev is the pinned hero's") {

@@ -18,6 +18,7 @@
 #include "io/spot.hpp"
 #include "solver/cfr.hpp"
 #include "solver/sampled_cfr.hpp"
+#include "spot_street_check.hpp"
 
 // `engine spot` past two seats (io/spot.cpp).
 //
@@ -320,4 +321,17 @@ TEST_CASE("spot at three seats: a bucketed solve states the actor's EV and nobod
   CHECK(game_json.at("active_position") == "SB");
   CHECK(game_json.at("players").size() == 3);
   CHECK(game_json.at("board") == "9c5dJc7s2h");
+
+  // A street of it read in one process is the batch's documents, byte for
+  // byte: the turn, and the river after two cards (spot_street_check.hpp).
+  const street_check::Totals held = street_check::check_streets(store, path, "mw_turn", {"2h", "Ad"});
+  CHECK(held.streets == 3);
+  CHECK(held.decisions == 3 * above_deal);
+}
+
+TEST_CASE("spot street at three seats: the exact river's documents are the batch's") {
+  LocalStore store;
+  const street_check::Totals river = street_check::check_streets(store, river_artifact(), "mw_river");
+  CHECK(river.streets == 1);
+  CHECK(river.decisions > 3);
 }
