@@ -373,6 +373,39 @@ What changed is who may send one and what the page can draw.
 
 Not done: four and more players (above), a job of three queued for real from the deployed page, a per-street raise count for hold'em's form (PLO's has one, which is why its default tree is the smaller), and range presets for hold'em seats.
 
+#### A hold'em turn or river: a library board whose root is a later street
+
+A heads-up No-Limit Hold'em tree may start on the turn (four board cards) or the river (five), from `/solver` (2026-12-25).
+The design question was what such a solve IS once it is published, and it was settled before anything was built:
+
+**It is a Solution Library board like any other**, read on `/solutions/nlh`: a schema-4 manifest and street bundles under `piosolutions/{stacks}/{node}/{board}/`, an entry in `enginesolutions-index.json`, owner-only through its `SolveJobs` row.
+Only two things differ from a flop board, and neither is a new key: `manifest.board` (and the index entry's, and the job row's) is four or five cards, and the root bundle `r.0` says `street: "turn"` or `"river"`.
+The reasons:
+
+- **Schema 4 never said "flop".** A bundle carries its own `street` and `board`, a manifest's `streets` map is keyed by node id, and `pot_chips`, `effective_stack_chips` and a seat's `stack_chips` are read by the viewer as the pot and the stacks at the tree's ROOT. For every board until now the root was the flop, which is the only reason the comments say "at the flop". So `extraction.py` builds a turn- or river-rooted board unchanged, the schema stays 4, and there is still one definition of it.
+- **The engine already writes it.** It has started hold'em trees on any street all along (`/compare` draws them from its own payload), and `engine dump-streets` names each street from the node, not from a count of deals: a turn-rooted artifact's `r:0` is a turn street, a river-rooted one's a river. No engine change, so no new engine build and no republish of any existing board.
+- **The other form was the wrong one.** A documents job (the PLO and multiway path, `/solutions/multiway`) exists because those solves have no library form: no 13x13 grid for four cards, no OOP / IP bundle for three seats. A heads-up hold'em turn has both, with exact per-hand EVs and equities, and the library already gives it the owner-only listing, hiding, the name its author typed, and a link that opens it (`?open=`). A second published form for the same game would be a second viewer of it.
+
+**What is published when is the flop's rule, read one street later: the root street and the street after it at solve time, anything deeper on demand.**
+
+- **A river** is one bundle, `r.0`. Nothing can be dealt, so nothing is ever requested of it.
+- **A turn** is its turn street and then every river, all at solve time. The count is a flop's turns over again (the lines that reach a deal, times the cards left: 144 streets for the page's default tree where its flop publishes about two hundred turns), and it is cheap: `engine dump-streets` wrote those 144 rivers, with equities, in 0.3 s. A board published this way is complete at Done: the viewer finds every river in the manifest and asks the worker for nothing. `dump-streets` has no "through the river", so the worker names the seeds itself: each chance node of the turn street that has decisions under it, times each card not on the board (`ht_bundles.deal_seeds`), in batches so a command line cannot overflow.
+- **A turn too big to publish whole keeps its rivers on demand**, exactly as a flop's are (`POST /api/noderequests`, the kept artifact, the pinned re-solve). A turn tree may have as many decisions as a flop tree, and publishing every river of one that size would be gigabytes; refusing it would refuse a tree smaller than flops this queue already carries. The line is a count of decisions (`NLHE_WHOLE_TREE_MAX_DECISIONS` in `watcher/ht_solve_watcher.py`), read from the engine's `dry-run` before the solve. The manifest says which it was, per river, in the field it always had (`streets[...].extracted`), so the viewer needs no flag.
+
+**It is solved further than a flop, per street**, because it can be: on the page's default tree (the default ranges, `Ks 7d 2c 5h` and `Ks 7d 2c 5h 9s`, pot 5.5bb, 97.5bb behind) a river reaches hold'em's 0.2% of the pot in 0.08 s and a turn in 2.3 s.
+So a river is solved to 0.02% of the pot and a turn to 0.05% (`HT_NLHE_RIVER_ACCURACY_POT_PCT`, `HT_NLHE_TURN_ACCURACY_POT_PCT`), with an iteration cap of their own (`HT_NLHE_STREET_MAX_ITERATIONS`, 6000: the flop's 2000 was chosen for iterations of about a second each, and would stop a turn a few seconds short of its target).
+The time budget is the flop's (`HT_SOLVE_TIMEOUT_SECS`): a turn tree as large as the memory limit allows runs into it and is published "Stopped early" with the accuracy it reached, as a flop is.
+The measurements are under "Measured" below.
+
+**Who may queue one, and which solver runs it:**
+
+- **`/solver` only.** A hold'em tree that starts after the flop must be `kind: "standalone"`. A sim line's and a recorded hand's are refused by name: both kinds can be routed to PioSOLVER, whose watcher publishes a flop with its turns, and a sim's job is shared between accounts.
+- **Always htsolver.** While `Solve:Solver:Standalone` is `pio`, or for an admin whose override names it, the upload is refused rather than queued for a watcher that cannot publish it, the capabilities response gives that as the API layer's reason, and `POST /api/solvejobs/reroute` to `pio` leaves such a job where it is.
+- **Heads-up only.** Three or more players start on the flop in both games; that rule is older than this one and unchanged.
+
+Each layer states it where it states everything else: `EngineTreeValidator.Limits.Nlhe.Starts` lists a street with its board size as `Limits.Plo` does and wants a sizing block for exactly the streets the tree bets on; the worker's `PIPELINE_LIMITS` lists the three streets for hold'em at its top level, which is what an API from before this reads for the game (and that API's own limit still says flop, so the pairing is safe in either order); and the solve targets travel as `solve.perGame.nlhe.perStreet`, which the page prints.
+Solve times are measured per board length for hold'em as they are for PLO, so a river's second never becomes a flop's estimate.
+
 The engine builds PioViewer's tree for the same panel settings through three opt-in tree options (`add_allin` per seat, `add_allin_max_pot_ratio`, `merge_similar_pct`), pinned line for line against PioViewer's own scripts in `watcher/fixtures/pio_trees/` (`engine/tests/test_pio_parity.cpp`).
 Known differences: one-chip rounding on exact half-chip ties (Pio rounds the total half-to-even, the engine rounds the increment half away from zero), and `merge_similar_pct`, whose rule no PioViewer output on disk exercises yet.
 
