@@ -1536,7 +1536,7 @@ test("Hold'em is one click away, and the navbar keeps Solutions lit", async ({ p
   await open(page);
   await expect(frequency(page, "X")).toHaveText("100.0%");
   await openSolutionBox(page);
-  await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions");
+  await expect(page.getByTestId("plo-to-holdem")).toHaveAttribute("href", "/solutions/nlh");
   await closeSolutionBox(page);
   await expect(
     page.getByRole("group", { name: "Tools" }).getByRole("link", { name: "Solutions", exact: true })

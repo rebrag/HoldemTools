@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("singleRangeView", "0"));
 
   api = await stubSolverApi(page);
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 /* Nothing here is allowed to reach the deployed API: a 404 from production

@@ -48,7 +48,6 @@ import type { User } from "firebase/auth";
 import { Link, useSearchParams } from "react-router-dom";
 import useElementSize from "@/hooks/useElementSize";
 import useWindowDimensions from "@/hooks/useWindowDimensions";
-import LoadingIndicator from "@/components/LoadingIndicator";
 import LoginSignupModal from "@/components/LoginSignupModal";
 import { ploApi, PloPendingError } from "@/lib/plo/ploApi";
 import { HandSearchError, compileSearch, searchSyntaxError } from "@/lib/plo/handSearch";
@@ -73,11 +72,11 @@ import {
   type SpotAction,
   type SpotGame,
 } from "@/lib/plo/spot";
-import PloLine from "./PloLine";
+import PloLine, { PloLineOpening } from "./PloLine";
 import { DealCard, Pending } from "./SpotInterludes";
 import { openingGame, useSpotPending, useSpotWalk, type Loaded } from "./useSpotWalk";
 import PloSolveBox from "./PloSolveBox";
-import { SOLUTION_BOX_W } from "@/pages/solver/SolutionBox";
+import { SOLUTION_BOX_W, SolutionBoxOpening } from "@/pages/solver/SolutionBox";
 import { RangeReport, ReportPanel, SeatTable, SpotTable, ToAct } from "./PloSidebar";
 import type { ActiveFilter, SearchProblem } from "./PloFilterBox";
 import { HAND_LIMIT, HAND_LIMIT_MORE, StrategyColumns, StrategyTiles } from "./PloStrategy";
@@ -89,6 +88,7 @@ import {
   StrategyTilesSkeleton,
 } from "./PloSkeletons";
 import { HEADING, PANEL } from "./ploParts";
+import { TABLE_ASPECT } from "@/components/PokerTable";
 import { colorOf, tableWidthFor } from "./ploLayout";
 
 /** Hands with less of themselves left in the range than this are not listed:
@@ -126,6 +126,55 @@ const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
       Your Pot-Limit Omaha solves. Follow a line and read the strategy at each decision.
     </p>
     {children}
+  </div>
+);
+
+/* The page's two frames: the strip (the solution box, the line beside it) and
+   what stands under it. They are components so that the page while it is still
+   finding its solve and the page once it has one are the same elements in the
+   same places: the box and the line are on screen from the first frame, where
+   /solutions' own were a moment ago, and are filled in rather than drawn late. */
+
+interface FrameProps {
+  box: React.ReactNode;
+  line: React.ReactNode;
+  /** Still finding the solve to open. */
+  opening?: boolean;
+  children: React.ReactNode;
+}
+
+/** One window, nothing scrolls but the lists. Fixed under the navbar rather
+ *  than sized to the window in flow: an element out of flow adds nothing to
+ *  the document's height, so the page cannot grow a scrollbar whatever a panel
+ *  inside it does. */
+const DashboardFrame: React.FC<FrameProps> = ({ box, line, opening = false, children }) => (
+  <div
+    className="fixed inset-x-0 bottom-0 top-12 flex flex-col gap-2 overflow-hidden p-1 text-slate-200"
+    data-testid={opening ? "plo-opening" : "plo-page"}
+    data-layout="dashboard"
+  >
+    <div className="mt-1 flex flex-shrink-0 items-stretch gap-3 px-2 sm:px-4">
+      <div className={SOLUTION_BOX_W}>{box}</div>
+      <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
+    </div>
+    <div className="flex min-h-0 flex-1 gap-3 px-2 pb-2 sm:px-4">{children}</div>
+  </div>
+);
+
+/** A phone: the same pieces, stacked, and the page scrolls. The strip is where
+ *  /solutions has its own, to the pixel, so the box does not move when the game
+ *  is switched; the panels under it keep to a readable width. */
+const StackedFrame: React.FC<FrameProps> = ({ box, line, opening = false, children }) => (
+  <div
+    className="grid w-full grid-cols-1 gap-3 px-3 pb-16 pt-2 text-slate-200 sm:px-5"
+    data-testid={opening ? "plo-opening" : "plo-page"}
+    data-layout="stacked"
+  >
+    <div className="flex items-stretch gap-2 sm:gap-3">
+      <div className={SOLUTION_BOX_W}>{box}</div>
+      <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
+    </div>
+    <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-3">{children}</div>
   </div>
 );
 
@@ -307,14 +356,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       </Shell>
     );
   }
-  if (!solves) {
-    return (
-      <Shell>
-        <LoadingIndicator variant="ring" size={20} className="text-emerald-100/60" />
-      </Shell>
-    );
-  }
-  if (solves.state === "off") {
+  if (solves?.state === "off") {
     return (
       <Shell>
         <div className={`${PANEL} max-w-md p-5`} data-testid="plo-off">
@@ -324,7 +366,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       </Shell>
     );
   }
-  if (solves.state === "error") {
+  if (solves?.state === "error") {
     return (
       <Shell>
         <div className={`${PANEL} max-w-md p-5 text-sm text-rose-200`} data-testid="plo-error" role="alert">
@@ -333,7 +375,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       </Shell>
     );
   }
-  if (solves.solves.length === 0) {
+  if (solves && solves.solves.length === 0) {
     return (
       <Shell>
         <div className={`${PANEL} max-w-md p-5`} data-testid="plo-empty">
@@ -351,7 +393,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
               Open the Solver
             </Link>
             <Link
-              to="/solutions"
+              to="/solutions/nlh"
               className="text-sm font-semibold text-emerald-200 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
             >
               Hold'em solutions
@@ -361,11 +403,81 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
       </Shell>
     );
   }
-  if (!solve) {
+  if (!solves || !solve) {
+    /* Still finding the solve to open: the list has not answered, or it has
+       and the address is on its way to the newest one. The page is already the
+       page - the box, the line and every panel in its own shape - so nothing
+       that was on screen a moment ago on the other half of Solutions goes
+       away and comes back. Once the list is here the box is the real one, for
+       the solve that is about to open. */
+    const first = solves?.solves[0] ?? null;
+    const openingBox = first ? (
+      <PloSolveBox solves={solves!.solves} solve={first} onPick={(id) => go(rootAddress(id))} />
+    ) : (
+      <SolutionBoxOpening game="plo" testId="plo-solve-opening" />
+    );
+    const openingLine = first ? (
+      <PloLine
+        address={rootAddress(first.id)}
+        ownBoard={boardCards(first.board)}
+        rootPot={first.pot}
+        trail={[undefined]}
+        awaitingCard={false}
+        loading
+        onGo={go}
+      />
+    ) : (
+      <PloLineOpening />
+    );
+    if (dashboard) {
+      return (
+        <DashboardFrame box={openingBox} line={openingLine} opening>
+          <StrategyColumnsSkeleton />
+          <aside
+            ref={side.ref}
+            className="flex min-h-0 w-[clamp(20rem,23vw,29rem)] flex-shrink-0 flex-col gap-2"
+            aria-label="Table and ranges"
+          >
+            <section className={`${PANEL} flex flex-shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1`} aria-label="Table">
+              {first ? (
+                <SpotTable
+                  game={openingGame(first)}
+                  board={boardCards(first.board)}
+                  width={tableWidthFor(side.width, side.height) || undefined}
+                />
+              ) : (
+                /* As tall as the felt it stands in for, so the report under it
+                   does not move when the table is drawn. */
+                <div
+                  aria-hidden
+                  className="mx-auto w-full"
+                  style={{
+                    width: tableWidthFor(side.width, side.height) || undefined,
+                    aspectRatio: String(TABLE_ASPECT),
+                  }}
+                />
+              )}
+              <SeatTableSkeleton seats={first?.players.length ?? 2} />
+              <FactsSkeleton className="h-4" />
+            </section>
+            <ReportPanel className="flex-1">
+              <ReportSkeleton />
+            </ReportPanel>
+          </aside>
+        </DashboardFrame>
+      );
+    }
     return (
-      <Shell>
-        <LoadingIndicator variant="ring" size={20} className="text-emerald-100/60" />
-      </Shell>
+      <StackedFrame box={openingBox} line={openingLine} opening>
+        <div className={`${PANEL} p-3`}>
+          <FactsSkeleton className="h-10" />
+        </div>
+        <StrategyTilesSkeleton />
+        <section className={`${PANEL} grid gap-3 p-3`} aria-label="Ranges">
+          <h2 className={HEADING}>Ranges</h2>
+          <ReportSkeleton tabs={false} rows={5} />
+        </section>
+      </StackedFrame>
     );
   }
 
@@ -553,85 +665,61 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
   /* ---- the dashboard: one window, nothing scrolls but the lists ---- */
   if (dashboard) {
     return (
-      <div
-        /* Fixed under the navbar rather than sized to the window in flow: an
-           element out of flow adds nothing to the document's height, so the
-           page cannot grow a scrollbar whatever a panel inside it does. */
-        className="fixed inset-x-0 bottom-0 top-12 flex flex-col gap-2 overflow-hidden p-1 text-slate-200"
-        data-testid="plo-page"
-        data-layout="dashboard"
-      >
-        <div className="mt-1 flex flex-shrink-0 items-stretch gap-3 px-2 sm:px-4">
-          <div className={SOLUTION_BOX_W}>{box}</div>
-          <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
-        </div>
+      <DashboardFrame box={box} line={line}>
+        {interlude ? (
+          <section className={`${PANEL} flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4`}>{interlude}</section>
+        ) : strategyError ? (
+          <section className={`${PANEL} min-w-0 flex-1 p-4`}>{strategyError}</section>
+        ) : strategyProps ? (
+          <StrategyColumns key={key} {...strategyProps} />
+        ) : (
+          <StrategyColumnsSkeleton actions={comingActions} />
+        )}
 
-        <div className="flex min-h-0 flex-1 gap-3 px-2 pb-2 sm:px-4">
-          {interlude ? (
-            <section className={`${PANEL} flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4`}>{interlude}</section>
-          ) : strategyError ? (
-            <section className={`${PANEL} min-w-0 flex-1 p-4`}>{strategyError}</section>
-          ) : strategyProps ? (
-            <StrategyColumns key={key} {...strategyProps} />
-          ) : (
-            <StrategyColumnsSkeleton actions={comingActions} />
-          )}
-
-          <aside
-            ref={side.ref}
-            className="flex min-h-0 w-[clamp(20rem,23vw,29rem)] flex-shrink-0 flex-col gap-2"
-            aria-label="Table and ranges"
-          >
-            {/* The table, and under the felt the seats' EVs: one panel, as a
-                PLO player is used to finding them. */}
-            <section className={`${PANEL} flex flex-shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1`} aria-label="Table">
-              <SpotTable game={tableGame} board={cardsOut} width={tableWidthFor(side.width, side.height) || undefined} />
-              {atDecision &&
+        <aside
+          ref={side.ref}
+          className="flex min-h-0 w-[clamp(20rem,23vw,29rem)] flex-shrink-0 flex-col gap-2"
+          aria-label="Table and ranges"
+        >
+          {/* The table, and under the felt the seats' EVs: one panel, as a
+              PLO player is used to finding them. */}
+          <section className={`${PANEL} flex flex-shrink-0 flex-col gap-1.5 px-2 pb-2 pt-1`} aria-label="Table">
+            <SpotTable game={tableGame} board={cardsOut} width={tableWidthFor(side.width, side.height) || undefined} />
+            {atDecision &&
+              (report?.data ? (
+                <SeatTable players={report.data} />
+              ) : (
+                !reportError && <SeatTableSkeleton seats={tableGame.players.length} />
+              ))}
+            {seatEvNote}
+            {atDecision && (tree ? <ToAct game={tree.next_actions.game} compact /> : <FactsSkeleton className="h-4" />)}
+          </section>
+          {atDecision && (
+            <ReportPanel className="flex-1">
+              {reportError ??
                 (report?.data ? (
-                  <SeatTable players={report.data} />
+                  <RangeReport
+                    players={report.data}
+                    colors={colors}
+                    labels={labels}
+                    overall={overall}
+                    filter={filter}
+                    onFilter={setFilter}
+                    tabbed
+                  />
                 ) : (
-                  !reportError && <SeatTableSkeleton seats={tableGame.players.length} />
+                  <ReportSkeleton />
                 ))}
-              {seatEvNote}
-              {atDecision && (tree ? <ToAct game={tree.next_actions.game} compact /> : <FactsSkeleton className="h-4" />)}
-            </section>
-            {atDecision && (
-              <ReportPanel className="flex-1">
-                {reportError ??
-                  (report?.data ? (
-                    <RangeReport
-                      players={report.data}
-                      colors={colors}
-                      labels={labels}
-                      overall={overall}
-                      filter={filter}
-                      onFilter={setFilter}
-                      tabbed
-                    />
-                  ) : (
-                    <ReportSkeleton />
-                  ))}
-              </ReportPanel>
-            )}
-          </aside>
-        </div>
-      </div>
+            </ReportPanel>
+          )}
+        </aside>
+      </DashboardFrame>
     );
   }
 
   /* ---- a phone: the same pieces, stacked, and the page scrolls ---- */
   return (
-    <div
-      className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-3 px-2 pb-16 pt-2 text-slate-200 sm:px-4"
-      data-testid="plo-page"
-      data-layout="stacked"
-    >
-      {/* The strip /solutions has: the box, and the line beside it. */}
-      <div className="flex items-stretch gap-2 sm:gap-3">
-        <div className={SOLUTION_BOX_W}>{box}</div>
-        <div className="relative flex min-w-0 flex-1 items-stretch">{line}</div>
-      </div>
-
+    <StackedFrame box={box} line={line}>
       <div className={`${PANEL} p-3`}>
         {interlude ?? (tree ? <ToAct game={tree.next_actions.game} stacks /> : <FactsSkeleton className="h-10" />)}
       </div>
@@ -665,7 +753,7 @@ const PloSolutions: React.FC<{ user?: User | null }> = ({ user }) => {
           </section>
         </>
       )}
-    </div>
+    </StackedFrame>
   );
 };
 

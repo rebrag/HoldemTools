@@ -487,7 +487,7 @@ const rootEvText = (ev: number[] | undefined): string =>
     : ev.map((v) => v.toFixed(2)).join(" / ");
 
 const solutionsUrl = (job: CompareJob): string =>
-  `/solutions?open=${encodeURIComponent(
+  `/solutions/nlh?open=${encodeURIComponent(
     `${job.resultStacks}|${job.resultNodeName}|${job.board}`
   )}`;
 

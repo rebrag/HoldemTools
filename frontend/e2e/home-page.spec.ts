@@ -69,7 +69,7 @@ test("the numbered sections are the navbar's tools, in its order", async ({ page
   for (const tool of TOOLS) {
     await expect(main.getByRole("link", { name: tool.cta })).toHaveAttribute("href", tool.route);
   }
-  await expect(main.getByRole("link", { name: "Browse Solutions" })).toHaveAttribute("href", "/solutions");
+  await expect(main.getByRole("link", { name: "Browse Solutions" })).toHaveAttribute("href", "/solutions/nlh");
   for (const tool of MORE_TOOLS) {
     await expect(main.getByRole("link", { name: tool.cta })).toHaveAttribute("href", tool.route);
   }

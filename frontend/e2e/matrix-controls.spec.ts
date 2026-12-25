@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
     window.localStorage.setItem("singleRangeView", "1");
   });
   api = await stubSolverApi(page);
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 test.afterEach(() => {

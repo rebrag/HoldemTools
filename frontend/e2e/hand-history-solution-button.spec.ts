@@ -97,7 +97,7 @@ test("clicking it opens /solutions in a new tab with the board open", async ({
   ]);
 
   // The deep link routes to /solutions and auto-opens the hand's board.
-  await expect(solutions).toHaveURL(/\/solutions/);
+  await expect(solutions).toHaveURL(/\/solutions\/nlh/);
   await expect(solutions.getByTestId("hand-cell").first()).toBeVisible({
     timeout: 45_000,
   });
@@ -114,5 +114,5 @@ test("mobile: View solution navigates in place", async ({ page, isMobile }) => {
     .locator("li", { hasText: SOLVED_TEXT })
     .getByRole("link", { name: "View solution" })
     .click();
-  await expect(page).toHaveURL(/\/solutions/);
+  await expect(page).toHaveURL(/\/solutions\/nlh/);
 });

@@ -37,7 +37,10 @@ Off-range ports sign in fine but every API call fails on CORS.
 When 5173 is busy (another session), use the `frontend-alt-port` launch config (5179).
 
 ## Two pages with nearly the same name
-- `src/pages/solver/` is **Solutions** (`/solutions`): the viewer of solved boards.
+- `src/pages/solver/` is **Solutions** (`/solutions/nlh`): the viewer of solved boards.
+  `/solutions` is the section and redirects there with its query (`SolutionsRedirect` in `App.tsx`,
+  and `vercel.json`); it was this page's own address until 2026-12-25, and notes that still say
+  `/solutions` of the hold'em viewer mean `/solutions/nlh`. Link to the full address.
 - `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
   Its game and player controls are rendered from `GET /api/solver/capabilities`
   (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo
@@ -149,6 +152,17 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   card: the card's width is the line strip's room.
 - Specs open the drawer through `e2e/fixtures/solutionBox.ts`, so one spec runs on both
   layouts. The Solution Library button keeps its accessible name in both.
+- **Switching games never takes the box or the line off the screen.** A page that does not
+  know its solution yet still draws the strip: `SolutionBoxOpening` (the frame, the switch
+  already on its game) and `PloLineOpening`, inside the same `DashboardFrame` / `StackedFrame`
+  the loaded page uses (`pages/plo/PloSolutions.tsx`). Never put a spinner where the strip
+  goes. The list of solved spots is kept per account for the page session (`knownSolves` on
+  `spotApi`) and warmed by the switch on hover, so a second visit opens on the real box. The
+  strip sits at the same pixels on both halves, phone and desktop; `e2e/solutions-game-switch.spec.ts`
+  samples every frame of a switch and compares the box's rectangle, so padding changed on one
+  page's strip has to change on the other's.
+- `useIsMobile` answers on the first render (it reads the media query in its initial state), so
+  a component that branches on it never mounts as the desktop form on a phone.
 - Line cards (`Line.tsx`, `PostflopLine.tsx`, `plo/PloLine.tsx`) are sized only from
   `src/pages/solver/lineCard.ts`; `e2e/line-navigation.spec.ts` holds the numbers.
 - On `/solutions/plo` a panel that is waiting for its document draws a skeleton of itself

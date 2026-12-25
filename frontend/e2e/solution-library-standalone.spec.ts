@@ -50,7 +50,7 @@ const openLibrary = async (page: Page) => {
 };
 
 test("a custom solve is listed under its name, apart from the sim boards", async ({ page }) => {
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await openLibrary(page);
 
   const custom = page.getByTestId("library-custom-section");
@@ -67,7 +67,7 @@ test("a custom solve is listed under its name, apart from the sim boards", async
 });
 
 test("opening it by name shows the name ahead of the flop", async ({ page }) => {
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await openLibrary(page);
   await page.getByTestId("library-custom-solve").getByText(LABEL).click();
 
@@ -78,12 +78,12 @@ test("opening it by name shows the name ahead of the flop", async ({ page }) => 
 test("the link /solver gives a finished job opens the board, labelled", async ({ page }) => {
   // The same deep link lib/solver/standaloneSolve.ts jobSolutionUrl builds.
   const key = `${entry.stacks}|${entry.node_name}|${board}`;
-  await page.goto(`/solutions?open=${encodeURIComponent(key)}`);
+  await page.goto(`/solutions/nlh?open=${encodeURIComponent(key)}`);
   await expect(page.getByTestId("solve-label")).toHaveText(LABEL);
 });
 
 test("a sim board carries no such label", async ({ page }) => {
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
   await openLibrary(page);
   await page.locator(`[data-testid="library-board"][data-board="${SIM_BOARD}"]`).click();
   await expect(page.getByText("FLOP", { exact: true }).first()).toBeVisible();

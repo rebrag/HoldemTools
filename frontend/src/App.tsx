@@ -18,7 +18,7 @@ import { routeImports } from "@/lib/routePreload";
 import NotFound from "@/pages/notFound/NotFound";
 
 const Homepage = lazy(routeImports["/"]);
-const Solver = lazy(routeImports["/solutions"]);
+const Solver = lazy(routeImports["/solutions/nlh"]);
 const SolverPage = lazy(routeImports["/solver"]);
 const EquityCalc = lazy(routeImports["/equity"]);
 const BankrollTracker = lazy(routeImports["/bankroll"]);
@@ -46,6 +46,13 @@ import "./index.css";
 function PloRedirect() {
   const { search, hash } = useLocation();
   return <Navigate to={{ pathname: "/solutions/plo", search, hash }} replace />;
+}
+
+/** /solutions is the section; No-Limit Hold'em is the half it opens on. A
+ *  solved board is a link (?open=...), so the query and the hash go with it. */
+function SolutionsRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/solutions/nlh", search, hash }} replace />;
 }
 
 function App() {
@@ -147,7 +154,8 @@ function App() {
             }
           >
             <Route path="/" element={<Homepage />} />
-            <Route path="/solutions" element={<Solver user={effectiveUser} />} />
+            <Route path="/solutions" element={<SolutionsRedirect />} />
+            <Route path="/solutions/nlh" element={<Solver user={effectiveUser} />} />
             <Route path="/solutions/plo" element={<PloSolutions user={effectiveUser} />} />
             <Route path="/solutions/multiway" element={<MultiwaySolutions user={effectiveUser} />} />
             <Route path="/solver" element={<SolverPage user={effectiveUser} />} />

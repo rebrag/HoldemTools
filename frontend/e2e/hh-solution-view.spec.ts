@@ -77,7 +77,7 @@ test.beforeEach(async ({ page }) => {
   api = await stubSolverApi(page, {
     postflop: { index: hhIndex, manifest: hhManifest, streets: { "r.0": hhBundle }, stacks: HH_STACKS },
   });
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 test.afterEach(() => {
@@ -182,7 +182,7 @@ test.describe("a board with no chip scale", () => {
       // The untouched fixture: no chip_scale, no hand_bb, no seat_meta.
       postflop: { index, manifest, streets: { "r.0": hhBundle }, stacks },
     });
-    await page.goto("/solutions");
+    await page.goto("/solutions/nlh");
   });
 
   test.afterEach(() => {

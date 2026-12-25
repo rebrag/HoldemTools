@@ -38,7 +38,7 @@ test.beforeEach(async ({ page }) => {
     postflop: { index, manifest, streets: { "r.0": flopBundle }, stacks },
   });
 
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 /* Nothing may reach the deployed API. Left unstubbed, whether a call succeeds

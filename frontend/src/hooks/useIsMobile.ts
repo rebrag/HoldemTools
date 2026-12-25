@@ -11,11 +11,18 @@ import { useEffect, useState } from "react";
  * counts as mobile. That is what the layout wants; see OrientationGate for the
  * `(pointer: coarse)` flavour when the question is really about touch.
  */
+const QUERY = "(max-width: 639px)";
+
 export default function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(false);
+  // Read on the first render, not after it: a component that mounts as the
+  // desktop form and becomes the phone one a frame later is a flash of the
+  // wrong control, on every mount, on the devices most users have.
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(QUERY).matches
+  );
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 639px)");
+    const mq = window.matchMedia(QUERY);
     const sync = () => setIsMobile(mq.matches);
     sync();
     let raf = 0;

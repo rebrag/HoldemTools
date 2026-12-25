@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
     postflop: { index, manifest, streets: { "r.0": flopBundle }, stacks },
   });
 
-  await page.goto("/solutions");
+  await page.goto("/solutions/nlh");
 });
 
 test.afterEach(() => {

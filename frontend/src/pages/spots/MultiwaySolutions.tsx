@@ -217,7 +217,7 @@ const MultiwaySolutions: React.FC<{ user?: User | null }> = ({ user }) => {
               Record a hand
             </Link>
             <Link
-              to="/solutions"
+              to="/solutions/nlh"
               className="text-sm font-semibold text-emerald-200 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
             >
               Heads-up solutions

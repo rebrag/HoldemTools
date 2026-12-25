@@ -43,7 +43,7 @@ export const INDEXED_PAGES: readonly PageMeta[] = [
       "Free Texas Hold'em study tools: GTO preflop and flop solutions, an online poker solver, an equity calculator, a bankroll tracker and a hand replayer.",
   },
   {
-    path: "/solutions",
+    path: "/solutions/nlh",
     title: "GTO Preflop Charts & Solved Flops | HoldemTools",
     description:
       "Solver ranges for every position and stack depth in an interactive 13x13 grid: ChipEV push/fold charts, final-table ICM spots and solved flops.",
@@ -92,6 +92,7 @@ export const INDEXED_PAGES: readonly PageMeta[] = [
  * a paywalled course section, tools reachable only by URL, and redirects.
  */
 export const UNINDEXED_ROUTES: readonly string[] = [
+  "/solutions",
   "/solutions/plo",
   "/solutions/multiway",
   "/players/:playerId?",

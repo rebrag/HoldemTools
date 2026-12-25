@@ -171,7 +171,7 @@ const NavBar: React.FC<NavBarProps> = () => {
     { label: "Bankroll Tracker", path: "/bankroll", section: "bankroll", Icon: Wallet },
     { label: "Hand Histories", path: "/hand-history", section: "handHistory", Icon: History },
     { label: "Players", path: "/players", section: "players", Icon: Users },
-    { label: "Solutions", path: "/solutions", section: "solutions", Icon: Grid3x3 },
+    { label: "Solutions", path: "/solutions/nlh", section: "solutions", Icon: Grid3x3 },
     { label: "Solver", path: "/solver", section: "solver", Icon: Cpu },
   ];
 
