@@ -19,7 +19,9 @@ import {
 import {
   boardToCards,
   displayActionMap,
-  isCardSegment,
+  cardsOutAt,
+  dealtCards,
+  streetDealtAt,
   parentOf,
   preflopCommitChips,
   priorStreetCommitChips,
@@ -151,10 +153,6 @@ export type PostflopView = {
   loading: boolean;
 };
 
-/** Cards dealt along a node path (segments after "r:0" that look like cards). */
-function dealtCards(nodeId: string): string[] {
-  return nodeId.split(":").slice(2).filter(isCardSegment);
-}
 
 /**
  * Postflop navigation over v3 street bundles. A whole street's node docs and
@@ -267,7 +265,7 @@ export function usePostflopSession() {
       return;
     }
     if (meta.type === "SPLIT_NODE") {
-      const nextStreet = dealtCards(childId).length === 0 ? "turn" : "river";
+      const nextStreet = streetDealtAt(c.manifest.board, childId);
       setCore({
         ...c,
         ...atParent,
@@ -285,9 +283,14 @@ export function usePostflopSession() {
         ...c,
         ...atParent,
         picker: null,
+        // With five cards out there is nothing left to deal: a call or a
+        // check back is a showdown. Earlier, a line only ends without a fold
+        // when the money is all in.
         notice:
           match.pioLabel === "f"
             ? "Hand ends here - fold."
+            : cardsOutAt(c.manifest.board, parentNodeId) >= 5
+            ? "Hand ends here - showdown."
             : "Hand ends here - all-in and call. Runout EV browsing is coming soon.",
       });
       return;
@@ -456,7 +459,7 @@ export function usePostflopSession() {
         notice: null,
         picker: {
           chanceNodeId: nodeId,
-          street: dealtCards(nodeId).length === 0 ? "turn" : "river",
+          street: streetDealtAt(c.manifest.board, nodeId),
           actionLabel: c.line[idx].label,
         },
       });

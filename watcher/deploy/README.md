@@ -184,6 +184,10 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_SLOT_AFFINITY` | unset | One CPU list per slot, `;` separated, for one solve per NUMA node |
 | `HT_MEMORY_LIMIT_GB` | 24 | A tree whose estimate exceeds this fails fast with a readable message |
 | `HT_ACCURACY_POT_PCT` | 0.2 | Accuracy target, percent of the pot. Same target the Pio watcher uses |
+| `HT_NLHE_TURN_ACCURACY_POT_PCT` | 0.05 | The same for a hold'em tree that starts on the turn (from `/solver`). The page's default turn reaches it in about six seconds |
+| `HT_NLHE_RIVER_ACCURACY_POT_PCT` | 0.02 | The same for a hold'em tree that starts on the river, which reaches it in under a second |
+| `HT_NLHE_STREET_MAX_ITERATIONS` | 6000 | The iteration cap of those two. A flop's cap is sized for iterations of about a second each and would stop a turn short |
+| `HT_NLHE_WHOLE_TREE_MAX_DECISIONS` | 20000 | A hold'em turn of at most this many decisions is published with every river at solve time and keeps no artifact; a larger one serves its rivers on demand, as a flop does |
 | `HT_PLO_ACCURACY_POT_PCT` | 0.02 | The same for a Pot-Limit Omaha river. Tighter because it is cheap (about 20 s for the default spot) and because at 0.2% the frequencies are still a point or two from where they settle |
 | `HT_PLO_TURN_ACCURACY_POT_PCT` | 0.1 | The same for a Pot-Limit Omaha turn, which is the expensive case: the default full-range turn takes about nine minutes to reach 0.1% on twenty threads, and 0.02% would be most of the time budget |
 | `HT_PLO_FLOP_DEALS` | 1000000000 | The most sampled deals a Pot-Limit Omaha flop is solved to. A flop has no accuracy target (grading one exactly costs more than solving it); a billion deals is 33.8 minutes on one socket on the measured spot, which then sits at 6.4% of the pot against a floor of about 6% for its buckets, and 23 minutes on the page's default flop, which sits at 2.6% |

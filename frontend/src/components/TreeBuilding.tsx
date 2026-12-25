@@ -19,6 +19,7 @@
 // difference in this screen belongs in headerSlot/footerSlot instead - and
 // nothing in src/components may import from src/pages.
 import { useMemo, useState, type ReactNode } from "react";
+import BoardField from "@/components/BoardField";
 import CardPicker from "@/components/CardPicker";
 import PlayingCard from "@/components/PlayingCard";
 import ResponsiveDrawer from "@/components/ResponsiveDrawer";
@@ -44,23 +45,11 @@ import {
   type TreeStreet,
   type TreeStreetView,
 } from "@/components/treeBuildingView";
+import { buttonCls, inputCls } from "@/components/treeFormStyles";
 
 /** A starting-range card: one of the two named seats, or the index of a seat
  *  between them in `TreeBuildingView.midRanges`. */
 type RangeSlot = TreeSeat | number;
-
-/** Style tokens shared with the pages that host this panel, so a solve-settings
- *  fieldset sitting directly beneath it matches without re-deriving them. */
-export const inputCls =
-  "w-full rounded-md border border-slate-700 bg-slate-950/60 px-1.5 py-1 text-xs text-slate-100 " +
-  "placeholder:text-slate-600 transition-colors " +
-  "hover:border-slate-600 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/40";
-
-export const buttonCls =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-700 " +
-  "bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-slate-200 transition-colors " +
-  "hover:border-slate-500 hover:bg-slate-700/70 active:bg-slate-700 " +
-  "disabled:cursor-not-allowed disabled:opacity-40";
 
 const labelCls = "text-[10px] font-medium uppercase tracking-wide text-slate-500";
 
@@ -246,13 +235,22 @@ export interface TreeBuildingProps {
   disabled?: boolean;
 
   /* ---- board ---- */
-  /** 3 = flop-only (solver / hand history), 5 = flop through river (/compare). */
+  /** 3 = a flop and nothing else (the solve modals, whose flop is a sim's or
+   *  a recorded hand's). 5 = any street after the flop: the board says which
+   *  one the tree starts on (/solver, /compare). */
   boardMaxCards?: 3 | 5;
   /** "inline" - text field + Select/Rand + a small card strip.
-   *  "slots"  - three big tappable card slots + Random + a text field. */
+   *  "slots"  - a big tappable slot a card + Random + a text field, with the
+   *             52-card picker under them: components/BoardField.tsx, the
+   *             board every game's form draws. */
   boardVariant?: "inline" | "slots";
   /** "strict" surfaces a per-keystroke parse error; "loose" ignores garbage. */
   boardParse?: "loose" | "strict";
+  /** Whether the "slots" board opens with its picker showing. Unsaid, it does
+   *  while the board has room, so a modal opened on a flop it was given starts
+   *  without it; a page with a pane for the picker says true. Picking never
+   *  closes it either way. */
+  pickerStartsOpen?: boolean;
 
   /* ---- labels ---- */
   oopLabel?: string;
@@ -318,6 +316,7 @@ const TreeBuilding = ({
   boardMaxCards = 5,
   boardVariant = "inline",
   boardParse = "loose",
+  pickerStartsOpen,
   oopLabel = "OOP",
   ipLabel = "IP",
   seatLabels,
@@ -341,9 +340,9 @@ const TreeBuilding = ({
   /* Which starting range the editor is open on: a seat key, or the index of
      a middle seat (see TreeBuildingView.midRanges). */
   const [editingRange, setEditingRange] = useState<RangeSlot | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(
-    () => boardVariant === "slots" && parseBoardCards(value.board).length < boardMaxCards
-  );
+  /* The inline board's picker and typed-text error. The slots board keeps
+     its own (BoardField). */
+  const [pickerOpen, setPickerOpen] = useState(false);
   /* Shown when the browser refuses clipboard reads (Firefox has no readText
    * for ordinary pages, and Chrome needs the tab focused). Without it Paste
    * is simply unusable there. */
@@ -652,147 +651,97 @@ const TreeBuilding = ({
 
         {/* Capped: 13 cards across 28rem are 2rem wide, and a wider picker
             is only a taller one. */}
-        <div className="flex min-w-0 flex-col gap-1.5 @[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1 @[38rem]:max-w-[28rem]">
-          {/* The picker's toggle rides on the label's line: in the row of
-              slots it was the item that wrapped, and cost a row of its own. */}
-          <div className="flex items-center justify-between gap-2">
-            <span className={labelCls}>{boardMaxCards === 3 ? "Flop" : "Board"}</span>
-            {/* What is wrong with the typed board, on the label's own line: it
-                is the same height with or without it. As a line under the
-                input it pushed the picker, and the panels after it, down a
-                row on every keystroke that made or fixed a mistake. */}
-            <span
-              role="alert"
-              title={boardError ?? undefined}
-              className="min-w-0 flex-1 truncate text-[10px] text-red-400"
-            >
-              {boardError}
-            </span>
-            {boardVariant === "slots" && (
-              <button
-                type="button"
-                onClick={() => setPickerOpen((o) => !o)}
-                className="rounded text-[10px] font-medium uppercase tracking-wide text-slate-500 transition-colors hover:text-emerald-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
-                aria-expanded={pickerOpen}
+        {boardVariant === "slots" ? (
+          <BoardField
+            value={value.board}
+            onChange={(text) => set("board", text)}
+            maxCards={boardMaxCards}
+            // Five slots are a board that says its street; three are a flop.
+            saysStreet={boardMaxCards > 3}
+            label="Flop"
+            strict={boardParse === "strict"}
+            disabled={disabled}
+            pickerStartsOpen={pickerStartsOpen}
+            pickerClassName={pickerClassName}
+            testId="tree-board"
+            className="@[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1 @[38rem]:max-w-[28rem]"
+          />
+        ) : (
+          <div className="flex min-w-0 flex-col gap-1.5 @[38rem]:col-start-2 @[38rem]:row-span-2 @[38rem]:row-start-1 @[38rem]:max-w-[28rem]">
+            <div className="flex items-center justify-between gap-2">
+              <span className={labelCls}>{boardMaxCards === 3 ? "Flop" : "Board"}</span>
+              {/* What is wrong with the typed board, on the label's own line:
+                  it is the same height with or without it. */}
+              <span
+                role="alert"
+                title={boardError ?? undefined}
+                className="min-w-0 flex-1 truncate text-[10px] text-red-400"
               >
-                {pickerOpen ? "Hide picker" : "Select"}
-              </button>
-            )}
-          </div>
+                {boardError}
+              </span>
+            </div>
 
-          {boardVariant === "slots" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                {Array.from({ length: boardMaxCards }).map((_, idx) => {
-                  const code = board[idx];
-                  if (code) {
-                    return (
-                      <button
-                        key={`slot-${idx}-${code}`}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => setBoardCards(board.filter((_c, i) => i !== idx))}
-                        className="rounded-xl focus:outline-none"
-                        title={`Remove ${code}`}
-                      >
-                        <PlayingCard code={code} width="clamp(32px, 6vw, 48px)" />
-                      </button>
-                    );
-                  }
-                  const isNext = idx === board.length;
-                  return (
-                    <button
-                      key={`slot-${idx}`}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => setPickerOpen(true)}
-                      className={`relative inline-flex aspect-[3/4] items-center justify-center rounded-xl border border-dashed bg-white/10 ${
-                        isNext ? "border-emerald-400 ring-2 ring-emerald-400/70" : "border-gray-500"
-                      }`}
-                      style={{ width: "clamp(32px, 6vw, 48px)" }}
-                      title={isNext ? "Next card goes here" : "Empty slot"}
-                    >
-                      <span className={`text-sm ${isNext ? "text-emerald-300" : "text-gray-300"}`}>
-                        +
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <button type="button" onClick={onRandomBoard} className={buttonCls} disabled={disabled}>
-                Random
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5">
               <input
                 type="text"
                 value={value.board}
                 onChange={(e) => onBoardText(e.target.value)}
-                placeholder="Ah Kd 9c"
+                placeholder="9c 5d Jc 7s 9h"
                 aria-label="Board"
                 disabled={disabled}
-                className={`${inputCls} min-w-[7rem] flex-1`}
+                className={`${inputCls} min-w-[9rem] flex-1`}
               />
+              <button
+                type="button"
+                onClick={() => setPickerOpen((o) => !o)}
+                className={buttonCls}
+                aria-expanded={pickerOpen}
+              >
+                Select
+              </button>
+              <button type="button" onClick={onRandomBoard} className={buttonCls}>
+                Rand
+              </button>
             </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <input
-                  type="text"
-                  value={value.board}
-                  onChange={(e) => onBoardText(e.target.value)}
-                  placeholder="9c 5d Jc 7s 9h"
-                  aria-label="Board"
-                  disabled={disabled}
-                  className={`${inputCls} min-w-[9rem] flex-1`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen((o) => !o)}
-                  className={buttonCls}
-                  aria-expanded={pickerOpen}
-                >
-                  Select
-                </button>
-                <button type="button" onClick={onRandomBoard} className={buttonCls}>
-                  Rand
-                </button>
+            <div className="flex min-h-[26px] flex-wrap items-center gap-x-2 gap-y-1">
+              <div className="flex items-center gap-0.5">
+                {board.map((code) => (
+                  <PlayingCard key={code} code={code} width={20} />
+                ))}
               </div>
-              <div className="flex min-h-[26px] flex-wrap items-center gap-x-2 gap-y-1">
-                <div className="flex items-center gap-0.5">
-                  {board.map((code) => (
-                    <PlayingCard key={code} code={code} width={20} />
-                  ))}
-                </div>
-                <span
-                  className={`text-[10px] ${board.length < 3 ? "text-amber-400" : "text-slate-500"}`}
-                >
-                  {board.length < 3
-                    ? "Needs at least 3 cards"
-                    : board.length === 5
-                      ? "River solve"
-                      : board.length === 4
-                        ? "Turn solve · river runs out in the tree"
-                        : "Flop solve · turn and river run out in the tree"}
-                </span>
-              </div>
-            </>
-          )}
+              <span
+                className={`text-[10px] ${board.length < 3 ? "text-amber-400" : "text-slate-500"}`}
+              >
+                {board.length < 3
+                  ? "Needs at least 3 cards"
+                  : board.length === 5
+                    ? "River solve"
+                    : board.length === 4
+                      ? "Turn solve · river runs out in the tree"
+                      : "Flop solve · turn and river run out in the tree"}
+              </span>
+            </div>
 
-          {pickerOpen && (
-            <div
-              className={`${pickerClassName} overflow-y-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-950/40 p-1.5`}
-            >
-              <CardPicker
-                used={usedCards}
-                onPick={onPickCard}
-                size="sm"
-                fitToWidth
-                cardWidth="100%"
-                gapPx={3}
-                className="mx-auto inline-grid w-full"
-              />
-            </div>
-          )}
-        </div>
+            {/* Picking never closes it, and a full board does not either: the
+                cards that are not on it are only drawn unavailable. */}
+            {pickerOpen && (
+              <div
+                className={`${pickerClassName} overflow-y-auto overscroll-contain rounded-lg border border-slate-800 bg-slate-950/40 p-1.5`}
+              >
+                <CardPicker
+                  used={usedCards}
+                  onPick={onPickCard}
+                  full={board.length >= boardMaxCards}
+                  size="sm"
+                  fitToWidth
+                  cardWidth="100%"
+                  gapPx={3}
+                  className="mx-auto inline-grid w-full"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Sizing - IP first, matching PioViewer; with a seat per player
             there is no PioViewer to match, and the seat that acts first comes

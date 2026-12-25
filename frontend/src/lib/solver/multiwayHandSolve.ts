@@ -214,14 +214,28 @@ export const MULTIWAY_RAISE_CHOICES: readonly string[] = ["0", "1", "2", "3"];
 
 /** What stops this draft from being queued, in the user's terms, or null.
  *  `names` is what the form calls the seats, in acting order, where that is
- *  not their positions (/solver's player numbers). */
-export function multiwayDraftBlocker(draft: MultiwayDraft, names?: readonly string[]): string | null {
+ *  not their positions (/solver's player numbers). `maxBoardCards` is the
+ *  board the form has: a recorded hand's tree is its flop and nothing else
+ *  (3, the default), while /solver's board has a river's five slots and the
+ *  tree starts wherever the cards stop (5). Whether the solver can start a
+ *  tree of three there is not this function's to say: that is the running
+ *  system's answer, which the page asks before it asks this. */
+export function multiwayDraftBlocker(
+  draft: MultiwayDraft,
+  names?: readonly string[],
+  maxBoardCards: 3 | 5 = 3
+): string | null {
   if (!multiwaySeatsValid(draft.seats.map((s) => s.position))) {
     return "The seats are not three to nine positions in acting order.";
   }
   const cards = parseBoardCards(draft.board);
-  if (cards.length !== 3 || new Set(cards).size !== 3 || draft.board.replace(/[^a-zA-Z0-9]/g, "").length !== 6) {
-    return "Enter the three flop cards.";
+  // Different cards, and nothing typed beside them.
+  const whole =
+    new Set(cards).size === cards.length && draft.board.replace(/[^a-zA-Z0-9]/g, "").length === cards.length * 2;
+  if (maxBoardCards === 3) {
+    if (cards.length !== 3 || !whole) return "Enter the three flop cards.";
+  } else if (cards.length < 3 || cards.length > maxBoardCards || !whole) {
+    return "Enter the board: three cards for a flop, four for a turn, five for a river.";
   }
   const pot = chipsOf(draft.pot);
   if (pot == null || pot <= 0) return "The pot must be more than zero.";
@@ -250,9 +264,11 @@ export function multiwayDraftBlocker(draft: MultiwayDraft, names?: readonly stri
 }
 
 /** The engine tree for a draft. Throws a readable Error when the draft is not
- *  a spot (multiwayDraftBlocker says the same thing first). */
-export function multiwayEngineTree(draft: MultiwayDraft): EngineTree {
-  const blocker = multiwayDraftBlocker(draft);
+ *  a spot (multiwayDraftBlocker says the same thing first). The tree starts on
+ *  the street the board says, with sizing for that street and those after it
+ *  (buildEngineTree); `maxBoardCards` is the blocker's. */
+export function multiwayEngineTree(draft: MultiwayDraft, maxBoardCards: 3 | 5 = 3): EngineTree {
+  const blocker = multiwayDraftBlocker(draft, undefined, maxBoardCards);
   if (blocker) throw new Error(blocker);
   const seatStreets = (view: TreeSeatView, isFirst: boolean) => {
     const street = (s: TreeStreet) => ({

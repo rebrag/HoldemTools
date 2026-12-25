@@ -21,6 +21,11 @@ interface CardPickerProps {
   minCardWidth?: number;
   /** Cards to visually emphasize (e.g. instantly available picks). */
   highlight?: Set<string>;
+  /** Whatever is being picked into holds all it can. The grid stays where it
+   *  is: a card that is not in `used` is drawn unavailable and does nothing,
+   *  and one that is can still be pressed, which is how a caller that toggles
+   *  on `onPick` takes it back off. */
+  full?: boolean;
 }
 
 const CardPicker: React.FC<CardPickerProps> = ({
@@ -34,6 +39,7 @@ const CardPicker: React.FC<CardPickerProps> = ({
   fitToWidth = false,
   minCardWidth,
   highlight,
+  full = false,
 }) => {
   const widthToken =
     typeof cardWidth === "number" ? `${cardWidth}px` : cardWidth;
@@ -65,21 +71,25 @@ const CardPicker: React.FC<CardPickerProps> = ({
       {codes.map((code) => {
         const isUsed = used.has(code);
         const isHighlighted = !isUsed && highlight?.has(code);
+        // Nothing more fits: the cards that are not picked cannot be.
+        const isFull = full && !isUsed;
+        const inert = disabled || isFull;
         return (
           <button
             key={code}
             type="button"
             onPointerDown={(e) => {
               e.preventDefault();
-              if (!disabled) onPick(code);
+              if (!inert) onPick(code);
             }}
             className={`rounded-md transition focus:outline-none
-              ${isUsed ? "opacity-30" : highlight && !isHighlighted ? "opacity-60 hover:opacity-90" : "hover:opacity-90"}
+              ${isUsed ? "opacity-30" : isFull ? "opacity-50" : highlight && !isHighlighted ? "opacity-60 hover:opacity-90" : "hover:opacity-90"}
               ${isHighlighted ? "ring-2 ring-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.6)]" : ""}
-              ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+              ${inert ? "cursor-not-allowed" : "cursor-pointer"}`}
             aria-pressed={isUsed}
+            aria-disabled={isFull || undefined}
             aria-label={code}
-            title={code}
+            title={isFull ? `${code} (no room for another card)` : code}
           >
             {/* key part: width 100% so card fills the grid cell when fitToWidth=true */}
             <PlayingCard

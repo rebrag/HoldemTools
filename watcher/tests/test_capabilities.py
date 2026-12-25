@@ -66,8 +66,8 @@ def test_the_tree_the_site_sends_is_inside_the_limits():
 @pytest.mark.parametrize("tree, limit", [
     (_tree(players=FOUR_PLAYERS), "players"),
     (_tree(players=ENGINE_TREE["players"][:1]), "players"),
-    (_tree(board="8d 4c 2c Th"), "starting_streets"),
-    (_tree(board="8d 4c 2c Th 5s"), "starting_streets"),
+    (_tree(board="8d 4c"), "starting_streets"),
+    (_tree(board="8d 4c 2c Th 5s 9h"), "starting_streets"),
     (_tree(board=""), "starting_streets"),
     # Five-card Omaha: a game this pipeline does not carry. (Pot-Limit
     # Omaha itself is carried, with limits of its own: tests/test_plo_job.py.)
@@ -80,6 +80,23 @@ def test_a_tree_outside_a_limit_is_refused_with_that_limits_own_reason(tree, lim
     # game's own where it has limits of its own, the table's otherwise.
     stated = PIPELINE_LIMITS[limit] if limit == "games" else limits_for(tree.get("game") or "nlhe")[limit]
     assert stated["reason"] in refusal
+
+
+def test_a_heads_up_holdem_tree_starts_on_any_of_the_three_streets():
+    """A turn (four cards) and a river (five) are carried since 2026-12-25:
+    the board is published with that street as its root."""
+    assert limits_for("nlhe")["starting_streets"]["allowed"] == ["flop", "turn", "river"]
+    assert pipeline_refusal(_tree(board="8d 4c 2c Th")) is None
+    assert pipeline_refusal(_tree(board="8d 4c 2c Th 5s")) is None
+
+
+@pytest.mark.parametrize("board", ["8d 4c 2c Th", "8d 4c 2c Th 5s"])
+def test_three_players_still_start_on_the_flop(board):
+    """Three seats are the sampled core's flop, published a street at a
+    time; the wider list above is heads-up's alone."""
+    refusal = pipeline_refusal(_tree(players=THREE_PLAYERS, board=board))
+    assert refusal is not None and ht_solve_watcher.NLHE_MULTIWAY_STREET_REASON in refusal
+    assert pipeline_refusal(_tree(players=THREE_PLAYERS)) is None
 
 
 def test_a_job_outside_the_limits_fails_before_the_engine_is_asked(tmp_path):
@@ -132,7 +149,9 @@ def test_the_report_carries_the_engine_document_verbatim_beside_the_limits(tmp_p
         assert report["pipeline"][key] == value
     assert report["pipeline"]["solve"] == {
         "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1,
-        "per_game": {"nlhe": {"multiway": {"min_seats": 3, "target_exploitable_pct": None,
+        "per_game": {"nlhe": {"per_street": {"turn": {"target_exploitable_pct": 0.05},
+                                             "river": {"target_exploitable_pct": 0.02}},
+                              "multiway": {"min_seats": 3, "target_exploitable_pct": None,
                                            "deals": settings.multiway_deals,
                                            "max_seconds": settings.multiway_max_seconds,
                                            "core": "sampled", "abstraction": "monker"}},
@@ -309,8 +328,10 @@ def test_module_states_its_limits_in_one_table():
     assert set(PIPELINE_LIMITS) == {"schema", "cores", "games", "players", "starting_streets", "per_game",
                                     "range_presets"}
     # The top level is No-Limit Hold'em's, which is what an API from before
-    # `per_game` reads for every game it lets through.
-    assert PIPELINE_LIMITS["starting_streets"]["allowed"] == ["flop"]
+    # `per_game` reads for every game it lets through. Its streets are all
+    # three since a heads-up tree may start on any of them; an API from
+    # before that still refuses a turn and a river itself.
+    assert PIPELINE_LIMITS["starting_streets"]["allowed"] == ["flop", "turn", "river"]
     # ... and stays heads-up on the exact core: hold'em's own entry is where
     # its third seat and its second core are, so that API still reads two.
     assert PIPELINE_LIMITS["players"]["allowed"] == [2] and PIPELINE_LIMITS["cores"] == ["vectorized"]

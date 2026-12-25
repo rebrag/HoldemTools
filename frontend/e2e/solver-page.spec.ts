@@ -1,6 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { stubSolverApi, type ApiStub, type SolverFixture } from "./fixtures/api";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { stubSolverApi, type ApiStub, type PostflopFixture, type SolverFixture } from "./fixtures/api";
 import capabilities from "./fixtures/solver-capabilities.json" with { type: "json" };
+import turnBoard from "./fixtures/postflop-turn-root.json" with { type: "json" };
+import riverBoard from "./fixtures/postflop-river-root.json" with { type: "json" };
 import { engineRange } from "../src/lib/solver/engineTree";
 import { defaultRangeFor } from "../src/lib/solver/standaloneSolve";
 
@@ -183,6 +188,84 @@ const seatOrder = (page: Page) => page.getByTestId("solver-seat-order");
 
 /** Give the default draft the one thing it lacks: a flop. */
 const pickFlop = (page: Page, cards = "Ks 7d 2c") => page.getByLabel("Board").fill(cards);
+/** What stands between a draft with no board and a solve, in every form of
+ *  the page: both games, heads-up or more. */
+const PICK_BOARD = "Pick the board: three cards start on the flop, four on the turn, five on the river.";
+/** The two games' forms draw one board (components/BoardField.tsx), each
+ *  under its own test ids. */
+const BOARDS = [
+  { game: "nlhe", id: "tree-board" },
+  { game: "plo", id: "plo-board" },
+] as const;
+/** The response while the worker has not caught up with a hold'em turn or
+ *  river: one that has not been updated still lists the flop alone, in its
+ *  own words, and names no target for the other two (SolverCapabilitiesTests
+ *  builds exactly this from such a worker's report). The API takes the tree,
+ *  so the worker is the one layer named. */
+const HOLDEM_FLOP_ONLY =
+  "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop.";
+const holdemWorkerBehind = () => {
+  const behind = structuredClone(capabilities) as {
+    games: { id: string; startingStreets: Record<string, unknown>[] }[];
+    solve: { perGame: Record<string, { perStreet: Record<string, unknown> }> };
+  };
+  for (const street of behind.games.find((g) => g.id === "nlhe")!.startingStreets) {
+    if (street.id === "flop") continue;
+    Object.assign(street, {
+      enabled: false,
+      restrictedBy: ["worker"],
+      reasons: [{ layer: "worker", reason: HOLDEM_FLOP_ONLY }],
+      reason: HOLDEM_FLOP_ONLY,
+    });
+  }
+  behind.solve.perGame.nlhe.perStreet = {};
+  return behind;
+};
+
+/** A hold'em tree that starts after the flop, end to end in the mocked lane:
+ *  the upload the page posts for it (the fixture the API's and the worker's
+ *  suites read) and the board the worker publishes for such a tree (a real
+ *  small solve, watcher/tests/test_later_streets.py), which is what the
+ *  job's "Open" lands on. */
+const here = path.dirname(fileURLToPath(import.meta.url));
+type PublishedBoard = {
+  stacks: string;
+  node_name: string;
+  board: string;
+  index_entry: Record<string, unknown>;
+  manifest: unknown;
+  streets: Record<string, unknown>;
+};
+const LATER_STREETS = [
+  {
+    street: "turn",
+    cards: "Ks 7d 2c 5h",
+    label: "BTN vs BB, turn",
+    upload: "solver-nlhe-turn-upload.json",
+    published: turnBoard as unknown as PublishedBoard,
+    target: "0.05% of the pot",
+    preparing: "Preparing rivers",
+    unusedSizes: 2,
+  },
+  {
+    street: "river",
+    cards: "Ks 7d 2c 5h 9s",
+    label: "BTN vs BB, river",
+    upload: "solver-nlhe-river-upload.json",
+    published: riverBoard as unknown as PublishedBoard,
+    target: "0.02% of the pot",
+    preparing: "Preparing the river",
+    unusedSizes: 4,
+  },
+] as const;
+const publishedFixture = (b: PublishedBoard, label: string, jobId: string): PostflopFixture => ({
+  // The library index as the API hands it to the board's owner: the worker's
+  // entry with the name and the source the overlay attaches from the job row.
+  index: { schema: 3, entries: [{ ...b.index_entry, source: "standalone", label, solve_job_id: jobId }] },
+  manifest: b.manifest,
+  streets: b.streets,
+  stacks: b.stacks,
+});
 
 test.describe("controls come from the API's capabilities", () => {
   test("NLHE heads-up from the flop is on; what is ruled out is drawn, off, with its reason", async ({ page }) => {
@@ -329,6 +412,247 @@ test.describe("the board", () => {
     await expect(wrong).toHaveCount(0);
     expect(await boxes()).toEqual(before);
   });
+
+  test("hold'em: the board takes a turn and a river card, and the tree starts where the cards stop", async ({
+    page,
+  }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    const board = page.getByTestId("tree-board");
+    const street = page.getByTestId("tree-board-street");
+    const unused = page.getByTestId("solver-pane-tree").getByText("unused", { exact: true });
+
+    // A river's five slots, as the PLO form has: the two past the flop are a
+    // choice of street, and each says which.
+    await expect(board.locator("button[data-slot]")).toHaveCount(5);
+    await expect(board.locator('[data-slot="turn"]')).toHaveCount(1);
+    await expect(board.locator('[data-slot="river"]')).toHaveCount(1);
+    await expect(page.getByTestId("tree-board-hint")).toHaveText(
+      "Three cards start on the flop, four on the turn, five on the river."
+    );
+    await expect(street).toHaveCount(0);
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
+
+    // Three cards are the flop the solver starts hold'em on.
+    await pickFlop(page);
+    await expect(street).toHaveAttribute("data-street", "flop");
+    await expect(unused).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+
+    // A fourth is a turn tree: the flop's sizes are out of it, the solver
+    // starts there too, and it is solved to the turn's own accuracy.
+    const blocker = page.getByTestId("solver-blocker");
+    const pane = page.getByTestId("solver-pane-solve");
+    await expect(pane).toContainText("A solve stops at 0.2% of the pot");
+    await pickFlop(page, "Ks 7d 2c 9h");
+    await expect(street).toHaveAttribute("data-street", "turn");
+    await expect(board.getByTitle(/^Remove /)).toHaveCount(4);
+    await expect(unused).toHaveCount(2);
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    await expect(pane).toContainText("A solve stops at 0.05% of the pot");
+
+    // A fifth is a river, the same way.
+    await pickFlop(page, "Ks 7d 2c 9h 4s");
+    await expect(street).toHaveAttribute("data-street", "river");
+    await expect(unused).toHaveCount(4);
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    await expect(pane).toContainText("A solve stops at 0.02% of the pot");
+
+    // More than a board, or the same card twice, is said before any street is.
+    await pickFlop(page, "Ks 7d 2c 9h 4s 3d");
+    await expect(blocker).toHaveText("A board is five cards at most.");
+    await pickFlop(page, "Ks 7d 2c Ks");
+    await expect(blocker).toHaveText("The board has the same card twice.");
+
+    // Cards taken off take the street back with them, and the flop solves.
+    await pickFlop(page, "Ks 7d 2c 9h 4s");
+    await board.getByTitle("Remove 4s").click();
+    await board.getByTitle("Remove 9h").click();
+    await expect(page.getByLabel("Board")).toHaveValue("Ks 7d 2c");
+    await expect(street).toHaveAttribute("data-street", "flop");
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+  });
+
+  test("hold'em against a worker from before the turn: the board still takes the card, and Solve names the worker", async ({
+    page,
+  }) => {
+    // The page deploys on merge and the worker when it is updated, so this
+    // pairing is real. The board is never held back to what can be solved:
+    // four cards are a turn tree, and what stands in the way is said in the
+    // words of the one layer that has to change.
+    await open(page, { capabilities: holdemWorkerBehind(), standalone: { jobs: [], limits: LIMITS } });
+    const street = page.getByTestId("tree-board-street");
+    const blocker = page.getByTestId("solver-blocker");
+
+    await pickFlop(page, "Ks 7d 2c 9h");
+    await expect(street).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(`The solver cannot start on the turn yet. ${HOLDEM_FLOP_ONLY}`);
+    // A target that worker never named is not printed for it.
+    await expect(page.getByTestId("solver-pane-solve")).not.toContainText("0.05% of the pot");
+
+    await pickFlop(page, "Ks 7d 2c 9h 4s");
+    await expect(street).toHaveAttribute("data-street", "river");
+    await expect(blocker).toHaveText(`The solver cannot start on the river yet. ${HOLDEM_FLOP_ONLY}`);
+
+    // The flop is what that worker solves.
+    await pickFlop(page);
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+  });
+
+  for (const later of LATER_STREETS) {
+    test(`hold'em: a ${later.street} tree is queued as the other layers read it, and its job opens the board`, async ({
+      page,
+    }) => {
+      const { published } = later;
+      const jobId = "22222222-3333-4444-5555-666666666666";
+      const laterJob = (status: string, extra: Record<string, unknown> = {}) =>
+        job(status, {
+          id: jobId,
+          label: later.label,
+          board: published.board,
+          resultStacks: published.stacks,
+          resultNodeName: published.node_name,
+          typicalSeconds: null,
+          ...extra,
+        });
+      let jobs: unknown[] = [];
+      await page.addInitScript(() => {
+        try {
+          window.localStorage.setItem("tourSeen", "1");
+          window.localStorage.setItem("singleRangeView", "1");
+          window.localStorage.setItem("ht_dev_signed_in", "true");
+        } catch {
+          /* not the app's document yet */
+        }
+      });
+      const api = await stubSolverApi(page, {
+        solver: {
+          capabilities,
+          standalone: () => ({ jobs, limits: LIMITS }),
+          upload: {
+            body: {
+              ...UPLOAD_OK.body,
+              jobId,
+              typicalSeconds: null,
+              label: later.label,
+              resultStacks: published.stacks,
+              resultNodeName: published.node_name,
+              board: published.board,
+            },
+          },
+        },
+        postflop: publishedFixture(published, later.label, jobId),
+      });
+      await page.goto("/solver");
+
+      await page.getByTestId("solver-name").fill(later.label);
+      await pickFlop(page, later.cards);
+      await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", later.street);
+      await expect(page.getByTestId("solver-pane-tree").getByText("unused", { exact: true })).toHaveCount(
+        later.unusedSizes
+      );
+      await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+      await expect(page.getByTestId("solver-pane-solve")).toContainText(`A solve stops at ${later.target}`);
+
+      jobs = [laterJob("Extracting")];
+      await page.getByTestId("solver-submit").click();
+      await expect(page.getByTestId("toast")).toContainText("Solve queued");
+
+      // What was posted is, byte for byte, the fixture the API's suite posts
+      // and the worker's suite runs through the real engine: the whole board
+      // in both descriptions of the spot, and sizing for its streets alone.
+      expect(api.gameTrees).toHaveLength(1);
+      expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(
+        fs.readFileSync(path.join(here, "fixtures", later.upload), "utf8").replace(/\r\n/g, "\n")
+      );
+
+      // The row says what the worker is doing for this street, and promises
+      // no time: nothing of its length has been measured yet.
+      const row = page.getByTestId("solver-job");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(later.label);
+      await expect(row).toContainText(later.preparing);
+      await expect(row).not.toContainText("recent solves took");
+      await expect(page.getByTestId("solver-job-open")).toHaveCount(0);
+
+      // Done: the row links to the board by the row's own coordinates, whose
+      // board is every card the tree started with.
+      jobs = [laterJob("Done")];
+      const link = page.getByTestId("solver-job-open");
+      await expect(link).toHaveAttribute(
+        "href",
+        `/solutions/nlh?open=${encodeURIComponent(`${published.stacks}|${published.node_name}|${published.board}`)}`
+      );
+      await link.click();
+
+      // And the viewer opens it on the street it starts on, under its name.
+      await expect(page).toHaveURL(/\/solutions\/nlh/);
+      await expect(page.getByTestId("solve-label")).toHaveText(later.label);
+      const root = page.getByTitle(`Back to the ${later.street} decision`);
+      await expect(root).toContainText(later.street.toUpperCase());
+      await expect(root.locator('[role="img"]')).toHaveCount(published.board.length / 2);
+      await expect(page.getByTitle("BB: Check", { exact: true })).toBeVisible();
+      expect(api.unhandled).toEqual([]);
+    });
+  }
+
+  for (const { game, id } of BOARDS) {
+    test(`${game}: the card picker stays when the board is full, and a sixth card cannot be picked`, async ({
+      page,
+    }) => {
+      await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+      if (game !== "nlhe") await option(page, "games", game).click();
+      const picker = page.getByTestId(`${id}-picker`);
+      const card = (code: string) => picker.getByRole("button", { name: code, exact: true });
+      const value = page.getByLabel("Board");
+
+      // Showing from the start, with room for five.
+      await expect(picker).toBeVisible();
+      await expect(page.getByTestId(id).locator("button[data-slot]")).toHaveCount(5);
+      for (const code of ["Ks", "7d", "2c", "9h"]) await card(code).click();
+      await expect(value).toHaveValue("Ks 7d 2c 9h");
+      await expect(picker).toHaveAttribute("data-full", "false");
+      await expect(card("As")).not.toHaveAttribute("aria-disabled", "true");
+
+      // The fifth card fills the board and the picker is still there...
+      await card("4s").click();
+      await expect(value).toHaveValue("Ks 7d 2c 9h 4s");
+      await expect(page.getByTestId(`${id}-street`)).toHaveAttribute("data-street", "river");
+      await expect(picker).toBeVisible();
+      await expect(picker).toHaveAttribute("data-full", "true");
+      await expect(page.getByRole("button", { name: "Hide picker" })).toBeVisible();
+
+      // ...with nothing more to pick: a card that is not on the board is off,
+      // and pressing it anyway changes nothing. (Forced, as a tap would be:
+      // Playwright will not click an aria-disabled button otherwise.)
+      await expect(card("As")).toHaveAttribute("aria-disabled", "true");
+      await card("As").click({ force: true });
+      await expect(value).toHaveValue("Ks 7d 2c 9h 4s");
+
+      // A card that is on the board comes off where it was picked, which
+      // makes room for another.
+      await expect(card("4s")).toHaveAttribute("aria-pressed", "true");
+      await card("4s").click();
+      await expect(value).toHaveValue("Ks 7d 2c 9h");
+      await expect(picker).toHaveAttribute("data-full", "false");
+      await card("As").click();
+      await expect(value).toHaveValue("Ks 7d 2c 9h As");
+      await expect(picker).toBeVisible();
+
+      // A full board opened again still has its picker: only the toggle hides it.
+      await page.reload();
+      await expect(value).toHaveValue("Ks 7d 2c 9h As");
+      await expect(picker).toBeVisible();
+      await expect(picker).toHaveAttribute("data-full", "true");
+      await page.getByRole("button", { name: "Hide picker" }).click();
+      await expect(picker).toHaveCount(0);
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      await expect(picker).toBeVisible();
+    });
+  }
 });
 
 test.describe("when the solver cannot take a job", () => {
@@ -428,9 +752,9 @@ test.describe("queueing a solve", () => {
       upload: UPLOAD_OK,
     });
 
-    // The default draft needs only a flop; nothing is solvable before it.
+    // The default draft needs only a board; nothing is solvable before it.
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
     await page.getByTestId("solver-name").fill("BTN vs BB, single-raised pot");
     await pickFlop(page);
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
@@ -570,10 +894,11 @@ test.describe("a Pot-Limit Omaha river", () => {
     await expect(boardStreet(page)).toHaveAttribute("data-street", "turn");
     await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c 2d");
 
-    // And back: hold'em's form and its own blocker, untouched.
+    // And back: hold'em's form and its own draft, which has no board yet.
     await option(page, "games", "nlhe").click();
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(page.getByLabel("Board")).toHaveValue("");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
   });
 
   test("the board is picked card by card, and what is wrong with a box is said", async ({ page }) => {
@@ -726,7 +1051,7 @@ test.describe("a Pot-Limit Omaha river", () => {
     await open(page, { capabilities: ploClosed(), standalone: { jobs: [], limits: LIMITS } });
     await expect(option(page, "games", "nlhe")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("plo-form")).toHaveCount(0);
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
   });
 });
 

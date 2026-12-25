@@ -38,6 +38,22 @@ namespace HoldemToolsAPI.Tests
 
         private static JsonObject Report() => (JsonObject)JsonNode.Parse(File.ReadAllText(ReportPath))!;
 
+        // What the worker said about hold'em's streets until a tree could
+        // start after the flop (2026-12-25), word for word.
+        private const string FlopOnlyReason =
+            "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop.";
+
+        /// <summary>The report of a worker from before a hold'em turn or river.</summary>
+        private static JsonObject FlopOnlyWorker()
+        {
+            var report = Report();
+            var streets = (JsonObject)report["pipeline"]!["starting_streets"]!;
+            streets["allowed"] = new JsonArray("flop");
+            streets["reason"] = FlopOnlyReason;
+            ((JsonObject)report["pipeline"]!["solve"]!["per_game"]!["nlhe"]!).Remove("per_street");
+            return report;
+        }
+
         private static SolverCapabilities.WorkerRow Row(
             JsonObject report, string id = "worker-1", int ageSeconds = 5, string solver = "htsolver") =>
             new(id, solver,
@@ -65,7 +81,7 @@ namespace HoldemToolsAPI.Tests
         // ------------------------------------------------------ today's answer
 
         [Fact]
-        public void Today_HoldemIsAHeadsUpFlop()
+        public void Today_HoldemIsHeadsUpFromAnyStreet_OrAFlopOfThree()
         {
             var r = Build(Row(Report()));
 
@@ -84,6 +100,11 @@ namespace HoldemToolsAPI.Tests
             // solved: a number of deals under a time budget, with no target.
             var multiway = r.Solve.PerGame["nlhe"].Multiway!;
             Assert.Null(r.Solve.PerGame["nlhe"].TargetExploitablePct);
+            // ... and how far a heads-up tree that starts after the flop is
+            // solved: further than a flop, each street to its own target.
+            Assert.Equal(new[] { "turn", "river" }, r.Solve.PerGame["nlhe"].PerStreet.Keys);
+            Assert.Equal(0.05, r.Solve.PerGame["nlhe"].PerStreet["turn"].TargetExploitablePct);
+            Assert.Equal(0.02, r.Solve.PerGame["nlhe"].PerStreet["river"].TargetExploitablePct);
             Assert.Equal(3, multiway.MinSeats);
             Assert.True(multiway.Deals > 0);
             Assert.True(multiway.MaxSeconds > 0);
@@ -112,7 +133,43 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "2", "3" }, nlhe.Players.Where(p => p.Enabled).Select(p => p.Id));
             Assert.Null(Seats(r, "nlhe", 2).StartsOn);
             Assert.Equal(new[] { "flop" }, Seats(r, "nlhe", 3).StartsOn);
-            Assert.Equal(new[] { "flop" }, nlhe.StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
+            // A heads-up tree starts on any of the three: the board is
+            // published with that street as its root.
+            Assert.Equal(new[] { "flop", "turn", "river" },
+                nlhe.StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
+            Assert.All(nlhe.StartingStreets, s => Assert.Empty(s.RestrictedBy));
+        }
+
+        [Fact]
+        public void AHoldemTurnOrRiver_IsOffWhileALayerIsBehind_AndThatLayerIsNamed()
+        {
+            // A worker from before them: it lists the flop alone, and says why
+            // in its own words. The API takes the tree, so it is not named.
+            var old = Build(Row(FlopOnlyWorker()));
+            foreach (var street in new[] { "turn", "river" })
+            {
+                var option = Street(old, "nlhe", street);
+                Assert.False(option.Enabled);
+                Assert.Equal(new[] { "worker" }, option.RestrictedBy);
+                Assert.Equal(FlopOnlyReason, option.Reason);
+            }
+            Assert.True(Street(old, "nlhe", "flop").Enabled);
+            // That worker names no target for them either, and nothing is made up.
+            Assert.Empty(old.Solve!.PerGame["nlhe"].PerStreet);
+            // Omaha's streets are its own entry's, and do not move.
+            Assert.True(Street(old, "plo", "turn").Enabled);
+
+            // Solves from /solver routed back to PioSOLVER: its watcher
+            // publishes a flop with its turns, so the API closes the two later
+            // streets itself, and the flop stays as it was.
+            var pio = SolverCapabilities.Build(
+                Array.Empty<SolverCapabilities.WorkerRow>(), Now, 300, SolveJobSolver.Pio);
+            Assert.True(Street(pio, "nlhe", "flop").Enabled);
+            foreach (var street in new[] { "turn", "river" })
+            {
+                Assert.Equal(new[] { "api" }, Street(pio, "nlhe", street).RestrictedBy);
+                Assert.Equal(LaterStreetSolves.SolverReason, Street(pio, "nlhe", street).Reason);
+            }
         }
 
         [Fact]
@@ -144,10 +201,12 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(MultiwaySolves.OffReason, Seats(closed, "plo", 3).Reason);
             Assert.True(Seats(closed, "nlhe", 2).Enabled && Seats(closed, "plo", 2).Enabled);
 
-            // The engine starts a tree on any street; this queue only on the flop.
+            // The engine starts a tree on any street, and so does this queue
+            // now; a worker that still publishes a flop only is the one named.
             Assert.Equal(new[] { "flop", "turn", "river" }, Game(r, "nlhe").StartingStreets.Select(s => s.Id));
-            var turn = Street(r, "nlhe", "turn");
-            Assert.Equal(new[] { "worker", "api" }, turn.RestrictedBy);
+            Assert.Empty(Street(r, "nlhe", "turn").RestrictedBy);
+            var turn = Street(Build(Row(FlopOnlyWorker())), "nlhe", "turn");
+            Assert.Equal(new[] { "worker" }, turn.RestrictedBy);
             Assert.Contains("start on the flop", turn.Reason);
         }
 
@@ -176,16 +235,16 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "flop" }, Seats(r, "plo", 3).StartsOn);
 
             // A flop (on the sampled core), a turn or a river. Every layer
-            // carries all three, so none is restricted; a turn and a river
-            // are still what a hold'em tree may not start on.
+            // carries all three, so none is restricted, as none of hold'em's
+            // is.
             Assert.Equal(new[] { "flop", "turn", "river" }, plo.StartingStreets.Select(s => s.Id));
             Assert.True(Street(r, "plo", "river").Enabled);
             Assert.True(Street(r, "plo", "turn").Enabled);
             Assert.True(Street(r, "plo", "flop").Enabled);
             Assert.Empty(Street(r, "plo", "turn").RestrictedBy);
             Assert.Empty(Street(r, "plo", "flop").RestrictedBy);
-            Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "river").RestrictedBy);
-            Assert.Equal(new[] { "worker", "api" }, Street(r, "nlhe", "turn").RestrictedBy);
+            Assert.True(Street(r, "nlhe", "river").Enabled);
+            Assert.True(Street(r, "nlhe", "turn").Enabled);
             Assert.True(Street(r, "nlhe", "flop").Enabled);
 
             // The engine also reports kuhn, leduc and the jam/fold preflop
@@ -234,8 +293,8 @@ namespace HoldemToolsAPI.Tests
         public void AWorkerFromBeforePlo_IsNamedAsTheLayerThatRulesItOut()
         {
             // The report an htsolver worker sent before it carried the game:
-            // hold'em only, and no per-game limits at all.
-            var report = Report();
+            // hold'em only, from the flop only, and no per-game limits at all.
+            var report = FlopOnlyWorker();
             var pipeline = report["pipeline"]!.AsObject();
             pipeline["games"] = new JsonObject
             {
@@ -515,8 +574,12 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "engine" }, unknown.RestrictedBy);
             Assert.Contains("cannot start a Pot-Limit Omaha tree on the flop", unknown.Reason);
 
-            // Hold'em is unmoved: its pipeline cores are the top-level list.
-            Assert.Equal(new[] { "flop" }, Game(today, "nlhe").StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
+            // Hold'em is unmoved: its pipeline cores are the top-level list,
+            // and all three of its streets are the exact core's.
+            Assert.Equal(new[] { "flop", "turn", "river" },
+                Game(today, "nlhe").StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
+            Assert.Equal(new[] { "flop", "turn", "river" },
+                Game(Build(Row(noSampled)), "nlhe").StartingStreets.Where(s => s.Enabled).Select(s => s.Id));
         }
 
         [Fact]
@@ -735,7 +798,8 @@ namespace HoldemToolsAPI.Tests
             var tree = EngineTreeValidatorTests.ValidTree();
             Assert.Equal(limits.Game, tree["game"]!.GetValue<string>());
             Assert.Equal(limits.Players, tree["players"]!.AsArray().Count);
-            Assert.Equal(new[] { ("flop", 3) }, limits.Starts.Select(s => (s.Street, s.BoardCards)));
+            Assert.Equal(new[] { ("flop", 3), ("turn", 4), ("river", 5) },
+                limits.Starts.Select(s => (s.Street, s.BoardCards)));
             Assert.NotNull(limits.StartFor(tree["board"]!.GetValue<string>().Split(' ').Length));
 
             var board = string.Concat(tree["board"]!.GetValue<string>().Split(' '));
@@ -759,9 +823,15 @@ namespace HoldemToolsAPI.Tests
                 ten["players"]!.AsArray().Add(ten["players"]![0]!.DeepClone());
             Assert.Null(Validate(ten, board));
 
+            // A street is listed with its board size, and the tree sizes the
+            // streets it bets on: a flop's sizing on four cards is refused, a
+            // turn's is the tree the limits describe.
             var turn = EngineTreeValidatorTests.ValidTree();
             turn["board"] = tree["board"]!.GetValue<string>() + " 2c";
             Assert.Null(Validate(turn, board + "2c"));
+            Assert.NotNull(Validate(EngineTreeValidatorTests.ValidLaterStreetTree(), "QhJhTh2c"));
+            Assert.NotNull(Validate(EngineTreeValidatorTests.ValidLaterStreetTree("Qh Jh Th 2c 5d"), "QhJhTh2c5d"));
+            Assert.True(limits.StartsOn("flop") && limits.StartsOn("turn") && limits.StartsOn("river"));
 
             // The same three limits for the other game it accepts.
             var ploLimits = EngineTreeValidator.Limits.Plo;

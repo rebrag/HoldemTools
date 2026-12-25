@@ -59,6 +59,8 @@ const NLHE_LABEL = "BTN opens, both blinds call";
 const NLHE_BOARD = "Ks 7d 2c";
 const PLO_LABEL = "Three-way single-raised pot";
 const PLO_BOARD = "Kh 9h 4c";
+/** What a draft with no board is told, in every form of the page. */
+const PICK_BOARD = "Pick the board: three cards start on the flop, four on the turn, five on the river.";
 
 const nlheUpload = () => buildMultiwayStandaloneUpload({ ...defaultMultiwayTree(), board: NLHE_BOARD }, NLHE_LABEL);
 const ploUpload = () => buildPloUpload({ ...defaultPloMultiwayDraft(), board: PLO_BOARD, label: PLO_LABEL });
@@ -123,6 +125,33 @@ test.describe("a hold'em flop of three, built by hand", () => {
     expect(tree.seats.map((s) => s.stack)).toEqual(["97", "97", "97"]);
     expect(multiwayDraftBlocker(tree)).toBe("Enter the three flop cards.");
     expect(multiwayDraftBlocker({ ...tree, board: NLHE_BOARD })).toBeNull();
+  });
+
+  test("on /solver the board is three to five cards, and the tree starts where they stop", () => {
+    const tree = defaultMultiwayTree();
+    const on = (board: string) => ({ ...tree, board });
+    const BOARD_RULE = "Enter the board: three cards for a flop, four for a turn, five for a river.";
+
+    // A recorded hand's form is its flop and nothing else; /solver's has a
+    // river's five slots.
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h"))).toBe("Enter the three flop cards.");
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h"), undefined, 5)).toBeNull();
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h 4s"), undefined, 5)).toBeNull();
+    expect(multiwayDraftBlocker(on("Ks 7d"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9h 4s 3d"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c Ks"), undefined, 5)).toBe(BOARD_RULE);
+    expect(multiwayDraftBlocker(on("Ks 7d 2c 9"), undefined, 5)).toBe(BOARD_RULE);
+
+    // The upload is the same tree with the whole board, sized for the street
+    // it starts on and those after it. No layer past the page takes a tree of
+    // three off the flop yet, which is the page's to ask, not this builder's.
+    const turn = buildMultiwayStandaloneUpload(on("Ks 7d 2c 9h"), NLHE_LABEL).engineTree;
+    expect(turn.board).toBe("Ks 7d 2c 9h");
+    expect(Object.keys(turn.bet_sizing).sort()).toEqual(["river", "turn"]);
+    expect(turn.players).toEqual(nlheUpload().engineTree.players);
+    const river = buildMultiwayStandaloneUpload(on("Ks 7d 2c 9h 4s"), NLHE_LABEL).engineTree;
+    expect(Object.keys(river.bet_sizing)).toEqual(["river"]);
+    expect(() => buildMultiwayStandaloneUpload(on("Ks 7d"), NLHE_LABEL)).toThrow(BOARD_RULE);
   });
 
   test("the default spot is exactly the committed fixture the other layers read", () => {
@@ -460,7 +489,7 @@ test.describe("/solver with three players", () => {
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
 
     // Three players, numbered in the order they act. Nobody picks a seat or
-    // a street: the count is the whole choice, and three start on the flop.
+    // a street: the count is the whole choice, and the board says the street.
     await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 2, Player 0 (the button).");
     await expect(spotSelects(page)).toHaveCount(0);
     await expect(group(page, "streets")).toHaveCount(0);
@@ -474,10 +503,14 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("solver-multiway-note")).toContainText("two groups");
     await expect(page.getByTestId("solver-multiway-note")).toContainText("Player 1, who acts first");
 
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Enter the three flop cards.");
+    // The board is the one every form has: a river's five slots.
+    await expect(page.getByTestId("tree-board").locator("button[data-slot]")).toHaveCount(5);
+    await expect(page.getByTestId("tree-board-hint")).toBeVisible();
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
     await page.getByTestId("solver-name").fill(NLHE_LABEL);
     await page.getByLabel("Board").fill(NLHE_BOARD);
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "flop");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
 
     // With nothing in the way, how it is solved is the worker's own sentence
@@ -586,9 +619,11 @@ test.describe("/solver with three players", () => {
 
     await option(page, "players", "3").click();
     await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
-    // Three players start on the flop: three slots, and no street to read off them.
+    // Three players have the same board: no street control, five slots, and
+    // the street said once there are cards to say it.
     await expect(group(page, "streets")).toHaveCount(0);
-    await expect(page.getByTestId("plo-board-hint")).toHaveCount(0);
+    await expect(page.getByTestId("plo-board").locator("button[data-slot]")).toHaveCount(5);
+    await expect(page.getByTestId("plo-board-hint")).toBeVisible();
     await expect(page.getByTestId("plo-board-street")).toHaveCount(0);
 
     await expect(page.getByTestId("plo-form")).toBeVisible();
@@ -600,9 +635,10 @@ test.describe("/solver with three players", () => {
     await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
     await expect(page.getByTestId("plo-sizing-river")).toBeVisible();
 
-    await expect(page.getByTestId("solver-blocker")).toHaveText("Pick the three flop cards.");
+    await expect(page.getByTestId("solver-blocker")).toHaveText(PICK_BOARD);
     await page.getByTestId("solver-name").fill(PLO_LABEL);
     await page.getByLabel("Board").fill(PLO_BOARD);
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "flop");
     await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
     await expect(page.getByText("as many sampled deals as its tree calls for")).toBeVisible();
     await page.getByTestId("solver-submit").click();
@@ -617,7 +653,53 @@ test.describe("/solver with three players", () => {
     await option(page, "players", "2").click();
     await expect(seatOrder(page)).toHaveText("Acting order: Player 1, Player 0 (the button).");
     await expect(page.getByTestId("plo-board-hint")).toBeVisible();
+    await expect(page.getByLabel("Board")).toHaveValue("");
     await expect(page.getByTestId("plo-seat-stacks")).toHaveCount(0);
+  });
+
+  test("a fourth card is a turn, which no tree of three starts on yet: the board takes it and Solve says why", async ({
+    page,
+  }) => {
+    await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
+    await option(page, "players", "3").click();
+    const blocker = page.getByTestId("solver-blocker");
+
+    // Hold'em. The board is not held back to what can be solved: four cards
+    // are a turn tree. Heads-up the solver starts one there, so what stands
+    // in the way is the seat count's own reason, as it is for Omaha below.
+    await page.getByLabel("Board").fill("Ks 7d 2c 9h");
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(
+      "The solver cannot start on the turn yet. A tree of 3 players starts on the flop."
+    );
+    // The card off again, and it is the flop that solves.
+    await page.getByTestId("tree-board").getByTitle("Remove 9h").click();
+    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "flop");
+    await expect(blocker).toHaveCount(0);
+
+    // Pot-Limit Omaha, still three players. Heads-up a PLO turn is on, so
+    // here the reason is the seat count's: the draft follows its board (the
+    // flop's sizes give way to the turn's) and Solve names the count.
+    await option(page, "games", "plo").click();
+    await expect(option(page, "players", "3")).toHaveAttribute("aria-pressed", "true");
+    await page.getByLabel("Board").fill("Kh 9h 4c 2d");
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-flop")).toHaveCount(0);
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(
+      "The solver cannot start on the turn yet. A tree of 3 players starts on the flop."
+    );
+    // It is the same draft when the page is opened again: a turn, not a flop
+    // the reader put back.
+    await page.reload();
+    await expect(page.getByLabel("Board")).toHaveValue("Kh 9h 4c 2d");
+    await expect(page.getByTestId("plo-board-street")).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("plo-sizing-turn")).toBeVisible();
+    await page.getByTestId("plo-board").getByTitle("Remove 2d").click();
+    await expect(page.getByTestId("plo-sizing-flop")).toBeVisible();
+    await expect(blocker).toHaveCount(0);
   });
 
   test("a worker that carries two seats leaves three off, whatever was chosen last", async ({ page }) => {

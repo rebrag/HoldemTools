@@ -176,14 +176,16 @@ def test_the_solve_config_is_the_tree_with_this_workers_knobs_and_no_isomorphism
     assert config["algorithm"] == {"update": "dcfr", "recalc": {"enabled": True}}
     # Its own target, ten times tighter than a hold'em flop's.
     assert config["budget"]["target_exploitable_pct"] == 0.02
-    hold_em = compose_solve_config({**PLO_TREE, "game": "nlhe"}, artifact_path="/a.hta",
-                                   settings=_settings(tmp_path))
+    hold_em = compose_solve_config({**PLO_TREE, "game": "nlhe", "board": "Ah Kd 7c"},
+                                   artifact_path="/a.hta", settings=_settings(tmp_path))
     assert hold_em["budget"]["target_exploitable_pct"] == 0.2
     own = _settings(tmp_path, accuracy_pot_pct=0.5, plo_accuracy_pot_pct=0.05,
                     plo_turn_accuracy_pot_pct=0.3)
     assert own.accuracy_for("plo") == 0.05 and own.accuracy_for("nlhe") == 0.5
     assert own.accuracy_for("plo", "river") == 0.05 and own.accuracy_for("plo", "turn") == 0.3
-    assert own.accuracy_for(None) == 0.5 and own.accuracy_for("nlhe", "turn") == 0.5
+    # Hold'em's own later streets have targets of their own too
+    # (tests/test_later_streets.py); its flop is the top-level figure.
+    assert own.accuracy_for(None) == 0.5 and own.accuracy_for("nlhe", "flop") == 0.5
 
     worker, fs = _worker(tmp_path)
     worker.process_job(_job(fs))

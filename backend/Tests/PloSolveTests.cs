@@ -386,9 +386,35 @@ namespace HoldemToolsAPI.Tests
             await db.SaveChangesAsync();
             Assert.Equal(700, await Typical(turn));
             Assert.Equal(45, await Typical(river));
-            // The board is asked for Omaha alone: a hold'em job is always a flop.
-            Assert.Equal(600, await SolveJobTimings.TypicalSecondsAsync(
-                db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Nlhe, "QhJhTh2c"));
+            // Hold'em is measured the same way since a tree of its own may
+            // start on the turn or the river: a flop's minutes say nothing
+            // about a turn's seconds, and a turn's nothing about a river's.
+            Task<int?> Holdem(string board) => SolveJobTimings.TypicalSecondsAsync(
+                db, SolveJobSolver.HtSolver, SolveJobKind.Standalone, SolveJobGame.Nlhe, board);
+            Assert.Equal(600, await Holdem("QhJhTh"));
+            Assert.Null(await Holdem("QhJhTh2c"));
+            Add(SolveJobGame.Nlhe, 6, 3, "QhJhTh2c");
+            Add(SolveJobGame.Nlhe, 1, 3, "QhJhTh2c5d");
+            await db.SaveChangesAsync();
+            Assert.Equal(600, await Holdem("QhJhTh"));
+            Assert.Equal(6, await Holdem("QhJhTh2c"));
+            Assert.Equal(1, await Holdem("QhJhTh2c5d"));
+            // Another flop is the same population as this one.
+            Assert.Equal(600, await Holdem("As7d2c"));
+            Assert.Equal(700, await Typical(turn));
+
+            // A hold'em row with no board on it (a Pio text that named none)
+            // is a flop, as every hold'em job was before this; it is never a
+            // turn's history or an Omaha street's.
+            foreach (var job in db.SolveJobs.Where(j => j.Game == SolveJobGame.Nlhe && j.Board == "QhJhTh"))
+                job.Board = null;
+            await db.SaveChangesAsync();
+            Assert.Equal(600, await Holdem("As7d2c"));
+            Assert.Equal(6, await Holdem("QhJhTh2c"));
+            foreach (var job in db.SolveJobs.Where(j => j.Game == SolveJobGame.Plo && j.Board == "AhKd7c4s"))
+                job.Board = null;
+            await db.SaveChangesAsync();
+            Assert.Null(await Typical(turn));
         }
 
         [Fact]
