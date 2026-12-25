@@ -58,6 +58,15 @@ one deal, walked by `walk_street` and closed by a `block.json` beside the
 street's first decision, written after its documents. A street with its
 block.json up is whole; one without it is not published yet.
 
+A street is read in ONE engine process where the engine can (`engine spot
+--street`, 2026-12-25): the engine walks the street's decisions itself, in the
+order `walk_street` would, and writes the documents `engine spot --batch`
+writes for the same requests, byte for byte (engine/tests/spot_street_check.hpp
+holds the two to each other). An engine from before the flag is asked a tree
+level at a time, a batch a slice of a level, which opens the artifact again
+for every one of them: nine seconds for a Pot-Limit Omaha street of eight
+decisions where the one process takes one.
+
 The documents are the engine's bytes, gzipped and nothing else: the shape has
 one definition, engine/src/io/spot.cpp. The parameters they were asked with
 are the ones /plo sends (frontend/src/pages/plo/PloSolutions.tsx) and the ones
@@ -83,7 +92,7 @@ import gzip
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PREFIX = "plosolutions"
@@ -172,6 +181,26 @@ def documents_of(game: Optional[str]) -> Tuple[str, ...]:
     return tuple(name for name, _, _, _ in requests_for(False, game))
 
 
+def street_documents(ranges: int, game: Optional[str] = None) -> List[Dict[str, Any]]:
+    """What `engine spot --street` is asked for each decision of a street:
+    `requests_for`, as that mode's documents file spells it. The whole range
+    goes to the street's first `ranges` decisions (`"first"`), which is the
+    budget `walk_street` spends a level at a time; a hold'em decision always
+    has its range, and with no budget nobody is asked for one."""
+    ranged = game == NLHE or ranges > 0
+    out: List[Dict[str, Any]] = []
+    for name, response, limit, weight in requests_for(ranged, game):
+        document: Dict[str, Any] = {"name": name, "response": response}
+        if limit is not None:
+            document["limit"] = int(limit)
+        if weight is not None:
+            document["weight_from"] = float(weight)
+        if name == RANGE_DOCUMENT and game != NLHE:
+            document["first"] = int(ranges)
+        out.append(document)
+    return out
+
+
 class _RangeBudget:
     """Which decisions of a walk get the whole-range document: eligible ones,
     in the order the walk reaches them, until the budget is spent. Asked from
@@ -248,8 +277,24 @@ SpotFn = Callable[[str, Spot, Optional[int], Optional[float]], bytes]
 BatchFn = Callable[[List[SpotAsk]], List[bytes]]
 
 
+#: street(start, documents, max_decisions) -> every decision of the street
+#: `start` is the first decision of, in the order `walk_street` reaches them,
+#: each as (the street's own line, {document name: what `engine spot`
+#: printed}): one process for the whole street (`engine spot --street`), the
+#: same bytes. `documents` is `street_documents`. None from an engine that has
+#: no such mode; the street is then read a level at a time through a BatchFn.
+StreetFn = Callable[[Spot, List[Dict[str, Any]], int], Optional[List[Tuple[str, Dict[str, bytes]]]]]
+
+
 class SpotWalkError(Exception):
     """The walk met something it cannot publish; the message is the user's."""
+
+
+def street_too_long(street: str, max_decisions: int) -> str:
+    """What a street with more decisions than are published at once is
+    refused with, whichever way it was read."""
+    return (f"the {street} has more than {max_decisions} decisions, which is more than this "
+            "worker publishes at once for one street; use fewer bet sizes or raises")
 
 
 def solve_base(job_id: str) -> str:
@@ -505,7 +550,8 @@ def street_child(where: Spot, code: str) -> Spot:
 
 def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
                 workers: int = 4, packed: bool = False, ranges: int = 0,
-                game: Optional[str] = None) -> Dict[str, Dict[str, bytes]]:
+                game: Optional[str] = None,
+                street_reader: Optional[StreetFn] = None) -> Dict[str, Dict[str, bytes]]:
     """Every decision of ONE street of a flop tree, {key: {document name:
     bytes}}, breadth first from `start`, the street's first decision (the
     root for the flop; the decision after a dealt card for a turn or a
@@ -514,7 +560,13 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
     level is read as `walk` reads one, a slice a process. `ranges` is `walk`'s:
     the first that many decisions of the street also get the whole range.
     `game` picks the documents a decision has (`requests_for`); a hold'em
-    street's decisions all get their range, whatever `ranges` says."""
+    street's decisions all get their range, whatever `ranges` says.
+
+    With `street_reader` the whole street is asked of ONE process first (the
+    engine walks it; module docstring). What comes back is held to what the
+    walk below would have returned - the same keys in the same order, each
+    with the same documents in the same order - and where the engine has no
+    such mode (it answers None) the walk below reads the street."""
     street = start.street()
     budget = _RangeBudget(ranges)
     ranged: frozenset = frozenset()
@@ -537,13 +589,31 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
         return [finish(where, docs) for where, docs in zip(spots, _read_group(batch, spots, ranged, game))]
 
     out: Dict[str, Dict[str, bytes]] = {}
+    found = street_reader(start, street_documents(ranges, game), max_decisions) if street_reader else None
+    if found is not None:
+        if len(found) > max_decisions:
+            raise SpotWalkError(street_too_long(street, max_decisions))
+        if not found or found[0][0] != "":
+            raise SpotWalkError(f"the solver's index of the street at {start.describe()} does not start there")
+        for place, (line, docs) in enumerate(found):
+            if not isinstance(line, str) or not _LINE_RE.match(line):
+                raise SpotWalkError(f"the solver named a line this pipeline cannot address: {line!r}")
+            where = replace(start, **{street: line})
+            # The documents the walk below asks this decision for, in its order.
+            names = [name for name, _, _, _ in requests_for(place < ranges, game)]
+            if sorted(docs) != sorted(names):
+                raise SpotWalkError(f"the solver wrote {sorted(docs)} for {where.describe()}, "
+                                    f"where this worker publishes {sorted(names)}")
+            out[key_of(where)], _ = finish(where, {name: docs[name] for name in names})
+        if len(out) != len(found):
+            raise SpotWalkError(f"the solver's index of the street at {start.describe()} lists a decision twice")
+        return out
+
     level = [start]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         while level:
             if len(out) + len(level) > max_decisions:
-                raise SpotWalkError(
-                    f"the {street} has more than {max_decisions} decisions, which is more than this "
-                    "worker publishes at once for one street; use fewer bet sizes or raises")
+                raise SpotWalkError(street_too_long(street, max_decisions))
             ranged = budget.take(level, lambda where: True)
             n = min(max(1, workers), len(level))
             bounds = [len(level) * i // n for i in range(n + 1)]

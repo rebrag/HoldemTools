@@ -24,7 +24,7 @@ from ht_fakes import (
     plo_gametree_blob,
 )
 from ht_solve_watcher import (
-    MAX_PLO_FLOP_DECISIONS, PLO_FLOP_SAMPLED, EngineCli, Settings, Worker, capabilities_report,
+    MAX_PLO_FLOP_DECISIONS, PLO_FLOP_SAMPLED, EngineCli, JobFailed, Settings, Worker, capabilities_report,
     compose_solve_config, cores_for, parse_plo_request, pipeline_refusal, recorded_config,
 )
 from plo_spots import Spot
@@ -379,6 +379,220 @@ def test_a_holdem_river_request_still_takes_its_own_path(tmp_path):
     assert len(queue.deleted) == 1
 
 
+# ------------------------------------------- a street in one engine process
+
+def _street_messages():
+    return [_message(flop_actions="X-X", turn_card="2h"),
+            _message(flop_actions="X-X", turn_card="2h", turn_actions="X-R10-C", river_card="9s")]
+
+
+def _published_after_two_streets(tmp_path, *, street: bool, **kw):
+    engine = flop_engine()
+    engine.has_range = True
+    engine.has_street = street
+    worker, fs = _solved(tmp_path, engine=engine, queue=FakeQueue(_street_messages()), **kw)
+    assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
+    return worker, fs
+
+
+def test_a_street_read_in_one_process_publishes_what_the_walk_does(tmp_path):
+    """An engine with `spot --street` is asked for a whole street at once, the
+    flop's with the job and each later one when its card is dealt, and what is
+    published is what a level-at-a-time walk publishes: the same paths, the
+    same bytes, the decisions listed in the same order."""
+    walked, walked_fs = _published_after_two_streets(tmp_path / "walk", street=False, plo_range_decisions=2)
+    read, read_fs = _published_after_two_streets(tmp_path / "street", street=True, plo_range_decisions=2,
+                                                 spot_workers=5)
+
+    def published(fs):
+        return {p: fs.files[p] for p in fs.files if p.startswith(_base() + "/spots/")}
+
+    def stamped(fs):
+        return {p: {k: v for k, v in fs.json(p).items() if k != "published_utc"}
+                for p in fs.files if p.endswith("/block.json")}
+
+    assert len(stamped(walked_fs)) == 2
+    assert {p: d for p, d in published(read_fs).items() if not p.endswith("/block.json")} == \
+           {p: d for p, d in published(walked_fs).items() if not p.endswith("/block.json")}
+    assert stamped(read_fs) == stamped(walked_fs)
+    # ... and the decisions in the same order, which solve.json and each
+    # street's block.json list them in.
+    assert read_fs.json(f"{_base()}/solve.json")["documents"] == walked_fs.json(f"{_base()}/solve.json")["documents"]
+    assert [list(b["decisions"]) for b in stamped(read_fs).values()] == \
+           [list(b["decisions"]) for b in stamped(walked_fs).values()]
+
+    # Three streets, three processes: the flop, the turn and the river, each
+    # named by the line and board of its first decision.
+    assert read.engine.batches == [] and walked.engine.streets == []
+    assert walked.engine.batches
+    documents = [*DOCUMENTS, "range"]
+    assert read.engine.streets == [
+        {"flop": "", "turn": "", "board": "", "documents": documents,
+         "max_decisions": plo_spots.MAX_STREET_DECISIONS, "threads": 5},
+        {"flop": "X-X", "turn": "", "board": f"{PLO_FLOP_BOARD} 2h", "documents": documents,
+         "max_decisions": plo_spots.MAX_STREET_DECISIONS, "threads": 5},
+        {"flop": "X-X", "turn": "X-R10-C", "board": f"{PLO_FLOP_BOARD} 2h 9s", "documents": documents,
+         "max_decisions": plo_spots.MAX_STREET_DECISIONS, "threads": 5},
+    ]
+    # The whole range went to the first two decisions of each street, as the
+    # walk's budget gives it.
+    ranged = sorted(p for p in read_fs.files if p.endswith("/range.json.gz"))
+    assert len(ranged) == 6 and ranged == sorted(p for p in walked_fs.files if p.endswith("/range.json.gz"))
+
+
+def test_a_street_asks_for_what_the_walk_asks_a_decision_for():
+    assert plo_spots.street_documents(60) == [
+        {"name": "next-actions", "response": "next-actions"},
+        {"name": "solutions-200", "response": "plo", "limit": 200, "weight_from": 0.01},
+        {"name": "solutions-1000", "response": "plo", "limit": 1000, "weight_from": 0.01},
+        {"name": "players", "response": "players"},
+        {"name": "range", "response": "range", "first": 60},
+    ]
+    # No budget (an engine from before the response, or the setting at 0): no range.
+    assert [d["name"] for d in plo_spots.street_documents(0)] == list(DOCUMENTS)
+    # A hold'em decision: the tree, the report and always its whole range.
+    assert plo_spots.street_documents(0, plo_spots.NLHE) == [
+        {"name": "next-actions", "response": "next-actions"},
+        {"name": "players", "response": "players"},
+        {"name": "range", "response": "range"},
+    ]
+
+
+def test_a_street_the_engine_answers_differently_from_the_walk_is_not_published():
+    tree = b'{"next_actions":{"available_actions":[],"game":{"current_street":{"type":"FLOP"}}}}'
+    whole = {name: tree for name in DOCUMENTS}
+
+    def reader(found):
+        return lambda start, documents, max_decisions: found
+
+    def read(found, **kw):
+        return plo_spots.walk_street(lambda asks: pytest.fail("the walk was not to be asked"), Spot(),
+                                     street_reader=reader(found), **kw)
+
+    assert list(read([("", whole), ("X", whole)])) == ["", "_flop/X"]
+    # The documents come back in the walk's order whatever order they were read in.
+    assert list(read([("", dict(reversed(list(whole.items()))))])[""]) == list(DOCUMENTS)
+    with pytest.raises(plo_spots.SpotWalkError, match="does not start there"):
+        read([("X", whole)])
+    with pytest.raises(plo_spots.SpotWalkError, match="where this worker publishes"):
+        read([("", {**whole, "range": tree})])  # a range nobody budgeted
+    with pytest.raises(plo_spots.SpotWalkError, match="where this worker publishes"):
+        read([("", {k: v for k, v in whole.items() if k != "players"})])
+    with pytest.raises(plo_spots.SpotWalkError, match="cannot address"):
+        read([("", whole), ("../x", whole)])
+    with pytest.raises(plo_spots.SpotWalkError, match="lists a decision twice"):
+        read([("", whole), ("X", whole), ("X", whole)])
+    with pytest.raises(plo_spots.SpotWalkError, match="more than 2 decisions"):
+        read([("", whole), ("X", whole), ("R10", whole)], max_decisions=2)
+    turn = tree.replace(b"FLOP", b"TURN")
+    with pytest.raises(plo_spots.SpotWalkError, match="expected the flop"):
+        read([("", {name: turn for name in DOCUMENTS})])
+
+
+def _street_argv_run(tmp_path, monkeypatch, *, code=0, stderr=b"", decisions=None):
+    """subprocess.run, played by an engine with `spot --street`: writes the
+    documents and the index an engine writes, and records what it was asked."""
+    import subprocess
+
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(list(argv))
+        if code == 0:
+            out_dir = argv[argv.index("--out-dir") + 1]
+            with open(argv[argv.index("--street") + 1], "r", encoding="utf-8") as f:
+                names = [d["name"] for d in json.load(f)["documents"]]
+            os.makedirs(out_dir)
+            listed = []
+            for at, line in enumerate(decisions or ["", "X"]):
+                files = []
+                for name in names:
+                    file = f"{at:06d}.{name}.json"
+                    with open(os.path.join(out_dir, file), "wb") as f:
+                        f.write(f"{line}|{name}\r\n".encode())
+                    files.append({"document": name, "file": file})
+                listed.append({"line": line, "files": files})
+            with open(os.path.join(out_dir, "street.json"), "w", encoding="utf-8") as f:
+                json.dump({"street": "TURN", "decisions": listed}, f)
+        return subprocess.CompletedProcess(argv, code, b"", stderr)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return calls
+
+
+def test_the_engine_is_asked_for_a_street_with_its_line_its_board_and_its_documents(tmp_path, monkeypatch):
+    calls = _street_argv_run(tmp_path, monkeypatch)
+    found = EngineCli("engine.exe").spot_street(
+        "a.hta", documents=plo_spots.street_documents(60), work_dir=str(tmp_path),
+        flop_actions="X-X", board="Kh 9h 4c 2s", max_decisions=400, threads=8)
+    argv = calls[0]
+    assert argv[:4] == ["engine.exe", "spot", "a.hta", "--street"]
+    assert argv[argv.index("--flop-actions") + 1] == "X-X"
+    assert argv[argv.index("--board") + 1] == "Kh 9h 4c 2s"
+    assert argv[argv.index("--max-decisions") + 1] == "400"
+    assert argv[argv.index("--threads") + 1] == "8"
+    assert "--compact" in argv and "--turn-actions" not in argv and "--batch" not in argv
+    # The decisions in the engine's order, each document the bytes it wrote.
+    assert [line for line, _ in found] == ["", "X"]
+    assert list(found[1][1]) == [*DOCUMENTS, "range"]
+    assert found[1][1]["players"] == b"X|players\r\n"
+    assert os.listdir(tmp_path) == []  # the documents file and the street's directory are gone
+
+
+def test_an_engine_from_before_spot_street_is_walked_a_level_at_a_time(tmp_path, monkeypatch):
+    """`--street` on an engine that does not know it is a usage error, exit 2:
+    the worker reads the street through `--batch` as it always did, and does
+    not ask again."""
+    calls = _street_argv_run(tmp_path, monkeypatch, code=2, stderr=b"unexpected argument '--street'\nusage:\n")
+    cli = EngineCli("engine.exe")
+    for _ in range(2):
+        assert cli.spot_street("a.hta", documents=plo_spots.street_documents(0), work_dir=str(tmp_path)) is None
+    assert len(calls) == 1
+    assert os.listdir(tmp_path) == []
+
+    # ... which is the walk's cue to read the street itself.
+    tree = b'{"next_actions":{"available_actions":[],"game":{"current_street":{"type":"FLOP"}}}}'
+    batches = []
+
+    def batch(asks):
+        batches.append(len(asks))
+        return [tree] * len(asks)
+
+    spots = plo_spots.walk_street(batch, Spot(), street_reader=lambda *a: None)
+    assert list(spots) == [""] and batches == [len(DOCUMENTS)]
+
+
+def test_a_street_the_engine_refuses_fails_with_its_sentence_or_the_walks(tmp_path, monkeypatch):
+    _street_argv_run(tmp_path, monkeypatch, code=1,
+                     stderr=b"error: --flop-actions: no action 'R9' after the root (available: X, R10)\n")
+    with pytest.raises(JobFailed, match="street at flop R9.*no action 'R9'"):
+        EngineCli("engine.exe").spot_street("a.hta", documents=[], work_dir=str(tmp_path), flop_actions="R9")
+    # A street too long to publish is refused in the words the walk refuses it in.
+    _street_argv_run(tmp_path, monkeypatch, code=1, stderr=(
+        b"error: the turn has more than 400 decisions, which is more than --max-decisions allows\n"))
+    with pytest.raises(plo_spots.SpotWalkError) as refused:
+        EngineCli("engine.exe").spot_street("a.hta", documents=[], work_dir=str(tmp_path), max_decisions=400)
+    assert str(refused.value) == plo_spots.street_too_long("turn", 400)
+    assert "fewer bet sizes" in str(refused.value)
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_street_too_long_for_one_process_is_answered_with_the_reason(tmp_path):
+    engine = flop_engine()
+    engine.has_street = True
+    queue = FakeQueue([_message(flop_actions="X-X", turn_card="2h")])
+    worker, fs = _solved(tmp_path, engine=engine, queue=queue)
+    real = engine.spot_street
+
+    def capped(artifact, **kw):
+        return real(artifact, **{**kw, "max_decisions": 2})
+
+    engine.spot_street = capped
+    worker.drain_node_requests_once()
+    marker = fs.json(plo_spots.block_path(JOB_ID, Spot(flop="X-X", turn_card="2h")))
+    assert marker == {"error": plo_spots.street_too_long("turn", 2)}
+
+
 # ------------------------------------------------- the published contract
 
 def _fixture():
@@ -534,3 +748,37 @@ def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_the
     for path, doc in files.items():
         if path.endswith("/next-actions.json.gz") or path.endswith("/block.json"):
             assert doc == fixture["files"][path], path
+
+
+@pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
+def test_a_real_engines_street_publishes_the_bytes_its_walk_does(tmp_path):
+    """A real flop and two streets of it off the queue, read through `engine
+    spot --street` and again a tree level at a time through `--batch`: every
+    document byte for byte the same, whole ranges included, and the same
+    block.json. The solve is deterministic at a fixed number of deals, so the
+    two jobs solve one tree."""
+    exe = os.environ["HT_ENGINE_EXE"]
+    published = []
+    for street in (True, False):
+        engine = EngineCli(exe)
+        engine._no_spot_street = not street
+        queue = FakeQueue([
+            _message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card),
+            _message(flop_actions=REAL_RIVER.flop, turn_card=REAL_RIVER.turn_card,
+                     turn_actions=REAL_RIVER.turn, river_card=REAL_RIVER.card),
+        ])
+        worker, fs = _worker(tmp_path / ("street" if street else "walk"), engine=engine, queue=queue,
+                             threads=4, plo_flop_deals=2_000_000, plo_flop_max_seconds=600,
+                             plo_range_decisions=3)
+        worker.process_job(_job(fs, tree=REAL_TREE))
+        assert worker.api.statuses()[-1] == "Done", worker.api.reports[-1]
+        assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
+        if street and engine._no_spot_street:
+            pytest.skip("this engine build has no `spot --street`")
+        files = {p: fs.files[p] for p in fs.files if p.startswith(_base() + "/spots/")}
+        blocks = {p: {k: v for k, v in fs.json(p).items() if k != "published_utc"}
+                  for p in files if p.endswith("/block.json")}
+        assert len(blocks) == 2 and all("decisions" in b for b in blocks.values()), blocks
+        published.append(({p: d for p, d in files.items() if not p.endswith("/block.json")}, blocks))
+    assert any(p.endswith("/range.json.gz") for p in published[0][0])
+    assert published[0] == published[1]

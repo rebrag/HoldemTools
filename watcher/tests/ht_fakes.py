@@ -389,6 +389,11 @@ class FakeEngine:
         self.spots: List[Dict[str, Any]] = []
         # The size of every `spot_batch` call, in the order they were made.
         self.batches: List[int] = []
+        # Whether `spot` reads a street in one process (`--street`). False
+        # plays an engine from before it, which is asked a level at a time;
+        # `streets` is every street asked for that way.
+        self.has_street = False
+        self.streets: List[Dict[str, Any]] = []
         self._spot_lock = threading.Lock()
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
@@ -490,6 +495,50 @@ class FakeEngine:
         with self._spot_lock:
             self.batches.append(len(requests))
         return [self.spot(artifact, **request) for request in requests]
+
+    def spot_street(self, artifact: str, *, documents: List[Dict[str, Any]], work_dir: str,
+                    flop_actions: str = "", turn_actions: str = "", board: str = "",
+                    max_decisions: int = 0, threads: int = 0):
+        """`engine spot --street`: one street of the toy flop tree, walked as
+        the engine walks it - breadth first, an action that ends the hand or
+        deals a card not followed - each decision with the documents asked,
+        the answers `spot` gives. None plays an engine without the mode."""
+        import plo_spots
+
+        if not self.has_street:
+            return None
+        with self._spot_lock:
+            self.streets.append({"flop": flop_actions, "turn": turn_actions, "board": board,
+                                 "documents": [d["name"] for d in documents],
+                                 "max_decisions": max_decisions, "threads": threads})
+        cards = len(board.split())
+        street = "river" if cards == 5 else "turn" if cards == 4 else "flop"
+
+        def address(line: str) -> Dict[str, Any]:
+            if street == "flop":
+                return {"flop_actions": line}
+            if street == "turn":
+                return {"flop_actions": flop_actions, "turn_actions": line, "board": board}
+            return {"flop_actions": flop_actions, "turn_actions": turn_actions, "river_actions": line,
+                    "board": board}
+
+        found: List[Any] = []
+        lines = [""]
+        at = 0
+        while at < len(lines):
+            line = lines[at]
+            docs = {d["name"]: self.spot(artifact, d["response"], limit=d.get("limit"),
+                                         weight_from=d.get("weight_from"), **address(line))
+                    for d in documents if at < d.get("first", len(lines))}
+            for entry in json.loads(docs["next-actions"])["next_actions"]["available_actions"]:
+                action = entry["action"]
+                if not (action.get("is_hand_end") or action.get("next_street")):
+                    lines.append(f"{line}-{action['code']}" if line else action["code"])
+            if max_decisions and len(lines) > max_decisions:
+                raise plo_spots.SpotWalkError(plo_spots.street_too_long(street, max_decisions))
+            found.append((line, docs))
+            at += 1
+        return found
 
     def solve(self, config_path: str, *, timeout: float, affinity=None, on_line=None) -> ChildResult:
         self.calls.append("solve")
