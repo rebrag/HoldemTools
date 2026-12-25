@@ -4,11 +4,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,6 +24,7 @@
 #include "eval/plo_categories.hpp"
 #include "io/artifact_reader.hpp"
 #include "io/hand_labels.hpp"
+#include "util/parallel.hpp"
 
 namespace engine {
 
@@ -432,12 +439,34 @@ struct ActionInfo {
   std::optional<int> next_seat;
 };
 
+// A decision's per-hand data as the documents read it: the reader's node, with
+// the row EVs too few deals stand behind blanked and all of them kept aside.
+struct LoadedNode {
+  ArtifactNodeData data;
+  std::vector<float> row_ev_all;  // the actor's EVs before the thin rows are blanked
+};
+
+// One decision's data, read once for every document of it that a street's
+// tasks write, whichever thread asks first; dropped when the last has.
+struct SharedNode {
+  std::once_flag once;
+  LoadedNode loaded;
+  std::atomic<int> left{0};
+};
+
+// A decision of a street, as `walk_street` finds it: its node and the
+// street's own line that leads to it ("" for the street's first decision).
+struct StreetDecision {
+  std::uint32_t node = 0;
+  std::string line;
+};
+
 class SpotView {
  public:
   SpotView(ArtifactStore& store, const std::string& path, const SpotOptions& options)
-      : reader_(store, path), options_(options), records_(reader_.nodes()) {
+      : reader_(std::make_shared<ArtifactReader>(store, path)), options_(options) {
     validate();
-    const json& meta = reader_.metadata();
+    const json& meta = reader_->metadata();
     universe_ = hand_universe_kind(meta);
     scale_ = meta.value("chip_scale", 1.0);
     if (!(scale_ > 0.0)) scale_ = 1.0;
@@ -452,8 +481,8 @@ class SpotView {
     // EVs to show: a per-hand export's own, or a bucketed export's row EVs -
     // the actor's alone, one value per storage row, and none for a row too
     // few deals visited (node_data() blanks those).
-    row_ev_ = reader_.row_ev();
-    has_ev_ = (meta.value("per_hand_ev", true) && !reader_.bucketed()) || row_ev_;
+    row_ev_ = reader_->row_ev();
+    has_ev_ = (meta.value("per_hand_ev", true) && !reader_->bucketed()) || row_ev_;
     if (row_ev_) row_ev_deals_ = meta.at("row_ev").value("deals", 0.0);
     node_ = resolve();
   }
@@ -468,6 +497,48 @@ class SpotView {
     return run();
   }
 
+  // The same answer for one decision of a street: `shared` is that decision's
+  // data, read by whichever of its documents asks first. The view is a copy
+  // made for the one request (a copy shares the reader and nothing else).
+  json answer(const SpotOptions& options, SharedNode* shared) {
+    shared_ = shared;
+    return answer(options);
+  }
+
+  std::uint32_t node_id() const { return node_; }
+  std::uint8_t street() const { return rec(node_).street; }
+  // What every per-hand document of a bucketed artifact needs first, read
+  // across the pool rather than by whichever task gets there first.
+  void prepare(ThreadPool& pool) const { reader_->prepare(pool); }
+  std::string board_text() const {
+    std::string board;
+    for (Card c : board_) board += card_to_string(c);
+    return board;
+  }
+
+  // Every decision of the street this view's decision is on, from that
+  // decision down, breadth first: a level's decisions in the order of their
+  // parents, each parent's in the order of its actions. An action that ends
+  // the hand or deals a card is not followed. It reads the node table alone.
+  // Throws once the street holds more than `max_decisions` (0 = any number).
+  std::vector<StreetDecision> walk_street(std::size_t max_decisions) const {
+    std::vector<StreetDecision> found{{node_, ""}};
+    for (std::size_t at = 0; at < found.size(); ++at) {
+      const std::uint32_t id = found[at].node;
+      const std::string line = found[at].line;
+      for (const ActionInfo& a : actions_at(id)) {
+        if (a.hand_end || a.next_street) continue;
+        found.push_back({a.child, line.empty() ? a.code : line + "-" + a.code});
+        if (max_decisions > 0 && found.size() > max_decisions) {
+          throw std::runtime_error("the " + lower(street_type(street())) + " has more than " +
+                                   std::to_string(max_decisions) +
+                                   " decisions, which is more than --max-decisions allows");
+        }
+      }
+    }
+    return found;
+  }
+
   json run() const {
     switch (options_.response) {
       case SpotResponse::Solution: return solution();
@@ -479,12 +550,17 @@ class SpotView {
   }
 
  private:
+  static std::string lower(std::string text) {
+    for (char& c : text) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    return text;
+  }
+
   void validate() const {
-    const json& meta = reader_.metadata();
+    const json& meta = reader_->metadata();
     const auto refuse = [](const std::string& why) {
       throw std::runtime_error("spot needs an artifact of two to nine seats with real cards: " + why);
     };
-    const std::size_t seats = reader_.hand_dicts().size();
+    const std::size_t seats = reader_->hand_dicts().size();
     if (seats < 2 || seats > kMaxSpotSeats) refuse(std::to_string(seats) + " seats");
     if (!has_cards(hand_universe_kind(meta))) {
       refuse("hand universe is '" + meta.value("hand_universe", "") + "'");
@@ -494,10 +570,12 @@ class SpotView {
     // than a zero that reads as a number.
     if (!meta.contains("seats") || meta.at("seats").size() != seats) refuse("no seat labels");
     if (!meta.contains("stacks") || meta.at("stacks").size() != seats) refuse("no per-seat stacks");
-    if (records_.empty() || records_[0].kind != kDecision) refuse("no root decision");
+    if (reader_->node_count() == 0 || rec(0).kind != kDecision) refuse("no root decision");
   }
 
-  const ArtifactNodeRecord& rec(std::uint32_t id) const { return records_[id]; }
+  // One record of the node table, read by the page that holds it: a line and
+  // a street touch a few pages of a table that is 80 bytes a node.
+  const ArtifactNodeRecord& rec(std::uint32_t id) const { return reader_->node(id); }
 
   double units(std::int64_t chips) const { return static_cast<double>(chips) / scale_; }
 
@@ -620,7 +698,7 @@ class SpotView {
                                        wanted.begin() + static_cast<std::ptrdiff_t>(board_.size()))) !=
               cards_mask(board_)) {
         throw std::runtime_error("--board must begin with the artifact's own board (" +
-                                 reader_.metadata().value("board", "") + ")");
+                                 reader_->metadata().value("board", "") + ")");
       }
     }
     std::size_t next_card = board_.size();
@@ -756,30 +834,41 @@ class SpotView {
   // in a row. A batch asks one decision for its strategy twice and its range
   // report once, and decoding a full-range PLO node is a large part of each.
   // Keyed by node id, which names one node of the one file this view reads.
-  const ArtifactNodeData& node_data() const {
+  const ArtifactNodeData& node_data() const { return loaded().data; }
+
+  const LoadedNode& loaded() const {
+    if (shared_ != nullptr) {
+      std::call_once(shared_->once, [this] { load(shared_->loaded); });
+      return shared_->loaded;
+    }
     if (!cached_ || cached_node_ != node_) {
       cached_.reset();
-      cached_ = reader_.read_node(node_);
+      cached_.emplace();
+      load(*cached_);
       cached_node_ = node_;
-      row_ev_all_.clear();
-      if (cached_->row_ev) {
-        // Row EVs behind too few deals are not shown (kMinRowEvDeals); the
-        // seat's EV still averages them (kMinSeatEvDeals), so they are kept
-        // aside first.
-        ArtifactNodeData& data = *cached_;
-        const float nan = std::numeric_limits<float>::quiet_NaN();
-        ArtifactSeatData& actor = data.seats[data.actor];
-        row_ev_all_ = actor.ev;
-        for (std::size_t i = 0; i < actor.idx.size(); ++i) {
-          if (static_cast<double>(data.ev_weight[i]) * row_ev_deals_ >= kMinRowEvDeals) continue;
-          actor.ev[i] = nan;
-          std::fill(data.action_ev.begin() + static_cast<std::ptrdiff_t>(i * data.num_actions),
-                    data.action_ev.begin() + static_cast<std::ptrdiff_t>((i + 1) * data.num_actions),
-                    nan);
-        }
-      }
     }
     return *cached_;
+  }
+
+  void load(LoadedNode& out) const {
+    out.data = reader_->read_node(node_);
+    out.row_ev_all.clear();
+    if (out.data.row_ev) {
+      // Row EVs behind too few deals are not shown (kMinRowEvDeals); the
+      // seat's EV still averages them (kMinSeatEvDeals), so they are kept
+      // aside first.
+      ArtifactNodeData& data = out.data;
+      const float nan = std::numeric_limits<float>::quiet_NaN();
+      ArtifactSeatData& actor = data.seats[data.actor];
+      out.row_ev_all = actor.ev;
+      for (std::size_t i = 0; i < actor.idx.size(); ++i) {
+        if (static_cast<double>(data.ev_weight[i]) * row_ev_deals_ >= kMinRowEvDeals) continue;
+        actor.ev[i] = nan;
+        std::fill(data.action_ev.begin() + static_cast<std::ptrdiff_t>(i * data.num_actions),
+                  data.action_ev.begin() + static_cast<std::ptrdiff_t>((i + 1) * data.num_actions),
+                  nan);
+      }
+    }
   }
 
   // ---- next-actions ------------------------------------------------------
@@ -803,7 +892,7 @@ class SpotView {
   // ---- solutions ---------------------------------------------------------
 
   json hand_name(int seat, std::uint32_t position) const {
-    return hand_label(universe_, reader_.hand_dicts()[static_cast<std::size_t>(seat)][position]);
+    return hand_label(universe_, reader_->hand_dicts()[static_cast<std::size_t>(seat)][position]);
   }
 
   // Whether row `x` is listed before row `y` under action `k`.
@@ -948,7 +1037,7 @@ class SpotView {
   std::vector<double> matchups(const ArtifactNodeData& data, int seat, int against) const {
     const auto cards_of = [&](int s, std::uint32_t position, int out[4]) {
       const std::uint64_t mask =
-          hand_mask(universe_, reader_.hand_dicts()[static_cast<std::size_t>(s)][position]);
+          hand_mask(universe_, reader_->hand_dicts()[static_cast<std::size_t>(s)][position]);
       int n = 0;
       for (int c = 0; c < kNumCards && n < 4; ++c) {
         if (mask & (1ULL << c)) out[n++] = c;
@@ -1061,7 +1150,7 @@ class SpotView {
                       const std::vector<ActionInfo>& actions, double combos) const {
     const int actor = data.actor;
     const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
-    const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(actor)];
+    const std::vector<std::uint32_t>& dict = reader_->hand_dicts()[static_cast<std::size_t>(actor)];
     constexpr std::size_t kMade = std::size(kMadeCategories);
     constexpr std::size_t kDraws = std::size(kDrawCategories);
     std::vector<std::vector<std::uint32_t>> made(kMade), draws(kDraws);
@@ -1103,7 +1192,9 @@ class SpotView {
   }
 
   json players() const {
-    const ArtifactNodeData& data = node_data();
+    const LoadedNode& read = loaded();
+    const ArtifactNodeData& data = read.data;
+    const std::vector<float>& row_ev_all = read.row_ev_all;
     const std::vector<ActionInfo> actions = actions_at(node_);
     const std::size_t num_actions = data.num_actions;
     const int actor = data.actor;
@@ -1120,8 +1211,8 @@ class SpotView {
       const std::vector<double> facing = matchups(data, s);
       // Row EVs: every row a deal reached counts toward the seat's EV, the
       // ones too thin to list included (kMinSeatEvDeals).
-      const bool all_rows = row_ev_ && s == actor && row_ev_all_.size() == seat.idx.size();
-      const std::vector<float>& evs = all_rows ? row_ev_all_ : seat.ev;
+      const bool all_rows = row_ev_ && s == actor && row_ev_all.size() == seat.idx.size();
+      const std::vector<float>& evs = all_rows ? row_ev_all : seat.ev;
       double deals = 0.0, ev_mass = 0.0;
       for (std::size_t i = 0; i < seat.idx.size(); ++i) {
         seat_combos[s] += seat.reach[i];
@@ -1167,7 +1258,7 @@ class SpotView {
 
       // One row per rank: the part of the range holding at least one card of
       // it, and how that part plays.
-      const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(s)];
+      const std::vector<std::uint32_t>& dict = reader_->hand_dicts()[static_cast<std::size_t>(s)];
       for (int rank = 0; rank < 13; ++rank) {
         double mass = 0.0;
         std::vector<double> by(num_actions, 0.0);
@@ -1314,7 +1405,7 @@ class SpotView {
     }
     const int actor = data.actor;
     const ArtifactSeatData& seat = data.seats[static_cast<std::size_t>(actor)];
-    const std::vector<std::uint32_t>& dict = reader_.hand_dicts()[static_cast<std::size_t>(actor)];
+    const std::vector<std::uint32_t>& dict = reader_->hand_dicts()[static_cast<std::size_t>(actor)];
     const std::int64_t committed = rec(node_).commit[actor];
     const bool classed = universe_ == HandUniverseKind::Plo && board_.size() >= 3;
     const PloBoardClassifier classifier(classed ? board_ : std::vector<Card>{});
@@ -1401,9 +1492,8 @@ class SpotView {
     return out;
   }
 
-  ArtifactReader reader_;
+  std::shared_ptr<ArtifactReader> reader_;  // shared by every copy of the view
   SpotOptions options_;
-  const std::vector<ArtifactNodeRecord>& records_;
   HandUniverseKind universe_ = HandUniverseKind::Toy;
   double scale_ = 1.0;
   int num_seats_ = 2;
@@ -1415,9 +1505,9 @@ class SpotView {
   bool has_ev_ = true;  // EVs to show: a per-hand export's, or a bucketed one's row EVs
   bool row_ev_ = false;  // ... the second kind: the actor's alone, per storage row
   double row_ev_deals_ = 0.0;  // the sampled deals the row weights are shares of
-  mutable std::vector<float> row_ev_all_;  // the actor's EVs before the thin rows are blanked
-  mutable std::optional<ArtifactNodeData> cached_;  // node_data()'s last read
+  mutable std::optional<LoadedNode> cached_;  // loaded()'s last read
   mutable std::uint32_t cached_node_ = 0;
+  SharedNode* shared_ = nullptr;  // a street's task: this decision's data, shared
 };
 
 }  // namespace
@@ -1437,6 +1527,254 @@ SpotSession::SpotSession(ArtifactStore& store, const std::string& path)
 SpotSession::~SpotSession() = default;
 
 nlohmann::json SpotSession::answer(const SpotOptions& options) { return impl_->view.answer(options); }
+
+void write_spot_document(const std::string& path, const std::string& text) {
+  // TEXT mode, deliberately: the single form's bytes are what stdout makes of
+  // `text` and a newline, and on Windows stdout writes that newline as CRLF.
+  // A binary file would end in a bare LF and every document published from a
+  // batch or a street would differ from one published a process at a time.
+  std::ofstream out(path);
+  if (!out) throw std::runtime_error("cannot open " + path);
+  out << text << "\n";
+  out.close();
+  if (!out) throw std::runtime_error("failed writing " + path);
+}
+
+SpotWriteStats write_spot_batch(ArtifactStore& store, const std::string& artifact,
+                                const std::vector<SpotBatchRequest>& requests,
+                                const std::string& out_dir, bool compact) {
+  std::filesystem::create_directories(out_dir);
+  SpotSession session(store, artifact);
+  SpotWriteStats stats;
+  for (std::size_t i = 0; i < requests.size(); ++i) {
+    nlohmann::json spot;
+    try {
+      spot = session.answer(requests[i].options);
+    } catch (const std::runtime_error& e) {
+      throw std::runtime_error("spot batch request " + std::to_string(i) + " (" + requests[i].out +
+                               "): " + e.what());
+    }
+    const std::string text = compact ? spot.dump() : spot.dump(2);
+    write_spot_document((std::filesystem::path(out_dir) / requests[i].out).string(), text);
+    stats.bytes += text.size() + 1;
+    ++stats.documents;
+  }
+  return stats;
+}
+
+namespace {
+
+// A document's name is part of a file name, so it is held to what cannot
+// leave the output directory.
+bool plain_name(const std::string& name, std::size_t longest, bool dots) {
+  bool plain = !name.empty() && name.size() <= longest && name.front() != '.';
+  for (char c : name) {
+    plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                      (dots && c == '.') || c == '_' || c == '-');
+  }
+  return plain;
+}
+
+bool response_of(const std::string& text, SpotResponse& out) {
+  if (text == "next-actions") out = SpotResponse::NextActions;
+  else if (text == "plo") out = SpotResponse::Solution;
+  else if (text == "players") out = SpotResponse::Players;
+  else if (text == "range") out = SpotResponse::Range;
+  else return false;
+  return true;
+}
+
+double seconds_since(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+}  // namespace
+
+std::vector<SpotStreetDocument> parse_spot_street_documents(const nlohmann::json& doc) {
+  if (!doc.is_object() || !doc.contains("documents") || !doc.at("documents").is_array() ||
+      doc.at("documents").empty()) {
+    throw std::runtime_error("a spot street file is {\"documents\": [...]}, with at least one");
+  }
+  std::vector<SpotStreetDocument> out;
+  std::set<std::string> names;
+  const json& documents = doc.at("documents");
+  for (std::size_t i = 0; i < documents.size(); ++i) {
+    const json& d = documents[i];
+    const auto fail = [i](const std::string& why) {
+      throw std::runtime_error("spot street document " + std::to_string(i) + ": " + why);
+    };
+    if (!d.is_object()) fail("not an object");
+    static const char* kKeys[] = {"name", "response", "limit", "weight_from",
+                                  "show_zero_action_combos", "first"};
+    for (const auto& item : d.items()) {
+      bool known = false;
+      for (const char* k : kKeys) known = known || item.key() == k;
+      if (!known) fail("unknown key '" + item.key() + "'");
+    }
+    const auto text = [&](const char* key) -> std::string {
+      if (!d.contains(key)) return "";
+      if (!d.at(key).is_string()) fail(std::string(key) + " must be a string");
+      return d.at(key).get<std::string>();
+    };
+    SpotStreetDocument document;
+    document.name = text("name");
+    if (!plain_name(document.name, 64, false)) {
+      fail("name must be a plain word (letters, digits, '_', '-'), got '" + document.name + "'");
+    }
+    if (!names.insert(document.name).second) fail("the name '" + document.name + "' is used twice");
+    const std::string response = text("response");
+    if (!response_of(response, document.options.response)) {
+      fail("response must be next-actions, plo, players, or range (got '" + response + "')");
+    }
+    const auto count = [&](const char* key) -> std::int64_t {
+      if (!d.at(key).is_number_integer() || d.at(key).get<std::int64_t>() < 0 ||
+          d.at(key).get<std::int64_t>() > 1000000) {
+        fail(std::string(key) + " must be a non-negative integer");
+      }
+      return d.at(key).get<std::int64_t>();
+    };
+    if (d.contains("limit")) document.options.limit = static_cast<int>(count("limit"));
+    if (d.contains("weight_from")) {
+      if (!d.at("weight_from").is_number()) fail("weight_from must be a number");
+      document.options.weight_from = d.at("weight_from").get<double>();
+    }
+    if (d.contains("show_zero_action_combos")) {
+      if (!d.at("show_zero_action_combos").is_boolean()) fail("show_zero_action_combos must be true or false");
+      document.options.show_zero_action_combos = d.at("show_zero_action_combos").get<bool>();
+    }
+    if (d.contains("first")) document.first = static_cast<std::size_t>(count("first"));
+    out.push_back(std::move(document));
+  }
+  return out;
+}
+
+std::string spot_street_file(std::size_t decision, const std::string& document) {
+  char number[32];
+  std::snprintf(number, sizeof number, "%06zu", decision);
+  return std::string(number) + "." + document + ".json";
+}
+
+nlohmann::json write_spot_street(ArtifactStore& store, const std::string& artifact,
+                                 const SpotStreetRequest& request, const std::string& out_dir,
+                                 bool compact, int threads, SpotStreetStats* stats) {
+  const auto opened_at = std::chrono::steady_clock::now();
+  ThreadPool pool(resolve_thread_count(threads));
+  // The street's first decision, resolved as any spot is: a line the tree
+  // does not have is refused here, before anything is written.
+  SpotOptions start = request.start;
+  start.response = SpotResponse::NextActions;
+  const SpotView base(store, artifact, start);
+  const std::uint8_t street = base.street();
+  std::string SpotOptions::* const lines[4] = {nullptr, &SpotOptions::flop_actions,
+                                               &SpotOptions::turn_actions,
+                                               &SpotOptions::river_actions};
+  if (street < 1 || street > 3) {
+    throw std::runtime_error("spot --street reads a flop, a turn or a river");
+  }
+  if (!(start.*lines[street]).empty()) {
+    throw std::runtime_error(std::string("spot --street starts at a street's first decision: ") +
+                             street_flag(street) + " must be empty there (got '" +
+                             start.*lines[street] + "')");
+  }
+  bool per_hand = false;
+  for (const SpotStreetDocument& document : request.documents) {
+    per_hand = per_hand || document.options.response != SpotResponse::NextActions;
+  }
+  if (per_hand) base.prepare(pool);
+  const double open_s = seconds_since(opened_at);
+
+  const auto walked_at = std::chrono::steady_clock::now();
+  const std::vector<StreetDecision> decisions = base.walk_street(request.max_decisions);
+  const double walk_s = seconds_since(walked_at);
+
+  // One task a document. Tasks share the reader, which is safe to read from
+  // many threads, and each decision's per-hand data, read once (SharedNode);
+  // everything else a task touches is its own copy of the view, so a
+  // document's bytes cannot depend on which thread wrote it or on how many
+  // there were.
+  struct Task {
+    std::size_t decision = 0;
+    std::size_t document = 0;
+  };
+  std::vector<Task> tasks;
+  std::vector<std::unique_ptr<SharedNode>> shared(decisions.size());
+  for (std::size_t d = 0; d < decisions.size(); ++d) {
+    int asked = 0;
+    for (std::size_t k = 0; k < request.documents.size(); ++k) {
+      if (d >= request.documents[k].first) continue;
+      tasks.push_back({d, k});
+      ++asked;
+    }
+    shared[d] = std::make_unique<SharedNode>();
+    shared[d]->left.store(asked, std::memory_order_relaxed);
+  }
+
+  std::filesystem::create_directories(out_dir);
+  const auto documents_at = std::chrono::steady_clock::now();
+  std::vector<std::size_t> bytes(tasks.size(), 0);
+  pool.parallel_for(static_cast<int>(tasks.size()), [&](int index) {
+    const Task& task = tasks[static_cast<std::size_t>(index)];
+    const SpotStreetDocument& document = request.documents[task.document];
+    SpotOptions options = document.options;
+    options.flop_actions = start.flop_actions;
+    options.turn_actions = start.turn_actions;
+    options.river_actions = start.river_actions;
+    options.board = start.board;
+    options.*lines[street] = decisions[task.decision].line;
+    SpotView view(base);
+    const json answer = view.answer(options, shared[task.decision].get());
+    if (view.node_id() != decisions[task.decision].node) {
+      throw std::logic_error("spot --street: a decision's line does not lead back to it");
+    }
+    const std::string text = compact ? answer.dump() : answer.dump(2);
+    write_spot_document(
+        (std::filesystem::path(out_dir) / spot_street_file(task.decision, document.name)).string(), text);
+    bytes[static_cast<std::size_t>(index)] = text.size() + 1;
+    // The decision's data is megabytes for Pot-Limit Omaha: let go of it with
+    // its last document rather than hold a street's worth to the end.
+    if (shared[task.decision]->left.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+      shared[task.decision].reset();
+    }
+  });
+  const double documents_s = seconds_since(documents_at);
+
+  json listed = json::array();
+  for (std::size_t d = 0; d < decisions.size(); ++d) {
+    SpotOptions at = start;
+    at.*lines[street] = decisions[d].line;
+    json files = json::array();
+    for (const SpotStreetDocument& document : request.documents) {
+      if (d >= document.first) continue;
+      files.push_back({{"document", document.name}, {"file", spot_street_file(d, document.name)}});
+    }
+    listed.push_back({{"line", decisions[d].line},
+                      {"flop_actions", at.flop_actions},
+                      {"turn_actions", at.turn_actions},
+                      {"river_actions", at.river_actions},
+                      {"files", std::move(files)}});
+  }
+  json index;
+  index["street"] = street_type(street);
+  index["board"] = base.board_text();
+  index["start"] = {{"flop_actions", start.flop_actions},
+                    {"turn_actions", start.turn_actions},
+                    {"river_actions", start.river_actions},
+                    {"board", start.board}};
+  index["decisions"] = std::move(listed);
+  // Last, and by that the sign that the street is whole.
+  write_spot_document((std::filesystem::path(out_dir) / kSpotStreetIndex).string(), index.dump(2));
+
+  if (stats != nullptr) {
+    stats->decisions = decisions.size();
+    stats->documents = tasks.size();
+    for (std::size_t b : bytes) stats->bytes += b;
+    stats->open_seconds = open_s;
+    stats->walk_seconds = walk_s;
+    stats->documents_seconds = documents_s;
+    stats->threads = pool.threads();
+  }
+  return index;
+}
 
 std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc) {
   if (!doc.is_object() || !doc.contains("requests") || !doc.at("requests").is_array()) {
@@ -1465,11 +1803,9 @@ std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc) {
       return r.at(key).get<std::string>();
     };
     const std::string response = text("response");
-    if (response == "next-actions") req.options.response = SpotResponse::NextActions;
-    else if (response == "plo") req.options.response = SpotResponse::Solution;
-    else if (response == "players") req.options.response = SpotResponse::Players;
-    else if (response == "range") req.options.response = SpotResponse::Range;
-    else fail("response must be next-actions, plo, players, or range (got '" + response + "')");
+    if (!response_of(response, req.options.response)) {
+      fail("response must be next-actions, plo, players, or range (got '" + response + "')");
+    }
     req.options.flop_actions = text("flop_actions");
     req.options.turn_actions = text("turn_actions");
     req.options.river_actions = text("river_actions");
@@ -1490,12 +1826,9 @@ std::vector<SpotBatchRequest> parse_spot_batch(const nlohmann::json& doc) {
       req.options.show_zero_action_combos = r.at("show_zero_action_combos").get<bool>();
     }
     req.out = text("out");
-    bool plain = !req.out.empty() && req.out.size() <= 128 && req.out.front() != '.';
-    for (char c : req.out) {
-      plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                        c == '.' || c == '_' || c == '-');
+    if (!plain_name(req.out, 128, true)) {
+      fail("out must be a plain file name (letters, digits, '.', '_', '-'), got '" + req.out + "'");
     }
-    if (!plain) fail("out must be a plain file name (letters, digits, '.', '_', '-'), got '" + req.out + "'");
     out.push_back(std::move(req));
   }
   return out;

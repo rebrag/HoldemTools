@@ -10,6 +10,7 @@ On 2026-12-07 the flop reached the browser, solved to a number of deals and labe
 On 2026-12-08 a sampled flop got EVs, its deals began to follow the tree's size, and one tree was laid out for a MonkerSolver comparison ("EVs for a sampled flop, and deals that follow the tree", `docs/plo-flop-vs-monker.md`).
 On 2026-12-10 the pinned walk's fold changed: the root street's rows are summed a batch at a time before the master sees them (`engine/CLAUDE.md`, the pinned hero's invariants; `docs/roadmap.md`, M8g). Every sampled flop number in this file was taken with the per-visit fold, whose float sums lose additions once a row has taken more than about ten million visits, and none has been re-run. A billion-deal flop whose root holds a hundred or more occupied rows is inside that; the six-billion-deal floor runs are past it at the root, so read their last marks as lower bounds on what the layout reaches.
 The same day a flop took a third seat: two to six players on the sampled core, from a recorded hand to `/solutions/plo` ("A flop of three players").
+On 2026-12-25 the artifact's opening was measured and cut, and a street is read in one process (`engine spot --street`): a Pot-Limit Omaha street of ten decisions in 0.7 s where the worker's walk took 6.0 s ("Reading a street in one process").
 "What landed" below says what was built for the river, what it measured and what was decided on the way, and the dated sections after it do the same for each later pass; the sections after those are the original plan, corrected where a measurement replaced an estimate and otherwise still estimates.
 
 The companion document is `docs/plo-bucketing.md` (added 2026-12-04): how MonkerSolver's PLO `.ser` tables are laid out, how it turns hands into buckets, and what is still a guess.
@@ -1142,7 +1143,142 @@ Raising `HT_UPLOAD_WORKERS` needs a measurement against the real storage account
 ### What this did not do
 
 - **Raise the upload's concurrency.** Measure 16 and 32 uploaders against the storage account (and the transport's pool size with them) on a real job first.
-- **Read the turn's rivers in parallel inside one process.** A batch is serial; the parallelism is the eight batches side by side.
+- **Read the turn's rivers in parallel inside one process.** A batch is serial; the parallelism is the eight batches side by side. (One STREET is read that way since 2026-12-25, below; a whole turn tree is still batches.)
+
+## Reading a street in one process (2026-12-25)
+
+Steps 0 and 1 of the plan for one read-and-publish path for both games (`docs/shared-solution-path-plan.md` in the monorepo, written the same day and not committed when this was): measure where `engine spot` spends its opening and what a heads-up hold'em flop costs as documents, then read a street in one process.
+Nothing here changes a document, the storage layout, the API or a page.
+Hold'em is in this file because it is the same reader and the same path: the tables below are both games'.
+
+The complaint behind it: a turn of a sampled flop takes about ten seconds to appear, and a heads-up hold'em river, read by the other reader over the same queue, a tenth of one.
+The worker read a street by walking it a tree level at a time (`plo_spots.walk_street`), each level split across up to eight `engine spot --batch` processes, each of which opened the artifact.
+
+**Every time below is on the worker server (2 x Xeon E5-2630 v4), file cache warm, medians of five runs after one discarded, with no other `engine.exe` running** - checked before and after each set; the live worker was idle throughout.
+"Deployed" is the engine the live worker runs (build `6cc8947cec8a`); "new" is this pass's.
+The artifacts are the live worker's kept ones, read and never written, and one from the 2026-12-10 measurement's scratch directory: the worker's registry holds no multiway hold'em flop.
+
+| | Game and export | Size | Nodes (decisions) | Hands a seat |
+|---|---|---|---|---|
+| `TcJc4d__99e4cffc66` | heads-up PLO flop, bucketed, row EVs | 0.69 GB | 586,413 (227,910) | 211,876 |
+| `Ah9h9s__80a7743902` | heads-up PLO flop, bucketed, row EVs | 1.12 GB | 3,088,050 (1,165,326) | 76,041 |
+| `Ks7d2c__bf795d51f5` (scratch) | three-way hold'em flop, bucketed, row EVs | 1.56 GB | 5,304,081 (2,119,381) | 643 |
+| `JcAd2h__88d77b18fa` | heads-up hold'em flop, per hand | 5.38 GB | 1,231,054 (444,244) | 546 |
+
+### Where an artifact's opening goes
+
+`engine spot --response next-actions` at the root reads no blob, so all it costs is the opening.
+The reader's constructor was timed a phase at a time (a build of this branch's base with a clock between phases, since removed; the reader's source is the deployed engine's); the last row is the unmodified deployed engine, a whole process.
+The two were run one after the other, seven times each, and the hold'em artifact's process ran between 0.24 and 0.35 s on both, which is why its rows do not add up to its last one.
+
+| Phase, ms | PLO flop 0.69 GB | Three-way hold'em flop 1.56 GB | Heads-up hold'em flop 5.38 GB |
+|---|---|---|---|
+| Header and metadata | 0.4 | 0.5 | 1.1 |
+| Node table: read | 32 | 266 | 82 |
+| Node table: decode into records | 22 | 202 | 58 |
+| Hand dictionaries | 2.4 | 0.3 | 0.3 |
+| Blob index: read, and build a `std::map` | 44 | 477 | 119 |
+| Bucket map: read the section | 358 | 56 | - |
+| Bucket map: decode the hand-to-row maps | 377 | 1.2 | - |
+| Bucket map: groups, per-decision numbers; root ranges | 5 | 13 | - |
+| Freeing what was read | 28 | 2 | 0 |
+| Resolving the line, the document, tearing the reader down | 76 | 248 | 57 |
+| **In the process** | **944** | **1,266** | **317** |
+| **Deployed engine, the whole process** | **983** | **1,296** | **256** |
+
+- **The 0.9 s of the plan is the Pot-Limit Omaha flop's bucket map**: 1,227 hand-to-row maps of 211,876 hands, 0.52 GB of a 0.69 GB file, read and decoded by every process. A decision reads at most three of them, 0.4 MB each.
+- **A three-way hold'em flop opens slower, for other reasons**: its node table is 0.42 GB (5.3 million nodes at 80 bytes), and its blob index is 2.1 million entries put into a `std::map` one at a time and freed the same way.
+- **A per-hand hold'em flop is a quarter of a second however many gigabytes its blobs are**: the node table and the index, nothing else.
+
+**What a street needs of it** is a few dozen node records, a few dozen index entries and at most three maps.
+So the reader now opens by reading the header, the metadata and the hand dictionaries, and reads the rest when it is asked for (`src/io/artifact_reader.hpp`; `engine/CLAUDE.md` has the invariants):
+
+| Was read at the opening | Now |
+|---|---|
+| The node table, decoded whole | a record by the 512-record page that holds it; whole only for `nodes()` |
+| The blob index, into a map | its bytes, at the first blob, searched in place (the writer lists keys ascending; a file that does not is read into the map) |
+| Every hand-to-row map | one map when a node on its board is read |
+| The per-decision group and map numbers, the root ranges | their bytes, at the first per-hand read of a bucketed artifact |
+| A dense decision index for every node | a count of decisions before each page: one pass over the table's bytes at the first per-hand read of a bucketed artifact, across a pool where one is given |
+
+One document, one process, at the root decision, deployed against new (the same bytes in every cell):
+
+| Seconds | PLO flop 0.69 GB | Three-way hold'em flop 1.56 GB | Heads-up hold'em flop 5.38 GB |
+|---|---|---|---|
+| `next-actions` | 1.04 -> 0.018 | 1.28 -> 0.011 | 0.31 -> 0.015 |
+| `players` | 1.40 -> 0.55 | 1.34 -> 0.43 | 0.27 -> 0.031 |
+| `plo`, top 200 | 1.12 -> 0.18 | 1.36 -> 0.43 | 0.32 -> 0.023 |
+| `range` | 1.57 -> 0.55 | 1.29 -> 0.38 | 0.30 -> 0.021 |
+
+What is left of the three-way flop's 0.4 s is the pass over its node table on one thread; of the PLO flop's, the documents themselves (a range report is 0.5 s, a whole range 9.4 MB of JSON).
+
+### A heads-up hold'em flop as documents
+
+The table the plan's step 6 waits on: one flop, one turn and one river street of the 5.38 GB heads-up hold'em artifact (`Jc Ad 2h`, ten decisions a street), as the documents path would publish it and as the library path does.
+
+| | Flop | Turn `7s` after X-X | River `2c` after X-X, X-X |
+|---|---|---|---|
+| **`range` of the street's first decision**: hands, actions | 464, 3 | 443, 3 | 439, 3 |
+| ... bytes, gzipped | 20,336, 7,430 | 19,216, 8,993 | 19,110, 8,883 |
+| ... one process: deployed, new | 0.32 s, 0.026 s | 0.33 s, 0.033 s | 0.31 s, 0.025 s |
+| **The street as documents** (`next-actions`, `players`, `range` a decision; 30 files), gzipped | 93.7 KB | 93.5 KB | 94.7 KB |
+| ... of which the ranges, the range reports, the trees | 60.2, 29.2, 4.3 KB | 60.2, 29.0, 4.3 KB | 61.5, 28.8, 4.3 KB |
+| ... read with `--street`, eight threads | 0.047 s | 0.053 s | 0.050 s |
+| **The library path**: `dump-streets --seed --equity`, deployed, new | 0.42 s, 0.28 s | 0.38 s, 0.20 s | 0.37 s, 0.22 s |
+| ... its street document, and the schema-4 bundle built from it, gzipped | 579 KB, 153 KB | 558 KB, 143 KB | 580 KB, 147 KB |
+
+- **As documents a street is about 94 KB gzipped and a twentieth of a second; as a bundle about 147 KB and a quarter of one** (plus 0.13 to 0.18 s of Python building the bundle from the dump).
+- **The two do not hold the same things, so the bytes are not like for like.** A bundle has both seats' ranges at every decision and a per-hand equity and matchup count for both; a `range` document has the acting seat's weights, frequencies and EVs and no equity. The plan's step 5 adds equities to hold'em's document; this table is before that.
+- `dump-streets` got faster without being touched: it no longer builds the index map, and still reads the node table whole.
+
+### `engine spot --street`
+
+`engine spot <file.hta> --street <documents.json> --out-dir <dir>` with the line and board of a street's first decision: the engine walks the street's decisions itself, breadth first, and writes every document of each, then `street.json`, the index (`engine/README.md` has the file shapes).
+One opening, and the documents answered across a pool: a task is one document on its own copy of the view, a decision's per-hand data is read once for all its documents, and a bucketed tree's decisions are numbered across the pool before the first task.
+
+**Every document is byte for byte what `--batch` writes for the same request, and the bytes do not depend on the thread count.**
+`tests/spot_street_check.hpp` holds a street to a batch on every spot artifact the tests build, at one thread and at eight: nine streets of three per-hand artifacts in `test_spot.cpp`, and thirteen more across the three-seat and the bucketed ones in `test_spot_multiway.cpp`, `test_plo_multiway.cpp` and `test_row_ev.cpp`.
+On the real artifacts below, every document of every street was also compared with what the deployed engine's `--batch` wrote through the worker's own walk: identical, in the same order.
+
+**Before** is the worker's walk as it runs today: `plo_spots.walk_street` over `EngineCli.spot_batch` on the deployed engine, eight readers (`HT_SPOT_WORKERS`).
+**After** is one `engine spot --street` process on eight threads, timed around the process as the worker would.
+The documents are the worker's: for Pot-Limit Omaha the tree, two strategy listings, the range report and the whole range (five a decision, since 2026-12-09); for hold'em the tree, the range report and the range.
+
+| Street | Decisions, documents | Gzipped | Before | After | |
+|---|---|---|---|---|---|
+| PLO turn (X-X, `2d`), `Ah9h9s` 1.12 GB | 10, 50 | 2.73 MB | 6.00 s | 0.67 s | 9x |
+| PLO river after it (X-X, `7c`) | 10, 50 | 1.95 MB | 5.61 s | 0.50 s | 11x |
+| PLO turn (X-X, `2d`), `TcJc4d` 0.69 GB | 8, 40 | 4.45 MB | 9.32 s | 0.98 s | 10x |
+| PLO river after it (X-X, `7s`) | 8, 40 | 3.05 MB | 8.19 s | 0.77 s | 11x |
+| PLO flop, `TcJc4d` | 11, 55 | 6.13 MB | 10.73 s | 1.49 s | 7x |
+| Heads-up hold'em river (`7s`, `2c`), 5.38 GB | 10, 30 | 95 KB | 1.70 s | 0.14 s | 12x |
+| Heads-up hold'em turn (`7s`) | 10, 30 | 94 KB | 1.58 s | 0.08 s | 20x |
+| Heads-up hold'em flop | 10, 30 | 94 KB | 1.61 s | 0.08 s | 20x |
+| Three-way hold'em turn (X-X-X, `5h`), 1.56 GB | 33, 99 | 165 KB | 11.79 s | 0.41 s | 29x |
+| Three-way hold'em river after it (X-X-X, `9d`) | 33, 99 | 151 KB | 11.66 s | 0.32 s | 36x |
+| Three-way hold'em flop | 33, 99 | 161 KB | 10.82 s | 0.32 s | 34x |
+
+- **The plan's targets were under 2 s for a PLO street of ten decisions and under 0.5 s for a hold'em river street of a 5 GB artifact; measured, 0.67 s and 0.14 s.** The second is mostly the process: the engine's own clock reads 0.047 s for that street (opening 0.002 s, documents 0.038 s), and an earlier pass of five the same evening had the worker's call at 0.05 s with the walk at 1.36 s. Quote 0.05 to 0.14 s.
+- **The walk's 5.4 to 5.8 s of 2026-12-07 is 5.6 to 6.0 s today** on a street of the same size: the whole range was added to the first sixty decisions of a street on 2026-12-09.
+- **The three-way hold'em street is 10.8 to 11.8 s on a quiet box**, where the 2026-12-10 measurement, taken beside a solve, had 13.4 to 13.9 s.
+- **Where a street's time is now.** Engine clocks, eight threads: the `Ah9h9s` turn opens in 0.10 s (numbering 1.17 million decisions across the pool, a 0.25 GB table) and answers its fifty documents in 0.55 s; the `TcJc4d` turn opens in 0.03 s and spends 0.92 s on forty documents that are 52 MB of JSON; the three-way hold'em turn opens in 0.16 s (its 0.42 GB table) and answers in 0.16 s.
+- **Threads**, the `Ah9h9s` turn (ten decisions, fifty documents): 3.15 s on one, 1.06 s on four, 0.69 s on eight, 0.52 s on twenty and 0.49 s on forty. Past eight it is bound by the slowest single document and by writing 28 MB.
+
+**The worker** asks `engine spot --street` for a street where the engine has the flag: the flop's decisions when a sampled flop is solved, and each later street when its card is dealt (`EngineCli.spot_street`, `Worker._street_reader`, `plo_spots.walk_street`'s `street_reader`).
+What comes back is held to what the walk would have returned - the same keys in the same order, each with the same documents - and published by the same code.
+An engine from before the flag exits 2 on it, is not asked again, and the walk reads the street as before, which is how `--batch` itself was introduced.
+`watcher/tests/test_plo_flop.py` publishes a flop and two streets both ways and compares every upload, with the fake engine and, given `HT_ENGINE_EXE`, a real solve.
+
+### What this did not do
+
+- **Nothing is deployed.** The live worker runs the deployed engine and the worker code from before this pass; the numbers above are the kept artifacts read beside it. Going live is `watcher/deploy/update.ps1`, the owner's call.
+- **One street on request, end to end on the real queue**: the queue wait, the upload, the page's poll. Only the read is measured, here as before. It needs the live worker.
+- **A cold file cache.** Every number is warm. A first read of a street after a restart reads a few megabytes where the old opening read half a gigabyte, which should help more, and was not measured.
+- **The pass over a bucketed artifact's node table.** The format numbers decisions densely and stores no index, so the first per-hand read counts them: 0.16 s of the three-way hold'em street across eight threads, 0.4 s of a single document on one. Removing it is a format change (an index in the node record or a section of its own), with the C# reader and both fixtures.
+- **The documents themselves.** They are now all of a Pot-Limit Omaha street's time: a range report is half a second and a whole range 9.4 MB of JSON for a 211,876-hand seat. Nothing in how a document is computed or serialized was changed, which is what keeps every byte where it was.
+- **The whole-tree read of an exact PLO turn or river** (`plo_spots.walk`) still goes a level at a time through `--batch`. It crosses deals, so it is not one street; it gets the cheap opening and nothing else.
+- **`dump-streets`** still reads the node table whole.
+- **Steps 2 to 7 of the plan**: a street published as one file, a flop's turns published when it is solved, the tree document's `history`, hold'em's `spot-solution` document, and anything that moves heads-up hold'em off the library path.
 
 ## Ground rules that apply
 

@@ -1262,6 +1262,36 @@ int main(int argc, char** argv) {
                 << " in " << secs << " s\n";
       return 0;
     }
+    if (args.subcommand == "spot" && !args.spot_street.empty()) {
+      // One street, one opening of the artifact: the engine walks the
+      // street's decisions and writes every document of each, then the index
+      // (io/spot.hpp). A street it cannot read is refused whole, exit 1,
+      // before anything is written.
+      const auto start = std::chrono::steady_clock::now();
+      std::ifstream in(args.spot_street, std::ios::binary);
+      if (!in) throw std::runtime_error("cannot open --street file: " + args.spot_street);
+      nlohmann::json doc;
+      try {
+        doc = nlohmann::json::parse(in);
+      } catch (const nlohmann::json::exception& e) {
+        throw std::runtime_error("--street file is not JSON: " + std::string(e.what()));
+      }
+      SpotStreetRequest request;
+      request.start = args.spot;
+      request.documents = parse_spot_street_documents(doc);
+      request.max_decisions = args.spot_max_decisions;
+      LocalStore store;
+      SpotStreetStats stats;
+      write_spot_street(store, args.input_path, request, args.out_dir, args.compact, args.threads, &stats);
+      const double secs =
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      std::cerr << "wrote " << stats.documents << " documents of " << stats.decisions
+                << " decisions (" << stats.bytes << " bytes) to " << args.out_dir << " in " << secs
+                << " s (open " << stats.open_seconds << " s, walk " << stats.walk_seconds
+                << " s, documents " << stats.documents_seconds << " s on " << stats.threads
+                << " threads)\n";
+      return 0;
+    }
     if (args.subcommand == "spot" && !args.spot_batch.empty()) {
       // Every request against one open artifact; each document is the bytes
       // the single form below prints, written to its own file. The first
@@ -1278,35 +1308,12 @@ int main(int argc, char** argv) {
         throw std::runtime_error("--batch file is not JSON: " + std::string(e.what()));
       }
       const std::vector<SpotBatchRequest> requests = parse_spot_batch(doc);
-      std::filesystem::create_directories(args.out_dir);
       LocalStore store;
-      SpotSession session(store, args.input_path);
-      std::size_t bytes = 0;
-      for (std::size_t i = 0; i < requests.size(); ++i) {
-        nlohmann::json spot;
-        try {
-          spot = session.answer(requests[i].options);
-        } catch (const std::runtime_error& e) {
-          throw std::runtime_error("spot batch request " + std::to_string(i) + " (" + requests[i].out +
-                                   "): " + e.what());
-        }
-        const std::string text = args.compact ? spot.dump() : spot.dump(2);
-        const std::string path = (std::filesystem::path(args.out_dir) / requests[i].out).string();
-        // TEXT mode, deliberately: the single form's bytes are what stdout
-        // makes of `text` and a newline, and on Windows stdout writes that
-        // newline as CRLF. A binary file would end in a bare LF and every
-        // document published from a batch would differ from one published
-        // a process at a time.
-        std::ofstream out(path);
-        if (!out) throw std::runtime_error("cannot open " + path);
-        out << text << "\n";
-        out.close();
-        if (!out) throw std::runtime_error("failed writing " + path);
-        bytes += text.size() + 1;
-      }
+      const SpotWriteStats stats =
+          write_spot_batch(store, args.input_path, requests, args.out_dir, args.compact);
       const double secs =
           std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-      std::cerr << "wrote " << requests.size() << " documents (" << bytes << " bytes) to "
+      std::cerr << "wrote " << stats.documents << " documents (" << stats.bytes << " bytes) to "
                 << args.out_dir << " in " << secs << " s\n";
       return 0;
     }

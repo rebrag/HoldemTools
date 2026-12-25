@@ -1,6 +1,7 @@
 #include "cli/args.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -59,6 +60,18 @@ const char* usage() {
          "                                  ({\"requests\": [{\"response\", the lines, \"board\", \"limit\",\n"
          "                                  \"weight_from\", \"out\"}]}) writes <dir>/<out> with exactly\n"
          "                                  the bytes the single form prints\n"
+         "  engine spot <file.hta> --street <documents.json> --out-dir <dir>\n"
+         "                   [--flop-actions L] [--turn-actions L] [--river-actions L] [--board CARDS]\n"
+         "                   [--max-decisions N] [--threads N] [--compact]\n"
+         "                                  one STREET of an artifact in one process: the lines and board\n"
+         "                                  name the street's first decision (the root, or the decision a\n"
+         "                                  dealt card leads to), the engine walks the street's decisions\n"
+         "                                  itself, and each gets the documents the file lists\n"
+         "                                  ({\"documents\": [{\"name\", \"response\", \"limit\",\n"
+         "                                  \"weight_from\", \"first\"}]}), written to\n"
+         "                                  <dir>/<decision>.<name>.json with exactly the bytes --batch\n"
+         "                                  writes, whatever --threads is; <dir>/street.json lists the\n"
+         "                                  decisions and their files\n"
          "  engine capabilities             JSON on stdout: what this build can solve - per game, the\n"
          "                                  seat counts each core takes, the streets a tree may start\n"
          "                                  on and the tree options it reads\n"
@@ -94,6 +107,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
   args.input_path = argv[2];
   const bool spot = args.subcommand == "spot";
   const bool rate = args.subcommand == "rate";
+  bool spot_max_decisions_given = false, spot_threads_given = false;
   for (int i = 3; i < argc; ++i) {
     const std::string flag = argv[i];
     if (flag == "--node" && i + 1 < argc && args.subcommand == "dump-json") {
@@ -154,6 +168,18 @@ CliArgs parse_args(int argc, const char* const* argv) {
       args.out_dir = argv[++i];
     } else if (flag == "--batch" && i + 1 < argc && spot) {
       args.spot_batch = argv[++i];
+    } else if (flag == "--street" && i + 1 < argc && spot) {
+      args.spot_street = argv[++i];
+    } else if (flag == "--max-decisions" && i + 1 < argc && spot) {
+      const std::string value = argv[++i];
+      char* end = nullptr;
+      const unsigned long long count = std::strtoull(value.c_str(), &end, 10);
+      if (value.empty() || end == nullptr || *end != '\0' || value[0] == '-' || count > 100000000ull) {
+        args.error = "--max-decisions takes a count (got '" + value + "')";
+        return args;
+      }
+      args.spot_max_decisions = static_cast<std::size_t>(count);
+      spot_max_decisions_given = true;
     } else if (flag == "--through" && i + 1 < argc && args.subcommand == "dump-streets") {
       args.through = argv[++i];
       if (*args.through != "flop" && *args.through != "turn") {
@@ -165,8 +191,9 @@ CliArgs parse_args(int argc, const char* const* argv) {
     } else if (flag == "--equity" && args.subcommand == "dump-streets") {
       args.equity = true;
     } else if (flag == "--threads" && i + 1 < argc &&
-               (args.subcommand == "plan" || args.subcommand == "dump-streets" || rate)) {
+               (args.subcommand == "plan" || args.subcommand == "dump-streets" || rate || spot)) {
       args.threads = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+      spot_threads_given = spot;
     } else if (flag == "--checkpoint" && i + 1 < argc && rate) {
       args.rate_checkpoint = argv[++i];
     } else if (flag == "--responder" && i + 1 < argc && rate) {
@@ -210,7 +237,28 @@ CliArgs parse_args(int argc, const char* const* argv) {
       return args;
     }
   }
-  if (spot && !args.spot_batch.empty()) {
+  if (spot && args.spot_street.empty() && (spot_max_decisions_given || spot_threads_given)) {
+    args.error = "spot --max-decisions and --threads go with --street";
+    return args;
+  }
+  if (spot && !args.spot_street.empty()) {
+    // A street takes the line and board of its first decision from the flags
+    // one spot takes them from, and what each decision is asked from its
+    // file: a flag that shapes ONE request beside it would apply to none.
+    const SpotOptions defaults;
+    if (!args.spot_batch.empty() || args.spot_response_given || args.out_path ||
+        args.spot.limit != defaults.limit || args.spot.weight_from != defaults.weight_from ||
+        args.spot.show_zero_action_combos) {
+      args.error = "spot --street takes its documents from the file: only the line (--flop-actions, "
+                   "--turn-actions, --river-actions, --board), --out-dir, --max-decisions, --threads "
+                   "and --compact go beside it";
+      return args;
+    }
+    if (args.out_dir.empty()) {
+      args.error = "spot --street needs --out-dir";
+      return args;
+    }
+  } else if (spot && !args.spot_batch.empty()) {
     // A batch names every request in its file; a flag that shapes ONE
     // request beside it would silently apply to none.
     const SpotOptions defaults;
@@ -226,7 +274,7 @@ CliArgs parse_args(int argc, const char* const* argv) {
       return args;
     }
   } else if (spot && !args.out_dir.empty()) {
-    args.error = "spot --out-dir goes with --batch; one request writes to --out";
+    args.error = "spot --out-dir goes with --batch or --street; one request writes to --out";
     return args;
   } else if (spot && !args.spot_response_given) {
     args.error = "spot needs --response next-actions, plo, players, or range";

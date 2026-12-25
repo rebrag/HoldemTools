@@ -984,6 +984,14 @@ class ProgressReporter:
         })
 
 
+#: The index `engine spot --street` writes last, beside the street's documents.
+STREET_INDEX = "street.json"
+#: The engine's refusal of a street longer than `--max-decisions`
+#: (engine/src/io/spot.cpp, walk_street): the street's name and the cap.
+STREET_TOO_LONG_RE = re.compile(
+    r"the (flop|turn|river) has more than (\d+) decisions, which is more than --max-decisions allows")
+
+
 # =========================
 # Engine CLI
 # =========================
@@ -997,6 +1005,9 @@ class EngineCli:
         self._no_spot_batch = False
         # Whether `spot` has the range response; asked once (spot_has_range).
         self._spot_range: Optional[bool] = None
+        # Set once an engine from before `spot --street` has said so; every
+        # later street is then read a level at a time, as before.
+        self._no_spot_street = False
 
     def dry_run(self, config_path: str) -> Tuple[bool, str]:
         ok, message, _ = self.dry_run_report(config_path)
@@ -1147,6 +1158,88 @@ class EngineCli:
                 with open(os.path.join(out_dir, f"{i:06d}.json"), "rb") as f:
                     answers.append(f.read())
             return answers
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def spot_street(self, artifact: str, *, documents: List[Dict[str, Any]], work_dir: str,
+                    flop_actions: str = "", turn_actions: str = "", board: str = "",
+                    max_decisions: int = 0, threads: int = 0,
+                    ) -> Optional[List[Tuple[str, Dict[str, bytes]]]]:
+        """`engine spot --street`: every decision of ONE street in one
+        process and one opening of the artifact. The lines and the board name
+        the street's first decision, as `spot` takes them; the engine walks
+        the street itself and writes each decision the `documents` asked
+        (plo_spots.street_documents). Returns the decisions in the engine's
+        order - breadth first, the order plo_spots.walk_street reaches them
+        in - each as (the street's own line, {document name: bytes}), the
+        bytes `spot_batch` returns for the same request (the engine's tests
+        hold the two forms to that).
+
+        None from an engine that has no such mode: it rejects the flag as a
+        usage error (exit 2), which is how `--batch` is told too, and it is
+        not asked again. A street with more than `max_decisions` decisions is
+        refused before anything is read, with the walk's own sentence."""
+        import subprocess
+        import tempfile
+
+        if self._no_spot_street:
+            return None
+        os.makedirs(work_dir, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix="street-", dir=work_dir)
+        try:
+            asked = os.path.join(tmp, "documents.json")
+            with open(asked, "w", encoding="utf-8") as f:
+                json.dump({"documents": documents}, f)
+            out_dir = os.path.join(tmp, "out")
+            argv = [self.exe, "spot", artifact, "--street", asked, "--out-dir", out_dir, "--compact"]
+            if flop_actions:
+                argv += ["--flop-actions", flop_actions]
+            if turn_actions:
+                argv += ["--turn-actions", turn_actions]
+            if board:
+                argv += ["--board", board]
+            if max_decisions > 0:
+                argv += ["--max-decisions", str(int(max_decisions))]
+            if threads > 0:
+                argv += ["--threads", str(int(threads))]
+            where = ", ".join(f"{name} {value}" for name, value in (
+                ("flop", flop_actions), ("turn", turn_actions), ("board", board)) if value) or "the root"
+            try:
+                proc = subprocess.run(argv, capture_output=True,
+                                      timeout=300 + 5 * max(1, max_decisions) * max(1, len(documents)))
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise JobFailed(f"engine spot did not run: {e}")
+            text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
+                   (proc.stdout or b"").decode("utf-8", "replace")
+            if proc.returncode == 2:
+                self._no_spot_street = True
+                log(f"engine spot has no --street ({engine_error_line(text) or 'usage error'}); "
+                    "streets are read a tree level at a time")
+                return None
+            if proc.returncode != 0:
+                message = engine_error_line(text) or "no message"
+                too_long = STREET_TOO_LONG_RE.search(message)
+                if too_long:
+                    raise plo_spots.SpotWalkError(
+                        plo_spots.street_too_long(too_long.group(1), int(too_long.group(2))))
+                raise JobFailed(f"engine spot failed on the street at {where} "
+                                f"(exit {proc.returncode}): {message}")
+            try:
+                with open(os.path.join(out_dir, STREET_INDEX), "r", encoding="utf-8") as f:
+                    index = json.load(f)
+                found: List[Tuple[str, Dict[str, bytes]]] = []
+                for decision in index["decisions"]:
+                    docs: Dict[str, bytes] = {}
+                    for entry in decision["files"]:
+                        name = str(entry["file"])
+                        if os.path.basename(name) != name:
+                            raise ValueError(f"a file outside the street's directory: {name!r}")
+                        with open(os.path.join(out_dir, name), "rb") as f:
+                            docs[str(entry["document"])] = f.read()
+                    found.append((str(decision["line"]), docs))
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                raise JobFailed(f"engine spot's index of the street at {where} could not be read: {e}")
+            return found
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -1752,6 +1845,24 @@ class Worker:
             return self.engine.spot_batch(artifact, [request(*ask) for ask in asks], work_dir=run_dir)
         return read_level
 
+    def _street_reader(self, artifact: str, own_board: List[str], run_dir: str) -> plo_spots.StreetFn:
+        """What a walk asks for a whole street at once: one `engine spot
+        --street` process, which opens the artifact once where a walk through
+        `_spot_reader` opens it for every slice of every tree level. It
+        answers None on an engine without the mode, and the walk then reads
+        the street through `_spot_reader` as it always did. The engine
+        answers the street's documents on as many threads as a level had
+        reader processes (HT_SPOT_WORKERS)."""
+        def read_street(start: plo_spots.Spot, documents: List[Dict[str, Any]],
+                        max_decisions: int) -> Optional[List[Tuple[str, Dict[str, bytes]]]]:
+            dealt = [card for card in (start.turn_card, start.card) if card]
+            return self.engine.spot_street(
+                artifact, documents=documents, work_dir=run_dir,
+                flop_actions=start.flop, turn_actions=start.turn,
+                board=" ".join(own_board + dealt) if dealt else "",
+                max_decisions=max_decisions, threads=max(1, self.settings.spot_workers))
+        return read_street
+
     def _upload_documents(self, job_id: str, spots: Dict[str, Dict[str, bytes]]) -> List[Tuple[str, bytes]]:
         """Every document of a walk, gzipped, from the upload pool. Raises
         JobFailed naming the first failure."""
@@ -1880,7 +1991,8 @@ class Worker:
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), plo_spots.Spot(),
                                                   workers=max(1, self.settings.spot_workers), packed=True,
-                                                  ranges=self._range_budget(game), game=game)
+                                                  ranges=self._range_budget(game), game=game,
+                                                  street_reader=self._street_reader(artifact, own_board, run_dir))
                 except plo_spots.SpotWalkError as e:
                     raise JobFailed(str(e))
                 log(f"  read the flop's {len(spots)} decision(s) in {time.perf_counter() - t0:.1f}s")
@@ -1942,7 +2054,8 @@ class Worker:
                 try:
                     spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), start,
                                                   workers=max(1, self.settings.spot_workers), packed=True,
-                                                  ranges=self._range_budget(game), game=game)
+                                                  ranges=self._range_budget(game), game=game,
+                                                  street_reader=self._street_reader(artifact, own_board, run_dir))
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     self._refuse_street(marker, str(e))
                     return

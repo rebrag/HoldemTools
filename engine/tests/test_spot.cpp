@@ -16,6 +16,7 @@
 
 #include "cards/cards.hpp"
 #include "cards/plo_hands.hpp"
+#include "cli/args.hpp"
 #include "config/schema.hpp"
 #include "game/nlhe_river.hpp"
 #include "game/plo_river.hpp"
@@ -25,6 +26,7 @@
 #include "io/artifact_writer.hpp"
 #include "io/spot.hpp"
 #include "solver/cfr.hpp"
+#include "spot_street_check.hpp"
 
 // `engine spot`: one decision of an artifact in GTO Wizard's response shapes.
 // Every number here is checked against the artifact it came from (the node
@@ -1063,4 +1065,223 @@ TEST_CASE("spot batch: the request file is held to the CLI's values and to plain
                  "unknown key 'line'"));
   CHECK(contains(refused(R"({"requests": [{"response": "plo", "out": "x.json"}, 7]})"),
                  "request 1"));
+}
+
+// ---- spot --street -------------------------------------------------------
+
+TEST_CASE("spot street: every document is the batch's, byte for byte, at one thread and at eight") {
+  // The three artifacts above, a street at a time: a PLO river (one street),
+  // a hold'em flop (the flop, a turn for each of two cards, and under each
+  // turn the river of the other card) and a PLO turn (the turn and two
+  // rivers).
+  LocalStore store;
+  const street_check::Totals river = street_check::check_streets(store, plo_artifact(), "plo_river");
+  CHECK(river.streets == 1);
+  // A river tree is one street: every decision the artifact holds.
+  CHECK(river.decisions == ArtifactReader(store, plo_artifact()).decision_node_ids().size());
+  const street_check::Totals flop = street_check::check_streets(store, flop_artifact(), "nlhe_flop");
+  CHECK(flop.streets == 5);
+  CHECK(flop.decisions >= 10);
+  const street_check::Totals turn = street_check::check_streets(store, plo_turn_artifact(), "plo_turn");
+  CHECK(turn.streets == 3);
+  CHECK(turn.decisions >= 9);
+  MESSAGE("streets held to --batch: " << river.documents + flop.documents + turn.documents
+                                      << " documents of " << river.decisions + flop.decisions + turn.decisions
+                                      << " decisions");
+}
+
+namespace {
+
+std::filesystem::path street_dir(const char* name) {
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / name;
+  std::filesystem::remove_all(dir);
+  return dir;
+}
+
+std::vector<SpotStreetDocument> tree_and_range(std::size_t ranges) {
+  return parse_spot_street_documents(json{
+      {"documents",
+       {{{"name", "next-actions"}, {"response", "next-actions"}},
+        {{"name", "range"}, {"response", "range"}, {"first", ranges}}}}});
+}
+
+std::string street_error(const SpotStreetRequest& request, const std::filesystem::path& dir) {
+  LocalStore store;
+  try {
+    write_spot_street(store, plo_turn_artifact(), request, dir.string(), true, 2);
+  } catch (const std::runtime_error& e) {
+    return e.what();
+  }
+  return "";
+}
+
+}  // namespace
+
+TEST_CASE("spot street: the index lists the street's decisions, each with its line and its files") {
+  const std::filesystem::path dir = street_dir("engine_street_index");
+  SpotStreetRequest request;
+  request.documents = tree_and_range(1);
+  LocalStore store;
+  SpotStreetStats stats;
+  const json index = write_spot_street(store, plo_turn_artifact(), request, dir.string(), true, 4, &stats);
+  CHECK(index.at("street") == "TURN");
+  CHECK(index.at("board") == "QsJh2h8d");
+  CHECK(index.at("start").at("turn_actions") == "");
+  const json& decisions = index.at("decisions");
+  REQUIRE(decisions.size() >= 3);
+  CHECK(stats.decisions == decisions.size());
+  // The first decision is the street's own, and it alone gets the range.
+  CHECK(decisions[0].at("line") == "");
+  REQUIRE(decisions[0].at("files").size() == 2);
+  CHECK(decisions[0].at("files")[0] == json{{"document", "next-actions"}, {"file", "000000.next-actions.json"}});
+  CHECK(decisions[0].at("files")[1] == json{{"document", "range"}, {"file", "000000.range.json"}});
+  CHECK(std::filesystem::exists(dir / "000000.range.json"));
+  CHECK(stats.documents == decisions.size() + 1);
+  for (std::size_t d = 1; d < decisions.size(); ++d) {
+    REQUIRE(decisions[d].at("files").size() == 1);
+    CHECK_FALSE(std::filesystem::exists(dir / spot_street_file(d, "range")));
+    // A decision's document says it is the decision its line names.
+    SpotOptions at;
+    at.turn_actions = decisions[d].at("turn_actions").get<std::string>();
+    CHECK(at.turn_actions == decisions[d].at("line").get<std::string>());
+    const std::string written = street_check::file_bytes(dir / spot_street_file(d, "next-actions"));
+    CHECK(json::parse(written) == spot_json(store, plo_turn_artifact(), at));
+  }
+  // Breadth first: the root's own actions come before anything under them.
+  CHECK(decisions[1].at("line").get<std::string>().find('-') == std::string::npos);
+  CHECK(decisions.back().at("line").get<std::string>().find('-') != std::string::npos);
+
+  // A river of the same tree, named by the line that closes the turn and its
+  // card: the street's own line starts empty again.
+  const std::filesystem::path river_dir = street_dir("engine_street_index_river");
+  request.start.turn_actions = "X-X";
+  request.start.board = "Qs Jh 2h 8d 3c";
+  const json river = write_spot_street(store, plo_turn_artifact(), request, river_dir.string(), true, 4);
+  CHECK(river.at("street") == "RIVER");
+  CHECK(river.at("board") == "QsJh2h8d3c");
+  CHECK(river.at("decisions")[0].at("line") == "");
+  CHECK(river.at("decisions")[0].at("turn_actions") == "X-X");
+  CHECK(river.at("decisions")[1].at("river_actions") == river.at("decisions")[1].at("line"));
+  std::filesystem::remove_all(dir);
+  std::filesystem::remove_all(river_dir);
+}
+
+TEST_CASE("spot street: a street it cannot read whole is refused, and nothing is written") {
+  const std::filesystem::path dir = street_dir("engine_street_refused");
+  SpotStreetRequest request;
+  request.documents = tree_and_range(60);
+
+  // Not a street's first decision.
+  request.start.turn_actions = "X";
+  CHECK(contains(street_error(request, dir), "starts at a street's first decision"));
+  CHECK(contains(street_error(request, dir), "--turn-actions"));
+  // A line the tree does not have, in the single form's own words.
+  request.start.turn_actions = "R9";
+  SpotOptions single = request.start;
+  CHECK(street_error(request, dir) == error_of(plo_turn_artifact(), single));
+  CHECK(contains(street_error(request, dir), "no action 'R9'"));
+  // A deal with no card named.
+  request.start.turn_actions = "X-X";
+  CHECK(contains(street_error(request, dir), "a card is dealt next"));
+  // More decisions than the caller will take.
+  request.start = SpotOptions{};
+  request.max_decisions = 2;
+  CHECK(contains(street_error(request, dir), "the turn has more than 2 decisions"));
+  CHECK_FALSE(std::filesystem::exists(dir));
+  // At the cap it is read.
+  LocalStore store;
+  SpotStreetRequest whole;
+  whole.documents = tree_and_range(0);
+  const std::size_t decisions =
+      write_spot_street(store, plo_turn_artifact(), whole, dir.string(), true, 2).at("decisions").size();
+  std::filesystem::remove_all(dir);
+  whole.max_decisions = decisions;
+  CHECK(street_error(whole, dir).empty());
+  CHECK(std::filesystem::exists(dir / kSpotStreetIndex));
+  whole.max_decisions = decisions - 1;
+  CHECK(contains(street_error(whole, dir), "more than " + std::to_string(decisions - 1) + " decisions"));
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("spot street: the documents file is held to the CLI's values and to plain names") {
+  const std::vector<SpotStreetDocument> parsed = parse_spot_street_documents(json::parse(R"({"documents": [
+      {"name": "next-actions", "response": "next-actions"},
+      {"name": "solutions-200", "response": "plo", "limit": 200, "weight_from": 0.01},
+      {"name": "players", "response": "players", "show_zero_action_combos": true},
+      {"name": "range", "response": "range", "first": 60}]})"));
+  REQUIRE(parsed.size() == 4);
+  CHECK(parsed[0].options.response == SpotResponse::NextActions);
+  CHECK(parsed[0].first == static_cast<std::size_t>(-1));
+  CHECK(parsed[1].options.response == SpotResponse::Solution);
+  CHECK(parsed[1].options.limit == 200);
+  CHECK(parsed[1].options.weight_from == doctest::Approx(0.01));
+  CHECK(parsed[2].options.show_zero_action_combos);
+  CHECK(parsed[2].options.limit == SpotOptions{}.limit);
+  CHECK(parsed[3].options.response == SpotResponse::Range);
+  CHECK(parsed[3].first == 60);
+  CHECK(spot_street_file(7, "solutions-200") == "000007.solutions-200.json");
+
+  const auto refused = [](const std::string& text) {
+    try {
+      parse_spot_street_documents(json::parse(text));
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+    return std::string();
+  };
+  CHECK(contains(refused(R"([])"), "documents"));
+  CHECK(contains(refused(R"({"documents": []})"), "at least one"));
+  CHECK(contains(refused(R"({"documents": [{"name": "x", "response": "ev"}]})"), "response must be"));
+  CHECK(contains(refused(R"({"documents": [{"response": "plo"}]})"), "name must be a plain word"));
+  for (const char* name : {"../x", "a/b", "a\\b", ".hidden", "a.b", "C:x", ""}) {
+    CAPTURE(name);
+    CHECK(contains(refused(std::string(R"({"documents": [{"response": "plo", "name": ")") + name + "\"}]}"),
+                   "name must be a plain word"));
+  }
+  CHECK(contains(refused(R"({"documents": [{"name": "a", "response": "plo"}, {"name": "a", "response": "range"}]})"),
+                 "used twice"));
+  CHECK(contains(refused(R"({"documents": [{"name": "a", "response": "plo", "first": -1}]})"), "first"));
+  CHECK(contains(refused(R"({"documents": [{"name": "a", "response": "plo", "limit": 1.5}]})"), "limit"));
+  CHECK(contains(refused(R"({"documents": [{"name": "a", "response": "plo", "turn_actions": "X"}]})"),
+                 "unknown key 'turn_actions'"));
+  CHECK(contains(refused(R"({"documents": [{"name": "a", "response": "plo"}, 7]})"), "document 1"));
+}
+
+TEST_CASE("spot street: the flag takes the street's line and a file, and nothing that shapes one request") {
+  const auto parse = [](std::vector<const char*> argv) {
+    argv.insert(argv.begin(), {"engine", "spot", "x.hta"});
+    return parse_args(static_cast<int>(argv.size()), argv.data());
+  };
+  const CliArgs ok = parse({"--street", "docs.json", "--out-dir", "out", "--flop-actions", "X-X", "--board",
+                            "Kh 9h 4c 2d", "--max-decisions", "400", "--threads", "8", "--compact"});
+  REQUIRE(ok.valid);
+  CHECK(ok.spot_street == "docs.json");
+  CHECK(ok.out_dir == "out");
+  CHECK(ok.spot.flop_actions == "X-X");
+  CHECK(ok.spot.board == "Kh 9h 4c 2d");
+  CHECK(ok.spot_max_decisions == 400);
+  CHECK(ok.threads == 8);
+  CHECK(ok.compact);
+  CHECK(parse({"--street", "docs.json", "--out-dir", "out"}).valid);
+
+  CHECK(contains(parse({"--street", "docs.json"}).error, "needs --out-dir"));
+  const std::vector<std::vector<const char*>> one_request = {
+      {"--response", "plo"}, {"--limit", "5"},        {"--weight-from", "0.01"},
+      {"--show-zero-action-combos"}, {"--out", "x.json"}, {"--batch", "b.json"}};
+  for (const std::vector<const char*>& extra : one_request) {
+    std::vector<const char*> argv{"--street", "docs.json", "--out-dir", "out"};
+    argv.insert(argv.end(), extra.begin(), extra.end());
+    CAPTURE(extra[0]);
+    CHECK(contains(parse(argv).error, "takes its documents from the file"));
+  }
+  CHECK(contains(parse({"--street", "docs.json", "--out-dir", "out", "--max-decisions", "x"}).error,
+                 "--max-decisions takes a count"));
+  // The two flags are the street's alone.
+  CHECK(contains(parse({"--response", "plo", "--threads", "4"}).error, "go with --street"));
+  CHECK(contains(parse({"--batch", "b.json", "--out-dir", "out", "--max-decisions", "4"}).error,
+                 "go with --street"));
+  // The other two forms are what they were.
+  CHECK(parse({"--response", "plo", "--limit", "5"}).valid);
+  CHECK(parse({"--batch", "b.json", "--out-dir", "out", "--compact"}).valid);
+  CHECK(contains(parse({"--response", "plo", "--out-dir", "out"}).error, "--batch or --street"));
 }
