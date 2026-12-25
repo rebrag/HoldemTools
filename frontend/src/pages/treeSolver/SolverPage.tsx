@@ -949,8 +949,6 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                 placeholder={
                   multiway
                     ? "e.g. BTN opens, both blinds call"
-                    : !isPlo
-                    ? "e.g. BTN vs BB, single-raised pot"
                     : streetId === "flop"
                     ? "e.g. BTN vs BB, single-raised pot"
                     : streetId === "turn"

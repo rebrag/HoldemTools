@@ -339,3 +339,24 @@ export function boardToCards(board: string): string[] {
   }
   return cards;
 }
+
+/** Cards dealt along a node path (segments after "r:0" that look like cards). */
+export function dealtCards(nodeId: string): string[] {
+  return nodeId.split(":").slice(2).filter(isCardSegment);
+}
+
+/**
+ * How many cards are out at a node: the board the tree started on plus every
+ * card dealt on the way there. The root board is the manifest's own, and it is
+ * three cards only for a tree that starts on the flop - a board solved from
+ * /solver may start on the turn (four) or the river (five), and a street
+ * counted from three would be a street too early there.
+ */
+export function cardsOutAt(rootBoard: string, nodeId: string): number {
+  return boardToCards(rootBoard).length + dealtCards(nodeId).length;
+}
+
+/** The street the card picked at a chance node opens. */
+export function streetDealtAt(rootBoard: string, chanceNodeId: string): "turn" | "river" {
+  return cardsOutAt(rootBoard, chanceNodeId) <= 3 ? "turn" : "river";
+}

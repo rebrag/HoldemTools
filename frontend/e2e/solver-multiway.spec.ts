@@ -665,12 +665,14 @@ test.describe("/solver with three players", () => {
     const blocker = page.getByTestId("solver-blocker");
 
     // Hold'em. The board is not held back to what can be solved: four cards
-    // are a turn tree, and what stands in the way is the layers' own reason.
+    // are a turn tree. Heads-up the solver starts one there, so what stands
+    // in the way is the seat count's own reason, as it is for Omaha below.
     await page.getByLabel("Board").fill("Ks 7d 2c 9h");
     await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "turn");
     await expect(page.getByTestId("solver-submit")).toBeDisabled();
-    await expect(blocker).toContainText("The solver cannot start on the turn yet.");
-    await expect(blocker).toContainText("a tree has to start on the flop");
+    await expect(blocker).toHaveText(
+      "The solver cannot start on the turn yet. A tree of 3 players starts on the flop."
+    );
     // The card off again, and it is the flop that solves.
     await page.getByTestId("tree-board").getByTitle("Remove 9h").click();
     await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "flop");

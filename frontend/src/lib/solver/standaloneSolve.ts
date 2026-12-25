@@ -229,7 +229,7 @@ export const jobSolutionUrl = (
 
 /** What a job row says about where the job is. */
 export function jobStageText(
-  job: Pick<SolveJobDto, "status" | "queuePosition" | "game"> & Partial<Pick<SolveJobDto, "seats">>
+  job: Pick<SolveJobDto, "status" | "queuePosition" | "game"> & Partial<Pick<SolveJobDto, "seats" | "board">>
 ): string {
   switch (job.status) {
     case "Queued":
@@ -243,7 +243,16 @@ export function jobStageText(
     case "Extracting":
       // A solve read a decision at a time has no turns to prepare: the
       // worker is reading its decisions out.
-      return isPloJob(job) || isMultiwayJob(job) ? "Reading the decisions" : "Preparing turns";
+      if (isPloJob(job) || isMultiwayJob(job)) return "Reading the decisions";
+      // A library board is published from the street its tree starts on with
+      // the street after it: a flop with its turns, a turn with its rivers,
+      // and a river by itself. The row's board says which (two characters a
+      // card); a row with none is a flop, as every board once was.
+      return (job.board?.length ?? 0) >= 10
+        ? "Preparing the river"
+        : (job.board?.length ?? 0) === 8
+        ? "Preparing rivers"
+        : "Preparing turns";
     case "Uploading":
       return "Publishing";
     case "Done":

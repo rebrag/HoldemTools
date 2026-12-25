@@ -1,6 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { stubSolverApi, type ApiStub, type SolverFixture } from "./fixtures/api";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { stubSolverApi, type ApiStub, type PostflopFixture, type SolverFixture } from "./fixtures/api";
 import capabilities from "./fixtures/solver-capabilities.json" with { type: "json" };
+import turnBoard from "./fixtures/postflop-turn-root.json" with { type: "json" };
+import riverBoard from "./fixtures/postflop-river-root.json" with { type: "json" };
 import { engineRange } from "../src/lib/solver/engineTree";
 import { defaultRangeFor } from "../src/lib/solver/standaloneSolve";
 
@@ -192,15 +197,75 @@ const BOARDS = [
   { game: "nlhe", id: "tree-board" },
   { game: "plo", id: "plo-board" },
 ] as const;
-/** The response the day every layer starts a hold'em tree on the turn and the
- *  river too: the options on, as the flop's is. */
-const holdemEveryStreet = () => {
-  const all = structuredClone(capabilities) as { games: { id: string; startingStreets: Record<string, unknown>[] }[] };
-  for (const street of all.games.find((g) => g.id === "nlhe")!.startingStreets) {
-    Object.assign(street, { enabled: true, restrictedBy: [], reasons: [], reason: null });
+/** The response while the worker has not caught up with a hold'em turn or
+ *  river: one that has not been updated still lists the flop alone, in its
+ *  own words, and names no target for the other two (SolverCapabilitiesTests
+ *  builds exactly this from such a worker's report). The API takes the tree,
+ *  so the worker is the one layer named. */
+const HOLDEM_FLOP_ONLY =
+  "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop.";
+const holdemWorkerBehind = () => {
+  const behind = structuredClone(capabilities) as {
+    games: { id: string; startingStreets: Record<string, unknown>[] }[];
+    solve: { perGame: Record<string, { perStreet: Record<string, unknown> }> };
+  };
+  for (const street of behind.games.find((g) => g.id === "nlhe")!.startingStreets) {
+    if (street.id === "flop") continue;
+    Object.assign(street, {
+      enabled: false,
+      restrictedBy: ["worker"],
+      reasons: [{ layer: "worker", reason: HOLDEM_FLOP_ONLY }],
+      reason: HOLDEM_FLOP_ONLY,
+    });
   }
-  return all;
+  behind.solve.perGame.nlhe.perStreet = {};
+  return behind;
 };
+
+/** A hold'em tree that starts after the flop, end to end in the mocked lane:
+ *  the upload the page posts for it (the fixture the API's and the worker's
+ *  suites read) and the board the worker publishes for such a tree (a real
+ *  small solve, watcher/tests/test_later_streets.py), which is what the
+ *  job's "Open" lands on. */
+const here = path.dirname(fileURLToPath(import.meta.url));
+type PublishedBoard = {
+  stacks: string;
+  node_name: string;
+  board: string;
+  index_entry: Record<string, unknown>;
+  manifest: unknown;
+  streets: Record<string, unknown>;
+};
+const LATER_STREETS = [
+  {
+    street: "turn",
+    cards: "Ks 7d 2c 5h",
+    label: "BTN vs BB, turn",
+    upload: "solver-nlhe-turn-upload.json",
+    published: turnBoard as unknown as PublishedBoard,
+    target: "0.05% of the pot",
+    preparing: "Preparing rivers",
+    unusedSizes: 2,
+  },
+  {
+    street: "river",
+    cards: "Ks 7d 2c 5h 9s",
+    label: "BTN vs BB, river",
+    upload: "solver-nlhe-river-upload.json",
+    published: riverBoard as unknown as PublishedBoard,
+    target: "0.02% of the pot",
+    preparing: "Preparing the river",
+    unusedSizes: 4,
+  },
+] as const;
+const publishedFixture = (b: PublishedBoard, label: string, jobId: string): PostflopFixture => ({
+  // The library index as the API hands it to the board's owner: the worker's
+  // entry with the name and the source the overlay attaches from the job row.
+  index: { schema: 3, entries: [{ ...b.index_entry, source: "standalone", label, solve_job_id: jobId }] },
+  manifest: b.manifest,
+  streets: b.streets,
+  stacks: b.stacks,
+});
 
 test.describe("controls come from the API's capabilities", () => {
   test("NLHE heads-up from the flop is on; what is ruled out is drawn, off, with its reason", async ({ page }) => {
@@ -348,7 +413,7 @@ test.describe("the board", () => {
     expect(await boxes()).toEqual(before);
   });
 
-  test("hold'em: the board takes a turn and a river card, and Solve says what the solver starts on today", async ({
+  test("hold'em: the board takes a turn and a river card, and the tree starts where the cards stop", async ({
     page,
   }) => {
     await open(page, { capabilities, standalone: { jobs: [], limits: LIMITS } });
@@ -373,24 +438,26 @@ test.describe("the board", () => {
     await expect(unused).toHaveCount(0);
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
 
-    // A fourth is a turn tree: the flop's sizes are out of it, and the board
-    // is not held back to what can be solved - Solve says what cannot, in the
-    // words of the layers that have to change.
+    // A fourth is a turn tree: the flop's sizes are out of it, the solver
+    // starts there too, and it is solved to the turn's own accuracy.
+    const blocker = page.getByTestId("solver-blocker");
+    const pane = page.getByTestId("solver-pane-solve");
+    await expect(pane).toContainText("A solve stops at 0.2% of the pot");
     await pickFlop(page, "Ks 7d 2c 9h");
     await expect(street).toHaveAttribute("data-street", "turn");
     await expect(board.getByTitle(/^Remove /)).toHaveCount(4);
     await expect(unused).toHaveCount(2);
-    await expect(page.getByTestId("solver-submit")).toBeDisabled();
-    const blocker = page.getByTestId("solver-blocker");
-    await expect(blocker).toContainText("The solver cannot start on the turn yet.");
-    await expect(blocker).toContainText("a tree has to start on the flop");
-    await expect(blocker).toContainText("Still to change: the solver worker and the site.");
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    await expect(pane).toContainText("A solve stops at 0.05% of the pot");
 
     // A fifth is a river, the same way.
     await pickFlop(page, "Ks 7d 2c 9h 4s");
     await expect(street).toHaveAttribute("data-street", "river");
     await expect(unused).toHaveCount(4);
-    await expect(blocker).toContainText("The solver cannot start on the river yet.");
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
+    await expect(pane).toContainText("A solve stops at 0.02% of the pot");
 
     // More than a board, or the same card twice, is said before any street is.
     await pickFlop(page, "Ks 7d 2c 9h 4s 3d");
@@ -407,33 +474,130 @@ test.describe("the board", () => {
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });
 
-  test("hold'em: the day every layer starts a tree on the turn, the page queues one as it stands", async ({ page }) => {
-    const api = await open(page, {
-      capabilities: holdemEveryStreet(),
-      standalone: { jobs: [], limits: LIMITS },
-      upload: UPLOAD_OK,
-    });
-    await page.getByTestId("solver-name").fill("BTN vs BB, turn");
-    await pickFlop(page, "Ks 7d 2c 9h");
-    await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", "turn");
-    await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
-    await page.getByTestId("solver-submit").click();
-    await expect(page.getByTestId("toast")).toContainText("Solve queued");
+  test("hold'em against a worker from before the turn: the board still takes the card, and Solve names the worker", async ({
+    page,
+  }) => {
+    // The page deploys on merge and the worker when it is updated, so this
+    // pairing is real. The board is never held back to what can be solved:
+    // four cards are a turn tree, and what stands in the way is said in the
+    // words of the one layer that has to change.
+    await open(page, { capabilities: holdemWorkerBehind(), standalone: { jobs: [], limits: LIMITS } });
+    const street = page.getByTestId("tree-board-street");
+    const blocker = page.getByTestId("solver-blocker");
 
-    // The whole board in both descriptions of the spot, and sizing for the
-    // turn and the river alone.
-    expect(api.gameTrees).toHaveLength(1);
-    const sent = api.gameTrees[0] as {
-      kind: string;
-      text: string;
-      engineTree: { game: string; board: string; bet_sizing: Record<string, unknown> };
-    };
-    expect(sent.kind).toBe("standalone");
-    expect(sent.engineTree.game).toBe("nlhe");
-    expect(sent.engineTree.board).toBe("Ks 7d 2c 9h");
-    expect(Object.keys(sent.engineTree.bet_sizing).sort()).toEqual(["river", "turn"]);
-    expect(sent.text).toContain("#Board#Ks 7d 2c 9h");
+    await pickFlop(page, "Ks 7d 2c 9h");
+    await expect(street).toHaveAttribute("data-street", "turn");
+    await expect(page.getByTestId("solver-submit")).toBeDisabled();
+    await expect(blocker).toHaveText(`The solver cannot start on the turn yet. ${HOLDEM_FLOP_ONLY}`);
+    // A target that worker never named is not printed for it.
+    await expect(page.getByTestId("solver-pane-solve")).not.toContainText("0.05% of the pot");
+
+    await pickFlop(page, "Ks 7d 2c 9h 4s");
+    await expect(street).toHaveAttribute("data-street", "river");
+    await expect(blocker).toHaveText(`The solver cannot start on the river yet. ${HOLDEM_FLOP_ONLY}`);
+
+    // The flop is what that worker solves.
+    await pickFlop(page);
+    await expect(blocker).toHaveCount(0);
+    await expect(page.getByTestId("solver-submit")).toBeEnabled();
   });
+
+  for (const later of LATER_STREETS) {
+    test(`hold'em: a ${later.street} tree is queued as the other layers read it, and its job opens the board`, async ({
+      page,
+    }) => {
+      const { published } = later;
+      const jobId = "22222222-3333-4444-5555-666666666666";
+      const laterJob = (status: string, extra: Record<string, unknown> = {}) =>
+        job(status, {
+          id: jobId,
+          label: later.label,
+          board: published.board,
+          resultStacks: published.stacks,
+          resultNodeName: published.node_name,
+          typicalSeconds: null,
+          ...extra,
+        });
+      let jobs: unknown[] = [];
+      await page.addInitScript(() => {
+        try {
+          window.localStorage.setItem("tourSeen", "1");
+          window.localStorage.setItem("singleRangeView", "1");
+          window.localStorage.setItem("ht_dev_signed_in", "true");
+        } catch {
+          /* not the app's document yet */
+        }
+      });
+      const api = await stubSolverApi(page, {
+        solver: {
+          capabilities,
+          standalone: () => ({ jobs, limits: LIMITS }),
+          upload: {
+            body: {
+              ...UPLOAD_OK.body,
+              jobId,
+              typicalSeconds: null,
+              label: later.label,
+              resultStacks: published.stacks,
+              resultNodeName: published.node_name,
+              board: published.board,
+            },
+          },
+        },
+        postflop: publishedFixture(published, later.label, jobId),
+      });
+      await page.goto("/solver");
+
+      await page.getByTestId("solver-name").fill(later.label);
+      await pickFlop(page, later.cards);
+      await expect(page.getByTestId("tree-board-street")).toHaveAttribute("data-street", later.street);
+      await expect(page.getByTestId("solver-pane-tree").getByText("unused", { exact: true })).toHaveCount(
+        later.unusedSizes
+      );
+      await expect(page.getByTestId("solver-blocker")).toHaveCount(0);
+      await expect(page.getByTestId("solver-pane-solve")).toContainText(`A solve stops at ${later.target}`);
+
+      jobs = [laterJob("Extracting")];
+      await page.getByTestId("solver-submit").click();
+      await expect(page.getByTestId("toast")).toContainText("Solve queued");
+
+      // What was posted is, byte for byte, the fixture the API's suite posts
+      // and the worker's suite runs through the real engine: the whole board
+      // in both descriptions of the spot, and sizing for its streets alone.
+      expect(api.gameTrees).toHaveLength(1);
+      expect(JSON.stringify(api.gameTrees[0], null, 1) + "\n").toBe(
+        fs.readFileSync(path.join(here, "fixtures", later.upload), "utf8").replace(/\r\n/g, "\n")
+      );
+
+      // The row says what the worker is doing for this street, and promises
+      // no time: nothing of its length has been measured yet.
+      const row = page.getByTestId("solver-job");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(later.label);
+      await expect(row).toContainText(later.preparing);
+      await expect(row).not.toContainText("recent solves took");
+      await expect(page.getByTestId("solver-job-open")).toHaveCount(0);
+
+      // Done: the row links to the board by the row's own coordinates, whose
+      // board is every card the tree started with.
+      jobs = [laterJob("Done")];
+      const link = page.getByTestId("solver-job-open");
+      await expect(link).toHaveAttribute(
+        "href",
+        `/solutions/nlh?open=${encodeURIComponent(`${published.stacks}|${published.node_name}|${published.board}`)}`
+      );
+      await link.click();
+
+      // And the viewer opens it on the street it starts on, under its name.
+      await expect(page).toHaveURL(/\/solutions\/nlh/);
+      await expect(page.getByTestId("solve-label")).toHaveText(later.label);
+      const root = page.getByTitle(`Back to the ${later.street} decision`);
+      await expect(root).toContainText(later.street.toUpperCase());
+      await expect(root.locator('[role="img"]')).toHaveCount(published.board.length / 2);
+      await expect(page.getByTitle("BB: Check", { exact: true })).toBeVisible();
+      expect(api.unhandled).toEqual([]);
+    });
+  }
 
   for (const { game, id } of BOARDS) {
     test(`${game}: the card picker stays when the board is full, and a sixth card cannot be picked`, async ({

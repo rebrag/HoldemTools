@@ -21,6 +21,13 @@
 //     here so that proof is about the bytes the page sends. Regenerate with
 //     WRITE_SOLVER_FIXTURE=1 after a deliberate change, and re-run that check.
 //
+//   fixtures/solver-nlhe-turn-upload.json, solver-nlhe-river-upload.json  the
+//     same default tree with a fourth and a fifth board card: a hold'em tree
+//     that starts on the turn or the river. The backend suite posts both
+//     (LaterStreetSolveTests) and the worker's suite runs each through the
+//     real engine and its own publishing code (test_later_streets). Written
+//     by the same variable.
+//
 //   fixtures/solver-plo-upload.json  the same for a PLO river: the upload the
 //     page emits for its default PLO spot. The backend suite posts this very
 //     file (PloSolveTests) and the worker's suite builds a solve config from
@@ -97,6 +104,8 @@ test.skip(({ isMobile }) => !!isMobile, "pure logic - desktop project only");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-default-upload.json");
+const TURN_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-nlhe-turn-upload.json");
+const RIVER_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-nlhe-river-upload.json");
 const PLO_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-upload.json");
 const PLO_TURN_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-turn-upload.json");
 const PLO_FLOP_UPLOAD_FIXTURE = path.join(here, "fixtures", "solver-plo-flop-upload.json");
@@ -118,7 +127,7 @@ test.describe("reading the API's capabilities response", () => {
   const caps = readCapabilities(capabilitiesFixture);
   const game = (id: string) => caps.games.find((g) => g.id === id)!;
 
-  test("today: No-Limit Hold'em from the flop and Pot-Limit Omaha from the flop, turn or river, heads-up or three-handed", () => {
+  test("today: No-Limit Hold'em and Pot-Limit Omaha from the flop, turn or river heads-up, or a flop three-handed", () => {
     expect(caps.available).toBe(true);
     expect(caps.unavailableReason).toBeNull();
     expect(caps.solver).toBe("htsolver");
@@ -131,7 +140,13 @@ test.describe("reading the API's capabilities response", () => {
     expect(nlhe.players.filter((p) => p.enabled).map((p) => p.id)).toEqual(["2", "3"]);
     expect(nlhe.players[0].startsOn).toBeNull();
     expect(nlhe.players[1].startsOn).toEqual(["flop"]);
-    expect(nlhe.startingStreets.filter((s) => s.enabled).map((s) => s.id)).toEqual(["flop"]);
+    // Heads-up a hold'em tree starts on any street: a turn or a river is a
+    // library board whose root is that street (the monorepo CLAUDE.md).
+    expect(nlhe.startingStreets.map((s) => [s.id, s.enabled, s.restrictedBy])).toEqual([
+      ["flop", true, []],
+      ["turn", true, []],
+      ["river", true, []],
+    ]);
     // Every seat count the engine knows is still drawn, so the page can say why not.
     expect(nlhe.players.map((p) => p.id)).toEqual(["2", "3", "4", "5", "6", "7", "8", "9"]);
 
@@ -208,14 +223,25 @@ test.describe("reading the API's capabilities response", () => {
         expect(forPage(street, pageBuilds(id).startingStreets)).toBe(street);
       }
     }
-    // So a hold'em turn is off for the reason the layers gave, not for one of
-    // the page's: the board takes the fourth card, and nothing solves it yet.
+    // A hold'em turn is on, because every layer carries one and this build
+    // has the form for it.
     const nlheTurn = game("nlhe").startingStreets.find((s) => s.id === "turn")!;
-    expect(nlheTurn.enabled).toBe(false);
-    expect(nlheTurn.restrictedBy).toEqual(["worker", "api"]);
-    expect(whyDisabled(forPage(nlheTurn, pageBuilds("nlhe").startingStreets))).toContain("start on the flop");
-    // The day the whole system carries one, this build has the form for it.
-    expect(forPage({ ...nlheTurn, enabled: true, restrictedBy: [], reasons: [], reason: null }, pageBuilds("nlhe").startingStreets).enabled).toBe(true);
+    expect(nlheTurn.enabled).toBe(true);
+    expect(forPage(nlheTurn, pageBuilds("nlhe").startingStreets).enabled).toBe(true);
+    // Against a worker from before it, it is off for the reason that worker
+    // gave, not for one of the page's: the board still takes the fourth card.
+    const flopOnly =
+      "The worker publishes a flop with its turns and serves rivers on demand, so a tree has to start on the flop.";
+    const behind = {
+      ...nlheTurn,
+      enabled: false,
+      restrictedBy: ["worker"],
+      reasons: [{ layer: "worker", reason: flopOnly }],
+      reason: flopOnly,
+    };
+    const offered = forPage(behind, pageBuilds("nlhe").startingStreets);
+    expect(offered).toBe(behind);
+    expect(whyDisabled(offered)).toBe(flopOnly);
     // A street this build has never heard of still stays off here.
     const nlheFlop = game("nlhe").startingStreets.find((s) => s.id === "flop")!;
     const preflop = { ...nlheFlop, id: "preflop", label: "Preflop" };
@@ -319,6 +345,16 @@ test.describe("reading the API's capabilities response", () => {
     // The worker solves a PLO river ten times further than a hold'em flop,
     // and a PLO turn - hundreds of times the work - less far than its river.
     expect(solveTargetPct(caps, "nlhe", "flop")).toBe(0.2);
+    // A hold'em turn or river is seconds of work, so each is solved further
+    // than the flop: the worker names a target for each.
+    expect(solveTargetPct(caps, "nlhe", "turn")).toBe(0.05);
+    expect(solveTargetPct(caps, "nlhe", "river")).toBe(0.02);
+    expect(solveSettingsText(caps, "nlhe", "turn")).toBe(
+      "A solve stops at 0.05% of the pot or after 30 min, whichever comes first."
+    );
+    expect(solveSettingsText(caps, "nlhe", "flop")).toBe(
+      "A solve stops at 0.2% of the pot or after 30 min, whichever comes first."
+    );
     expect(solveTargetPct(caps, "plo", "river")).toBe(0.02);
     expect(solveTargetPct(caps, "plo", "turn")).toBe(0.1);
     expect(solveSettingsText(caps, "plo", "river")).toBe(
@@ -556,6 +592,25 @@ test.describe("the upload", () => {
     // Nothing else about the spot moves with the board.
     expect(turn.engineTree.players).toEqual(flop.engineTree.players);
     expect(turn.engineTree.pot).toBe(flop.engineTree.pot);
+  });
+
+  test("the default tree on a turn and on a river is exactly the fixtures the other layers read", () => {
+    // The page's defaults with a fourth and a fifth board card: the spots the
+    // backend suite posts, and the worker's suite solves with the real engine.
+    const params = defaultStandaloneParams();
+    const cases: [string, string[], string][] = [
+      [TURN_UPLOAD_FIXTURE, [...DEFAULT_FLOP, "5h"], "BTN vs BB, turn"],
+      [RIVER_UPLOAD_FIXTURE, [...DEFAULT_FLOP, "5h", "9s"], "BTN vs BB, river"],
+    ];
+    for (const [file, boardCards, label] of cases) {
+      const upload = buildStandaloneUpload({ params, boardCards, seats: DEFAULT_SEATS, label });
+      const json = JSON.stringify(upload.body, null, 1) + "\n";
+      if (process.env.WRITE_SOLVER_FIXTURE === "1") {
+        fs.writeFileSync(file, json);
+        continue;
+      }
+      expect(json).toBe(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
+    }
   });
 
   test("the name is tidied the way the API tidies it", () => {
