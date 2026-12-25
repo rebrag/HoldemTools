@@ -272,6 +272,42 @@ namespace HoldemToolsAPI.Tests
                 blob["EngineTree"]!["bet_sizing"]!.AsObject().Select(kv => kv.Key).OrderBy(StreetOrder));
         }
 
+        /// <summary>
+        /// The upload /solver emits for its default FOUR-player hold'em flop
+        /// (frontend/e2e/fixtures/solver-multiway4-upload.json, from the same
+        /// spec). Four players open on a smaller tree - nobody raises and the
+        /// river has no bet size, so it is checked down - which is the tree
+        /// the four-way solve was measured on. The API has taken four seats
+        /// and a street nobody bets all along; this holds it to both at once.
+        /// </summary>
+        [Fact]
+        public async Task TheSolverPagesOwnFourPlayerUpload_IsAccepted_WithItsRiverCheckedDown()
+        {
+            var body = System.IO.File.ReadAllText("Fixtures/frontend/solver-multiway4-upload.json");
+            var request = JsonSerializer.Deserialize<GameTreeUploadRequest>(
+                body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.Equal("standalone", request.Kind);
+            Assert.True(string.IsNullOrEmpty(request.Text));
+
+            using var db = NewDb();
+            var (result, job, blobs) = await Post(db, request, Config(MultiwayOn));
+
+            Assert.IsType<OkObjectResult>(result);
+            Assert.Equal(SolveJobGame.Nlhe, job!.Game);
+            Assert.Equal(4, job.Seats);
+            Assert.Equal(SolveJobKind.Standalone, job.Kind);
+            Assert.Equal(SolveJobSolver.HtSolver, job.Solver);
+            Assert.Equal("97SB_97BB_97CO_97BTN", job.Folder);
+            Assert.Equal(request.Label, job.Label);
+            var blob = JsonNode.Parse(Assert.Single(blobs.Uploads).Bytes)!;
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(body)!["engineTree"], blob["EngineTree"]));
+            var sizing = blob["EngineTree"]!["bet_sizing"]!;
+            Assert.Empty(sizing["river"]!["oop"]!["bets"]!.AsArray());
+            Assert.Empty(sizing["river"]!["ip"]!["bets"]!.AsArray());
+            Assert.NotEmpty(sizing["turn"]!["ip"]!["bets"]!.AsArray());
+            Assert.Equal(1, (int)sizing["flop"]!["max_raises"]!);
+        }
+
         [Fact]
         public async Task ItsSeats_AreDifferentPositions_InActingOrder_WithRealStacks()
         {

@@ -339,6 +339,62 @@ def test_a_real_engine_accepts_the_three_way_omaha_flop_the_solver_page_sends(tm
     assert cells is not None and cells > 0, printed
 
 
+# ------------------------------------------------- four players
+
+# The upload /solver emits for its default FOUR-way Omaha flop: the tree the
+# four-way solve was measured on (2026-12-25; root CLAUDE.md, "Four players").
+# The flop and the turn are bet, nobody raises and the river is checked down.
+SOLVER_UPLOAD_4 = os.path.join(_HERE, "..", "..", "frontend", "e2e", "fixtures",
+                               "solver-plo-multiway4-upload.json")
+
+
+def _solver_tree_4():
+    with open(SOLVER_UPLOAD_4, "r", encoding="utf-8") as f:
+        return json.load(f)["engineTree"]
+
+
+@pytest.mark.skipif(not os.path.exists(SOLVER_UPLOAD_4), reason="no four-way /solver fixture yet")
+def test_the_four_way_omaha_flop_the_solver_page_sends_waits_on_the_seat_ceiling_alone(tmp_path):
+    tree = _solver_tree_4()
+    assert tree["game"] == "plo" and [p["seat"] for p in tree["players"]] == ["SB", "BB", "CO", "BTN"]
+    assert len(tree["board"].split()) == 3
+    # The ceiling is still three seats by default, so today the tree is refused...
+    assert Settings.plo_max_seats == 3
+    assert pipeline_refusal(tree) is not None
+    # ... and a worker told it carries four takes it as it takes three.
+    settings = _settings(tmp_path, plo_max_seats=4)
+    assert pipeline_refusal(tree, settings.limits()) is None
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=settings)
+    assert config["algorithm"]["family"] == "sampled"
+    assert config["budget"]["iterations"] == Settings.multiway_deals
+    # The shape that was measured: nobody bets the river, and nobody raises.
+    sizing = tree["bet_sizing"]
+    assert sizing["river"]["oop"]["bets"] == [] and sizing["river"]["ip"]["bets"] == []
+    assert sizing["flop"]["ip"]["bets"] and sizing["turn"]["ip"]["bets"]
+    assert [sizing[street]["max_raises"] for street in ("flop", "turn", "river")] == [1, 1, 1]
+
+
+@pytest.mark.skipif(not (os.environ.get("HT_ENGINE_EXE") and os.path.exists(SOLVER_UPLOAD_4)),
+                    reason="needs an engine build (HT_ENGINE_EXE) and the four-way /solver fixture")
+def test_a_real_engine_sizes_the_four_way_omaha_flop_the_solver_page_sends_under_every_ceiling(tmp_path):
+    tree = _solver_tree_4()
+    settings = _settings(tmp_path, plo_max_seats=4)
+    config = compose_solve_config(tree, artifact_path=str(tmp_path / "a.hta"), settings=settings, threads=2)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    ok, message, printed = EngineCli(os.environ["HT_ENGINE_EXE"]).dry_run_report(str(path))
+    assert ok, message
+    decisions = plo_spots.decisions_in_dry_run(printed)
+    assert decisions is not None and decisions <= MAX_MULTIWAY_DECISIONS, printed
+    streets = plo_spots.streets_in_dry_run(printed)
+    assert streets is not None and max(streets.values()) <= plo_spots.MAX_STREET_DECISIONS, printed
+    # Its deals follow its size rather than stopping at the cap (ten a cell).
+    cells = plo_spots.cells_in_dry_run(printed)
+    assert cells is not None and cells > 0, printed
+    assert settings.multiway_deals_for(cells) < settings.multiway_deals, printed
+    assert settings.multiway_deals_for(cells) >= cells * settings.multiway_deals_per_cell, printed
+
+
 # ------------------------------------------------- the published contract
 
 def _fixture():

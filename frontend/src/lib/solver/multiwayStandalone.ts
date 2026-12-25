@@ -25,13 +25,15 @@
 //     one is editable.
 //   - The tree starts as small as a hand's does, for the same reason: seats
 //     multiply a tree, and the solve is a number of deals under a time budget.
+//     So the pot and the sizes a count opens on are that count's own, and a
+//     draft nobody has edited follows the count when it changes.
 import type { TreeSeatView, TreeStreet } from "@/components/treeBuildingView";
 import { emptyStreetView } from "@/components/treeBuildingView";
 import { getDefaultRange, type PreflopRole } from "./defaultRanges";
 import {
-  MULTIWAY_DEFAULT_RAISES_AFTER_BET,
   MULTIWAY_RAISE_CHOICES,
   defaultMultiwaySizes,
+  multiwayDefaultRaisesAfterBet,
   multiwayEngineTree,
   type MultiwayDraft,
   type MultiwaySeatDraft,
@@ -69,11 +71,26 @@ const DEFAULT_POSITIONS: readonly string[] = ["SB", "BB", "BTN"];
  *  button, latest first. Three are SB, BB, BTN; four add the cutoff. */
 export const solverPositions = (count: number): string[] => seatsForCount(DEFAULT_POSITIONS, count, SOLVER_SEATS);
 
-/** A 3bb open and two callers: 9bb in the middle, 97bb behind each. It is the
- *  spot the solve was measured on: with a smaller pot the same sizes are a
- *  tree half again as big, and the time budget buys a rougher answer. */
-const DEFAULT_POT = "9";
+/** A 3bb open and a call from every other seat: 9bb in the middle for three
+ *  players, 12bb for four, and 97bb behind each. They are the spots the solve
+ *  was measured on: three-handed, a smaller pot makes the same sizes a tree
+ *  half again as big, and the time budget buys a rougher answer. */
+export const defaultMultiwayPot = (count: number): string => String(3 * Math.max(count, MULTIWAY_MIN_SEATS));
 const DEFAULT_STACK = "97";
+
+/** Plain data compared by value, whatever order its keys were written in (a
+ *  draft read back from storage is rebuilt key by key). */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a as object).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const kb = Object.keys(b as object).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => sameData((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
+}
 
 /**
  * How the player in seat `index` usually came to be in a multiway pot: the
@@ -106,11 +123,11 @@ export function defaultMultiwayTree(count: number = MULTIWAY_MIN_SEATS): Multiwa
   return {
     seats: positions.map((position, i) => ({ position, stack: DEFAULT_STACK, range: holdemRange(positions, i) })),
     board: "",
-    pot: DEFAULT_POT,
-    ...defaultMultiwaySizes(),
+    pot: defaultMultiwayPot(positions.length),
+    ...defaultMultiwaySizes(positions.length),
     allinThresholdPct: "67",
     addAllinCapPct: "250",
-    raisesAfterBet: MULTIWAY_DEFAULT_RAISES_AFTER_BET,
+    raisesAfterBet: multiwayDefaultRaisesAfterBet(positions.length),
   };
 }
 
@@ -145,16 +162,34 @@ function reseated(tree: MultiwayDraft, after: readonly string[], from: readonly 
   return { ...tree, seats };
 }
 
-/** A tree grown or cut to `count` seats. The same tree when it has that many. */
+/**
+ * A tree grown or cut to `count` seats. The same tree when it has that many.
+ * The pot and the sizes are treated as the seats' ranges are: while they are
+ * still what the old count opens on they become what the new count opens on
+ * (four players start on a smaller tree than three, defaultMultiwaySizes),
+ * and once somebody has edited them they are theirs and stay.
+ */
 export function withMultiwaySeatCount(tree: MultiwayDraft, count: number): MultiwayDraft {
-  if (tree.seats.length === count) return tree;
+  const was = tree.seats.length;
+  if (was === count) return tree;
   const before = tree.seats.map((s) => s.position);
   const after = seatsForCount(before, count, SOLVER_SEATS);
-  return reseated(
+  const next = reseated(
     tree,
     after,
     after.map((p) => before.indexOf(p)),
   );
+  const now = next.seats.length;
+  const opened = defaultMultiwaySizes(was);
+  const sizesUntouched =
+    tree.raisesAfterBet === multiwayDefaultRaisesAfterBet(was) &&
+    sameData(tree.first, opened.first) &&
+    sameData(tree.others, opened.others);
+  return {
+    ...next,
+    ...(sizesUntouched ? { ...defaultMultiwaySizes(now), raisesAfterBet: multiwayDefaultRaisesAfterBet(now) } : {}),
+    pot: tree.pot === defaultMultiwayPot(was) ? defaultMultiwayPot(now) : tree.pot,
+  };
 }
 
 /**
@@ -233,18 +268,20 @@ export function readMultiwayStandaloneDraft(raw: unknown): MultiwayStandaloneDra
     };
     return { flop: street("flop"), turn: street("turn"), river: street("river") };
   };
-  const raises = text(t.raisesAfterBet, base.tree.raisesAfterBet);
+  // What is missing takes the default of a tree of as many seats.
+  const opened = defaultMultiwayTree(seats.length);
+  const raises = text(t.raisesAfterBet, opened.raisesAfterBet);
   return {
     label: text(o.label, ""),
     tree: {
       seats,
       board: text(t.board, ""),
-      pot: text(t.pot, base.tree.pot),
-      first: sizes(t.first, base.tree.first),
-      others: sizes(t.others, base.tree.others),
-      allinThresholdPct: text(t.allinThresholdPct, base.tree.allinThresholdPct),
-      addAllinCapPct: text(t.addAllinCapPct, base.tree.addAllinCapPct),
-      raisesAfterBet: MULTIWAY_RAISE_CHOICES.includes(raises) ? raises : base.tree.raisesAfterBet,
+      pot: text(t.pot, opened.pot),
+      first: sizes(t.first, opened.first),
+      others: sizes(t.others, opened.others),
+      allinThresholdPct: text(t.allinThresholdPct, opened.allinThresholdPct),
+      addAllinCapPct: text(t.addAllinCapPct, opened.addAllinCapPct),
+      raisesAfterBet: MULTIWAY_RAISE_CHOICES.includes(raises) ? raises : opened.raisesAfterBet,
     },
   };
 }
@@ -301,7 +338,12 @@ const ploSeat = (s: PloSeatOfDraft): PloSeat => ({
 export function defaultPloMultiwayDraft(count: number = MULTIWAY_MIN_SEATS): PloDraft {
   const positions = seatsForCount(DEFAULT_POSITIONS, count, SOLVER_SEATS);
   return withPloSeats(
-    { ...defaultPloDraft(), street: "flop", pot: DEFAULT_POT, flopTree: ploMultiwayFlopSizes() },
+    {
+      ...defaultPloDraft(),
+      street: "flop",
+      pot: defaultMultiwayPot(positions.length),
+      flopTree: ploMultiwayFlopSizes(positions.length),
+    },
     positions.map((seat, i) => ({
       seat,
       range: ploProxyRange(multiwaySeatRole(positions, i)),
@@ -311,23 +353,32 @@ export function defaultPloMultiwayDraft(count: number = MULTIWAY_MIN_SEATS): Plo
 }
 
 /** A PLO draft grown or cut to `count` seats. The same draft when it has that
- *  many. A seat added is as deep as the last and starts on its stand-in. */
+ *  many. A seat added is as deep as the last and starts on its stand-in. What
+ *  nobody has edited follows the count, as in hold'em's tree
+ *  (withMultiwaySeatCount): the pot, the sizes, and a seat's stand-in range,
+ *  which becomes the stand-in for how the seat gets to the flop at the new
+ *  count (the button opens three-handed and calls behind a cutoff). A typed
+ *  range or a preset is somebody's, and stays. */
 export function withPloMultiwaySeatCount(draft: PloDraft, count: number): PloDraft {
   const seats = ploSeatsOf(draft).map(ploSeat);
-  if (seats.length === count) return draft;
+  const was = seats.length;
+  if (was === count) return draft;
   const before = seats.map((s) => s.seat);
   const after = seatsForCount(before, count, SOLVER_SEATS);
+  const now = after.length;
   return withPloSeats(
-    draft,
+    {
+      ...draft,
+      pot: draft.pot === defaultMultiwayPot(was) ? defaultMultiwayPot(now) : draft.pot,
+      flopTree: sameData(draft.flopTree, ploMultiwayFlopSizes(was)) ? ploMultiwayFlopSizes(now) : draft.flopTree,
+    },
     after.map((seat, i) => {
-      const old = seats[before.indexOf(seat)];
-      return (
-        old ?? {
-          seat,
-          range: ploProxyRange(multiwaySeatRole(after, i)),
-          stack: seats[seats.length - 1]?.stack ?? DEFAULT_STACK,
-        }
-      );
+      const from = before.indexOf(seat);
+      const standIn = ploProxyRange(multiwaySeatRole(after, i));
+      if (from < 0) return { seat, range: standIn, stack: seats[seats.length - 1]?.stack ?? DEFAULT_STACK };
+      const old = seats[from];
+      const untouched = !old.preset && old.range === ploProxyRange(multiwaySeatRole(before, from));
+      return untouched ? { ...old, range: standIn } : old;
     }),
   );
 }

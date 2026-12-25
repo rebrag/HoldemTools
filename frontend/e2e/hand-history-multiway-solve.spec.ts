@@ -450,4 +450,48 @@ test.describe("the multiway draft (multiwayHandSolve.ts)", () => {
       ["BTN", 9700],
     ]);
   });
+
+  test("four players at the flop open on the smaller tree: no raise, and the river checked down", () => {
+    // A cutoff open called in three places; the hand went on to a river bet.
+    const four: Parameters<typeof multiwayDraftFromHand>[0] = {
+      ...spot(),
+      seats: [
+        { position: "SB", stackMoney: 485, range: { AA: 1, KK: 1 } },
+        { position: "BB", stackMoney: 385, range: { QQ: 1, JJ: 0.5 } },
+        { position: "CO", stackMoney: 485, range: { AKs: 1 } },
+        { position: "BTN", stackMoney: 300, range: { TT: 1 } },
+      ],
+      potMoney: 60,
+      observed: [
+        { street: "flop", role: "ip", kind: "bet", pct: 33, allIn: false },
+        { street: "river", role: "ip", kind: "bet", pct: 75, allIn: false },
+      ],
+    };
+    const draft = multiwayDraftFromHand(four);
+    expect(draft.pot).toBe("12");
+    expect(draft.seats.map((s) => s.stack)).toEqual(["97", "77", "97", "60"]);
+    expect(draft.raisesAfterBet).toBe("0");
+    // The hand's flop size replaces the default; its river bet is not a box this tree has.
+    expect(draft.others.flop.bet).toBe("33");
+    expect(draft.others.turn.bet).toBe("66");
+    expect(draft.first.turn.donk).toBe("66");
+    expect([draft.first.river.bet, draft.others.river.bet, draft.first.river.donk]).toEqual(["", "", ""]);
+    expect(multiwayDraftBlocker(draft)).toBeNull();
+
+    const { engineTree } = buildMultiwayHandUpload(draft, { handHistoryId: 7, bigBlind: 5 });
+    const tree = engineTree as unknown as {
+      players: { seat: string }[];
+      bet_sizing: Record<string, { oop: { bets: number[] }; ip: { bets: number[] }; max_raises: number }>;
+    };
+    expect(tree.players.map((p) => p.seat)).toEqual(["SB", "BB", "CO", "BTN"]);
+    expect(tree.bet_sizing.flop.ip.bets).toEqual([33]);
+    expect(tree.bet_sizing.river.oop.bets).toEqual([]);
+    expect(tree.bet_sizing.river.ip.bets).toEqual([]);
+    expect(tree.bet_sizing.flop.max_raises).toBe(1);
+
+    // Three players are the tree they were: a raise after a bet, and a river.
+    const three = multiwayDraftFromHand(spot());
+    expect(three.raisesAfterBet).toBe("1");
+    expect(three.others.river.bet).toBe("66");
+  });
 });

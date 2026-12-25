@@ -76,7 +76,13 @@ import {
   type SolverCapabilities,
 } from "@/lib/solver/capabilities";
 import { startStreetFor } from "@/lib/solver/engineTree";
-import { multiwayDraftBlocker, multiwayView, withMultiwayView, type MultiwayDraft } from "@/lib/solver/multiwayHandSolve";
+import {
+  MULTIWAY_SMALL_TREE_SEATS,
+  multiwayDraftBlocker,
+  multiwayView,
+  withMultiwayView,
+  type MultiwayDraft,
+} from "@/lib/solver/multiwayHandSolve";
 import {
   MULTIWAY_MIN_SEATS,
   MULTIWAY_START,
@@ -1084,6 +1090,14 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                           and the solve is a number of sampled deals under a time budget: a bigger tree is a
                           rougher answer in the same time, and one that is too big is refused before it is
                           solved.
+                          {mwTree.seats.length >= MULTIWAY_SMALL_TREE_SEATS && (
+                            <span data-testid="solver-multiway-small-tree">
+                              {" "}
+                              From four players it starts smaller still: the flop and the turn are bet, nobody
+                              raises and the river is checked down, which is the largest tree the solver
+                              finishes in its time. A river size or a raise can be added, for a rougher answer.
+                            </span>
+                          )}
                         </p>
                         <p>
                           <span className={noteHead}>Ranges and streets</span>
