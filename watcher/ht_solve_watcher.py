@@ -120,6 +120,7 @@ from engine_proc import (  # noqa: E402
     engine_error_line,
     parse_progress_line,
     parse_slot_affinity,
+    pin_current_thread,
     run_pinned,
     run_streamed,
 )
@@ -366,8 +367,11 @@ TURN_PREPUBLISH_SECONDS = 600.0
 # to the slot (Settings.turn_readers_for_slot): one `engine spot --street`
 # process and this process's gzip of what it wrote. On a quiet twenty-thread
 # slot four readers published the default Pot-Limit Omaha flop's turns in
-# 232 s and six in 212 s (two took 354 s, beside another solve), so a reader
-# to five threads is where more stopped paying.
+# 232 s and six in 212 s (two took 354 s, beside another solve), each on
+# eight threads then, so a reader to five threads is where more stopped
+# paying. One thread in five is also what the readers leave free
+# (Settings.turn_reader_threads_for_slot): four readers on four threads each
+# take 274 s, and a solve in the other slot no longer pays for them.
 TURN_READER_THREADS = 5
 # Read failures in a row that end a prepublication: a street the engine
 # cannot read is skipped (it is asked for again when its card is dealt, and
@@ -757,8 +761,30 @@ class Settings:
         pinning) shares the machine evenly."""
         if self.turn_prepublish_readers > 0:
             return self.turn_prepublish_readers
-        threads = self.threads_for_slot(slot) or max(1, (os.cpu_count() or 1) // max(1, self.solve_slots))
-        return max(1, threads // TURN_READER_THREADS)
+        return max(1, self._turn_slot_threads(slot) // TURN_READER_THREADS)
+
+    def _turn_slot_threads(self, slot: int) -> int:
+        """The threads a slot has for publishing a flop's turns: its own
+        count, or an even share of the machine."""
+        return self.threads_for_slot(slot) or max(1, (os.cpu_count() or 1) // max(1, self.solve_slots))
+
+    def turn_reader_threads_for_slot(self, slot: int) -> int:
+        """Threads EACH of those readers works on - its engine process, and
+        the gzip of what that wrote: the slot's threads less one in every
+        TURN_READER_THREADS, shared among the readers. Four readers on four
+        threads each on a slot of twenty, so four of its CPUs stay free.
+
+        The spare is the point. Publishing a street starts a process and
+        writes and deletes tens of megabytes, and the machine's own
+        housekeeping follows that work around (the virus scanner was one to
+        two cores of it on the live box) pinned to nothing. With every CPU
+        of the slot taken, that housekeeping ran on the OTHER slot's and a
+        solve there lost a fifth of its deal rate; with a fifth left free it
+        lost about two percent (monorepo CLAUDE.md, "A flop's turns are
+        published when it is solved")."""
+        threads = self._turn_slot_threads(slot)
+        spare = max(1, threads // TURN_READER_THREADS) if threads > 1 else 0
+        return max(1, (threads - spare) // max(1, self.turn_readers_for_slot(slot)))
 
     def prepublishes_turns(self) -> bool:
         """Whether a flop publishes any turn when it is solved."""
@@ -2081,15 +2107,17 @@ class Worker:
         return read_level
 
     def _street_reader(self, artifact: str, own_board: List[str], run_dir: str,
-                       affinity: Optional[List[int]] = None) -> plo_spots.StreetFn:
+                       affinity: Optional[List[int]] = None,
+                       threads: Optional[int] = None) -> plo_spots.StreetFn:
         """What a walk asks for a whole street at once: one `engine spot
         --street` process, which opens the artifact once where a walk through
         `_spot_reader` opens it for every slice of every tree level. It
         answers None on an engine without the mode, and the walk then reads
         the street through `_spot_reader` as it always did. The engine
         answers the street's documents on as many threads as a level had
-        reader processes (HT_SPOT_WORKERS). `affinity` pins the process to a
-        slot's cores (a flop's turns, read after its solve)."""
+        reader processes (HT_SPOT_WORKERS), or on `threads` of them.
+        `affinity` pins the process to a slot's cores (a flop's turns, read
+        after its solve)."""
         def read_street(start: plo_spots.Spot, documents: List[Dict[str, Any]],
                         max_decisions: int) -> Optional[List[Tuple[str, Dict[str, bytes]]]]:
             dealt = [card for card in (start.turn_card, start.card) if card]
@@ -2097,7 +2125,7 @@ class Worker:
                 documents=documents, work_dir=run_dir,
                 flop_actions=start.flop, turn_actions=start.turn,
                 board=" ".join(own_board + dealt) if dealt else "",
-                max_decisions=max_decisions, threads=max(1, self.settings.spot_workers))
+                max_decisions=max_decisions, threads=max(1, threads or self.settings.spot_workers))
             if affinity:
                 asked["affinity"] = list(affinity)
             return self.engine.spot_street(artifact, **asked)
@@ -2105,17 +2133,23 @@ class Worker:
 
     def _read_street(self, artifact: str, own_board: List[str], start: plo_spots.Spot, *,
                      game: str, ranges: int,
-                     affinity: Optional[List[int]] = None) -> Dict[str, Dict[str, bytes]]:
+                     affinity: Optional[List[int]] = None,
+                     threads: Optional[int] = None) -> Dict[str, Dict[str, bytes]]:
         """Every decision of one street of a kept flop artifact, gzipped and
         ready to upload (plo_spots.walk_street), read in a scratch directory
         of its own: streets are read side by side, by requests and by a job
-        publishing its turns."""
+        publishing its turns. `affinity` keeps the whole of it to a CPU
+        list - the engine process, and the threads here that gzip what it
+        wrote - and `threads` is how many of each it gets (HT_SPOT_WORKERS
+        when a request reads a street)."""
         run_dir = self._run_dir(f"street-{next(self._street_runs)}")
+        workers = max(1, threads or self.settings.spot_workers)
         try:
             return plo_spots.walk_street(
                 self._spot_reader(artifact, own_board, run_dir), start,
-                workers=max(1, self.settings.spot_workers), packed=True, ranges=ranges, game=game,
-                street_reader=self._street_reader(artifact, own_board, run_dir, affinity))
+                workers=workers, packed=True, ranges=ranges, game=game,
+                street_reader=self._street_reader(artifact, own_board, run_dir, affinity, workers),
+                on_thread=(lambda: pin_current_thread(affinity)) if affinity else None)
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
 
@@ -2364,8 +2398,10 @@ class Worker:
 
         Run by the job's slot once the job is Done, so the flop opens the
         moment it is solved, the solve's measured time is the solve's, and
-        the readers have the slot's cores to themselves (they are pinned to
-        them). Requests off the queue go on being served meanwhile, on their
+        the readers have the slot's cores to themselves: they are pinned to
+        them, and they leave a fifth of them free, which is what keeps the
+        work off the other slot's (settings.turn_reader_threads_for_slot).
+        Requests off the queue go on being served meanwhile, on their
         own threads: a street is published under its own lock, so one asked
         for while it is being read here waits for that one street and finds
         it up, and one asked for first is skipped here. Either way it goes up
@@ -2381,13 +2417,14 @@ class Worker:
         settings = self.settings
         streets = plan.streets[:max(0, settings.turn_prepublish_streets)]
         readers = max(1, min(settings.turn_readers_for_slot(slot), len(streets) or 1))
+        threads = settings.turn_reader_threads_for_slot(slot)
         # A hold'em street's ranges are its strategy; a Pot-Limit Omaha one's
         # are the extra the setting is about.
         ranges = self._range_budget(plan.game) if (plan.game == NLHE or settings.turn_prepublish_ranges) else 0
         affinity = settings.affinity_for_slot(slot)
         done: Dict[str, Any] = {"turns": len(plan.streets), "budget": len(streets), "published": 0,
                                 "already_up": 0, "unread": 0, "blobs": 0, "bytes": 0, "ranges": ranges > 0,
-                                "readers": readers, "stopped": None}
+                                "readers": readers, "threads": threads, "stopped": None}
         tally = threading.Lock()
         stop = threading.Event()
         failures = [0]
@@ -2416,7 +2453,7 @@ class Worker:
                     return
                 try:
                     spots = self._read_street(artifact, plan.own_board, start, game=plan.game,
-                                              ranges=ranges, affinity=affinity)
+                                              ranges=ranges, affinity=affinity, threads=threads)
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     with tally:
                         done["unread"] += 1
@@ -2444,7 +2481,10 @@ class Worker:
             if artifact is None:
                 done["stopped"] = "the artifact is not held here"
             elif streets:
-                with ThreadPoolExecutor(max_workers=readers, thread_name_prefix="turns") as pool:
+                # The readers' own threads stay on the slot's cores too: they
+                # read and gzip what the engine wrote.
+                with ThreadPoolExecutor(max_workers=readers, thread_name_prefix="turns",
+                                        initializer=lambda: pin_current_thread(affinity)) as pool:
                     list(pool.map(one, streets))
                 self.registry.touch(plan.game, plan.job_id, plan.board)
         done["seconds"] = round(time.perf_counter() - t0, 1)
@@ -2452,7 +2492,7 @@ class Worker:
         left = done["turns"] - up
         log(f"  [turns] {plan.job_id}: published {done['published']} of {done['turns']} turn street(s) "
             f"as {done['blobs']} blob(s), {done['bytes']} bytes, in {done['seconds']:.1f}s "
-            f"({readers} reader(s), whole ranges {'on' if done['ranges'] else 'off'}"
+            f"({readers} reader(s) on {threads} thread(s) each, whole ranges {'on' if done['ranges'] else 'off'}"
             + (f", {done['already_up']} already up" if done["already_up"] else "")
             + (f", {done['unread']} not read" if done["unread"] else "")
             + (f"; stopped by {done['stopped']}" if done["stopped"] else "")

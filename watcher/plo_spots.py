@@ -735,7 +735,8 @@ def street_child(where: Spot, code: str) -> Spot:
 def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
                 workers: int = 4, packed: bool = False, ranges: int = 0,
                 game: Optional[str] = None,
-                street_reader: Optional[StreetFn] = None) -> Dict[str, Dict[str, bytes]]:
+                street_reader: Optional[StreetFn] = None,
+                on_thread: Optional[Callable[[], Any]] = None) -> Dict[str, Dict[str, bytes]]:
     """Every decision of ONE street of a flop tree, {key: {document name:
     bytes}}, breadth first from `start`, the street's first decision (the
     root for the flop; the decision after a dealt card for a turn or a
@@ -750,7 +751,11 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
     engine walks it; module docstring). What comes back is held to what the
     walk below would have returned - the same keys in the same order, each
     with the same documents in the same order - and where the engine has no
-    such mode (it answers None) the walk below reads the street."""
+    such mode (it answers None) the walk below reads the street.
+
+    `on_thread` is called once in every thread this walk starts, before it
+    does anything: a caller that keeps a street's work to some cores pins
+    the gzip threads with it (the worker, for a flop's turns)."""
     street = start.street()
     budget = _RangeBudget(ranges)
     ranged: frozenset = frozenset()
@@ -796,7 +801,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
         # after another took longer than the engine took to read it. The
         # bytes and their order do not depend on the thread count.
         if packed and len(read) > 1 and workers > 1:
-            with ThreadPoolExecutor(max_workers=min(workers, len(read))) as pool:
+            with ThreadPoolExecutor(max_workers=min(workers, len(read)), initializer=on_thread) as pool:
                 finished = list(pool.map(lambda item: finish(*item), read))
         else:
             finished = [finish(*item) for item in read]
@@ -807,7 +812,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
         return out
 
     level = [start]
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, workers), initializer=on_thread) as pool:
         while level:
             if len(out) + len(level) > max_decisions:
                 raise SpotWalkError(street_too_long(street, max_decisions))

@@ -74,3 +74,49 @@ def test_pinned_child_runs_on_its_cpu():
     assert out.returncode == 0
     if hasattr(os, "sched_getaffinity"):
         assert out.last_line() == "[0]"
+
+
+def test_a_thread_is_pinned_from_inside_it_and_only_when_there_is_a_list():
+    """A new thread starts with the process's affinity, whatever its
+    creator's was, so the work this process does for a pinned child is
+    pinned thread by thread. Run in a thread of its own: the mask stays with
+    the thread that set it."""
+    import sys
+    import threading
+
+    from engine_proc import pin_current_thread
+
+    # A CPU this process may run on: the suite itself may have been pinned.
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetCurrentThread.restype = ctypes.c_void_p
+        kernel32.GetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                                                    ctypes.POINTER(ctypes.c_size_t)]
+        kernel32.SetThreadAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        kernel32.SetThreadAffinityMask.restype = ctypes.c_size_t
+        allowed, system = ctypes.c_size_t(), ctypes.c_size_t()
+        assert kernel32.GetProcessAffinityMask(kernel32.GetCurrentProcess(), ctypes.byref(allowed),
+                                               ctypes.byref(system))
+        cpu = (allowed.value & -allowed.value).bit_length() - 1
+    else:
+        cpu = min(os.sched_getaffinity(0))
+    seen = {}
+
+    def run():
+        seen["none"] = pin_current_thread(None)
+        seen["empty"] = pin_current_thread([])
+        seen["pinned"] = pin_current_thread([cpu])
+        if sys.platform == "win32":
+            # Setting it again answers with what it was: that CPU alone.
+            seen["alone"] = kernel32.SetThreadAffinityMask(kernel32.GetCurrentThread(), 1 << cpu) == 1 << cpu
+            seen["beyond"] = pin_current_thread([64])
+        else:
+            seen["alone"] = os.sched_getaffinity(0) == {cpu}
+            seen["beyond"] = False
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(10)
+    assert seen == {"none": False, "empty": False, "pinned": True, "alone": True, "beyond": False}

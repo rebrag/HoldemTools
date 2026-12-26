@@ -511,7 +511,7 @@ def test_an_artifact_that_is_not_held_leaves_every_turn_on_demand(tmp_path):
     assert done["published"] == 0 and "not held" in done["stopped"] and len(fs.uploads) == uploads
 
 
-def test_the_readers_fill_the_slot_and_are_pinned_to_its_cores(tmp_path):
+def test_the_readers_are_pinned_to_the_slots_cores_and_leave_a_fifth_of_them_free(tmp_path):
     settings = _settings(tmp_path, solve_slots=2, slot_affinity=[list(range(0, 20)), list(range(20, 40))])
     # A reader to every five of the slot's threads: four on a slot of twenty.
     assert settings.turn_readers_for_slot(1) == 4
@@ -519,13 +519,76 @@ def test_the_readers_fill_the_slot_and_are_pinned_to_its_cores(tmp_path):
     assert _settings(tmp_path, threads=4).turn_readers_for_slot(0) == 1
     assert _settings(tmp_path, threads=4, turn_prepublish_readers=3).turn_readers_for_slot(0) == 3
 
-    worker, fs = _worker(tmp_path, solve_slots=2, slot_affinity=[[0, 1], [2, 3]], turn_prepublish_streets=2)
+    # Each on a share of the slot that leaves one thread in five to nobody:
+    # four readers on four threads each, sixteen of the twenty. With all
+    # twenty taken, whatever the machine does on the readers' behalf pinned
+    # to nothing (the virus scanner, most of all) ran on the OTHER slot's
+    # cores, and a solve there lost a fifth of its deal rate; with four
+    # free it lost about two percent (measured 2026-12-26).
+    assert settings.turn_reader_threads_for_slot(1) == 4
+    assert _settings(tmp_path, threads=16).turn_reader_threads_for_slot(0) == 4      # 13 among 3
+    assert _settings(tmp_path, threads=4).turn_reader_threads_for_slot(0) == 3       # 3 for the one
+    assert _settings(tmp_path, threads=20, turn_prepublish_readers=6).turn_reader_threads_for_slot(0) == 2
+    assert _settings(tmp_path, threads=20, turn_prepublish_readers=2).turn_reader_threads_for_slot(0) == 8
+    # Never fewer than one, however many readers were asked for.
+    assert _settings(tmp_path, threads=4, turn_prepublish_readers=3).turn_reader_threads_for_slot(0) == 1
+    assert _settings(tmp_path, threads=1).turn_reader_threads_for_slot(0) == 1
+
+    worker, fs = _worker(tmp_path, solve_slots=2, slot_affinity=[list(range(0, 10)), list(range(10, 20))],
+                         turn_prepublish_streets=2)
     worker.process_job(_job(fs), slot=1)
     flop, *turns = worker.engine.streets
     # The flop is read inside the job, as it always was; the turns after it
-    # run on the slot's own cores.
-    assert "affinity" not in flop and len(turns) == 2
-    assert all(read["affinity"] == [2, 3] for read in turns)
+    # run on the slot's own cores, two readers on four threads each of ten.
+    assert "affinity" not in flop and flop["threads"] == worker.settings.spot_workers
+    assert len(turns) == 2
+    assert all(read["affinity"] == list(range(10, 20)) and read["threads"] == 4 for read in turns)
+    assert worker.settings.spot_workers != 4
+
+    # A street asked for off the queue keeps HT_SPOT_WORKERS and no pin.
+    reads = len(worker.engine.streets)
+    worker.queue = FakeQueue([_message(flop_actions="X-R10-C", turn_card="2h")])
+    assert worker.drain_node_requests_once() is True
+    assert len(worker.engine.streets) == reads + 1
+    asked = worker.engine.streets[-1]
+    assert "affinity" not in asked and asked["threads"] == worker.settings.spot_workers
+
+
+def test_the_workers_own_threads_stay_on_the_slots_cores_too(tmp_path, monkeypatch):
+    """Pinning the engine leaves this process's own share of the work loose:
+    it gzips what the engine wrote, on threads that start with the whole
+    machine to run on. So every thread a turn published ahead is read on -
+    the readers, and the gzip threads under them - is pinned to the slot,
+    from inside the thread."""
+    import ht_solve_watcher
+
+    pinned = []
+    monkeypatch.setattr(ht_solve_watcher, "pin_current_thread",
+                        lambda cpus: pinned.append((threading.current_thread().name, cpus)) or True)
+    engine = flop_engine()
+    engine.has_range = True
+    worker, fs = _worker(tmp_path, engine=engine, solve_slots=2,
+                         slot_affinity=[list(range(0, 10)), list(range(10, 20))],
+                         turn_prepublish_streets=2, turn_prepublish_readers=2)
+    worker.process_job(_job(fs), slot=1)
+    assert len(_turns_up(fs)) == 2
+    # Only the slot's cores, on the readers' threads and on the gzip threads
+    # each street starts; the flop read inside the job pinned nothing.
+    assert pinned and {cpus and tuple(cpus) for _, cpus in pinned} == {tuple(range(10, 20))}
+    readers = [name for name, _ in pinned if name.startswith("turns")]
+    gzips = [name for name, _ in pinned if not name.startswith("turns")]
+    assert 1 <= len(readers) <= 2 and len(gzips) >= 2
+
+    # A street asked for off the queue is read as it always was, unpinned.
+    pinned.clear()
+    worker.queue = FakeQueue([_message(flop_actions="X-R10-C", turn_card="2h")])
+    assert worker.drain_node_requests_once() is True
+    assert pinned == []
+
+    # And a slot with no cores of its own pins nothing at all.
+    loose, loose_fs = _worker(tmp_path / "loose", turn_prepublish_streets=1)
+    loose.process_job(_job(loose_fs))
+    assert len(_turns_up(loose_fs)) == 1 and all(cpus is None for _, cpus in pinned)
 
 
 def test_a_streets_whole_ranges_go_up_together_not_eight_at_a_time(tmp_path):

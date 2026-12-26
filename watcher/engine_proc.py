@@ -151,6 +151,35 @@ def affinity_preexec(cpus: Optional[Sequence[int]]) -> Optional[Callable[[], Non
     return lambda: os.sched_setaffinity(0, cpu_set)  # type: ignore[attr-defined]
 
 
+def pin_current_thread(cpus: Optional[Sequence[int]]) -> bool:
+    """Pin the CALLING thread to a CPU list, and say whether it was done.
+
+    A process's affinity is its children's; a thread's is its own, and a new
+    thread starts with the process's whatever its creator's was. So work
+    this process does itself on behalf of a pinned child - gzipping what an
+    engine process wrote, say - is pinned thread by thread, from inside the
+    thread (a pool's `initializer`). Nothing happens, and False comes back,
+    with no list or where the platform will not."""
+    if not cpus:
+        return False
+    try:
+        if sys.platform == "win32":
+            mask = 0
+            for c in cpus:
+                if c < 0 or c >= 64:
+                    return False  # one processor group, as set_process_affinity
+                mask |= 1 << c
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentThread.restype = ctypes.c_void_p
+            kernel32.SetThreadAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            kernel32.SetThreadAffinityMask.restype = ctypes.c_size_t
+            return bool(kernel32.SetThreadAffinityMask(kernel32.GetCurrentThread(), mask))
+        os.sched_setaffinity(0, set(cpus))  # type: ignore[attr-defined]
+        return True
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def run_pinned(cmd: Sequence[str], *, timeout: float,
                affinity: Optional[Sequence[int]] = None) -> "subprocess.CompletedProcess[bytes]":
     """`subprocess.run(capture_output=True)` for a short child that answers
