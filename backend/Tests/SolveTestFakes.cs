@@ -81,6 +81,15 @@ namespace HoldemToolsAPI.Tests
         public Dictionary<string, byte[]> Blobs { get; } = new();
         public List<string> Reads { get; } = new();
 
+        /// <summary>For a store filled from a worker fixture
+        /// (<see cref="PublishedFixture"/>): the bytes the worker uploaded for
+        /// each document, by the path layout 1 gives the document - the blob
+        /// itself there, a member of a street file in layout 2.</summary>
+        public Dictionary<string, byte[]> Documents { get; } = new();
+
+        /// <summary>And for a document kept in a street file, that file's path.</summary>
+        public Dictionary<string, string> Homes { get; } = new();
+
         public Task<byte[]?> ReadAsync(string path, CancellationToken ct)
         {
             Reads.Add(path);

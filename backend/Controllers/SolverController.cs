@@ -48,6 +48,12 @@ namespace PokerRangeAPI2.Controllers
         //
         // A worker pointed at an API without this route gets a 404, logs it,
         // and keeps solving.
+        //
+        // The answer is this API's turn to say something about itself:
+        // `spotLayouts`, the layouts a documents solve may be published in
+        // (PloPublished.WrittenLayouts). A worker publishes a street as one
+        // file only once it has read 2 there; an API from before street
+        // files answers without the key, and is sent what it reads.
         // --------------------------------------------------------------------
         [HttpPost("capabilities")]
         [WatcherKey]
@@ -95,7 +101,12 @@ namespace PokerRangeAPI2.Controllers
                 // overwrites it, so there is nothing to repair here.
             }
 
-            return Ok(new { ok = true, staleAfterSeconds = StaleSeconds() });
+            return Ok(new
+            {
+                ok = true,
+                staleAfterSeconds = StaleSeconds(),
+                spotLayouts = PloPublished.WrittenLayouts(_config),
+            });
         }
 
         // --------------------------------------------------------------------

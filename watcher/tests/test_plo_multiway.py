@@ -21,6 +21,7 @@ import os
 import pytest
 
 import plo_spots
+import published
 from artifact_registry import ArtifactRegistry
 from ht_fakes import (
     PLO_FLOP_BOARD, PLO_FLOP_LINES, PLO_FLOP_METADATA, PLO_FLOP_TREE, PLO_TURN_LINES, FakeApi, FakeFs,
@@ -36,7 +37,7 @@ from test_plo_job import _scrub
 
 JOB_ID = "c4d2a6f0-9b1e-4c37-8d5a-2e6f0a1b3c4d"
 _HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURE = os.path.join(_HERE, "fixtures", "plo_mw_flop_published.json")
+FIXTURE = "plo_mw_flop_published.json"
 # The upload the hand recorder emits for a Pot-Limit Omaha hand that was
 # three-handed to the flop (frontend/e2e/hand-history-plo-multiway-solve.spec.ts
 # plays the hand and writes it; the backend suite posts it).
@@ -397,35 +398,48 @@ def test_a_real_engine_sizes_the_four_way_omaha_flop_the_solver_page_sends_under
 
 # ------------------------------------------------- the published contract
 
-def _fixture():
-    with open(FIXTURE, "r", encoding="utf-8") as f:
-        return json.load(f)
+def _fixture(layout):
+    return published.load(FIXTURE, layout)
 
 
-@pytest.mark.skipif(not os.path.exists(FIXTURE), reason="no fixture yet")
-def test_the_fixture_is_laid_out_as_this_module_lays_a_three_seat_flop_out():
-    fixture = _fixture()
-    base = plo_spots.solve_base(fixture["job_id"])
-    record = fixture["files"][f"{base}/solve.json"]
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_the_fixture_is_laid_out_as_this_module_lays_a_three_seat_flop_out(layout):
+    fixture = _fixture(layout)
+    job_id, files = fixture["job_id"], fixture["files"]
+    base = plo_spots.solve_base(job_id)
+    record = files[f"{base}/solve.json"]
+    assert record["layout"] == layout
     assert record["game"] == "plo" and record["street"] == "flop"
     assert len(record["metadata"]["seats"]) == 3
     for line in record["documents"]["lines"]:
         for name in DOCUMENTS:
-            assert plo_spots.spot_path(fixture["job_id"], "" if line == "_root" else line, name) in fixture["files"]
-    blocks = [p for p in fixture["files"] if p.endswith("/block.json")]
-    assert len(blocks) == 2
-    for block in blocks:
-        for key in fixture["files"][block]["decisions"]:
-            for name in DOCUMENTS:
-                assert plo_spots.spot_path(fixture["job_id"], key, name) in fixture["files"], key
+            assert published.has_document(files, job_id, "" if line == "_root" else line, name,
+                                          layout=layout, game="plo"), (line, name)
+    blocks = [p for p in files if p.endswith("/block.json")]
+    if layout == plo_spots.LAYOUT:
+        assert len(blocks) == 2
+        for block in blocks:
+            for key in files[block]["decisions"]:
+                for name in DOCUMENTS:
+                    assert plo_spots.spot_path(job_id, key, name) in files, key
+    else:
+        # The flop, a turn and a river, a file each, and no marker.
+        assert blocks == []
+        streets = ("_root", plo_spots.street_key(REAL_TURN), plo_spots.street_key(REAL_RIVER))
+        assert set(files) == {f"{base}/solve.json"} | {f"{base}/streets/{s}.zip" for s in streets}
+        for street in streets:
+            members = files[f"{base}/streets/{street}.zip"]
+            lines = {member.split("/")[0] for member in members}
+            assert "_root" in lines
+            assert set(members) == {f"{line}/{name}.json.gz" for line in lines for name in DOCUMENTS}
     # Every decision's tree document names three players, in acting order.
-    root = fixture["files"][plo_spots.spot_path(fixture["job_id"], "", "next-actions")]
+    root = published.document(files, job_id, "", "next-actions", layout=layout, game="plo")
     players = root["next_actions"]["game"]["players"]
     assert [p["relative_postflop_position"] for p in players] == ["OOP", "MP", "IP"]
     assert [p["position"] for p in players] == record["metadata"]["seats"]
     # The seat to act has an EV and the others none: a row EV exists where the
     # row's own seat decides, so nothing here sums to the pot.
-    report = fixture["files"][plo_spots.spot_path(fixture["job_id"], "", "players")]["players_report"]
+    report = published.document(files, job_id, "", "players", layout=layout, game="plo")["players_report"]
     assert len(report) == 3
 
 
@@ -464,10 +478,11 @@ REAL_RIVER = Spot(flop="X-X-X", turn_card="2s", turn="X-X-X", card="7d")
 
 
 @pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
-def test_a_real_engine_publishes_a_three_way_omaha_flop_and_its_streets_as_the_fixture_holds_them(tmp_path):
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_a_real_engine_publishes_a_three_way_omaha_flop_and_its_streets_as_the_fixture_holds_them(tmp_path, layout):
     """The three-seat path with engine.exe behind it: a sampled solve, its
-    flop published, then a turn and a river asked for off the queue. Writes
-    the fixture under UPDATE_FIXTURES=1."""
+    flop published, then a turn and a river asked for off the queue, in each
+    layout. Writes the fixtures under UPDATE_FIXTURES=1."""
     exe = os.environ["HT_ENGINE_EXE"]
     queue = FakeQueue([
         _message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card),
@@ -479,39 +494,46 @@ def test_a_real_engine_publishes_a_three_way_omaha_flop_and_its_streets_as_the_f
     worker, fs = _worker(tmp_path, engine=EngineCli(exe), queue=queue, threads=4,
                          multiway_deals=3_000_000, multiway_min_deals=3_000_000, multiway_max_seconds=600,
                          plo_range_decisions=0)
+    published.api_reads(worker, layout)
     worker.process_job(_job(fs, tree=REAL_TREE))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
     assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
     for start in (REAL_TURN, REAL_RIVER):
-        assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), fs.json(plo_spots.block_path(JOB_ID, start))
+        if layout == plo_spots.LAYOUT:
+            assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), fs.json(plo_spots.block_path(JOB_ID, start))
+        else:
+            assert plo_spots.is_street_file(fs.files[plo_spots.street_path(JOB_ID, start)]), start
+            assert plo_spots.block_path(JOB_ID, start) not in fs.files, start
 
-    files = {path: fs.json(path) for path in sorted(fs.files)
-             if path.startswith("plosolutions/") and not path.endswith(".hta")}
+    files = published.snapshot(fs)
     record = files[f"{_base()}/solve.json"]
     _scrub(record)
     for key in ("solved_utc", "watcher_id", "engine_build"):
         record[key] = "fixture"
     record["metadata"]["engine_build"] = "fixture"
-    for block in (p for p in files if p.endswith("/block.json")):
+    blocks = [p for p in files if p.endswith("/block.json")]
+    for block in blocks:
         files[block]["published_utc"] = "fixture"
         files[block]["engine_build"] = "fixture"
     if os.environ.get("UPDATE_FIXTURES"):
-        with open(FIXTURE, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"job_id": JOB_ID, "files": files}, f, indent=1, sort_keys=True)
-            f.write("\n")
-    fixture = _fixture()
+        published.write(FIXTURE, layout, JOB_ID, files)
+    fixture = _fixture(layout)
     assert set(files) == set(fixture["files"])
-    for path, doc in files.items():
-        if path.endswith("/next-actions.json.gz") or path.endswith("/block.json"):
-            assert doc == fixture["files"][path], path
+    assert published.trees(files) == published.trees(fixture["files"])
+    for block in blocks:
+        assert files[block] == fixture["files"][block], block
+
+    def doc(key, name):
+        return published.document(files, JOB_ID, key, name, layout=layout, game="plo")
+
     # Three seats all the way down, with four cards each.
-    river_root = files[plo_spots.spot_path(JOB_ID, plo_spots.key_of(REAL_RIVER), "next-actions")]
+    river_root = doc(plo_spots.key_of(REAL_RIVER), "next-actions")
     game = river_root["next_actions"]["game"]
     assert game["current_street"]["type"] == "RIVER" and len(game["players"]) == 3
     assert record["metadata"]["stacks"] == [2000, 2500, 3000]
     # The seat to act has an EV (or none yet, on a thin solve); nobody else does.
-    report = files[plo_spots.spot_path(JOB_ID, "", "players")]["players_report"]
-    actor = files[plo_spots.spot_path(JOB_ID, "", "next-actions")]["next_actions"]["game"]["active_position"]
+    report = doc("", "players")["players_report"]
+    actor = doc("", "next-actions")["next_actions"]["game"]["active_position"]
     for seat in report:
         if seat["player"]["position"] != actor:
             assert seat.get("ev") is None, seat["player"]["position"]

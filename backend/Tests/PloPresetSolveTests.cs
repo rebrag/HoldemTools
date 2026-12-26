@@ -136,8 +136,9 @@ namespace HoldemToolsAPI.Tests
                 .Replace("\r\n", "\n") + "\n";
             if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
             {
-                File.WriteAllText(
-                    RangePresetTests.SourcePath("watcher", "tests", "fixtures", "plo_preset_job.json"), json);
+                if (WritesFixtures)
+                    File.WriteAllText(
+                        RangePresetTests.SourcePath("watcher", "tests", "fixtures", "plo_preset_job.json"), json);
                 return;
             }
             Assert.Equal(File.ReadAllText(PresetJobFixture).Replace("\r\n", "\n"), json);

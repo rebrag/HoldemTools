@@ -37,6 +37,13 @@ artifact is kept here under the LRU budget and uploaded beside the documents,
 and a turn or a river is published when somebody first deals its card, off
 the same queue as hold'em's rivers (a `{"kind": "plo"}` message).
 
+Those documents go up a street a file (plo_spots.py, layout 2) once the API
+has said it reads street files, which it does in its answer to the
+capabilities report below (`spotLayouts`). Until it has - an API from before
+them, or a report that has not been answered yet - a solve is published a
+document a blob, as it always was. A solve stays in the layout it was
+published in: a street of it read on request is written the same way.
+
 Node requests (rivers): a thread drains the `HT_NODEREQ_QUEUE_NAME` queue. A
 held artifact is dumped for the one street; an evicted one is re-solved first,
 PINNED to the recorded iteration count (the solve is deterministic at a fixed
@@ -947,6 +954,21 @@ def engine_identity(metadata: Dict[str, Any]) -> Tuple[Optional[str], Optional[s
     return metadata.get("solver_version"), metadata.get("engine_build")
 
 
+#: Where the API's answer to a capabilities report says which layouts of a
+#: documents solve it reads (backend SolverController, SpotLayouts).
+API_SPOT_LAYOUTS_KEY = "spotLayouts"
+
+
+def api_spot_layouts(answer: Any) -> Tuple[int, ...]:
+    """The layouts the API said it reads, out of its answer to a capabilities
+    report. Empty for an answer that does not say - an API from before
+    street files, which reads a document a blob and nothing else."""
+    listed = answer.get(API_SPOT_LAYOUTS_KEY) if isinstance(answer, dict) else None
+    if not isinstance(listed, list):
+        return ()
+    return tuple(n for n in listed if isinstance(n, int) and not isinstance(n, bool))
+
+
 class ProgressReporter:
     """Turns the engine's per-checkpoint lines into progress reports for one
     job: the iteration it is on and how exploitable the strategy still is,
@@ -1416,6 +1438,10 @@ class Worker:
         self._board_locks = _KeyedLocks()
         self._engine_caps: Optional[Dict[str, Any]] = None
         self._engine_caps_read = False
+        # The layouts of a documents solve the API last said it reads
+        # (`spotLayouts` in its answer to the capabilities report). Empty
+        # until it has said so, and from an API that says nothing.
+        self._api_layouts: Tuple[int, ...] = ()
         os.makedirs(settings.work_dir, exist_ok=True)
 
     # --- locks -----------------------------------------------------------
@@ -1801,20 +1827,23 @@ class Worker:
 
             self.api.report(job_id, status="Uploading")
             t_upload = time.perf_counter()
-            uploads = self._upload_documents(job_id, spots)
+            layout = self.publish_layout()
+            uploads = self._upload_documents(job_id, spots, layout=layout, game=PLO)
             # Last: it is what the API lists the solve from.
             record = plo_spots.solve_record(
                 metadata=metadata, lines=list(spots), config=recorded_config(config),
                 watcher_id=self.settings.watcher_id,
                 solved_utc=datetime.now(timezone.utc).isoformat(),
-                ranges=plo_spots.ranged_keys(spots), presets=presets)
+                ranges=plo_spots.ranged_keys(spots), presets=presets, layout=layout)
             if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                 raise JobFailed("could not upload solve.json (the solve would not be listed)")
-            # The time is what HT_UPLOAD_WORKERS is tuned against: each document
-            # is a few kilobytes, so the upload is round trips, not bandwidth.
-            log(f"  published {len(uploads)} document(s), {sum(len(d) for _, d in uploads)} bytes gzipped, "
+            # The time is what HT_UPLOAD_WORKERS is tuned against: an upload
+            # is round trips, not bandwidth, so it follows the number of
+            # blobs - a document each in layout 1, a street each in layout 2.
+            log(f"  published {len(spots)} decision(s) as {len(uploads)} blob(s), "
+                f"{sum(len(d) for _, d in uploads)} bytes, "
                 f"under {plo_spots.solve_base(job_id)} in {time.perf_counter() - t_upload:.1f}s "
-                f"({self.settings.upload_workers} uploader(s))")
+                f"(layout {layout}, {self.settings.upload_workers} uploader(s))")
 
     # --- Pot-Limit Omaha helpers ------------------------------------------
     def _range_budget(self, game: str = PLO) -> int:
@@ -1863,13 +1892,29 @@ class Worker:
                 max_decisions=max_decisions, threads=max(1, self.settings.spot_workers))
         return read_street
 
-    def _upload_documents(self, job_id: str, spots: Dict[str, Dict[str, bytes]]) -> List[Tuple[str, bytes]]:
-        """Every document of a walk, gzipped, from the upload pool. Raises
-        JobFailed naming the first failure."""
+    def publish_layout(self) -> int:
+        """The layout a NEW solve's documents are published in
+        (plo_spots.py): a street a file once the API has said it reads
+        those, a document a blob until then. The API says so in its answer
+        to the capabilities report; one from before street files says
+        nothing, and is still sent what it reads."""
+        return (plo_spots.LAYOUT_STREETS if plo_spots.LAYOUT_STREETS in self._api_layouts
+                else plo_spots.LAYOUT)
+
+    def _upload_documents(self, job_id: str, spots: Dict[str, Dict[str, bytes]], *,
+                          layout: int = plo_spots.LAYOUT,
+                          game: Optional[str] = None) -> List[Tuple[str, bytes]]:
+        """Every document of a walk, gzipped, from the upload pool, as the
+        layout has them (plo_spots.uploads_for): a blob each, or a file a
+        street with the documents kept out of the files going up before any
+        street does. Returns what went up. Raises JobFailed naming the first
+        failure."""
         from concurrent.futures import ThreadPoolExecutor
 
-        uploads = [(plo_spots.spot_path(job_id, key, name), document)
-                   for key, docs in spots.items() for name, document in docs.items()]
+        t0 = time.perf_counter()
+        first, then = plo_spots.uploads_for(job_id, spots, layout=layout, game=game)
+        if then:
+            log(f"  packed {len(then)} street file(s) in {time.perf_counter() - t0:.2f}s")
 
         def put(item: Tuple[str, bytes]) -> Optional[str]:
             path, data = item
@@ -1879,11 +1924,21 @@ class Worker:
             except Exception as e:  # noqa: BLE001
                 return f"{path}: {e}"
 
+        what = "documents" if layout == plo_spots.LAYOUT else "blobs"
         with ThreadPoolExecutor(max_workers=max(1, self.settings.upload_workers)) as pool:
-            failed = [err for err in pool.map(put, uploads) if err]
-        if failed:
-            raise JobFailed(f"could not upload {len(failed)} of {len(uploads)} documents ({failed[0]})")
-        return uploads
+            for group in (first, then):
+                failed = [err for err in pool.map(put, group) if err]
+                if failed:
+                    raise JobFailed(f"could not upload {len(failed)} of {len(first) + len(then)} {what} "
+                                    f"({failed[0]})")
+        return first + then
+
+    def _read_blob(self, path: str) -> Optional[bytes]:
+        """A blob's bytes, or None when it is not there or cannot be read."""
+        try:
+            return self.fs.get_file_client(path).download_file().readall()
+        except Exception:  # noqa: BLE001
+            return None
 
     def _upload_artifact(self, job_id: str, artifact: str) -> str:
         """The flop artifact, beside its documents: what a worker that does
@@ -1999,17 +2054,19 @@ class Worker:
 
                 self.api.report(job_id, status="Uploading")
                 t_upload = time.perf_counter()
-                uploads = self._upload_documents(job_id, spots)
+                layout = self.publish_layout()
+                uploads = self._upload_documents(job_id, spots, layout=layout, game=game)
                 kept = self._upload_artifact(job_id, artifact)
                 record = plo_spots.solve_record(
                     metadata=metadata, lines=list(spots), config=recorded_config(config),
                     watcher_id=self.settings.watcher_id,
                     solved_utc=datetime.now(timezone.utc).isoformat(), street="flop", artifact=kept,
-                    ranges=plo_spots.ranged_keys(spots), presets=presets)
+                    ranges=plo_spots.ranged_keys(spots), presets=presets, layout=layout)
                 if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                     raise JobFailed("could not upload solve.json (the solve would not be listed)")
-                log(f"  published {len(uploads)} flop document(s) under {plo_spots.solve_base(job_id)} "
-                    f"in {time.perf_counter() - t_upload:.1f}s; turns and rivers on demand")
+                log(f"  published the flop's {len(spots)} decision(s) as {len(uploads)} blob(s) under "
+                    f"{plo_spots.solve_base(job_id)} in {time.perf_counter() - t_upload:.1f}s "
+                    f"(layout {layout}); turns and rivers on demand")
             self.registry.touch(game, job_id, board)
         for evicted in self.registry.enforce_budget():
             log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
@@ -2020,10 +2077,13 @@ class Worker:
         (a Pot-Limit Omaha flop, or a multiway hold'em one; the solve's own
         solve.json says which): every decision of the turn
         after a flop line and its card, or of the river after a turn line and
-        its card, then the street's block.json. Raises on a transient failure
-        (storage) so the message redelivers; a street that cannot be read
-        (the line is not one the tree has) gets a block.json carrying the
-        reason, which the API passes on instead of waiting for ever."""
+        its card. It goes up in the layout the solve was published in
+        (solve.json `layout`): a document a blob and then the street's
+        block.json, or the street's one file, which needs no marker. Raises
+        on a transient failure (storage) so the message redelivers; a street
+        that cannot be read (the line is not one the tree has) gets a
+        block.json carrying the reason, in either layout, which the API
+        passes on instead of waiting for ever."""
         job_id, start = req["job_id"], req["start"]
         marker = plo_spots.block_path(job_id, start)
         if self.fs.get_file_client(marker).exists():
@@ -2032,6 +2092,17 @@ class Worker:
         record = download_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json")
         if not isinstance(record, dict) or record.get("street") != "flop" or not record.get("artifact"):
             log(f"  [plo] {job_id}: not a published flop solve; dropping {start.describe()}")
+            return
+        layout = record.get("layout", plo_spots.LAYOUT)
+        if layout not in plo_spots.LAYOUTS:
+            log(f"  [plo] {job_id}: published in layout {layout!r}, which this worker does not write; "
+                f"dropping {start.describe()}")
+            return
+        # A street a file is up when its file is: whole, since an upload that
+        # failed halfway leaves an empty blob behind it.
+        if layout == plo_spots.LAYOUT_STREETS and plo_spots.is_street_file(
+                self._read_blob(plo_spots.street_path(job_id, start))):
+            log(f"  [plo] {job_id} {start.describe()}: already published")
             return
         own_board = plo_spots.board_cards((record.get("metadata") or {}).get("board"))
         dealt = [c for c in (start.turn_card, start.card) if c]
@@ -2059,14 +2130,14 @@ class Worker:
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     self._refuse_street(marker, str(e))
                     return
-                self._upload_documents(job_id, spots)
-                if not upload_json(self.fs, marker, {
+                uploads = self._upload_documents(job_id, spots, layout=layout, game=game)
+                if layout == plo_spots.LAYOUT and not upload_json(self.fs, marker, {
                         "decisions": [k or plo_spots.ROOT_LINE for k in spots],
                         "engine_build": record.get("engine_build"),
                         "published_utc": datetime.now(timezone.utc).isoformat()}):
                     raise RuntimeError(f"could not upload {marker}")
-                log(f"  [plo] {job_id} {start.describe()}: {len(spots)} decision(s) in "
-                    f"{time.perf_counter() - t0:.1f}s")
+                log(f"  [plo] {job_id} {start.describe()}: {len(spots)} decision(s) as "
+                    f"{len(uploads)} blob(s) in {time.perf_counter() - t0:.1f}s (layout {layout})")
             finally:
                 shutil.rmtree(run_dir, ignore_errors=True)
             self.registry.touch(game, job_id, board)
@@ -2352,14 +2423,26 @@ class Worker:
         return self._engine_caps
 
     def report_capabilities_once(self) -> bool:
-        """Send the report. Never raises: what the worker can solve does not
-        depend on anyone having heard about it."""
+        """Send the report, and keep what the API answered about itself: the
+        layouts of a documents solve it reads (`publish_layout`). Never
+        raises: what the worker can solve does not depend on anyone having
+        heard about it. A report that was not recorded changes nothing - a
+        blip is not the API changing its mind - and one that was answered
+        with no layouts is an API from before street files."""
         try:
             report = capabilities_report(self.settings, self.engine_capabilities())
-            return bool(self.api.report_capabilities(report))
+            answer = self.api.report_capabilities(report)
         except Exception as e:  # noqa: BLE001
             log(f"  [capabilities] report failed: {e}")
             return False
+        if answer is None or answer is False:
+            return False
+        layouts = api_spot_layouts(answer)
+        if layouts != self._api_layouts:
+            self._api_layouts = layouts
+            log(f"  [capabilities] the API takes documents layout(s) {list(layouts) or '(none named)'}: "
+                f"new solves are published in layout {self.publish_layout()}")
+        return True
 
     def capabilities_loop(self) -> None:
         """Report now, then every capabilities_report_secs until the worker

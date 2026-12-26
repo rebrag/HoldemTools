@@ -120,8 +120,14 @@ def claim_next(solver: str = "pio") -> Optional[Dict[str, Any]]:
         return None
 
 
-def report_capabilities(report: Dict[str, Any]) -> bool:
-    """Tell the API what this worker can solve. True when it was recorded.
+def report_capabilities(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Tell the API what this worker can solve. Returns the API's answer when
+    the report was recorded, and None when it was not.
+
+    The answer is the API's turn to say something about itself: which layouts
+    of a published documents solve it reads (`spotLayouts`), which is what the
+    worker waits for before it publishes a street as one file. An answer that
+    cannot be read is an empty one: recorded, and nothing said.
 
     A 404 means the API predates the route: this worker is newer than the
     server it talks to. That is logged plainly (every ten minutes, not every
@@ -147,14 +153,18 @@ def report_capabilities(report: Dict[str, Any]) -> bool:
                     "has no capabilities route yet (deploy the backend to use /solver). "
                     "Solving is unaffected."
                 )
-            return False
+            return None
         if resp.status_code >= 400:
             log(f"  [capabilities] report refused: HTTP {resp.status_code} {resp.text[:300]}")
-            return False
-        return True
+            return None
+        try:
+            answer = resp.json()
+        except Exception:
+            answer = None
+        return answer if isinstance(answer, dict) else {}
     except Exception as e:
         log(f"  [capabilities] report failed: {e}")
-        return False
+        return None
 
 
 def _report_body(

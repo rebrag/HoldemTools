@@ -300,7 +300,7 @@ def http(monkeypatch):
 
 def test_the_client_posts_the_report_to_the_watcher_route(http):
     fake = http(Resp(200, {"ok": True}))
-    assert api_client.report_capabilities({"watcherId": "w", "engine": None}) is True
+    assert api_client.report_capabilities({"watcherId": "w", "engine": None}) == {"ok": True}
     url, body, headers = fake.calls[0]
     assert url == "http://127.0.0.1:9/api/solver/capabilities"
     assert body == {"watcherId": "w", "engine": None}
@@ -309,8 +309,8 @@ def test_the_client_posts_the_report_to_the_watcher_route(http):
 
 def test_a_404_is_logged_once_and_is_not_an_error(http, capsys):
     http(Resp(404))
-    assert api_client.report_capabilities({}) is False
-    assert api_client.report_capabilities({}) is False
+    assert api_client.report_capabilities({}) is None
+    assert api_client.report_capabilities({}) is None
     out = capsys.readouterr().out
     assert out.count("no capabilities route yet") == 1
     assert "Solving is unaffected" in out
@@ -320,7 +320,7 @@ def test_a_404_is_logged_once_and_is_not_an_error(http, capsys):
                                       ConnectionError("down")])
 def test_any_other_failure_is_swallowed_too(http, response):
     http(response)
-    assert api_client.report_capabilities({}) is False
+    assert api_client.report_capabilities({}) is None
 
 
 def test_module_states_its_limits_in_one_table():

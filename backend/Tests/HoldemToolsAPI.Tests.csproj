@@ -52,6 +52,13 @@
          (PloMultiwaySolveTests). -->
     <None Include="..\..\watcher\tests\fixtures\plo_mw_flop_published.json"
           Link="Fixtures\watcher\plo_mw_flop_published.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The same five solves as a worker published them before 2026-12-26,
+         and still publishes them for an API from before street files: a
+         document a blob, where the five above are a street a file
+         (watcher/plo_spots.py). PloSolveTestsLayout1 serves from these, so
+         every solve already in storage is held to being read as it was. -->
+    <None Include="..\..\watcher\tests\fixtures\layout1\*_published.json"
+          Link="Fixtures\watcher\layout1\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- And the response built from it, which the frontend's /solver specs
          are driven by (frontend/e2e/solver-page.spec.ts). -->
     <None Include="..\..\frontend\e2e\fixtures\solver-capabilities.json"

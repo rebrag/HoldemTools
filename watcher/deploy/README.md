@@ -170,6 +170,27 @@ A drain that outlasts `-DrainTimeoutMinutes` (default 40) is cut short; the API 
 When a release touches more than this box, the order is: apply the database migrations, deploy the API, then run `update.ps1` here; the frontend deploys on merge.
 Every pairing in between works: a new worker against an old API logs a 404 on its capabilities report and keeps solving, and a new API with an old worker reports the solver as unavailable to `/solver` (and to nothing else) until this box is updated.
 
+### How a documents solve is laid out in storage
+
+A Pot-Limit Omaha solve, and a hold'em flop of three or more players, is published either a blob a document (layout 1, how it always was) or a file a street (layout 2, since 2026-12-26; `watcher/README.md` has both).
+Nothing on this box chooses: the API says which it takes in its answer to the worker's capabilities report, and the worker follows within a report (a minute).
+The log has one line each time that answer changes:
+
+```
+[capabilities] the API takes documents layout(s) [1, 2]: new solves are published in layout 2
+```
+
+and a job's publish line names the layout it went up in (`published 1590 decision(s) as 247 blob(s), ... (layout 2, 8 uploader(s))`).
+
+- **Either deploy order works.** A worker updated before the API hears no layouts and keeps writing layout 1. An API updated before the worker is sent layout 1 and reads it.
+- **To go back to layout 1 without a deploy**, set `Solve__Spots__StreetFiles=false` on the App Service. New solves are then published a blob a document again; everything already published either way is still read.
+- **An API rolled back to a build from before street files cannot read a solve published in layout 2** (it lists the solve and answers a 400 for every decision of it, "this solve's documents are missing" at its root). Set the switch to false first, so no more are made; the ones already made need the newer API.
+- **A worker rolled back** is harmless: it publishes layout 1, and a street it reads on request for a layout-2 solve goes up a blob a document with its `block.json`, which the newer API still finds.
+- A solve is never converted: it stays in the layout it was published in, later streets included.
+- The API keeps the street files it has read lately in memory, up to `Solve__Spots__StreetCacheBytes` (64 MB unless set; `0` keeps none).
+
+Not measured on this box or anywhere: the upload of a street file to real storage, which is what the change is for. The first layout-2 job's publish line is that measurement.
+
 An engine update changes solve results in the last decimals.
 The worker records the engine build beside every board, so the first river request on a board solved by an older build re-solves it and republishes its flop and turns together, and a board never mixes two builds.
 
@@ -203,7 +224,8 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_PLO_MEMORY_LIMIT_GB` | auto | The refusal threshold for a PLO tree, in place of `HT_MEMORY_LIMIT_GB`. A full-range turn is estimated at 77 GB on twenty threads and 123 GB on forty (the estimate grows with the thread count; the measured peak at twenty was 27 GB). Unset, it is three quarters of the machine's RAM divided by `HT_SOLVE_SLOTS`, never below `HT_MEMORY_LIMIT_GB` |
 | `HT_PLO_RANGE_DECISIONS` | 60 | Decisions of a solved PLO tree published with the acting seat's whole range (`range.json.gz`, about 0.6 MB for a full range), which `/solutions/plo`'s typed hand search runs over: the ones nearest the root, and never a river of a tree that starts on the turn. `0` publishes none, and the page then searches by the listed hand types only |
 | `HT_SPOT_WORKERS` | 8 | `engine spot` processes run at once while a solved PLO tree is read back for publishing. Eight read the default turn's 1,590 decisions in about two minutes. Also the threads one `engine spot --street` process answers a street's documents on |
-| `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window |
+| `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window. The answer to each report is where the worker learns which storage layout the API takes for a documents solve ("How a documents solve is laid out in storage" above), so it is also how soon a change there is followed |
+| `HT_UPLOAD_WORKERS` | 8 | Uploads at once while a solve is published. An upload is a few round trips whatever its size, so the time follows the number of blobs: a document each in layout 1 (6,752 for an exact turn, 273 s at eight), a street each in layout 2 |
 | `HT_SOLVE_TIMEOUT_SECS` | 1800 | Ceiling on one solve. A solve that has not reached the accuracy target by then is still published, marked: its manifest carries `engine.converged: false` and the accuracy it reached, and the viewer shows "Stopped early" with that number on the board. Only a solve that never measured its accuracy at all fails the job |
 
 `watcher\.env.example` documents every key.

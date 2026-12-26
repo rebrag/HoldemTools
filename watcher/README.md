@@ -159,6 +159,26 @@ plosolutions/{job_id}/spots/{line}/range.json.gz            the acting seat's wh
 plosolutions/{job_id}/solve.json                            the artifact's metadata; uploaded last
 ```
 
+That is a blob a document, **layout 1**, and an upload a document is what publishing costs: an exact turn was 6,752 uploads and 273 s of them.
+Since 2026-12-26 the worker can publish a street as one file instead, **layout 2** (`plo_spots.py` states both):
+
+```
+plosolutions/{job_id}/streets/{street}.zip                  every document of one street's decisions
+plosolutions/{job_id}/spots/{key}/range.json.gz             a Pot-Limit Omaha whole range, the blob it always was
+plosolutions/{job_id}/solve.json                            as before, with "layout": 2; uploaded last
+```
+
+A street is the betting between two deals, and `{street}` is what the keys of its decisions begin with: `_root` for the street the tree starts on, `_turn/{turn line}/{card}` for a turn tree's river, `_flop/{flop line}/{turn card}` for a flop tree's turn and `_flop/{flop line}/{turn card}/_turn/{turn line}/{river card}` for its river.
+Each document is a member of its street's file, `{line}/{document}.json.gz`, where `{line}` is the decision's line on that street (`_root` for its first): the gzipped document layout 1 uploads, byte for byte, **stored** and not deflated again, so the API hands a member on as it hands a blob on.
+The archive has no timestamps and no host marks (`plo_spots.pack_street`), so the same street is the same file.
+A Pot-Limit Omaha whole range stays outside it, megabytes that most readers never ask for; a hold'em range is the strategy document and goes inside.
+A street's ranges go up first and its file after them, so a street is never up without them.
+
+**Which layout a job is published in is the API's to say**, in its answer to the capabilities report: `spotLayouts: [1, 2]` (`api_spot_layouts`, `Worker.publish_layout`).
+An API from before street files answers without the key, and the worker keeps writing layout 1; it also starts there until its first answer, and a report that fails changes nothing.
+The log says so when it changes: `[capabilities] the API takes documents layout(s) [1, 2]: new solves are published in layout 2`.
+A solve stays in the layout it was published in (`solve.json` `layout`): a street of it read on request later is written the same way, whatever the API says by then.
+
 `range.json.gz` is what `/solutions/plo`'s typed hand search runs over (`engine spot --response range`: every hand in columns, 0.6 MB gzipped for a full-range river).
 It is an extra, published for the first `HT_PLO_RANGE_DECISIONS` (60) decisions of a walk, breadth first, so for every decision of a river, for a turn tree's turn decisions and never its rivers, and for a flop's flop and then each street read off the queue; `solve.json` lists the keys that have one under `documents.ranges`.
 An engine from before the response is never asked: `EngineCli.spot_has_range` probes once (`spot` on a file that is not there with `--response range` exits 1 from an engine that knows the value, 2 from one that does not), and the page falls back to the hand types the range report lists.
@@ -171,6 +191,10 @@ Nothing else is written: no manifest, no index entry, no kept artifact (there is
 A tree with more than `plo_spots.MAX_DECISIONS` decisions (`MAX_TURN_DECISIONS` when it starts on the turn) is refused after `dry-run` and before the solve, a walk that does not reach every decision the artifact holds publishes nothing, and an engine build without `spot` fails the job saying the engine needs updating.
 The layout is a contract with `backend/Services/PloSolveStore.cs`, pinned by `tests/fixtures/plo_published.json` (real engine output through this code; the backend suite serves from it). Regenerate it with `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py`.
 A turn has its own, `tests/fixtures/plo_turn_published.json`, which keeps the rivers of two cards; the same command writes both, and `-k turn` only that one.
+Each published fixture (these two, the flop's and the two multiway ones below) is kept in both layouts, and each command writes both: a street a file in `tests/fixtures/`, a document a blob in `tests/fixtures/layout1/` (`tests/published.py`).
+A street file is held as `{member: document}`, so a document that changes shows as a diff of that document, and the river fixture also keeps its street file as the bytes that were uploaded (`archives`, base64), which the backend's reader is held to.
+`tests/test_street_files.py` holds the two layouts to each other on the fakes - a member is the blob layout 1 uploads, and layout 2 holds nothing else - and the two fixtures of each solve to the same documents.
+Measured through this code with the in-memory store (2026-12-26, the monorepo `CLAUDE.md`, "A street is one file in storage"): the default turn is 6,367 blobs in layout 1 and 248 in layout 2 (241 street files, six whole ranges and `solve.json`) for 2% more bytes, and packing it takes 0.15 s. The upload itself was not measured: nothing here reaches storage.
 
 A PLO player in the job's tree is `{seat, stack, range}` or `{seat, stack, preset: {id, sha256, name, hands, combos}}`: a whole preflop-solver range, too large to travel in an upload, that the API resolved from its catalogue when the job was queued.
 Before the solve config is composed, `range_presets.resolve` downloads `rangepresets/plo/ranges/{sha256}.txt.gz`, checks that the text hashes to its name and holds nothing but hands and weights, keeps it under `{work_dir}/range-presets/` (a range never changes under its hash, so the cache is never stale), writes `ranges/{sha256}.txt` into the run directory and replaces the player with `"range": "@file:ranges/{sha256}.txt"`, which the engine has always read relative to its config.
@@ -184,6 +208,10 @@ The solve also keeps row EVs (`row_ev` in `PLO_FLOP_SAMPLED`), which is what `en
 Only the flop is published with the job - its decisions (`_root`, `_flop/{flop line}`), then the artifact itself at `plosolutions/{job_id}/artifact.hta`, then `solve.json` - and the artifact is also kept in the local store.
 Every later street is published when somebody first deals its card: the API puts `{"kind": "plo", "job_id", "flop_actions", "turn_card", "turn_actions", "river_card"}` on the same node-request queue, and this worker reads that one street (`plo_spots.walk_street`, from the street's first decision, not past the next deal), uploads its documents under `_flop/{flop line}/{turn card}/...` and last of all `block.json` beside the street's first decision, `{"decisions": [...]}` or, for a request it cannot answer, `{"error": "..."}`.
 A street already up is not read again; a worker without the artifact fetches the one beside the documents rather than solving again; a storage failure leaves the message to be delivered again.
+In layout 2 the street is its one file, `streets/_flop/{flop line}/{turn card}.zip` (a river: `.../{turn card}/_turn/{turn line}/{river card}.zip`), and it is up when that file is: no `block.json` is written for it.
+A request that cannot be answered still gets `{"error": "..."}` in a `block.json` where the street's first decision would be, which is the one thing a street a file writes there.
+"Already up" is the file being there and whole: an upload is a create and then the bytes, so one that died between the two leaves an empty blob, which is published over when the message comes back (`plo_spots.is_street_file`).
+On a kept production flop (every hand, eight decisions a street) a street on request is 9 uploads in layout 2 where it was 41, and one upload for a three-way hold'em street of 33 decisions where it was 100; what is left of an Omaha street's nine is its whole ranges.
 A street is read in ONE engine process where the engine can (`engine spot --street`, 2026-12-25; `EngineCli.spot_street`, `Worker._street_reader`): the engine opens the artifact once, walks the street's decisions itself in the order `walk_street` reaches them, and writes each the documents `plo_spots.street_documents` asks, on `HT_SPOT_WORKERS` threads.
 `walk_street` holds what comes back to what its own walk returns (the same keys in the same order, each with the same documents) and publishes it as it always did; the engine's tests hold the bytes to `--batch`'s.
 An engine from before the flag rejects it as a usage error (exit 2), is not asked again, and the street is read a tree level at a time through `--batch`, which is how every street was read before: a process, and an opening of the artifact, for each slice of each level.
