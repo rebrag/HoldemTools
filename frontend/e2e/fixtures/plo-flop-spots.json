@@ -112377,8 +112377,8 @@
     }
   },
   "pending": {
-    "pending": "The solver is working out the turn after this card. The first time a card is dealt in a solve it takes about ten seconds.",
+    "pending": "The solver is working out the turn after this card. It does that the first time a card is dealt; after that the street is there at once.",
     "street": "turn",
-    "retry_after_ms": 2000
+    "retry_after_ms": 500
   }
 }

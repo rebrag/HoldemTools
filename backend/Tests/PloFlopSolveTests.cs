@@ -25,6 +25,13 @@ namespace HoldemToolsAPI.Tests
     /// and ONE river below it (after X-X, 7d) - each street one file, or in
     /// the layout-1 run a blob a document with the block.json the worker
     /// writes there when a street is up.
+    ///
+    /// A worker also publishes a flop's most played TURNS by itself once it
+    /// has solved it (2026-12-26, in the street-file layout only). The
+    /// fixture's turn went up that way in that layout and was read off the
+    /// queue in the other (watcher/tests/published.py, publish_ahead); the
+    /// worker's own suite holds the two to the same bytes. To this API they
+    /// are one case: a street that is up.
     /// </summary>
     public partial class PloSolveTests
     {
@@ -309,7 +316,9 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(new[] { "kind", "job_id", "flop_actions", "turn_card", "turn_actions", "river_card" },
                 sent.Select(kv => kv.Key));
             Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
-            Assert.Equal("2", controller.Response.Headers.RetryAfter.ToString());
+            // Half a second, which the header rounds up to its whole seconds.
+            Assert.Equal(500, PloController.PendingRetryMs);
+            Assert.Equal("1", controller.Response.Headers.RetryAfter.ToString());
 
             // The page asks again while it waits: no second message, and a
             // decision below the same turn waits on the same street.
@@ -339,6 +348,158 @@ namespace HoldemToolsAPI.Tests
             var (status, error) = Error(await controller.Solutions(FlopRequest(jobId, "X-X", "3c", "X"), CancellationToken.None));
             Assert.Equal((400, true), (status, error.Contains("turn \"X\" is not a decision")));
             Assert.Equal(3, streets.Queue.Messages.Count);
+        }
+
+        /// <summary>
+        /// The turn the worker put up with the flop, nobody having dealt its
+        /// card (in the layout-1 run, where a worker publishes none ahead,
+        /// the same turn read off the queue): every decision of it is served
+        /// on the first ask, with no 202 on the way and nothing asked of the
+        /// worker.
+        /// </summary>
+        [Fact]
+        public async Task ATurnTheWorkerPublishedWithTheFlop_IsServedOnTheFirstAsk_AndPutsNothingOnTheQueue()
+        {
+            var (fixture, controller, streets) = await FlopFixtureController();
+            var (jobId, store) = (fixture.JobId, fixture.Store);
+            const string turn = "_flop/X-X/2s/";
+            var decisions = fixture.OnDemandKeys()
+                .Where(k => k.StartsWith(turn, StringComparison.Ordinal) && k.Split('/').Length <= 5)
+                .ToArray();
+            Assert.Contains(turn + PloPublished.RootLine, decisions);
+            Assert.True(decisions.Length > 1);
+
+            foreach (var key in decisions)
+            {
+                var rest = key[turn.Length..];
+                var line = rest == PloPublished.RootLine ? "" : rest[(PloPublished.TurnDir.Length + 1)..];
+                var asked = new (string Document, Func<Task<IActionResult>> Ask)[]
+                {
+                    ("next-actions", () => controller.NextActions(jobId.ToString(), "X-X", line, "", FlopBoard + "2s", CancellationToken.None)),
+                    ("solutions-200", () => controller.Solutions(FlopRequest(jobId, "X-X", "2s", line), CancellationToken.None)),
+                    ("players", () => controller.Players(FlopRequest(jobId, "X-X", "2s", line, weightFrom: null), CancellationToken.None)),
+                };
+                foreach (var (document, ask) in asked)
+                {
+                    var file = Assert.IsType<FileContentResult>(await ask());
+                    store.AssertServed(FlopBlob(jobId, key, document), file.FileContents);
+                }
+            }
+            Assert.Empty(streets.Queue.Messages);
+            // In the street-file layout the whole turn was one read of storage.
+            if (Layout == PloPublished.LayoutStreets)
+                Assert.Single(store.Reads, r => r == PloPublished.StreetPath(jobId, "_flop/X-X/2s"));
+        }
+
+        /// <summary>
+        /// A worker's budget for the turns it publishes by itself leaves the
+        /// rest on demand, and they behave as every turn did before: the
+        /// same flop line on a card that is not up is a 202 that puts ONE
+        /// request on the queue, however often the page asks.
+        /// </summary>
+        [Fact]
+        public async Task ATurnTheWorkerDidNotPublish_IsStill202_AndAsksTheWorkerOnce()
+        {
+            var (jobId, _, _, controller, streets) = await FlopController();
+
+            // 2s is up; 2c, the same line's first card, is not.
+            Assert.IsType<FileContentResult>(await controller.NextActions(
+                jobId.ToString(), "X-X", "", "", FlopBoard + "2s", CancellationToken.None));
+            Assert.Empty(streets.Queue.Messages);
+
+            for (var ask = 0; ask < 4; ++ask)
+            {
+                Pending(await controller.NextActions(jobId.ToString(), "X-X", "", "", FlopBoard + "2c", CancellationToken.None), "turn");
+                Pending(await controller.Solutions(FlopRequest(jobId, "X-X", "2c"), CancellationToken.None), "turn");
+                Pending(await controller.Players(FlopRequest(jobId, "X-X", "2c", weightFrom: null), CancellationToken.None), "turn");
+            }
+            var sent = Assert.Single(streets.Sent);
+            Assert.Equal("2c", sent["turn_card"]!.GetValue<string>());
+            Assert.Equal("X-X", sent["flop_actions"]!.GetValue<string>());
+            Assert.Equal("", sent["river_card"]!.GetValue<string>());
+        }
+
+        // ================================================================
+        // How soon a page waiting on a street asks again
+        // ================================================================
+
+        [Fact]
+        public void TheWaitBetweenAsks_IsHalfASecondAtFirst_ThenLonger()
+        {
+            static int After(double seconds) => PloStreetRequests.RetryAfterMs(TimeSpan.FromSeconds(seconds));
+
+            // The first few asks come quickly: a street is usually up within
+            // a few seconds of being asked for.
+            Assert.Equal(500, After(0));
+            Assert.Equal(500, After(2));
+            Assert.Equal(500, After(3.999));
+            // Then every second, and past a quarter of a minute what every
+            // ask waited before: a street that slow is not waiting on a poll.
+            Assert.Equal(1000, After(4));
+            Assert.Equal(1000, After(14.999));
+            Assert.Equal(PloStreetRequests.SlowRetryMs, After(15));
+            Assert.Equal(2000, After(170));
+            // It never asks faster than the page takes, and only ever slows down.
+            var waits = Enumerable.Range(0, 400).Select(n => After(n / 2.0)).ToArray();
+            Assert.Equal(waits.OrderBy(w => w), waits);
+            Assert.All(waits, w => Assert.InRange(w, 500, 2000));
+        }
+
+        [Fact]
+        public async Task TheWaitAPageIsTold_FollowsHowLongItsStreetHasBeenAskedFor()
+        {
+            var (jobId, _, _, controller, streets) = await FlopController();
+
+            async Task<int> Told()
+            {
+                var content = Assert.IsType<ContentResult>(await controller.NextActions(
+                    jobId.ToString(), "X-X", "", "", FlopBoard + "3c", CancellationToken.None));
+                Assert.Equal(202, content.StatusCode);
+                return JsonNode.Parse(content.Content!)!["retry_after_ms"]!.GetValue<int>();
+            }
+
+            Assert.Equal(500, await Told());
+            Assert.Equal("1", controller.Response.Headers.RetryAfter.ToString());
+            streets.Now += TimeSpan.FromSeconds(2);
+            Assert.Equal(500, await Told());
+            streets.Now += TimeSpan.FromSeconds(3);
+            Assert.Equal(1000, await Told());
+            Assert.Equal("1", controller.Response.Headers.RetryAfter.ToString());
+            streets.Now += TimeSpan.FromSeconds(20);
+            Assert.Equal(2000, await Told());
+            Assert.Equal("2", controller.Response.Headers.RetryAfter.ToString());
+            // All of that was one request to the worker.
+            Assert.Single(streets.Queue.Messages);
+
+            // Another street starts its own clock, whatever this one is at.
+            var other = Assert.IsType<ContentResult>(await controller.NextActions(
+                jobId.ToString(), "X-X", "", "", FlopBoard + "4s", CancellationToken.None));
+            Assert.Equal(500, JsonNode.Parse(other.Content!)!["retry_after_ms"]!.GetValue<int>());
+
+            // Asked of the worker again after the resend interval, the
+            // street is asked about quickly again.
+            streets.Now += PloStreetRequests.Resend;
+            Assert.Equal(500, await Told());
+            Assert.Equal(3, streets.Queue.Messages.Count);
+        }
+
+        [Fact]
+        public async Task TheWaitingMessage_PromisesNoTime()
+        {
+            var (jobId, _, _, controller, _) = await FlopController();
+            var turn = Pending(await controller.NextActions(
+                jobId.ToString(), "X-X", "", "", FlopBoard + "3c", CancellationToken.None), "turn");
+            var river = Pending(await controller.Solutions(
+                FlopRequest(jobId, "X-X", "2s", "X-X", "8d"), CancellationToken.None), "river");
+            foreach (var (body, street) in new[] { (turn, "turn"), (river, "river") })
+            {
+                var said = body["pending"]!.GetValue<string>();
+                Assert.Contains($"working out the {street}", said);
+                // How long a street takes on the real queue has not been
+                // measured, so the sentence names no number of seconds.
+                Assert.DoesNotContain("second", said);
+                Assert.DoesNotMatch(@"\d", said);
+            }
         }
 
         [Fact]

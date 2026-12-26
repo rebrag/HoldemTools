@@ -498,6 +498,69 @@ namespace HoldemToolsAPI.Tests
             Assert.Equal(PloSolves.HandSolverReason, plo.Reason);
         }
 
+        // ------------------------------------ a flop's turns, published at solve
+
+        /// <summary>
+        /// A worker publishes a flop's most played turn streets by itself
+        /// once it has solved the flop, within a budget of streets and of
+        /// seconds (watcher/ht_solve_watcher.py, turns_at_solve). The page
+        /// prints the figures, so they pass through as the worker stated
+        /// them - and are left out wherever no turn is published ahead, so a
+        /// page never promises one.
+        /// </summary>
+        [Fact]
+        public void TheTurnsAFlopPublishesAtSolve_ArePassedOnAsTheWorkerStatedThem()
+        {
+            var stated = Report()["pipeline"]!["solve"]!["turns_at_solve"]!;
+            var turns = Build(Row(Report())).Solve!.TurnsAtSolve!;
+            Assert.Equal(stated["max_streets"]!.GetValue<int>(), turns.MaxStreets);
+            Assert.Equal(stated["max_seconds"]!.GetValue<double>(), turns.MaxSeconds);
+            Assert.True(turns.MaxStreets > 0 && turns.MaxSeconds > 0);
+            Assert.True(turns.WholeRanges);
+
+            static JsonObject With(Action<JsonObject> edit)
+            {
+                var report = Report();
+                edit((JsonObject)report["pipeline"]!["solve"]!);
+                return report;
+            }
+
+            // Whole ranges switched off on the worker.
+            var bare = Build(Row(With(s => s["turns_at_solve"]!["whole_ranges"] = false))).Solve!.TurnsAtSolve!;
+            Assert.False(bare.WholeRanges);
+            Assert.Equal(turns.MaxStreets, bare.MaxStreets);
+
+            // A worker from before the key, one set to publish none, and a
+            // key that does not read: nothing is said, which the page reads
+            // as "every later street when its card is dealt".
+            Assert.Null(Build(Row(With(s => s.Remove("turns_at_solve")))).Solve!.TurnsAtSolve);
+            Assert.Null(Build(Row(With(s => s["turns_at_solve"]!["max_streets"] = 0))).Solve!.TurnsAtSolve);
+            Assert.Null(Build(Row(With(s => s["turns_at_solve"]!["max_seconds"] = 0))).Solve!.TurnsAtSolve);
+            Assert.Null(Build(Row(With(s => s["turns_at_solve"] = "600"))).Solve!.TurnsAtSolve);
+            Assert.Null(Build(Row(With(s => s["turns_at_solve"]!["max_streets"] = "many"))).Solve!.TurnsAtSolve);
+        }
+
+        [Fact]
+        public void WhileWorkersAreToldToPublishADocumentABlob_NoTurnIsSaidToBePublishedAhead()
+        {
+            // Solve:Spots:StreetFiles = false sends new solves back to the
+            // older layout, where a worker publishes no turn ahead whatever
+            // its own budget says.
+            var off = SolverCapabilities.Build(
+                new[] { Row(Report()) }, Now, 300, SolveJobSolver.HtSolver, streetFiles: false);
+            Assert.True(off.Available);
+            Assert.Null(off.Solve!.TurnsAtSolve);
+            // Nothing else about the answer moves with it.
+            Assert.Equal(Build(Row(Report())).Solve!.PerGame.Keys, off.Solve.PerGame.Keys);
+
+            // And the key is absent from the JSON, not null: a page from
+            // before it reads the same response it always did.
+            var json = JsonSerializer.Serialize(off, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.DoesNotContain("turnsAtSolve", json);
+            Assert.Contains("turnsAtSolve", JsonSerializer.Serialize(
+                Build(Row(Report())), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+
         // ----------------------------------------- the response, as the page gets it
 
         /// <summary>
