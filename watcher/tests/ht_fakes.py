@@ -409,6 +409,14 @@ class FakeEngine:
         # `streets` is every street asked for that way.
         self.has_street = False
         self.streets: List[Dict[str, Any]] = []
+        # Called at the start of every `spot_street` with the street asked
+        # for (flop line, turn line, board): a test's way to hold a read
+        # open, or to fail one.
+        self.street_gate: Optional[Any] = None
+        # flop line -> {action code: how often it is taken there}: what the
+        # flop's documents then say (`_said`). Empty, they say nothing, and
+        # the worker takes a decision's actions as equally likely.
+        self.frequencies: Dict[str, Dict[str, float]] = {}
         self._spot_lock = threading.Lock()
 
     def capabilities(self) -> Optional[Dict[str, Any]]:
@@ -469,7 +477,29 @@ class FakeEngine:
                 "available_actions": [{"action": dict(a)} for a in actions], "game": game}}
         else:
             doc = {"asked": asked}
+            said = self._said(response, flop_actions, turn_actions, river_actions, board)
+            if said is not None:
+                doc.update(said)
         return (json.dumps(doc, separators=(",", ":")) + "\n").encode("utf-8")
+
+    def _said(self, response: str, flop: str, turn: str, river: str, board: str) -> Optional[Dict[str, Any]]:
+        """How often each action of a FLOP decision is taken, where a test
+        set `frequencies` for its line, in the document the engine says it
+        in: a Pot-Limit Omaha decision's top-hands document, a hold'em one's
+        whole range (one hand, held whole)."""
+        if self.plo_flop_tree is None or len(board.split()) > 3 or turn or river:
+            return None
+        shares = self.frequencies.get(flop)
+        if shares is None:
+            return None
+        if response == "plo":
+            return {"action_solutions": [{"action": {"code": code}, "overall_frequency": share}
+                                         for code, share in shares.items()]}
+        if response == "range":
+            return {"range": {"actions": list(shares), "weight": [1_000_000], "weight_unit": 1e-06,
+                              "frequency": [[round(share * 10_000)] for share in shares.values()],
+                              "frequency_unit": 0.0001}}
+        return None
 
     def _flop_spot(self, flop: str, turn: str, river: str, board: str):
         """A flop artifact's decision, as the engine resolves it: the flop
@@ -513,19 +543,26 @@ class FakeEngine:
 
     def spot_street(self, artifact: str, *, documents: List[Dict[str, Any]], work_dir: str,
                     flop_actions: str = "", turn_actions: str = "", board: str = "",
-                    max_decisions: int = 0, threads: int = 0):
+                    max_decisions: int = 0, threads: int = 0, affinity: Optional[List[int]] = None):
         """`engine spot --street`: one street of the toy flop tree, walked as
         the engine walks it - breadth first, an action that ends the hand or
         deals a card not followed - each decision with the documents asked,
-        the answers `spot` gives. None plays an engine without the mode."""
+        the answers `spot` gives. None plays an engine without the mode.
+        `affinity` is noted where a caller pinned the read (a flop's turns,
+        read after its solve on the slot's own cores)."""
         import plo_spots
 
         if not self.has_street:
             return None
+        if self.street_gate is not None:
+            self.street_gate(flop_actions, turn_actions, board)
         with self._spot_lock:
-            self.streets.append({"flop": flop_actions, "turn": turn_actions, "board": board,
-                                 "documents": [d["name"] for d in documents],
-                                 "max_decisions": max_decisions, "threads": threads})
+            asked: Dict[str, Any] = {"flop": flop_actions, "turn": turn_actions, "board": board,
+                                     "documents": [d["name"] for d in documents],
+                                     "max_decisions": max_decisions, "threads": threads}
+            if affinity is not None:
+                asked["affinity"] = list(affinity)
+            self.streets.append(asked)
         cards = len(board.split())
         street = "river" if cards == 5 else "turn" if cards == 4 else "flop"
 

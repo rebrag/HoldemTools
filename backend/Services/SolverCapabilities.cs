@@ -176,6 +176,33 @@ namespace PokerRangeAPI2.Services
             /// worker from before the key.
             /// </summary>
             public Dictionary<string, GameSolveSettings> PerGame { get; set; } = new();
+
+            /// <summary>
+            /// What of a flop published as documents (Pot-Limit Omaha, or
+            /// three players and more) is up when it is solved, beyond the
+            /// flop itself: the worker publishes turn streets without waiting
+            /// for a card. Null from a worker that publishes none ahead - one
+            /// from before the key, or one set to none - and while this API
+            /// tells workers to publish a document a blob, where none is.
+            /// Additive: a page from before it says nothing of turns.
+            /// </summary>
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public TurnsAtSolveSettings? TurnsAtSolve { get; set; }
+        }
+
+        /// <summary>The turn streets a flop solve publishes by itself.</summary>
+        public sealed class TurnsAtSolveSettings
+        {
+            /// <summary>The most turn streets (a flop line and a card each),
+            /// the ones behind the most played flop lines first.</summary>
+            public int MaxStreets { get; set; }
+
+            /// <summary>The most seconds spent on them after the solve.</summary>
+            public double MaxSeconds { get; set; }
+
+            /// <summary>Whether a Pot-Limit Omaha turn published this way
+            /// has its whole ranges, which the page's typed search runs over.</summary>
+            public bool WholeRanges { get; set; }
         }
 
         /// <summary>One game's own accuracy target, and any street's that differs from it.</summary>
@@ -287,6 +314,7 @@ namespace PokerRangeAPI2.Services
             public string? EngineBuild;
             public double? TargetPct;
             public double? TimeoutSeconds;
+            public TurnsAtSolveSettings? TurnsAtSolve;
             public Dictionary<string, GameSolveSettings> GameSolve = new(StringComparer.Ordinal);
 
             // engine.games[g]: seats and starting streets on the cores this
@@ -340,9 +368,14 @@ namespace PokerRangeAPI2.Services
         /// Pot-Limit Omaha solve (PloSolves.Refusal for kind handHistory).</param>
         /// <param name="multiwayRefusal">The same for a tree of three or more
         /// players, of either game and from either page (MultiwaySolves.Refusal).</param>
+        /// <param name="streetFiles">Whether this API tells workers to
+        /// publish a street a file (PloPublished.WrittenLayouts). A worker
+        /// publishes turns ahead only in that layout, so with it off the
+        /// answer says nothing of them, whatever the worker is set to.</param>
         public static Response Build(
             IEnumerable<WorkerRow> rows, DateTimeOffset now, int staleAfterSeconds, string standaloneSolver,
-            string? ploRefusal = null, string? ploHandRefusal = null, string? multiwayRefusal = null)
+            string? ploRefusal = null, string? ploHandRefusal = null, string? multiwayRefusal = null,
+            bool streetFiles = true)
         {
             var response = new Response
             {
@@ -406,6 +439,7 @@ namespace PokerRangeAPI2.Services
                     TargetExploitablePct = first.TargetPct,
                     TimeoutSeconds = first.TimeoutSeconds,
                     PerGame = first.GameSolve,
+                    TurnsAtSolve = streetFiles ? first.TurnsAtSolve : null,
                 };
             }
 
@@ -855,6 +889,20 @@ namespace PokerRangeAPI2.Services
             {
                 worker.TargetPct = Positive(solve["target_exploitable_pct"]);
                 worker.TimeoutSeconds = Positive(solve["timeout_secs"]);
+                // The turns a flop publishes by itself: said only when both
+                // budgets are more than nothing, which is when any is.
+                if (solve["turns_at_solve"] is JsonObject turns &&
+                    Int(turns["max_streets"]) is int maxStreets && maxStreets > 0 &&
+                    Positive(turns["max_seconds"]) is double maxSeconds)
+                {
+                    worker.TurnsAtSolve = new TurnsAtSolveSettings
+                    {
+                        MaxStreets = maxStreets,
+                        MaxSeconds = maxSeconds,
+                        WholeRanges = turns["whole_ranges"] is JsonValue ranges &&
+                                      ranges.TryGetValue<bool>(out var on) && on,
+                    };
+                }
                 if (solve["per_game"] is JsonObject solvePerGame)
                 {
                     foreach (var (name, node) in solvePerGame.Take(16))

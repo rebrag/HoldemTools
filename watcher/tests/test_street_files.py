@@ -38,7 +38,11 @@ STREETS = plo_spots.LAYOUT_STREETS
 
 
 def _worker(tmp_path, *, engine=None, fs=None, queue=None, layout=STREETS, **kw):
-    """A worker whose API has said which layout it reads (None: nothing yet)."""
+    """A worker whose API has said which layout it reads (None: nothing yet).
+    It publishes none of a flop's turns ahead: these tests are of a street
+    read when it is asked for, and tests/test_turn_prepublish.py holds the
+    turns a flop publishes by itself (the same streets, byte for byte)."""
+    kw.setdefault("turn_prepublish_streets", 0)
     settings = Settings(engine_exe="engine.exe", artifact_dir=str(tmp_path / "artifacts"),
                         work_dir=str(tmp_path / "work"), watcher_id="m13001", claim_poll_secs=0.01, **kw)
     worker = Worker(fs=fs or FakeFs(), api=FakeApi(), engine=engine or FakeEngine(),

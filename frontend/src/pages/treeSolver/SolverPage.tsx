@@ -67,6 +67,7 @@ import {
   PAGE_GAMES,
   forPage,
   forSeatCount,
+  flopStreetsText,
   multiwaySettingsText,
   pageBuilds,
   presetsOffered,
@@ -1006,6 +1007,7 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
               <PloTreeForm
                 className={treeScroll}
                 pickerClassName={treePicker}
+                streetsNote={flopStreetsText(caps)}
                 // Remounted per tree: three players are another draft with
                 // another board.
                 key={multiway ? "multiway" : "heads-up"}
@@ -1101,8 +1103,8 @@ const SolverPage: React.FC<{ user: User | null }> = ({ user }) => {
                         </p>
                         <p>
                           <span className={noteHead}>Ranges and streets</span>
-                          The ranges are starting charts for an open and its callers. The flop is ready when
-                          the solve is; each turn and river is worked out the first time you deal its card.
+                          The ranges are starting charts for an open and its callers.{" "}
+                          <span data-testid="solver-flop-streets">{flopStreetsText(caps)}</span>
                         </p>
                       </div>
                     </InfoButton>

@@ -143,9 +143,12 @@ namespace PokerRangeAPI2.Controllers
             var multiwayRefusal = MultiwaySolves.Refusal(_config, isAdmin)?.Reason;
 
             Response.Headers.CacheControl = "no-cache";
+            // A worker publishes a flop's turns ahead only while it is told
+            // to publish a street a file, so that is when the answer says so.
+            var streetFiles = PloPublished.WrittenLayouts(_config).Contains(PloPublished.LayoutStreets);
             return Ok(SolverCapabilities.Build(
                 rows, DateTimeOffset.UtcNow, StaleSeconds(), standaloneSolver,
-                ploRefusal, ploHandRefusal, multiwayRefusal));
+                ploRefusal, ploHandRefusal, multiwayRefusal, streetFiles));
         }
 
         private int StaleSeconds() =>

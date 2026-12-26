@@ -60,6 +60,7 @@ import { UploadGameTreeError, solverOverride, uploadGameTree } from "@/lib/solve
 import { fetchSolveJob, gameSolveTimeHint, solveTimeHint } from "@/lib/solver/solveJobs";
 import {
   handSolveOffer,
+  flopStreetsText,
   multiwaySettingsText,
   multiwaySolveSettings,
   presetsOffered,
@@ -1656,6 +1657,7 @@ const CreateHandHistory: React.FC<Props> = ({
           offer={ploOffer}
           presets={ploPresetsOn ? ploPresets : null}
           settingsText={ploSettingsText}
+          streetsNote={ploCaps ? flopStreetsText(ploCaps) : undefined}
           busy={solveBusy}
           onClose={finishSolveFlow}
           onConfirm={(d) => void confirmPloUpload(d)}

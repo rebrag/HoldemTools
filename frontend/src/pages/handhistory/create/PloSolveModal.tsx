@@ -38,6 +38,9 @@ interface PloSolveModalProps {
    *  or multiwaySettingsText past two players), or null when it reported
    *  nothing. */
   settingsText: string | null;
+  /** What of the flop's solve is ready when, as the running solver states it
+   *  (flopStreetsText); unsaid, the form's own sentence. */
+  streetsNote?: string;
   busy: boolean;
   onConfirm: (draft: PloDraft) => void;
   onClose: () => void;
@@ -51,6 +54,7 @@ const PloSolveModal = ({
   offer,
   presets,
   settingsText,
+  streetsNote,
   busy,
   onConfirm,
   onClose,
@@ -162,6 +166,7 @@ const PloSolveModal = ({
             lockBoard={offer.boardKnown}
             presets={presets}
             suggested={{ oop: picks.oop?.id, ip: picks.ip?.id, mid: picks.mid.map((p) => p?.id) }}
+            streetsNote={streetsNote}
           />
         </div>
 

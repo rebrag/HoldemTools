@@ -169,6 +169,13 @@ namespace PokerRangeAPI2.Services
     /// asks the worker for it on the htsolver queue (<see cref="PloStreet"/>)
     /// and answers 202 until it is there.
     ///
+    /// Since 2026-12-26 a worker also publishes TURN streets by itself when
+    /// it has solved the flop - the ones behind the flop lines the solve
+    /// plays most, within a budget of its own - so the turn a reader deals
+    /// is usually there already. Nothing here knows which streets those are
+    /// or needs to: a street that is up is served and one that is not is
+    /// asked for, whoever put it up.
+    ///
     /// That is LAYOUT 1: a blob a document. Since 2026-12-26 a worker that
     /// has been told this API reads them publishes LAYOUT 2, a blob a STREET
     /// (an exact turn was 6,752 uploads; it is 145):
@@ -726,22 +733,58 @@ namespace PokerRangeAPI2.Services
     /// document that is not in it is not a decision of that street.</summary>
     public readonly record struct PloDocumentRead(byte[]? Bytes, bool StreetIsUp);
 
+    /// <summary>What asking for a street came to: whether a message went
+    /// to the worker now, and how long ago this instance first asked for the
+    /// street (zero when it has just asked).</summary>
+    public readonly record struct PloStreetAsk(bool Sent, TimeSpan Waited);
+
     /// <summary>
     /// Asks the htsolver worker to publish a street of a flop solve, on the
     /// queue its hold'em river requests travel (`kind: "plo"` tells them
-    /// apart). A page waiting on a street asks again every couple of seconds,
-    /// so one street is sent at most once every <see cref="Resend"/>: the
-    /// queue keeps a message until a worker has handled it, and a worker
+    /// apart). A page waiting on a street asks again every half second at
+    /// first, so one street is sent at most once every <see cref="Resend"/>:
+    /// the queue keeps a message until a worker has handled it, and a worker
     /// skips a street that is already up, so a second message only matters
     /// when the first was lost (an older worker parks a message it cannot
     /// read). The queue is resolved when a street is first asked for, since
     /// an instance with no storage has no flop solve to ask about and cannot
     /// build one.
+    ///
+    /// It also says how soon the page should ask again
+    /// (<see cref="RetryAfterMs"/>), which follows how long the street has
+    /// been asked for: a street is usually up within a few seconds of its
+    /// message, so the first asks come quickly, and a street that is taking
+    /// long (a worker that has to fetch the solve first, or is down) is
+    /// asked about less and less often.
     /// </summary>
     public sealed class PloStreetRequests
     {
         public static readonly TimeSpan Resend = TimeSpan.FromMinutes(5);
         private const int MaxRemembered = 10_000;
+
+        /// <summary>
+        /// How soon to ask again, by how long the street has been asked for:
+        /// each entry is "until this long after the first ask, wait this
+        /// many milliseconds", and past the last one it is
+        /// <see cref="SlowRetryMs"/>, which is what every ask waited until
+        /// 2026-12-26. Half a second is the least the page takes
+        /// (frontend/src/lib/plo/ploApi.ts, RETRY_MS).
+        /// </summary>
+        public static readonly (TimeSpan Until, int RetryMs)[] RetrySchedule =
+        {
+            (TimeSpan.FromSeconds(4), 500),
+            (TimeSpan.FromSeconds(15), 1000),
+        };
+        public const int SlowRetryMs = 2000;
+
+        /// <summary>The wait to tell a page that has been waiting
+        /// <paramref name="waited"/> for its street.</summary>
+        public static int RetryAfterMs(TimeSpan waited)
+        {
+            foreach (var (until, retryMs) in RetrySchedule)
+                if (waited < until) return retryMs;
+            return SlowRetryMs;
+        }
 
         private readonly Func<HtNodeRequestQueue> _queue;
         private readonly Func<DateTimeOffset> _now;
@@ -753,14 +796,16 @@ namespace PokerRangeAPI2.Services
             _now = now ?? (() => DateTimeOffset.UtcNow);
         }
 
-        /// <summary>Send the street's request unless one went recently. True
-        /// when a message was sent. Throws when the queue cannot take it.</summary>
-        public async Task<bool> RequestAsync(
+        /// <summary>Send the street's request unless one went recently, and
+        /// say how long the street has been asked for. Throws when the queue
+        /// cannot take it.</summary>
+        public async Task<PloStreetAsk> RequestAsync(
             Guid jobId, PloStreet street, CancellationToken ct, string game = SolveJobGame.Plo)
         {
             var key = $"{jobId:D}/{street.Start}";
             var now = _now();
-            if (_sent.TryGetValue(key, out var at) && now - at < Resend) return false;
+            if (_sent.TryGetValue(key, out var at) && now - at < Resend)
+                return new PloStreetAsk(false, now > at ? now - at : TimeSpan.Zero);
             _sent[key] = now;
             try
             {
@@ -776,7 +821,7 @@ namespace PokerRangeAPI2.Services
                 foreach (var (k, sentAt) in _sent)
                     if (now - sentAt >= Resend) _sent.TryRemove(k, out _);
             }
-            return true;
+            return new PloStreetAsk(true, TimeSpan.Zero);
         }
     }
 

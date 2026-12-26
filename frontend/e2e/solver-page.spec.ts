@@ -1077,6 +1077,15 @@ test.describe("a Pot-Limit Omaha flop", () => {
     await expect(page.getByTestId("plo-oop-donk")).toHaveValue("50 100");
     await expect(page.getByTestId("plo-turn-ip-donk")).toHaveCount(0);
     await expect(page.getByTestId("plo-flop-note")).toContainText("half an hour");
+    // What of the solve is ready when is the worker's own answer: its most
+    // played turns right after the flop, every other street when its card is
+    // dealt. No wait is promised for those: none has been measured.
+    await page.getByTestId("plo-flop-note").getByRole("button").click();
+    await expect(page.getByText("Its turns are worked out next", { exact: false })).toBeVisible();
+    await expect(page.getByText("every river, is worked out the first time you deal its card", { exact: false })).toBeVisible();
+    await expect(page.getByText("ten seconds", { exact: false })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Its turns are worked out next", { exact: false })).toHaveCount(0);
 
     await expect(page.getByTestId("solver-submit")).toBeEnabled();
     // A flop is not solved to an accuracy, and the page does not say it is.

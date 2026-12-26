@@ -41,7 +41,10 @@ export class PloPendingError extends PloApiError {
   }
 }
 
-/** The longest and shortest wait between asks the page takes from a 202. */
+/** The longest and shortest wait between asks the page takes from a 202, and
+ *  the wait when a 202 names none. The API names half a second for the first
+ *  asks of a street and backs off after (backend PloStreetRequests
+ *  .RetrySchedule); `min` is that half second, so the page follows it. */
 const RETRY_MS = { min: 500, max: 30_000, fallback: 2_000 };
 
 async function pending(res: Response): Promise<never> {

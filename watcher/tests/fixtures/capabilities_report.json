@@ -277,6 +277,11 @@
    "target_exploitable_pct": 0.2,
    "timeout_secs": 1800.0,
    "slots": 1,
+   "turns_at_solve": {
+    "max_streets": 600,
+    "max_seconds": 600.0,
+    "whole_ranges": true
+   },
    "per_game": {
     "nlhe": {
      "per_street": {

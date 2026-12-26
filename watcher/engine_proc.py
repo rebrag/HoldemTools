@@ -151,6 +151,62 @@ def affinity_preexec(cpus: Optional[Sequence[int]]) -> Optional[Callable[[], Non
     return lambda: os.sched_setaffinity(0, cpu_set)  # type: ignore[attr-defined]
 
 
+def pin_current_thread(cpus: Optional[Sequence[int]]) -> bool:
+    """Pin the CALLING thread to a CPU list, and say whether it was done.
+
+    A process's affinity is its children's; a thread's is its own, and a new
+    thread starts with the process's whatever its creator's was. So work
+    this process does itself on behalf of a pinned child - gzipping what an
+    engine process wrote, say - is pinned thread by thread, from inside the
+    thread (a pool's `initializer`). Nothing happens, and False comes back,
+    with no list or where the platform will not."""
+    if not cpus:
+        return False
+    try:
+        if sys.platform == "win32":
+            mask = 0
+            for c in cpus:
+                if c < 0 or c >= 64:
+                    return False  # one processor group, as set_process_affinity
+                mask |= 1 << c
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentThread.restype = ctypes.c_void_p
+            kernel32.SetThreadAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            kernel32.SetThreadAffinityMask.restype = ctypes.c_size_t
+            return bool(kernel32.SetThreadAffinityMask(kernel32.GetCurrentThread(), mask))
+        os.sched_setaffinity(0, set(cpus))  # type: ignore[attr-defined]
+        return True
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def run_pinned(cmd: Sequence[str], *, timeout: float,
+               affinity: Optional[Sequence[int]] = None) -> "subprocess.CompletedProcess[bytes]":
+    """`subprocess.run(capture_output=True)` for a short child that answers
+    on its pipes, pinned to a CPU list when one is given.
+
+    With no list this IS subprocess.run. With one, the child is started and
+    pinned the way `run_streamed` pins a solve: before exec on POSIX, right
+    after it starts on Windows, where the mask reaches every thread the
+    process has or makes. A child that could not be pinned still runs."""
+    if not affinity:
+        return subprocess.run(list(cmd), capture_output=True, timeout=timeout)
+    proc = subprocess.Popen(list(cmd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            preexec_fn=affinity_preexec(affinity))
+    if sys.platform == "win32":
+        try:
+            set_process_affinity(proc.pid, affinity)
+        except OSError as e:
+            log(f"  could not set CPU affinity on {os.path.basename(str(cmd[0]))} ({e}); running unpinned")
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(list(cmd), proc.returncode, out, err)
+
+
 # =========================
 # Streamed child
 # =========================

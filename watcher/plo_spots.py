@@ -58,6 +58,13 @@ one deal, walked by `walk_street` and closed by a `block.json` beside the
 street's first decision, written after its documents. A street with its
 block.json up is whole; one without it is not published yet.
 
+A flop's TURN streets need not wait to be asked for (2026-12-26): the worker
+publishes them itself once the flop is solved, the same street the same way,
+in the order `turn_streets` gives - the turns behind the flop lines the solve
+plays most first, read off the flop's own documents - and within a budget of
+its own. This module only lists them; which are published, and when, is the
+worker's (ht_solve_watcher.py, `_prepublish_turns`).
+
 That is LAYOUT 1, a document a blob, and it costs an upload a document: an
 exact turn is 6,752 of them. LAYOUT 2 (2026-12-26) makes the street the unit
 of storage too. Every decision is on exactly one street - the stretch of
@@ -728,7 +735,8 @@ def street_child(where: Spot, code: str) -> Spot:
 def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_DECISIONS,
                 workers: int = 4, packed: bool = False, ranges: int = 0,
                 game: Optional[str] = None,
-                street_reader: Optional[StreetFn] = None) -> Dict[str, Dict[str, bytes]]:
+                street_reader: Optional[StreetFn] = None,
+                on_thread: Optional[Callable[[], Any]] = None) -> Dict[str, Dict[str, bytes]]:
     """Every decision of ONE street of a flop tree, {key: {document name:
     bytes}}, breadth first from `start`, the street's first decision (the
     root for the flop; the decision after a dealt card for a turn or a
@@ -743,7 +751,11 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
     engine walks it; module docstring). What comes back is held to what the
     walk below would have returned - the same keys in the same order, each
     with the same documents in the same order - and where the engine has no
-    such mode (it answers None) the walk below reads the street."""
+    such mode (it answers None) the walk below reads the street.
+
+    `on_thread` is called once in every thread this walk starts, before it
+    does anything: a caller that keeps a street's work to some cores pins
+    the gzip threads with it (the worker, for a flop's turns)."""
     street = start.street()
     budget = _RangeBudget(ranges)
     ranged: frozenset = frozenset()
@@ -772,6 +784,7 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
             raise SpotWalkError(street_too_long(street, max_decisions))
         if not found or found[0][0] != "":
             raise SpotWalkError(f"the solver's index of the street at {start.describe()} does not start there")
+        read: List[Tuple[Spot, Dict[str, bytes]]] = []
         for place, (line, docs) in enumerate(found):
             if not isinstance(line, str) or not _LINE_RE.match(line):
                 raise SpotWalkError(f"the solver named a line this pipeline cannot address: {line!r}")
@@ -781,13 +794,25 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
             if sorted(docs) != sorted(names):
                 raise SpotWalkError(f"the solver wrote {sorted(docs)} for {where.describe()}, "
                                     f"where this worker publishes {sorted(names)}")
-            out[key_of(where)], _ = finish(where, {name: docs[name] for name in names})
+            read.append((where, {name: docs[name] for name in names}))
+        # Checked and gzipped side by side, a decision a thread, as the walk
+        # below does a slice a thread: a Pot-Limit Omaha decision with its
+        # whole range is megabytes of JSON, and gzipping a street of them one
+        # after another took longer than the engine took to read it. The
+        # bytes and their order do not depend on the thread count.
+        if packed and len(read) > 1 and workers > 1:
+            with ThreadPoolExecutor(max_workers=min(workers, len(read)), initializer=on_thread) as pool:
+                finished = list(pool.map(lambda item: finish(*item), read))
+        else:
+            finished = [finish(*item) for item in read]
+        for (where, _), (docs, _) in zip(read, finished):
+            out[key_of(where)] = docs
         if len(out) != len(found):
             raise SpotWalkError(f"the solver's index of the street at {start.describe()} lists a decision twice")
         return out
 
     level = [start]
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, workers), initializer=on_thread) as pool:
         while level:
             if len(out) + len(level) > max_decisions:
                 raise SpotWalkError(street_too_long(street, max_decisions))
@@ -807,6 +832,101 @@ def walk_street(batch: BatchFn, start: Spot, *, max_decisions: int = MAX_STREET_
                     nxt.append(street_child(where, _code(action)))
             level = nxt
     return out
+
+
+# ------------------------------------------------ a flop's turns, in order
+
+def _unpacked(document: bytes) -> bytes:
+    """A walk's document as the engine printed it, whether or not the walk
+    gzipped it (`packed`)."""
+    return gzip.decompress(document) if document[:2] == b"\x1f\x8b" else document
+
+
+def _number(value: Any) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
+def action_frequencies(docs: Dict[str, bytes], game: Optional[str] = None) -> Dict[str, float]:
+    """How often the seat to act takes each action at ONE decision, by the
+    action's code, out of the documents a walk read for it. A Pot-Limit Omaha
+    decision's top-hands document states it (`overall_frequency`, the share of
+    the whole range, not of the hands listed). A hold'em decision has no such
+    document, so its whole range is added up: each hand's frequency by the
+    weight the seat still holds of it. Empty when the documents do not say -
+    a document that is not there or does not read - and the caller then takes
+    the actions as equally likely."""
+    try:
+        if game == NLHE:
+            held = (json.loads(_unpacked(docs[RANGE_DOCUMENT])) or {}).get("range") or {}
+            weights = [_number(w) for w in held.get("weight") or []]
+            total = sum(weights)
+            if total <= 0:
+                return {}
+            out: Dict[str, float] = {}
+            for code, column in zip(held.get("actions") or [], held.get("frequency") or []):
+                taken = sum(w * _number(f) for w, f in zip(weights, column))
+                out[str(code)] = taken / total
+            # The column is in the document's own unit (a hand's frequencies
+            # add up to one over it): shares of the range add up to one.
+            whole = sum(out.values())
+            return {code: share / whole for code, share in out.items()} if whole > 0 else {}
+        listed = (json.loads(_unpacked(docs[f"solutions-{HAND_LIMITS[0]}"])) or {}).get("action_solutions") or []
+        return {str((entry.get("action") or {}).get("code")): _number(entry.get("overall_frequency"))
+                for entry in listed if isinstance(entry, dict)}
+    except (KeyError, ValueError, TypeError, AttributeError, OSError):
+        return {}
+
+
+def turn_streets(flop: Dict[str, Dict[str, bytes]], game: Optional[str] = None) -> List[Tuple[Spot, float]]:
+    """Every TURN street of a flop solve, from the flop's own documents (what
+    `walk_street` returned for the root): one for each flop line that ends the
+    flop without ending the hand, times each card the board leaves, as the
+    Spot of the street's first decision with how often the solve plays the
+    line that leads to it.
+
+    In the order to publish them ahead of anybody asking: the lines by how
+    often they are played, most played first, and a line's cards in the
+    deck's order - so that when a budget runs out, the turns left to be read
+    on request are the ones behind the lines the solve seldom takes. A line's
+    share is the product of the shares of its actions, each read at the
+    decision it was taken at (`action_frequencies`); a decision that does not
+    say counts its actions alike. Lines played equally often keep the walk's
+    order, so the list depends on the documents alone."""
+    try:
+        root = json.loads(_unpacked(flop[""]["next-actions"]))
+    except (KeyError, ValueError) as e:
+        raise SpotWalkError(f"the flop's first decision has no tree document to list its turns from: {e}")
+    board = board_cards(((root.get("next_actions") or {}).get("game") or {}).get("board"))
+    if len(board) != 3 or not all(_CARD_RE.match(card) for card in board):
+        raise SpotWalkError(f"the solve does not start on a flop (board {''.join(board)!r})")
+    cards = [card for card in DECK if card not in board]
+
+    reach: Dict[str, float] = {"": 1.0}
+    closing: List[Tuple[str, float]] = []
+    # Breadth first, as the walk left them: a decision's line is met after
+    # the decision that leads to it.
+    for key, docs in flop.items():
+        line = spot_of(key).flop
+        here = reach.get(line)
+        if here is None:
+            raise SpotWalkError(f"flop {line!r} was read before the decision that leads to it")
+        try:
+            actions = _actions(json.loads(_unpacked(docs["next-actions"])))
+        except (KeyError, ValueError) as e:
+            raise SpotWalkError(f"the tree document of flop {line or '(first to act)'} does not read: {e}")
+        said = action_frequencies(docs, game)
+        for action in actions:
+            if action.get("is_hand_end"):
+                continue
+            code = _code(action)
+            share = said.get(code, 0.0) if said else 1.0 / len(actions)
+            after = f"{line}-{code}" if line else code
+            if action.get("next_street"):
+                closing.append((after, here * share))
+            else:
+                reach[after] = here * share
+    ordered = sorted(range(len(closing)), key=lambda at: (-closing[at][1], at))
+    return [(Spot(flop=closing[at][0], turn_card=card), closing[at][1]) for at in ordered for card in cards]
 
 
 def street_request(obj: Any) -> Optional[Spot]:

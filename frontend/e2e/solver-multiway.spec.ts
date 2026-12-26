@@ -963,6 +963,9 @@ test.describe("/solver with three players", () => {
     // Why the river is empty is behind the note's "i".
     await page.getByTestId("solver-multiway-note").getByRole("button").click();
     await expect(page.getByTestId("solver-multiway-small-tree")).toContainText("the river is checked down");
+    // ... and so is what of the solve is ready when, in the worker's figures.
+    await expect(page.getByTestId("solver-flop-streets")).toContainText("Its turns are worked out next");
+    await expect(page.getByTestId("solver-flop-streets")).toContainText("every river, is worked out the first time");
     await page.keyboard.press("Escape");
 
     await page.getByTestId("solver-name").fill(NLHE4_LABEL);

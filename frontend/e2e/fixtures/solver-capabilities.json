@@ -66,6 +66,11 @@
           "abstraction": "monker_plo"
         }
       }
+    },
+    "turnsAtSolve": {
+      "maxStreets": 600,
+      "maxSeconds": 600,
+      "wholeRanges": true
     }
   },
   "games": [

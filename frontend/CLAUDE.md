@@ -161,9 +161,15 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   (`src/pages/solver/GameSwitch.tsx`) is on both pages, in the solution box they share
   (below); `/solutions` draws it only for an
   account with a solved PLO spot (`useHasPloSolves`), and specs that sign in on `/solutions`
-  get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's later streets are
-  published when first dealt, so the page treats a 202 (`PloPendingError`) as "being worked
-  out" and asks again; see the monorepo `CLAUDE.md`.
+  get that one request answered by `stubSolverApi` (`ploSolves`, none by default). A flop's most
+  played turns are published by the worker right after the solve and every other street when
+  first dealt, so the page treats a 202 (`PloPendingError`) as "being worked out" and asks
+  again after the `retry_after_ms` that 202 names (half a second at first; the API backs off
+  after, and `RETRY_MS` in `lib/plo/ploApi.ts` is only the range the page accepts). No page
+  names how long a street takes: the notes on `/solver` and in the recorder's PLO modal are
+  `flopStreetsText` (`lib/solver/capabilities.ts`), which prints the worker's own figures for
+  the turns it works out by itself (`solve.turnsAtSolve`) and promises nothing for the rest.
+  See the monorepo `CLAUDE.md`, "A flop's turns are published when it is solved".
 
 - `src/pages/spots/MultiwaySolutions.tsx` is `/solutions/multiway`: a solved hold'em flop of
   three or more players, walked the way a PLO flop is. The walk is shared, not copied:

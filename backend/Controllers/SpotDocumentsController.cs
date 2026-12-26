@@ -44,9 +44,11 @@ namespace PokerRangeAPI2.Controllers
     //                         This is the deployed path: there is no engine and
     //                         no artifact on the API. A solve that starts on
     //                         the flop is published a street at a time: a
-    //                         turn or a river that has not been dealt before
-    //                         is asked of the worker here and answered 202
-    //                         until it is up (PloPublished, "on demand").
+    //                         turn or a river that is not up - the worker
+    //                         puts the most played turns up itself, and no
+    //                         river - is asked of the worker here and
+    //                         answered 202 until it is (PloPublished, "on
+    //                         demand").
     //                         A document is a blob of its own or a member of
     //                         its street's file, as the solve was published
     //                         (PloSolveLibrary.ReadAsync); what is served is
@@ -60,8 +62,10 @@ namespace PokerRangeAPI2.Controllers
         /// <summary>The newest published solves one account is listed.</summary>
         public const int MaxListed = 50;
 
-        /// <summary>How soon a page waiting on a street asks again, in ms.</summary>
-        public const int PendingRetryMs = 2000;
+        /// <summary>How soon a page that has only just started waiting on a
+        /// street asks again, in ms. It is asked to wait longer the longer
+        /// the street takes (PloStreetRequests.RetryAfterMs).</summary>
+        public static readonly int PendingRetryMs = PloStreetRequests.RetryAfterMs(TimeSpan.Zero);
 
         private readonly EngineSpotLibrary _spots;
         private readonly AppDbContext _db;
@@ -313,9 +317,10 @@ namespace PokerRangeAPI2.Controllers
             if (PloPublished.EndsStreet(previous, street.Closing, name) is { } notAnEnd)
                 return Error(StatusCodes.Status400BadRequest, notAnEnd);
 
+            PloStreetAsk asked;
             try
             {
-                await _streets.RequestAsync(jobId, street, ct, game);
+                asked = await _streets.RequestAsync(jobId, street, ct, game);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -323,18 +328,23 @@ namespace PokerRangeAPI2.Controllers
                     "the solver could not be asked for this street; try again in a minute");
             }
 
+            // Half a second while the street has only just been asked for,
+            // longer once it is plainly taking its time.
+            var retryMs = PloStreetRequests.RetryAfterMs(asked.Waited);
             var dealing = street.Before == null ? "turn" : "river";
             if (HttpContext != null)
             {
                 Response.Headers.CacheControl = "no-store";
-                Response.Headers.RetryAfter = ((PendingRetryMs + 999) / 1000).ToString();
+                Response.Headers.RetryAfter = ((retryMs + 999) / 1000).ToString();
             }
+            // No figure: how long a street takes on the real queue has not
+            // been measured, and a sentence here is read as a promise.
             var pending = Json(new JsonObject
             {
                 ["pending"] = $"The solver is working out the {dealing} after this card. " +
-                              "The first time a card is dealt in a solve it takes about ten seconds.",
+                              "It does that the first time a card is dealt; after that the street is there at once.",
                 ["street"] = dealing,
-                ["retry_after_ms"] = PendingRetryMs,
+                ["retry_after_ms"] = retryMs,
             });
             pending.StatusCode = StatusCodes.Status202Accepted;
             return pending;

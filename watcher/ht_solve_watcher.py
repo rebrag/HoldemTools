@@ -37,6 +37,16 @@ artifact is kept here under the LRU budget and uploaded beside the documents,
 and a turn or a river is published when somebody first deals its card, off
 the same queue as hold'em's rivers (a `{"kind": "plo"}` message).
 
+Its TURNS do not wait for that (2026-12-26): once the job is Done, and still
+in its slot, the worker publishes turn streets itself - the ones behind the
+flop lines the solve plays most first (plo_spots.turn_streets), each exactly
+as a requested one is, until all are up or a budget of streets or seconds is
+spent (HT_TURN_PREPUBLISH_STREETS, HT_TURN_PREPUBLISH_SECONDS). What is left,
+and every river, is still read when its card is dealt. The same holds for a
+hold'em flop of three or more seats, which is published the same way. Only a
+solve laid out a street a file does this: in the older layout a street is
+dozens of uploads.
+
 Those documents go up a street a file (plo_spots.py, layout 2) once the API
 has said it reads street files, which it does in its answer to the
 capabilities report below (`spotLayouts`). Until it has - an API from before
@@ -44,7 +54,11 @@ them, or a report that has not been answered yet - a solve is published a
 document a blob, as it always was. A solve stays in the layout it was
 published in: a street of it read on request is written the same way.
 
-Node requests (rivers): a thread drains the `HT_NODEREQ_QUEUE_NAME` queue. A
+Node requests (rivers, and the streets of a documents solve): a thread
+receives from the `HT_NODEREQ_QUEUE_NAME` queue and hands each message to a
+small pool (HT_NODEREQ_WORKERS), so a street does not wait behind another
+solve's. A Storage Queue has no long poll: an empty queue is asked again
+after HT_NODEREQ_POLL_SECS, which is how long a request can sit unseen. A
 held artifact is dumped for the one street; an evicted one is re-solved first,
 PINNED to the recorded iteration count (the solve is deterministic at a fixed
 count), in a solve slot so two solves never share one. If the engine build
@@ -60,16 +74,19 @@ predates the route answers 404, which is logged and changes nothing here.
 
 Drain: while `HT_DRAIN_FILE` exists the slots stop claiming and the request
 thread stops receiving; once in-flight work is finished the process logs
-"drained" and exits 0. A stale drain file is deleted at startup.
+"drained" and exits 0. A flop's turns being published ahead stop at the next
+street, and the rest stay on demand. A stale drain file is deleted at startup.
 
 Env: see watcher/.env.example (the "htsolver SolveJobs worker" section).
 """
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import copy
 import io
+import itertools
 import json
 import logging
 import math
@@ -103,6 +120,8 @@ from engine_proc import (  # noqa: E402
     engine_error_line,
     parse_progress_line,
     parse_slot_affinity,
+    pin_current_thread,
+    run_pinned,
     run_streamed,
 )
 from extraction import (  # noqa: E402
@@ -136,7 +155,14 @@ ROOT_SEED = "r:0"
 # A queue message dequeued this many times without being deleted is parked on
 # the poison queue instead of being retried forever (as the Pio watcher does).
 QUEUE_MAX_DEQUEUE = 5
-NODEREQ_POLL_SECS = 1.0
+# How long the request thread sleeps after finding the queue empty. A Storage
+# Queue has no long poll, so this is how long a request can sit unseen: a
+# message waits half of it on average and all of it at worst
+# (HT_NODEREQ_POLL_SECS; it was a second until 2026-12-26).
+NODEREQ_POLL_SECS = 0.25
+# Requests served at once (HT_NODEREQ_WORKERS). One thread took them one at a
+# time until 2026-12-26, so a street waited behind whatever was being read.
+NODEREQ_WORKERS = 4
 # The least time between two progress reports for one job (ProgressReporter).
 PROGRESS_REPORT_MIN_SECS = 5.0
 
@@ -322,6 +348,47 @@ NLHE_WHOLE_TREE_MAX_DECISIONS = 20_000
 DEAL_SEED_BATCH = 48
 # Games the engine has no suit isomorphism for: it refuses the key set true.
 _NO_ISOMORPHISM = frozenset({PLO})
+# A flop's turns published when it is solved (Worker._prepublish_turns): the
+# most streets, and the most seconds spent on them after the job is Done and
+# before its slot takes another. Measured 2026-12-26 on the pages' default
+# flops (watcher/README.md, "A flop's turns, published when it is solved"):
+# the heads-up Pot-Limit Omaha flop has 441 turn streets (nine flop lines
+# that deal a turn, 49 cards each) and a three-way flop of either game 1,519
+# (31 lines). So 600 is every turn of the first and, of a three-way flop, the
+# turns behind its twelve most played lines, which on the solves measured is
+# 95% of the times a turn is reached. The seconds are a ceiling, not the
+# cost: all 441 were read and packed in about four minutes with their whole
+# ranges, and the uploads, which nothing here could measure, come on top
+# (about two minutes more, at the half second an upload took on the live
+# worker that day).
+TURN_PREPUBLISH_STREETS = 600
+TURN_PREPUBLISH_SECONDS = 600.0
+# The slot's threads a turn reader is counted as when the readers are sized
+# to the slot (Settings.turn_readers_for_slot): one `engine spot --street`
+# process and this process's gzip of what it wrote. On a quiet twenty-thread
+# slot four readers published the default Pot-Limit Omaha flop's turns in
+# 232 s and six in 212 s (two took 354 s, beside another solve), each on
+# eight threads then, so a reader to five threads is where more stopped
+# paying. One thread in five is also what the readers leave free
+# (Settings.turn_reader_threads_for_slot): four readers on four threads each
+# take 274 s, and a solve in the other slot no longer pays for them.
+TURN_READER_THREADS = 5
+# Read failures in a row that end a prepublication: a street the engine
+# cannot read is skipped (it is asked for again when its card is dealt, and
+# answered then), but several in a row are the artifact or the engine.
+TURN_PREPUBLISH_MAX_FAILURES = 3
+# How many published streets this process remembers it put up, so that a
+# street it has already published is not looked up in storage again, and how
+# many flop solves' solve.json it keeps (every street of a solve reads it).
+STREETS_REMEMBERED = 20_000
+SOLVES_REMEMBERED = 200
+# The most uploads at once for ONE street (Worker._street_uploads). A street's
+# whole ranges go up together and then its file, and HT_UPLOAD_WORKERS (eight)
+# made that three waits for a Pot-Limit Omaha street of nine or more
+# decisions: eight ranges, the rest, the file. The live worker's first
+# street-file uploads (2026-12-26) were about half a second a wait whatever
+# the blobs' size - eleven ranges and a file in 1.5 s, nine and a file in 1.5 s.
+STREET_UPLOADS_AT_ONCE = 32
 
 
 def street_of(engine_tree: Mapping[str, Any]) -> Optional[str]:
@@ -444,6 +511,13 @@ def _env_int(env: Mapping[str, str], name: str, default: int) -> int:
     return int(raw) if raw else default
 
 
+def _env_flag(env: Mapping[str, str], name: str, default: bool) -> bool:
+    """A switch: 0 / false / no / off turn it off, anything else set turns it
+    on, and unset is the default."""
+    raw = (env.get(name) or "").strip().lower()
+    return default if not raw else raw not in ("0", "false", "no", "off")
+
+
 @dataclass
 class Settings:
     engine_exe: str
@@ -469,6 +543,22 @@ class Settings:
     plo_memory_limit_gb: float = 0.0
     # `engine spot` processes run at once while a PLO solve is read.
     spot_workers: int = 8
+    # A flop's TURNS published when it is solved (plo_spots.turn_streets), in
+    # order of how often the flop line behind each is played, until either
+    # budget is spent: this many streets, or this many seconds of reading and
+    # uploading them. What is left is read when its card is first dealt, as
+    # every turn was until 2026-12-26. Either at 0 publishes none. Only for a
+    # solve published a street a file (layout 2).
+    turn_prepublish_streets: int = TURN_PREPUBLISH_STREETS
+    turn_prepublish_seconds: float = TURN_PREPUBLISH_SECONDS
+    # Whether a Pot-Limit Omaha turn published that way carries the whole
+    # ranges a turn read on request does (plo_range_decisions), which the
+    # page's typed search and column sort run over. Off, such a turn is a
+    # tenth of the bytes and answers a search with `range_unpublished`.
+    turn_prepublish_ranges: bool = True
+    # Turn streets read at once while they are published ahead. 0 fills the
+    # slot: a reader to every five of its threads, at least one.
+    turn_prepublish_readers: int = 0
     # Decisions of one walk that also get the whole-range document the page's
     # hand search runs over (plo_spots.RANGE_REQUEST). 0 publishes none.
     plo_range_decisions: int = plo_spots.MAX_RANGE_DECISIONS
@@ -514,6 +604,10 @@ class Settings:
     solve_timeout_secs: float = 1800.0
     claim_poll_secs: float = 5.0
     noderequest_queue_name: str = "noderequests-htsolver"
+    # The request thread: how long it sleeps on an empty queue, and how many
+    # requests are served at once.
+    noderequest_poll_secs: float = NODEREQ_POLL_SECS
+    noderequest_workers: int = NODEREQ_WORKERS
     upload_workers: int = 8
     log_dir: Optional[str] = None
     drain_file: str = ""
@@ -555,6 +649,11 @@ class Settings:
                                  or auto_plo_memory_limit_gb(memory_limit_gb, solve_slots,
                                                              physical_memory_gb())),
             spot_workers=_env_int(env, "HT_SPOT_WORKERS", 8),
+            turn_prepublish_streets=max(0, _env_int(env, "HT_TURN_PREPUBLISH_STREETS", TURN_PREPUBLISH_STREETS)),
+            turn_prepublish_seconds=max(0.0, _env_float(env, "HT_TURN_PREPUBLISH_SECONDS",
+                                                       TURN_PREPUBLISH_SECONDS)),
+            turn_prepublish_ranges=_env_flag(env, "HT_TURN_PREPUBLISH_RANGES", True),
+            turn_prepublish_readers=max(0, _env_int(env, "HT_TURN_PREPUBLISH_READERS", 0)),
             plo_range_decisions=max(0, _env_int(env, "HT_PLO_RANGE_DECISIONS", plo_spots.MAX_RANGE_DECISIONS)),
             plo_flop_deals=_env_int(env, "HT_PLO_FLOP_DEALS", 1_000_000_000),
             plo_flop_deals_per_cell=_env_float(env, "HT_PLO_FLOP_DEALS_PER_CELL", PLO_FLOP_DEALS_PER_CELL),
@@ -576,6 +675,8 @@ class Settings:
             solve_timeout_secs=_env_float(env, "HT_SOLVE_TIMEOUT_SECS", 1800.0),
             claim_poll_secs=_env_float(env, "HT_CLAIM_POLL_SECS", 5.0),
             noderequest_queue_name=env.get("HT_NODEREQ_QUEUE_NAME") or "noderequests-htsolver",
+            noderequest_poll_secs=max(0.05, _env_float(env, "HT_NODEREQ_POLL_SECS", NODEREQ_POLL_SECS)),
+            noderequest_workers=max(1, _env_int(env, "HT_NODEREQ_WORKERS", NODEREQ_WORKERS)),
             upload_workers=_env_int(env, "HT_UPLOAD_WORKERS", 8),
             log_dir=env.get("HT_LOG_DIR") or None,
             drain_file=env.get("HT_DRAIN_FILE") or "",
@@ -651,6 +752,43 @@ class Settings:
         if self.threads == 0 and cpus:
             return len(cpus)
         return self.threads
+
+    def turn_readers_for_slot(self, slot: int) -> int:
+        """Turn streets read at once while a flop's turns are published
+        ahead: the setting, or as many as fill the slot - one to every
+        TURN_READER_THREADS of its threads, which is four on a slot of
+        twenty. A slot with no thread count of its own (HT_THREADS=0 and no
+        pinning) shares the machine evenly."""
+        if self.turn_prepublish_readers > 0:
+            return self.turn_prepublish_readers
+        return max(1, self._turn_slot_threads(slot) // TURN_READER_THREADS)
+
+    def _turn_slot_threads(self, slot: int) -> int:
+        """The threads a slot has for publishing a flop's turns: its own
+        count, or an even share of the machine."""
+        return self.threads_for_slot(slot) or max(1, (os.cpu_count() or 1) // max(1, self.solve_slots))
+
+    def turn_reader_threads_for_slot(self, slot: int) -> int:
+        """Threads EACH of those readers works on - its engine process, and
+        the gzip of what that wrote: the slot's threads less one in every
+        TURN_READER_THREADS, shared among the readers. Four readers on four
+        threads each on a slot of twenty, so four of its CPUs stay free.
+
+        The spare is the point. Publishing a street starts a process and
+        writes and deletes tens of megabytes, and the machine's own
+        housekeeping follows that work around (the virus scanner was one to
+        two cores of it on the live box) pinned to nothing. With every CPU
+        of the slot taken, that housekeeping ran on the OTHER slot's and a
+        solve there lost a fifth of its deal rate; with a fifth left free it
+        lost about two percent (monorepo CLAUDE.md, "A flop's turns are
+        published when it is solved")."""
+        threads = self._turn_slot_threads(slot)
+        spare = max(1, threads // TURN_READER_THREADS) if threads > 1 else 0
+        return max(1, (threads - spare) // max(1, self.turn_readers_for_slot(slot)))
+
+    def prepublishes_turns(self) -> bool:
+        """Whether a flop publishes any turn when it is solved."""
+        return self.turn_prepublish_streets > 0 and self.turn_prepublish_seconds > 0
 
     @property
     def queue_visibility_secs(self) -> int:
@@ -900,6 +1038,19 @@ def capabilities_report(settings: "Settings", engine_doc: Optional[Dict[str, Any
                 "target_exploitable_pct": settings.accuracy_pot_pct,
                 "timeout_secs": settings.solve_timeout_secs,
                 "slots": settings.solve_slots,
+                # A flop published as documents (Pot-Limit Omaha, or three
+                # players and more): the turn streets that are up with it,
+                # without anybody dealing their card - at most this many, the
+                # most played first, within this many seconds - and whether a
+                # Pot-Limit Omaha one has its whole ranges. Every other street
+                # is read when its card is first dealt. Additive: an API from
+                # before the key ignores it, and a worker from before it
+                # publishes no turn ahead, which is what its absence means.
+                "turns_at_solve": {
+                    "max_streets": int(settings.turn_prepublish_streets) if settings.prepublishes_turns() else 0,
+                    "max_seconds": float(settings.turn_prepublish_seconds) if settings.prepublishes_turns() else 0.0,
+                    "whole_ranges": bool(settings.turn_prepublish_ranges),
+                },
                 "per_game": {NLHE: {
                     # A heads-up hold'em FLOP is the top level's. A tree that
                     # starts on the turn or the river is solved further, and
@@ -1186,6 +1337,7 @@ class EngineCli:
     def spot_street(self, artifact: str, *, documents: List[Dict[str, Any]], work_dir: str,
                     flop_actions: str = "", turn_actions: str = "", board: str = "",
                     max_decisions: int = 0, threads: int = 0,
+                    affinity: Optional[List[int]] = None,
                     ) -> Optional[List[Tuple[str, Dict[str, bytes]]]]:
         """`engine spot --street`: every decision of ONE street in one
         process and one opening of the artifact. The lines and the board name
@@ -1200,7 +1352,12 @@ class EngineCli:
         None from an engine that has no such mode: it rejects the flag as a
         usage error (exit 2), which is how `--batch` is told too, and it is
         not asked again. A street with more than `max_decisions` decisions is
-        refused before anything is read, with the walk's own sentence."""
+        refused before anything is read, with the walk's own sentence.
+
+        `affinity` pins the process to a CPU list, as a solve is pinned to
+        its slot's: a flop's turns are read for minutes after its solve, on
+        the slot that solved it, and must not wander onto the other slot's
+        cores while a solve is timed there."""
         import subprocess
         import tempfile
 
@@ -1227,8 +1384,8 @@ class EngineCli:
             where = ", ".join(f"{name} {value}" for name, value in (
                 ("flop", flop_actions), ("turn", turn_actions), ("board", board)) if value) or "the root"
             try:
-                proc = subprocess.run(argv, capture_output=True,
-                                      timeout=300 + 5 * max(1, max_decisions) * max(1, len(documents)))
+                proc = run_pinned(argv, affinity=affinity,
+                                  timeout=300 + 5 * max(1, max_decisions) * max(1, len(documents)))
             except (OSError, subprocess.TimeoutExpired) as e:
                 raise JobFailed(f"engine spot did not run: {e}")
             text = (proc.stderr or b"").decode("utf-8", "replace") + "\n" + \
@@ -1392,6 +1549,47 @@ class _KeyedLocks:
             return lock
 
 
+class _HeldLocks:
+    """One lock per name while somebody holds or waits for it, and nothing
+    kept once the last of them has let go. `_KeyedLocks` keeps a lock for
+    every key it ever saw, which is a board; a street is one of hundreds a
+    solve, so its lock is dropped when it is free."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._held: Dict[str, List[Any]] = {}
+
+    @contextlib.contextmanager
+    def hold(self, name: str) -> Iterator[None]:
+        with self._guard:
+            entry = self._held.setdefault(name, [threading.Lock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._guard:
+                entry[1] -= 1
+                if entry[1] == 0:
+                    self._held.pop(name, None)
+
+    def __len__(self) -> int:
+        with self._guard:
+            return len(self._held)
+
+
+@dataclass
+class TurnPlan:
+    """A flop solve's turn streets, waiting to be published once its job is
+    Done (Worker._prepublish_turns): which solve, where its artifact is kept,
+    and the streets in the order to publish them (plo_spots.turn_streets)."""
+    job_id: str
+    game: str
+    board: str
+    own_board: List[str]
+    streets: List[plo_spots.Spot]
+
+
 # =========================
 # Worker
 # =========================
@@ -1410,6 +1608,15 @@ class Worker:
     Lock order, everywhere: solve slot, then the board's artifact lock, then
     the board's manifest lock. Holding them in one order is what keeps a job
     and a node request for the same board from deadlocking.
+
+    A documents solve has one more, and it is the outermost for what takes
+    it: a STREET's lock (`_street_locks`), held by whoever is publishing that
+    street - a request off the queue, or the job's own prepublication of its
+    turns - from the look whether it is up to its last upload. It is what
+    makes a street asked for while it is being published ahead go up once.
+    Under it a solve's artifact lock is held only to find or fetch the file,
+    never while a street is read, so two streets of one solve are read side
+    by side; the registry's pin keeps the file from being evicted meanwhile.
     """
 
     def __init__(
@@ -1433,6 +1640,8 @@ class Worker:
         self.poison = poison
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
+        # The clock a time budget is read off (a test's to replace).
+        self._monotonic: Callable[[], float] = time.monotonic
         self.slot_locks = [threading.Lock() for _ in range(settings.solve_slots)]
         self._artifact_locks = _KeyedLocks()
         self._board_locks = _KeyedLocks()
@@ -1442,6 +1651,19 @@ class Worker:
         # (`spotLayouts` in its answer to the capabilities report). Empty
         # until it has said so, and from an API that says nothing.
         self._api_layouts: Tuple[int, ...] = ()
+        # Documents solves: who is publishing which street, the streets this
+        # process has put up (so one it published is not looked up again),
+        # the turns each flop job still has to publish once it is Done, and
+        # a number a street's scratch directory, so two never share one.
+        self._street_locks = _HeldLocks()
+        self._streets_up: "collections.OrderedDict[str, None]" = collections.OrderedDict()
+        self._streets_up_guard = threading.Lock()
+        self._turn_plans: Dict[str, TurnPlan] = {}
+        self._street_runs = itertools.count(1)
+        self._solve_records: "collections.OrderedDict[str, Dict[str, Any]]" = collections.OrderedDict()
+        # Heads-up hold'em river requests: one at a time a board, as they
+        # were when one thread took every request.
+        self._request_locks = _KeyedLocks()
         os.makedirs(settings.work_dir, exist_ok=True)
 
     # --- locks -----------------------------------------------------------
@@ -1569,6 +1791,7 @@ class Worker:
         try:
             result, entry = self._solve_and_publish(job_id, blob_path, run_dir, slot)
         except Exception as e:  # noqa: BLE001 - reported, never propagated
+            self._turn_plans.pop(job_id, None)
             log(f"  -> job {job_id} FAILED: {e}")
             self.api.report(job_id, status="Failed", error=str(e) or type(e).__name__)
             return
@@ -1576,6 +1799,15 @@ class Worker:
             shutil.rmtree(run_dir, ignore_errors=True)
         self.api.report(job_id, status="Done", result=result, index_entry=entry)
         log(f"  -> job {job_id} done: {result['stacks']}/{result['node_name']}/{result['board']}")
+        # A flop published as documents: its turns, now that the job is Done
+        # and its owner can open the flop. Still in this slot, so the next
+        # solve does not share its cores with the readers.
+        plan = self._turn_plans.pop(job_id, None)
+        if plan is not None:
+            try:
+                self._prepublish_turns(plan, slot)
+            except Exception as e:  # noqa: BLE001 - the job is Done; the turns are an extra
+                log(f"  [turns] {job_id}: stopped ({e}); the turns not up are read when dealt")
 
     def _solve_and_publish(self, job_id: str, blob_path: str, run_dir: str,
                            slot: int) -> Tuple[Dict[str, str], Optional[Dict[str, Any]]]:
@@ -1874,23 +2106,68 @@ class Worker:
             return self.engine.spot_batch(artifact, [request(*ask) for ask in asks], work_dir=run_dir)
         return read_level
 
-    def _street_reader(self, artifact: str, own_board: List[str], run_dir: str) -> plo_spots.StreetFn:
+    def _street_reader(self, artifact: str, own_board: List[str], run_dir: str,
+                       affinity: Optional[List[int]] = None,
+                       threads: Optional[int] = None) -> plo_spots.StreetFn:
         """What a walk asks for a whole street at once: one `engine spot
         --street` process, which opens the artifact once where a walk through
         `_spot_reader` opens it for every slice of every tree level. It
         answers None on an engine without the mode, and the walk then reads
         the street through `_spot_reader` as it always did. The engine
         answers the street's documents on as many threads as a level had
-        reader processes (HT_SPOT_WORKERS)."""
+        reader processes (HT_SPOT_WORKERS), or on `threads` of them.
+        `affinity` pins the process to a slot's cores (a flop's turns, read
+        after its solve)."""
         def read_street(start: plo_spots.Spot, documents: List[Dict[str, Any]],
                         max_decisions: int) -> Optional[List[Tuple[str, Dict[str, bytes]]]]:
             dealt = [card for card in (start.turn_card, start.card) if card]
-            return self.engine.spot_street(
-                artifact, documents=documents, work_dir=run_dir,
+            asked: Dict[str, Any] = dict(
+                documents=documents, work_dir=run_dir,
                 flop_actions=start.flop, turn_actions=start.turn,
                 board=" ".join(own_board + dealt) if dealt else "",
-                max_decisions=max_decisions, threads=max(1, self.settings.spot_workers))
+                max_decisions=max_decisions, threads=max(1, threads or self.settings.spot_workers))
+            if affinity:
+                asked["affinity"] = list(affinity)
+            return self.engine.spot_street(artifact, **asked)
         return read_street
+
+    def _read_street(self, artifact: str, own_board: List[str], start: plo_spots.Spot, *,
+                     game: str, ranges: int,
+                     affinity: Optional[List[int]] = None,
+                     threads: Optional[int] = None) -> Dict[str, Dict[str, bytes]]:
+        """Every decision of one street of a kept flop artifact, gzipped and
+        ready to upload (plo_spots.walk_street), read in a scratch directory
+        of its own: streets are read side by side, by requests and by a job
+        publishing its turns. `affinity` keeps the whole of it to a CPU
+        list - the engine process, and the threads here that gzip what it
+        wrote - and `threads` is how many of each it gets (HT_SPOT_WORKERS
+        when a request reads a street)."""
+        run_dir = self._run_dir(f"street-{next(self._street_runs)}")
+        workers = max(1, threads or self.settings.spot_workers)
+        try:
+            return plo_spots.walk_street(
+                self._spot_reader(artifact, own_board, run_dir), start,
+                workers=workers, packed=True, ranges=ranges, game=game,
+                street_reader=self._street_reader(artifact, own_board, run_dir, affinity, workers),
+                on_thread=(lambda: pin_current_thread(affinity)) if affinity else None)
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
+
+    # --- which streets are up, as far as this process knows ---------------
+    @staticmethod
+    def _street_name(job_id: str, start: plo_spots.Spot) -> str:
+        return f"{job_id}/{plo_spots.street_key(start)}"
+
+    def _street_known_up(self, name: str) -> bool:
+        with self._streets_up_guard:
+            return name in self._streets_up
+
+    def _note_street_up(self, name: str) -> None:
+        with self._streets_up_guard:
+            self._streets_up[name] = None
+            self._streets_up.move_to_end(name)
+            while len(self._streets_up) > STREETS_REMEMBERED:
+                self._streets_up.popitem(last=False)
 
     def publish_layout(self) -> int:
         """The layout a NEW solve's documents are published in
@@ -1901,19 +2178,30 @@ class Worker:
         return (plo_spots.LAYOUT_STREETS if plo_spots.LAYOUT_STREETS in self._api_layouts
                 else plo_spots.LAYOUT)
 
+    def _street_uploads(self, spots: Dict[str, Dict[str, bytes]]) -> int:
+        """Uploads at once for ONE street's documents: as many as it has
+        decisions, so its whole ranges go up together rather than
+        HT_UPLOAD_WORKERS at a time, and never fewer than that setting nor
+        more than STREET_UPLOADS_AT_ONCE."""
+        return max(1, self.settings.upload_workers, min(len(spots), STREET_UPLOADS_AT_ONCE))
+
     def _upload_documents(self, job_id: str, spots: Dict[str, Dict[str, bytes]], *,
                           layout: int = plo_spots.LAYOUT,
-                          game: Optional[str] = None) -> List[Tuple[str, bytes]]:
+                          game: Optional[str] = None, quiet: bool = False,
+                          at_once: Optional[int] = None) -> List[Tuple[str, bytes]]:
         """Every document of a walk, gzipped, from the upload pool, as the
         layout has them (plo_spots.uploads_for): a blob each, or a file a
         street with the documents kept out of the files going up before any
         street does. Returns what went up. Raises JobFailed naming the first
-        failure."""
+        failure. `quiet` leaves the packing line out (hundreds of streets
+        published one after another say it once, in their own total).
+        `at_once` is the pool's size where it is not HT_UPLOAD_WORKERS: one
+        street's publishers pass `_street_uploads`."""
         from concurrent.futures import ThreadPoolExecutor
 
         t0 = time.perf_counter()
         first, then = plo_spots.uploads_for(job_id, spots, layout=layout, game=game)
-        if then:
+        if then and not quiet:
             log(f"  packed {len(then)} street file(s) in {time.perf_counter() - t0:.2f}s")
 
         def put(item: Tuple[str, bytes]) -> Optional[str]:
@@ -1925,7 +2213,7 @@ class Worker:
                 return f"{path}: {e}"
 
         what = "documents" if layout == plo_spots.LAYOUT else "blobs"
-        with ThreadPoolExecutor(max_workers=max(1, self.settings.upload_workers)) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, at_once or self.settings.upload_workers)) as pool:
             for group in (first, then):
                 failed = [err for err in pool.map(put, group) if err]
                 if failed:
@@ -2055,7 +2343,8 @@ class Worker:
                 self.api.report(job_id, status="Uploading")
                 t_upload = time.perf_counter()
                 layout = self.publish_layout()
-                uploads = self._upload_documents(job_id, spots, layout=layout, game=game)
+                uploads = self._upload_documents(job_id, spots, layout=layout, game=game,
+                                                 at_once=self._street_uploads(spots))
                 kept = self._upload_artifact(job_id, artifact)
                 record = plo_spots.solve_record(
                     metadata=metadata, lines=list(spots), config=recorded_config(config),
@@ -2064,13 +2353,171 @@ class Worker:
                     ranges=plo_spots.ranged_keys(spots), presets=presets, layout=layout)
                 if not upload_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json", record):
                     raise JobFailed("could not upload solve.json (the solve would not be listed)")
+                plan = self._plan_turns(job_id, spots, game=game, board=board, own_board=own_board,
+                                        layout=layout)
                 log(f"  published the flop's {len(spots)} decision(s) as {len(uploads)} blob(s) under "
                     f"{plo_spots.solve_base(job_id)} in {time.perf_counter() - t_upload:.1f}s "
-                    f"(layout {layout}); turns and rivers on demand")
+                    f"(layout {layout}); "
+                    + (f"{len(plan.streets)} turn street(s) to publish once the job is Done, rivers on demand"
+                       if plan is not None else "turns and rivers on demand"))
             self.registry.touch(game, job_id, board)
         for evicted in self.registry.enforce_budget():
             log(f"  evicted {evicted.get('board')} ({evicted.get('stacks')}); "
                 "it is fetched again or re-solved when next asked for")
+
+    def _plan_turns(self, job_id: str, flop: Dict[str, Dict[str, bytes]], *, game: str, board: str,
+                    own_board: List[str], layout: int) -> Optional[TurnPlan]:
+        """Note the turn streets a flop job will publish once it is Done
+        (`_prepublish_turns`), in the order to publish them, from the flop's
+        own documents. None, and nothing noted, where none is published
+        ahead: a solve laid out a document a blob (a street there is dozens
+        of uploads, which is what a street a file was made to end), a budget
+        of nothing, or a flop whose turns cannot be listed - which costs the
+        job nothing, since every turn is then read when it is dealt."""
+        if layout != plo_spots.LAYOUT_STREETS or not self.settings.prepublishes_turns():
+            return None
+        try:
+            streets = [start for start, _ in plo_spots.turn_streets(flop, game)]
+        except plo_spots.SpotWalkError as e:
+            log(f"  the flop's turns could not be listed ({e}); each is read when it is dealt")
+            return None
+        if not streets:
+            return None
+        plan = TurnPlan(job_id=job_id, game=game, board=board, own_board=list(own_board), streets=streets)
+        self._turn_plans[job_id] = plan
+        return plan
+
+    def _prepublish_turns(self, plan: TurnPlan, slot: int = 0) -> Dict[str, Any]:
+        """Publish a flop solve's turn streets without waiting for anybody to
+        deal their card: each one read and uploaded exactly as a street asked
+        for on the queue is (a street file, with a Pot-Limit Omaha street's
+        whole ranges up before it), in the plan's order - the turns behind
+        the flop lines the solve plays most first - until every one is up or
+        a budget is spent: settings.turn_prepublish_streets of them, or
+        turn_prepublish_seconds. What is left is read when its card is dealt.
+
+        Run by the job's slot once the job is Done, so the flop opens the
+        moment it is solved, the solve's measured time is the solve's, and
+        the readers have the slot's cores to themselves: they are pinned to
+        them, and they leave a fifth of them free, which is what keeps the
+        work off the other slot's (settings.turn_reader_threads_for_slot).
+        Requests off the queue go on being served meanwhile, on their
+        own threads: a street is published under its own lock, so one asked
+        for while it is being read here waits for that one street and finds
+        it up, and one asked for first is skipped here. Either way it goes up
+        once, the same bytes.
+
+        Nothing here can fail the job or refuse a street. A street the engine
+        cannot read is skipped and left to be asked for (a request is what
+        writes a street's refusal); several in a row, a failed upload or a
+        drain end the run, and the turns not up stay on demand. Returns what
+        was done, which is also what the log line says."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        settings = self.settings
+        streets = plan.streets[:max(0, settings.turn_prepublish_streets)]
+        readers = max(1, min(settings.turn_readers_for_slot(slot), len(streets) or 1))
+        threads = settings.turn_reader_threads_for_slot(slot)
+        # A hold'em street's ranges are its strategy; a Pot-Limit Omaha one's
+        # are the extra the setting is about.
+        ranges = self._range_budget(plan.game) if (plan.game == NLHE or settings.turn_prepublish_ranges) else 0
+        affinity = settings.affinity_for_slot(slot)
+        done: Dict[str, Any] = {"turns": len(plan.streets), "budget": len(streets), "published": 0,
+                                "already_up": 0, "unread": 0, "blobs": 0, "bytes": 0, "ranges": ranges > 0,
+                                "readers": readers, "threads": threads, "stopped": None}
+        tally = threading.Lock()
+        stop = threading.Event()
+        failures = [0]
+        t0 = time.perf_counter()
+        deadline = self._monotonic() + settings.turn_prepublish_seconds
+        key = self.registry.key(plan.game, plan.job_id, plan.board)
+
+        def halt(why: str) -> None:
+            with tally:
+                if done["stopped"] is None:
+                    done["stopped"] = why
+            stop.set()
+
+        def one(start: plo_spots.Spot) -> None:
+            if stop.is_set():
+                return
+            if self._monotonic() >= deadline:
+                return halt(f"the {settings.turn_prepublish_seconds:g}s budget")
+            if self.draining():
+                return halt("a drain")
+            name = self._street_name(plan.job_id, start)
+            with self._street_locks.hold(name):
+                if self._street_known_up(name):
+                    with tally:
+                        done["already_up"] += 1
+                    return
+                try:
+                    spots = self._read_street(artifact, plan.own_board, start, game=plan.game,
+                                              ranges=ranges, affinity=affinity, threads=threads)
+                except (JobFailed, plo_spots.SpotWalkError) as e:
+                    with tally:
+                        done["unread"] += 1
+                        failures[0] += 1
+                        often = failures[0] >= TURN_PREPUBLISH_MAX_FAILURES
+                    log(f"  [turns] {plan.job_id} {start.describe()}: not read ({e}); left to be asked for")
+                    if often:
+                        halt(f"{failures[0]} streets in a row that could not be read")
+                    return
+                try:
+                    uploads = self._upload_documents(plan.job_id, spots, layout=plo_spots.LAYOUT_STREETS,
+                                                     game=plan.game, quiet=True,
+                                                     at_once=self._street_uploads(spots))
+                except JobFailed as e:
+                    return halt(f"an upload that failed ({e})")
+                self._note_street_up(name)
+            with tally:
+                failures[0] = 0
+                done["published"] += 1
+                done["blobs"] += len(uploads)
+                done["bytes"] += sum(len(data) for _, data in uploads)
+
+        with self.registry.pinned(key):
+            artifact = self.registry.lookup(plan.game, plan.job_id, plan.board)
+            if artifact is None:
+                done["stopped"] = "the artifact is not held here"
+            elif streets:
+                # The readers' own threads stay on the slot's cores too: they
+                # read and gzip what the engine wrote.
+                with ThreadPoolExecutor(max_workers=readers, thread_name_prefix="turns",
+                                        initializer=lambda: pin_current_thread(affinity)) as pool:
+                    list(pool.map(one, streets))
+                self.registry.touch(plan.game, plan.job_id, plan.board)
+        done["seconds"] = round(time.perf_counter() - t0, 1)
+        up = done["published"] + done["already_up"]
+        left = done["turns"] - up
+        log(f"  [turns] {plan.job_id}: published {done['published']} of {done['turns']} turn street(s) "
+            f"as {done['blobs']} blob(s), {done['bytes']} bytes, in {done['seconds']:.1f}s "
+            f"({readers} reader(s) on {threads} thread(s) each, whole ranges {'on' if done['ranges'] else 'off'}"
+            + (f", {done['already_up']} already up" if done["already_up"] else "")
+            + (f", {done['unread']} not read" if done["unread"] else "")
+            + (f"; stopped by {done['stopped']}" if done["stopped"] else "")
+            + (f"); {left} left to be read when dealt" if left else "); every turn is up"))
+        return done
+
+    def _solve_record(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """A published flop solve's solve.json, remembered: every street of
+        a solve needs it and it never changes once the solve is Done."""
+        with self._streets_up_guard:
+            record = self._solve_records.get(job_id)
+            if record is not None:
+                self._solve_records.move_to_end(job_id)
+                return record
+        record = download_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json")
+        if isinstance(record, dict) and record.get("street") == "flop" and record.get("artifact"):
+            self._remember_solve(job_id, record)
+        return record if isinstance(record, dict) else None
+
+    def _remember_solve(self, job_id: str, record: Dict[str, Any]) -> None:
+        with self._streets_up_guard:
+            self._solve_records[job_id] = record
+            self._solve_records.move_to_end(job_id)
+            while len(self._solve_records) > SOLVES_REMEMBERED:
+                self._solve_records.popitem(last=False)
 
     def handle_plo_request(self, req: Dict[str, Any]) -> None:
         """Publish one street of a flop solve that was published as documents
@@ -2083,64 +2530,78 @@ class Worker:
         on a transient failure (storage) so the message redelivers; a street
         that cannot be read (the line is not one the tree has) gets a
         block.json carrying the reason, in either layout, which the API
-        passes on instead of waiting for ever."""
+        passes on instead of waiting for ever.
+
+        The whole of it runs under the street's own lock, which the job that
+        solved the flop also takes for each turn it publishes ahead
+        (`_prepublish_turns`): whichever of the two reaches a street second
+        finds it up and does nothing."""
         job_id, start = req["job_id"], req["start"]
-        marker = plo_spots.block_path(job_id, start)
-        if self.fs.get_file_client(marker).exists():
-            log(f"  [plo] {job_id} {start.describe()}: already published")
-            return
-        record = download_json(self.fs, f"{plo_spots.solve_base(job_id)}/solve.json")
-        if not isinstance(record, dict) or record.get("street") != "flop" or not record.get("artifact"):
-            log(f"  [plo] {job_id}: not a published flop solve; dropping {start.describe()}")
-            return
-        layout = record.get("layout", plo_spots.LAYOUT)
-        if layout not in plo_spots.LAYOUTS:
-            log(f"  [plo] {job_id}: published in layout {layout!r}, which this worker does not write; "
-                f"dropping {start.describe()}")
-            return
-        # A street a file is up when its file is: whole, since an upload that
-        # failed halfway leaves an empty blob behind it.
-        if layout == plo_spots.LAYOUT_STREETS and plo_spots.is_street_file(
-                self._read_blob(plo_spots.street_path(job_id, start))):
-            log(f"  [plo] {job_id} {start.describe()}: already published")
-            return
-        own_board = plo_spots.board_cards((record.get("metadata") or {}).get("board"))
-        dealt = [c for c in (start.turn_card, start.card) if c]
-        if len(own_board) != 3 or any(c in own_board for c in dealt):
-            self._refuse_street(marker, f"{' '.join(dealt)} cannot be dealt on {''.join(own_board)}")
-            return
-        board = "".join(own_board)
-        # The game the solve is of: what its artifact is kept under and which
-        # documents a decision has. A record from before the key is PLO's.
-        game = record.get("game") if record.get("game") in (PLO, NLHE) else PLO
-        key = self.registry.key(game, job_id, board)
-        with self.registry.pinned(key), self.artifact_lock(key):
-            artifact = self.registry.lookup(game, job_id, board)
-            if artifact is None:
-                artifact = self.registry.path_for(game, job_id, board)
-                self._fetch_artifact(record["artifact"], artifact)
-            run_dir = self._run_dir(f"plo-{abs(hash((job_id, plo_spots.key_of(start)))) % 10**10}")
-            try:
+        name = self._street_name(job_id, start)
+        with self._street_locks.hold(name):
+            if self._street_known_up(name):
+                log(f"  [plo] {job_id} {start.describe()}: already published")
+                return
+            marker = plo_spots.block_path(job_id, start)
+            if self.fs.get_file_client(marker).exists():
+                log(f"  [plo] {job_id} {start.describe()}: already published")
+                return
+            record = self._solve_record(job_id)
+            if not isinstance(record, dict) or record.get("street") != "flop" or not record.get("artifact"):
+                log(f"  [plo] {job_id}: not a published flop solve; dropping {start.describe()}")
+                return
+            layout = record.get("layout", plo_spots.LAYOUT)
+            if layout not in plo_spots.LAYOUTS:
+                log(f"  [plo] {job_id}: published in layout {layout!r}, which this worker does not write; "
+                    f"dropping {start.describe()}")
+                return
+            # A street a file is up when its file is: whole, since an upload that
+            # failed halfway leaves an empty blob behind it.
+            if layout == plo_spots.LAYOUT_STREETS and plo_spots.is_street_file(
+                    self._read_blob(plo_spots.street_path(job_id, start))):
+                self._note_street_up(name)
+                log(f"  [plo] {job_id} {start.describe()}: already published")
+                return
+            own_board = plo_spots.board_cards((record.get("metadata") or {}).get("board"))
+            dealt = [c for c in (start.turn_card, start.card) if c]
+            if len(own_board) != 3 or any(c in own_board for c in dealt):
+                self._refuse_street(marker, f"{' '.join(dealt)} cannot be dealt on {''.join(own_board)}")
+                return
+            board = "".join(own_board)
+            # The game the solve is of: what its artifact is kept under and which
+            # documents a decision has. A record from before the key is PLO's.
+            game = record.get("game") if record.get("game") in (PLO, NLHE) else PLO
+            key = self.registry.key(game, job_id, board)
+            with self.registry.pinned(key):
+                # The artifact's lock for as long as it takes to find the
+                # file or fetch it, and no longer: the pin keeps it here
+                # while the street is read, and another street of the same
+                # solve is read beside this one.
+                with self.artifact_lock(key):
+                    artifact = self.registry.lookup(game, job_id, board)
+                    if artifact is None:
+                        artifact = self.registry.path_for(game, job_id, board)
+                        self._fetch_artifact(record["artifact"], artifact)
                 t0 = time.perf_counter()
                 try:
-                    spots = plo_spots.walk_street(self._spot_reader(artifact, own_board, run_dir), start,
-                                                  workers=max(1, self.settings.spot_workers), packed=True,
-                                                  ranges=self._range_budget(game), game=game,
-                                                  street_reader=self._street_reader(artifact, own_board, run_dir))
+                    spots = self._read_street(artifact, own_board, start, game=game,
+                                              ranges=self._range_budget(game))
                 except (JobFailed, plo_spots.SpotWalkError) as e:
                     self._refuse_street(marker, str(e))
                     return
-                uploads = self._upload_documents(job_id, spots, layout=layout, game=game)
+                t_read = time.perf_counter() - t0
+                uploads = self._upload_documents(job_id, spots, layout=layout, game=game,
+                                                 at_once=self._street_uploads(spots))
                 if layout == plo_spots.LAYOUT and not upload_json(self.fs, marker, {
                         "decisions": [k or plo_spots.ROOT_LINE for k in spots],
                         "engine_build": record.get("engine_build"),
                         "published_utc": datetime.now(timezone.utc).isoformat()}):
                     raise RuntimeError(f"could not upload {marker}")
+                self._note_street_up(name)
                 log(f"  [plo] {job_id} {start.describe()}: {len(spots)} decision(s) as "
-                    f"{len(uploads)} blob(s) in {time.perf_counter() - t0:.1f}s (layout {layout})")
-            finally:
-                shutil.rmtree(run_dir, ignore_errors=True)
-            self.registry.touch(game, job_id, board)
+                    f"{len(uploads)} blob(s), {sum(len(data) for _, data in uploads)} bytes, in "
+                    f"{time.perf_counter() - t0:.1f}s (read {t_read:.1f}s, layout {layout})")
+                self.registry.touch(game, job_id, board)
         self.registry.enforce_budget()
 
     def _refuse_street(self, marker: str, reason: str) -> None:
@@ -2171,7 +2632,17 @@ class Worker:
     def handle_node_request(self, req: Dict[str, str]) -> None:
         """Serve one on-demand street. Raises on a transient failure so the
         message redelivers; returns on success and on requests that can never
-        succeed (no manifest, not an htsolver board)."""
+        succeed (no manifest, not an htsolver board).
+
+        One at a time a BOARD: requests are served side by side
+        (HT_NODEREQ_WORKERS), and two for one board must not both decide its
+        artifact is gone and each take a solve slot to bring it back. Boards
+        do not wait for each other."""
+        key = self.registry.key(req["stacks"], req["node_name"], req["board"])
+        with self._request_locks.get(key):
+            self._serve_node_request(req)
+
+    def _serve_node_request(self, req: Dict[str, str]) -> None:
         stacks, node_name, board, node_id = req["stacks"], req["node_name"], req["board"], req["node_id"]
         key = self.registry.key(stacks, node_name, board)
         suffix = node_id_to_suffix(node_id)
@@ -2198,10 +2669,10 @@ class Worker:
             if root_cards + deals_in_seed(node_id) > 5:
                 log(f"  [nodereq] {board} {node_id}: deals past the river; dropping it")
                 return
-            # Requests are handled one at a time on one thread, so a second
-            # request for this board cannot start a second re-solve here; a
-            # job re-solving the same coordinates is serialized by the
-            # artifact lock instead.
+            # Requests for one board are handled one at a time (the caller
+            # holds the board's request lock), so a second request for this
+            # board cannot start a second re-solve here; a job re-solving the
+            # same coordinates is serialized by the artifact lock instead.
             held = self.registry.lookup(stacks, node_name, board) is not None
             if not held:
                 streets[suffix] = {
@@ -2339,59 +2810,69 @@ class Worker:
         })
         return download_manifest(self.fs, manifest["stacks"], manifest["node_name"], board) or manifest
 
+    def _receive_request(self) -> Any:
+        """The next message on the request queue, or None when it is empty
+        or could not be asked."""
+        if self.queue is None:
+            return None
+        try:
+            return self.queue.receive_message(visibility_timeout=self.settings.queue_visibility_secs)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [nodereq] queue receive failed: {e}")
+            return None
+
     def drain_node_requests_once(self) -> bool:
         """Receive and handle at most one message. True when one was taken.
 
-        One at a time, as the Pio watcher does: a batch receive under the long
-        visibility timeout would let later messages age toward the poison
-        threshold while an earlier re-solve runs."""
-        if self.queue is None:
-            return False
-        try:
-            msg = self.queue.receive_message(visibility_timeout=self.settings.queue_visibility_secs)
-        except Exception as e:  # noqa: BLE001
-            log(f"  [nodereq] queue receive failed: {e}")
-            return False
+        One message a receive, as the Pio watcher does: a batch receive under
+        the long visibility timeout would let later messages age toward the
+        poison threshold while an earlier re-solve runs."""
+        msg = self._receive_request()
         if msg is None:
             return False
+        self._serve_request(msg)
+        return True
+
+    def _serve_request(self, msg: Any) -> None:
+        """Handle one received message to its end: served and deleted, parked,
+        or left to redeliver. Never raises."""
         content = msg.content or ""
         if (msg.dequeue_count or 0) >= QUEUE_MAX_DEQUEUE:
             log(f"  [nodereq] poison message after {msg.dequeue_count} dequeues; parking: {content[:200]}")
             self._park(msg)
-            return True
+            return
         if is_plo_request(content):
             plo = parse_plo_request(content)
             if plo is None:
                 log(f"  [plo] unparseable message; parking: {content[:200]}")
                 self._park(msg)
-                return True
+                return
             log(f"  [plo] {plo['job_id']} {plo['start'].describe()}")
             try:
                 self.handle_plo_request(plo)
             except Exception as e:  # noqa: BLE001 - redelivers after the visibility timeout
                 log(f"  [plo] ERROR for {plo['job_id']}: {e} (message will redeliver)")
-                return True
+                return
             try:
                 self.queue.delete_message(msg)
             except Exception as e:  # noqa: BLE001
                 log(f"  [plo] failed to delete a handled message: {e}")
-            return True
+            return
         req = parse_node_request(content)
         if req is None:
             log(f"  [nodereq] unparseable message; parking: {content[:200]}")
             self._park(msg)
-            return True
+            return
         log(f"  [nodereq] {req['board']} {req['node_id']}")
         try:
             self.handle_node_request(req)
         except Exception as e:  # noqa: BLE001 - redelivers after the visibility timeout
             log(f"  [nodereq] ERROR for {req['board']} {req['node_id']}: {e} (message will redeliver)")
-            return True
+            return
         try:
             self.queue.delete_message(msg)
         except Exception as e:  # noqa: BLE001
             log(f"  [nodereq] failed to delete a handled message: {e}")
-        return True
 
     def _park(self, msg: Any) -> None:
         """Copy to the poison queue, then delete. A failed copy keeps the
@@ -2408,10 +2889,41 @@ class Worker:
             log(f"  [nodereq] failed to delete parked message: {e}")
 
     def node_request_loop(self) -> None:
-        while not self.draining():
-            if not self.drain_node_requests_once():
-                self._wait(NODEREQ_POLL_SECS)
-        log("node requests stopped receiving (drain)")
+        """Receive requests and serve them on a small pool
+        (settings.noderequest_workers), so a street does not wait behind
+        whatever is being read - another solve's street, or a hold'em board
+        waiting for a solve slot to be re-solved in.
+
+        A message is received only when a server is free to take it, one a
+        receive, so none sits here hidden from the queue while it ages. An
+        empty queue is asked again after settings.noderequest_poll_secs: a
+        Storage Queue has no long poll, so that sleep is how long a request
+        can wait unseen. A drain stops the receiving and returns once the
+        requests in flight are finished."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        workers = max(1, self.settings.noderequest_workers)
+        free = threading.Semaphore(workers)
+
+        def serve(msg: Any) -> None:
+            try:
+                self._serve_request(msg)
+            except Exception as e:  # noqa: BLE001 - a server never dies of a request
+                log(f"  [nodereq] ERROR serving a request: {e} (message will redeliver)")
+            finally:
+                free.release()
+
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="noderequest") as pool:
+            while not self.draining():
+                if not free.acquire(timeout=0.2):
+                    continue  # every server is busy: receive nothing
+                msg = self._receive_request()
+                if msg is None:
+                    free.release()
+                    self._wait(self.settings.noderequest_poll_secs)
+                    continue
+                pool.submit(serve, msg)
+            log("node requests stopped receiving (drain)")
 
     # --- capabilities ----------------------------------------------------
     def engine_capabilities(self) -> Optional[Dict[str, Any]]:
@@ -2573,6 +3085,12 @@ def main() -> int:
     log(f"Pot-Limit Omaha: a river to {settings.accuracy_for(PLO)}% of the pot, a turn to "
         f"{settings.accuracy_for(PLO, 'turn')}%, memory limit {settings.memory_limit_for(PLO):g} GB "
         f"(hold'em {settings.memory_limit_gb:g} GB), {settings.spot_workers} spot reader(s)")
+    log("a flop's turns: "
+        + (f"up to {settings.turn_prepublish_streets} published when it is solved, within "
+           f"{settings.turn_prepublish_seconds:g}s, whole ranges {'on' if settings.turn_prepublish_ranges else 'off'}"
+           if settings.prepublishes_turns() else "none published ahead (a budget is 0)")
+        + f"; requests: {settings.noderequest_workers} at once, an empty queue asked again after "
+          f"{settings.noderequest_poll_secs:g}s")
     worker = Worker(fs=fs, api=api_client, engine=EngineCli(settings.engine_exe),
                     registry=registry, settings=settings, queue=queue, poison=poison)
     caps = worker.engine_capabilities()

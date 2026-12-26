@@ -523,20 +523,28 @@ REAL_RIVER = Spot(flop="X-X-X", turn_card="5h", turn="X-X-X", card="9d")
 @pytest.mark.parametrize("layout", published.LAYOUTS)
 def test_a_real_engine_publishes_a_three_way_flop_and_its_streets_as_the_fixture_holds_them(tmp_path, layout):
     """The multiway path with engine.exe behind it: a sampled three-seat
-    solve, its flop published, then a turn and a river asked for off the
-    queue, in each layout. Writes the fixtures under UPDATE_FIXTURES=1."""
+    solve, its flop published, then a turn and a river below it, in each
+    layout. Writes the fixtures under UPDATE_FIXTURES=1. In the street-file
+    layout the turn is put up by the worker itself, as a flop's turns are
+    once it is solved (published.publish_ahead), and only the river is asked
+    for off the queue; in the older layout both are asked for."""
     exe = os.environ["HT_ENGINE_EXE"]
-    queue = FakeQueue([
-        _message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card),
+    ahead = layout == plo_spots.LAYOUT_STREETS
+    queue = FakeQueue(([] if ahead else [_message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card)]) + [
         _message(flop_actions=REAL_RIVER.flop, turn_card=REAL_RIVER.turn_card,
                  turn_actions=REAL_RIVER.turn, river_card=REAL_RIVER.card),
     ])
     worker, fs = _worker(tmp_path, engine=EngineCli(exe), queue=queue, threads=4,
-                         multiway_deals=3_000_000, multiway_min_deals=3_000_000, multiway_max_seconds=600)
+                         multiway_deals=3_000_000, multiway_min_deals=3_000_000, multiway_max_seconds=600,
+                         turn_prepublish_streets=0)
     published.api_reads(worker, layout)
     worker.process_job(_job(fs, tree=REAL_TREE))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
-    assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
+    if ahead:
+        published.publish_ahead(worker, JOB_ID, REAL_TREE, REAL_TURN)
+    while worker.drain_node_requests_once():
+        pass
+    assert len(queue.deleted) == (1 if ahead else 2)
     for start in (REAL_TURN, REAL_RIVER):
         if layout == plo_spots.LAYOUT:
             assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), fs.json(plo_spots.block_path(JOB_ID, start))
