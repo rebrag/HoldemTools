@@ -113,6 +113,20 @@
           Link="Fixtures\frontend\range-presets.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\watcher\tests\fixtures\plo_preset_job.json"
           Link="Fixtures\watcher\plo_preset_job.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- "Ask about this solution", phase 0. The three boards the viewer's own
+         specs are driven by (a real PioSOLVER flop, a real htsolver turn and
+         river) are what ExplainDigestTests builds digests from, and
+         explain-digests.json is what it writes: the digest of five of their
+         decisions, which frontend/e2e/explain-digest.spec.ts holds the
+         page's own decoding to. Regenerate with UPDATE_FIXTURES=1 dotnet test. -->
+    <None Include="..\..\frontend\e2e\fixtures\postflop.json"
+          Link="Fixtures\frontend\postflop.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\postflop-turn-root.json"
+          Link="Fixtures\frontend\postflop-turn-root.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\postflop-river-root.json"
+          Link="Fixtures\frontend\postflop-river-root.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\frontend\e2e\fixtures\explain-digests.json"
+          Link="Fixtures\frontend\explain-digests.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Two whole MonkerSolver ranges the site already ships (the equity
          calculator deals from them), which the range reader is held to. -->
     <None Include="..\..\frontend\src\data\ploOpenRangeCSV.txt"

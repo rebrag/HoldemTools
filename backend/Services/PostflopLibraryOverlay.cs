@@ -46,6 +46,35 @@ namespace PokerRangeAPI2.Services
         /// <summary>Board coordinates -> the private solve that produced them.</summary>
         private sealed record PrivateSolve(Guid JobId, string UserId, string Kind, int? HandHistoryId, string? Label);
 
+        /// <summary>
+        /// The user a board belongs to when it is private, or null for a board
+        /// anybody may read (a sim's, or one with no job row at all).
+        ///
+        /// The rule <see cref="ApplyAsync"/> lists by, for one board: a job
+        /// that is not a shared sim solve owns the coordinates it was inserted
+        /// with, and the newest such job wins. It is what an endpoint that
+        /// reads a board by its coordinates asks before it answers
+        /// (Services/Explain), since knowing a board's name is not owning it.
+        /// </summary>
+        public static async Task<string?> PrivateOwnerAsync(
+            AppDbContext db, string stacks, string nodeName, string board)
+        {
+            var jobs = await db.SolveJobs.AsNoTracking()
+                .Where(j => (j.HasSeatMeta || j.Kind != SolveJobKind.Sim) &&
+                            j.ResultStacks == stacks &&
+                            j.ResultNodeName == nodeName &&
+                            j.Board == board)
+                .Select(j => new { j.UserId, j.CreatedAtUtc, j.ResultStacks, j.ResultNodeName, j.Board })
+                .ToListAsync();
+
+            // The database's collation may match names that differ in case;
+            // ApplyAsync compares ordinally, so this does too.
+            return jobs
+                .Where(j => Key(j.ResultStacks!, j.ResultNodeName!, j.Board!) == Key(stacks, nodeName, board))
+                .OrderBy(j => j.CreatedAtUtc)
+                .LastOrDefault()?.UserId;
+        }
+
         public static async Task<JsonNode> ApplyAsync(AppDbContext db, string uid, string rawIndexJson)
         {
             var root = JsonNode.Parse(rawIndexJson) as JsonObject ?? new JsonObject();

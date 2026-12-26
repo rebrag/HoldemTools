@@ -160,6 +160,12 @@ builder.Services.AddSingleton<PokerRangeAPI2.Services.PloSolveLibrary>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.IRangePresetStore,
     PokerRangeAPI2.Services.AzureRangePresetStore>();
 builder.Services.AddSingleton<PokerRangeAPI2.Services.RangePresets>();
+// "Ask about this solution", phase 0: the digest of a solved decision, built
+// from a library board's published manifest and street bundle
+// (Services/Explain). No storage is "no board"; nothing here calls a model.
+builder.Services.AddSingleton<PokerRangeAPI2.Services.Explain.ILibraryBoardStore,
+    PokerRangeAPI2.Services.Explain.BlobLibraryBoardStore>();
+builder.Services.AddSingleton<PokerRangeAPI2.Services.Explain.ExplainDigests>();
 // A street of a published PLO flop solve that nobody has dealt yet is asked of
 // the htsolver worker on its node-request queue. Resolved on first use: an
 // instance with no storage has no flop solve to ask about.
