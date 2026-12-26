@@ -53,6 +53,7 @@ import {
   PAGE_GAMES,
   forPage,
   handSolveOffer,
+  flopStreetsText,
   multiwaySettingsText,
   multiwaySolveSettings,
   layerList,
@@ -337,8 +338,49 @@ test.describe("reading the API's capabilities response", () => {
     );
     expect(solveSettingsText({ ...caps, solve: null })).toBeNull();
     expect(
-      solveSettingsText({ ...caps, solve: { targetExploitablePct: null, timeoutSeconds: 600, perGame: [] } })
+      solveSettingsText({
+        ...caps,
+        solve: { targetExploitablePct: null, timeoutSeconds: 600, perGame: [], turnsAtSolve: null },
+      })
     ).toBe("A solve stops after 10 min, whichever comes first.");
+  });
+
+  test("what of a flop is ready when is the worker's to say, and no wait is promised for the rest", () => {
+    // The worker works out a flop's most played turns itself, right after
+    // the solve, within a budget of streets and of minutes it states.
+    const turns = caps.solve!.turnsAtSolve!;
+    expect(turns.maxStreets).toBeGreaterThan(0);
+    expect(turns.maxSeconds).toBeGreaterThan(0);
+    expect(turns.wholeRanges).toBe(true);
+    const minutes = Math.max(1, Math.round(turns.maxSeconds! / 60));
+    expect(flopStreetsText(caps)).toBe(
+      "The flop is ready when the solve is. Its turns are worked out next, the ones behind the most played flop lines first: " +
+        `up to ${turns.maxStreets.toLocaleString("en-US")} of them, for at most ${minutes} min. ` +
+        "Any other turn, and every river, is worked out the first time you deal its card."
+    );
+
+    // An API or a worker from before the key, a worker set to work out none
+    // ahead, and no answer at all: the sentence that is true of any worker.
+    const plain = "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.";
+    const older = structuredClone(capabilitiesFixture) as { solve: Record<string, unknown> };
+    delete older.solve.turnsAtSolve;
+    expect(readCapabilities(older).solve!.turnsAtSolve).toBeNull();
+    expect(flopStreetsText(readCapabilities(older))).toBe(plain);
+    expect(flopStreetsText(null)).toBe(plain);
+    expect(flopStreetsText({ ...caps, solve: null })).toBe(plain);
+    // Junk in the key is dropped, not thrown on.
+    for (const junk of [0, "600", [], { maxStreets: 0 }, { maxStreets: "many" }, { maxSeconds: 300 }]) {
+      older.solve.turnsAtSolve = junk;
+      expect(readCapabilities(older).solve!.turnsAtSolve).toBeNull();
+    }
+    // A budget with no minutes stated still names its streets.
+    older.solve.turnsAtSolve = { maxStreets: 120, wholeRanges: false };
+    expect(readCapabilities(older).solve!.turnsAtSolve).toEqual({ maxStreets: 120, maxSeconds: null, wholeRanges: false });
+    expect(flopStreetsText(readCapabilities(older))).toContain("up to 120 of them. Any other turn");
+
+    // Neither sentence names how long a street takes when it is worked out
+    // on request: that has not been measured on the real queue.
+    for (const said of [flopStreetsText(caps), plain]) expect(said).not.toMatch(/second/);
   });
 
   test("a game and a street that are solved to their own accuracy say so", () => {
@@ -389,7 +431,12 @@ test.describe("reading the API's capabilities response", () => {
     // An API or a worker from before the key: one target stands for everything.
     const older = structuredClone(capabilitiesFixture) as { solve: Record<string, unknown> };
     delete older.solve.perGame;
-    expect(readCapabilities(older).solve).toEqual({ targetExploitablePct: 0.2, timeoutSeconds: 1800, perGame: [] });
+    expect(readCapabilities(older).solve).toEqual({
+      targetExploitablePct: 0.2,
+      timeoutSeconds: 1800,
+      perGame: [],
+      turnsAtSolve: caps.solve!.turnsAtSolve,
+    });
     expect(solveTargetPct(readCapabilities(older), "plo", "turn")).toBe(0.2);
     // Junk in it is dropped, not thrown on.
     older.solve.perGame = {

@@ -93,6 +93,22 @@ export interface SolveSettings {
    *  than its river. Empty from an API or a worker older than the key, and
    *  then the one target above stands for everything. */
   perGame: GameSolveTarget[];
+  /** What of a flop that is read a decision at a time (Pot-Limit Omaha, or
+   *  three players and more) is ready beyond the flop when it is solved: the
+   *  worker works out turn streets by itself, the most played first. Null
+   *  when it works out none ahead, which is every worker and API from before
+   *  the key: every later street is then worked out when its card is dealt. */
+  turnsAtSolve: TurnsAtSolve | null;
+}
+
+/** The turns a flop solve works out by itself: at most this many streets (a
+ *  flop line and a card each), within this many seconds after the solve. */
+export interface TurnsAtSolve {
+  maxStreets: number;
+  maxSeconds: number | null;
+  /** Whether a Pot-Limit Omaha turn worked out this way can be searched by
+   *  hand (it has its whole ranges). */
+  wholeRanges: boolean;
 }
 
 export interface GameSolveTarget {
@@ -229,6 +245,13 @@ function readPerGame(raw: unknown): GameSolveTarget[] {
   return out;
 }
 
+function readTurnsAtSolve(raw: unknown): TurnsAtSolve | null {
+  const t = obj(raw);
+  const maxStreets = num(t?.maxStreets);
+  if (!t || maxStreets == null || maxStreets < 1) return null;
+  return { maxStreets: Math.floor(maxStreets), maxSeconds: num(t.maxSeconds), wholeRanges: t.wholeRanges === true };
+}
+
 /** The state shown when nothing usable came back. */
 export const unavailableCapabilities = (reason: string): SolverCapabilities => ({
   available: false,
@@ -290,6 +313,7 @@ export function readCapabilities(raw: unknown): SolverCapabilities {
           targetExploitablePct: num(solve.targetExploitablePct),
           timeoutSeconds: num(solve.timeoutSeconds),
           perGame: readPerGame(solve.perGame),
+          turnsAtSolve: readTurnsAtSolve(solve.turnsAtSolve),
         }
       : null,
     lastSeenUtc: str(o.lastSeenUtc),
@@ -442,6 +466,30 @@ function sampledSettingsText(deals: number | null, maxSeconds: number | null): s
   return (
     `A solve runs ${parts.join(", or ")}${parts.length > 1 ? ", whichever comes first," : ""} ` +
     "with similar hands grouped. Its accuracy is not measured on each solve."
+  );
+}
+
+/**
+ * What of a flop solve is ready when, in the worker's own figures: the flop
+ * with the solve, then the turns the worker works out by itself where it said
+ * it does, then everything else the first time its card is dealt. For a solve
+ * that is read a decision at a time - Pot-Limit Omaha, or three players and
+ * more.
+ *
+ * It names no wait for a street that is worked out on request: how long that
+ * takes on the real queue has not been measured.
+ */
+export function flopStreetsText(caps: SolverCapabilities | null | undefined): string {
+  const turns = caps?.solve?.turnsAtSolve ?? null;
+  if (!turns) {
+    return "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.";
+  }
+  const minutes = turns.maxSeconds != null ? Math.max(1, Math.round(turns.maxSeconds / 60)) : null;
+  return (
+    "The flop is ready when the solve is. Its turns are worked out next, the ones behind the most played flop lines first: " +
+    `up to ${countText(turns.maxStreets)} of them` +
+    (minutes != null ? `, for at most ${minutes} min` : "") +
+    ". Any other turn, and every river, is worked out the first time you deal its card."
   );
 }
 

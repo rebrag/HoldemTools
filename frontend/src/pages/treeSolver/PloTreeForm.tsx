@@ -47,6 +47,7 @@ import {
   type PloSeatSizes,
   type PloStreet,
 } from "@/lib/solver/ploStandalone";
+import { flopStreetsText } from "@/lib/solver/capabilities";
 import { MULTIWAY_SMALL_TREE_SEATS } from "@/lib/solver/multiwaySeats";
 import { presetOptionLabel, presetTags, type RangePreset } from "@/lib/solver/rangePresets";
 
@@ -195,6 +196,11 @@ export interface PloTreeFormProps {
   /** What to call the seats, first to act first, where that is not their
    *  positions: /solver's player numbers. Test ids never change. */
   seatNames?: readonly string[];
+  /** What of a flop solve is ready when, as the running solver states it
+   *  (flopStreetsText over the capabilities). Unsaid, the sentence that is
+   *  true of any worker: the flop with the solve, each later street when its
+   *  card is first dealt. */
+  streetsNote?: string;
   /** Extra classes on the form's root, a flex column, and the card picker's
    *  height rule in place of its 160px cap: the same two props `TreeBuilding`
    *  takes, for the same host - a pane of fixed height, where the form is the
@@ -218,6 +224,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
   boardSlots,
   pickerStartsOpen,
   seatNames,
+  streetsNote = flopStreetsText(null),
   className = "",
   pickerClassName = "max-h-[160px]",
 }) => {
@@ -267,7 +274,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               (seatsOfTree.length >= MULTIWAY_SMALL_TREE_SEATS
                 ? "From four players it starts smaller still: nobody raises and the river has no bet size, so it is checked down, which is the largest tree the solver finishes in its time. A raise or a river size can be added, for a rougher answer. "
                 : "") +
-              "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card.",
+              streetsNote,
           }
         : value.street === "flop"
           ? {
@@ -277,7 +284,7 @@ const PloTreeForm: React.FC<PloTreeFormProps> = ({
               body:
                 "A flop is solved another way: on sampled deals, with similar hands grouped, to a number of deals set by the tree's size rather than to an accuracy. " +
                 "Two sizes a street with leads, a pot raise and 96.5bb behind a 7.5bb pot takes about half an hour; a smaller tree takes less, and one size a street is a few minutes. " +
-                "The flop is ready when the solve is; each turn and river is worked out the first time you deal its card, in about ten seconds.",
+                streetsNote,
             }
           : {
               testId: "plo-sizes-note",

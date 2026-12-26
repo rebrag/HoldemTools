@@ -40,9 +40,9 @@ export type Loaded<T> = { key: string; data?: T; error?: string };
 export type PendingState = { key: string; message: string; retryAfterMs: number; since: number; asked: number };
 
 /** How long a page keeps asking before it says so and waits to be told to
- *  ask again. A street takes ten to twenty seconds (a PLO street is read in
- *  about six, a three-way hold'em one in about fifteen); a worker that has to fetch the
- *  solve first, or is busy, takes longer, but not this long. */
+ *  ask again. A street the worker holds the solve for is read in a second or
+ *  two and then uploaded; a worker that has to fetch the solve first, or is
+ *  busy, takes longer, but not this long. */
 export const PENDING_GIVE_UP_MS = 3 * 60_000;
 
 /** The table before any document has said how it stands: the solve's own
@@ -301,7 +301,10 @@ export function useSpotWalk(opts: {
  * The wait at this decision, if there is one: still waiting while any of its
  * documents is (`ready` false), since they are all asked of one street and a
  * 202 to one can come just before the street lands. While there is one, the
- * page asks again every `retry_after_ms`.
+ * page asks again after the `retry_after_ms` its latest 202 named: the API
+ * says half a second while a street has only just been asked for and longer
+ * once it is taking its time, so the wait follows the answer, not a constant
+ * here. Never while the tab is hidden, and not past PENDING_GIVE_UP_MS.
  */
 export function useSpotPending(walk: SpotWalk, ready: boolean): PendingState | null {
   const { pending, key, visible, gaveUp, giveUp, bumpRetry } = walk;

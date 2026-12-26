@@ -58,7 +58,14 @@ const TURN_REFUSAL = 'turn "X-X" is not a decision in this solve';
 type PloStub = {
   api: ApiStub;
   /** Every request the page made to api/plo, in order. */
-  calls: { method: string; path: string; query: Record<string, string>; body: Record<string, unknown> | null }[];
+  calls: {
+    method: string;
+    path: string;
+    query: Record<string, string>;
+    body: Record<string, unknown> | null;
+    /** When the request reached the stub, in milliseconds. */
+    at: number;
+  }[];
   /** With `held`: let the held strategy and range report go, and hold the
    *  next decision's again. */
   release: () => void;
@@ -80,6 +87,10 @@ async function open(
      *  of the page's three requests). */
     flop?: boolean;
     pendingAsks?: number;
+    /** What a 202 names as `retry_after_ms`, by the round of asks it answers
+     *  (the page asks for a decision's documents together; a round is one
+     *  such set). Default 100, which the page raises to its own least wait. */
+    retryAfterMs?: (round: number) => number;
     /** Serve range reports as an engine from before hand categories wrote
      *  them: without `hand_categories` and `draw_categories`. Such an engine
      *  has no whole-range document either. */
@@ -103,6 +114,7 @@ async function open(
     turn = false,
     flop = false,
     pendingAsks = 3,
+    retryAfterMs = () => 100,
     noCategories = false,
     noRange = false,
     oldCodes = false,
@@ -134,7 +146,13 @@ async function open(
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
     const body = request.method() === "POST" ? (request.postDataJSON() as Record<string, unknown>) : null;
-    calls.push({ method: request.method(), path: pathname, query: Object.fromEntries(searchParams), body });
+    calls.push({
+      method: request.method(),
+      path: pathname,
+      query: Object.fromEntries(searchParams),
+      body,
+      at: Date.now(),
+    });
 
     if (pathname.endsWith("/api/plo/solves")) {
       if (typeof solves === "number") return route.fulfill({ status: solves, body: "" });
@@ -167,7 +185,7 @@ async function open(
               ...flopFixture.pending,
               pending: flopFixture.pending.pending.replace("the turn", `the ${name}`),
               street: name,
-              retry_after_ms: 100,
+              retry_after_ms: retryAfterMs(Math.ceil(asked / 3)),
             },
           });
         }
@@ -1338,6 +1356,53 @@ test.describe("a solved flop", () => {
     await page.getByTestId("plo-pending-retry").click();
     await expect(page.getByTestId("plo-pending")).toContainText("working out the turn");
     await expect.poll(() => calls.length).toBeGreaterThan(before);
+  });
+
+  test("a waiting page asks again when the API says to: soon at first, later after, never while hidden", async ({
+    page,
+  }) => {
+    // As the API schedules it: half a second for the first asks of a street,
+    // then longer (backend PloStreetRequests.RetrySchedule). Real time, not a
+    // stepped clock: what is held is the wait the page actually leaves.
+    const { calls } = await open(page, {
+      flop: true,
+      pendingAsks: 1_000_000,
+      retryAfterMs: (round) => (round <= 2 ? 500 : 2_000),
+      url: `/solutions/plo?solve=${FLOP_SOLVE}&flop_actions=X-X&board=${FLOP_BOARD}2s`,
+    });
+    /** When each round of asks for the turn began: its tree request. */
+    const rounds = () =>
+      calls
+        .filter((c) => c.path.endsWith("/api/plo/next-actions") && c.query.board === `${FLOP_BOARD}2s`)
+        .map((c) => c.at);
+    await expect(page.getByTestId("plo-pending")).toContainText("working out the turn");
+    await expect.poll(() => rounds().length, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
+    const [first, second, third, fourth] = rounds();
+    // The first two rounds were told half a second: the page waits that long.
+    const quick = [second - first, third - second];
+    for (const gap of quick) expect(gap).toBeGreaterThanOrEqual(500);
+    // The third was told two seconds, and the page follows the answer it was
+    // given last, not the first one: that wait is the two seconds, and a
+    // second and a half longer than the quick ones, whatever the machine
+    // running this adds to each.
+    expect(fourth - third).toBeGreaterThanOrEqual(2_000);
+    expect(fourth - third - Math.max(...quick)).toBeGreaterThanOrEqual(1_000);
+
+    // A hidden tab asks nothing, however long it stays hidden ...
+    const setHidden = (hidden: boolean) =>
+      page.evaluate((h) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await setHidden(true);
+    // (a round that was already on its way when the tab was hidden may land)
+    await page.waitForTimeout(500);
+    const asked = rounds().length;
+    await page.waitForTimeout(5_000);
+    expect(rounds().length).toBe(asked);
+    // ... and takes the wait up again when it is looked at.
+    await setHidden(false);
+    await expect.poll(() => rounds().length, { timeout: 10_000 }).toBeGreaterThan(asked);
   });
 });
 
