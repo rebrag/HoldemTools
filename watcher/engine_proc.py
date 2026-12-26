@@ -151,6 +151,33 @@ def affinity_preexec(cpus: Optional[Sequence[int]]) -> Optional[Callable[[], Non
     return lambda: os.sched_setaffinity(0, cpu_set)  # type: ignore[attr-defined]
 
 
+def run_pinned(cmd: Sequence[str], *, timeout: float,
+               affinity: Optional[Sequence[int]] = None) -> "subprocess.CompletedProcess[bytes]":
+    """`subprocess.run(capture_output=True)` for a short child that answers
+    on its pipes, pinned to a CPU list when one is given.
+
+    With no list this IS subprocess.run. With one, the child is started and
+    pinned the way `run_streamed` pins a solve: before exec on POSIX, right
+    after it starts on Windows, where the mask reaches every thread the
+    process has or makes. A child that could not be pinned still runs."""
+    if not affinity:
+        return subprocess.run(list(cmd), capture_output=True, timeout=timeout)
+    proc = subprocess.Popen(list(cmd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            preexec_fn=affinity_preexec(affinity))
+    if sys.platform == "win32":
+        try:
+            set_process_affinity(proc.pid, affinity)
+        except OSError as e:
+            log(f"  could not set CPU affinity on {os.path.basename(str(cmd[0]))} ({e}); running unpinned")
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(list(cmd), proc.returncode, out, err)
+
+
 # =========================
 # Streamed child
 # =========================

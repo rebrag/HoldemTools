@@ -191,6 +191,34 @@ and a job's publish line names the layout it went up in (`published 1590 decisio
 
 Not measured on this box or anywhere: the upload of a street file to real storage, which is what the change is for. The first layout-2 job's publish line is that measurement.
 
+### A flop's turns, and a street that is asked for
+
+Since 2026-12-26 a flop that is read a decision at a time (a Pot-Limit Omaha flop, or a flop of three or more players) publishes its most played TURN streets by itself, right after it is Done, instead of waiting for somebody to deal each card (`watcher/README.md`, "A flop's turns are published when it is solved").
+The job's solve slot is held for it, for at most `HT_TURN_PREPUBLISH_SECONDS`, and the log has one line a job:
+
+```
+[turns] <job>: published 441 of 441 turn street(s) as 3675 blob(s), 1610687728 bytes, in 241.4s (4 reader(s), whole ranges on); every turn is up
+```
+
+or, when a budget, a drain or a failed upload ended it, what stopped it and how many turns are left to be read when they are dealt.
+That line is the first real measurement of what the uploads cost: about four minutes (232 to 241 s) is what the default heads-up PLO flop's 441 turns took here with an in-memory store, and nothing has timed them against storage. At the half second an upload took on this box on 2026-12-26 they should come to about six.
+
+- **It only happens for a solve published a street a file** ("How a documents solve is laid out in storage" above). With `Solve__Spots__StreetFiles=false` on the App Service, or against an API from before street files, no turn is published ahead.
+- **To turn it off on this box**: `HT_TURN_PREPUBLISH_STREETS=0` in `watcher\.env`, then restart the task. Every turn is then read when its card is dealt, as before. Turns already published stay and are read like any street.
+- **Whole ranges are most of the bytes.** The default heads-up PLO flop's turns are 1.6 GB and 3,675 blobs a solve with them, 0.1 GB and 441 blobs with `HT_TURN_PREPUBLISH_RANGES=0`; without them a turn published ahead opens at once but cannot be searched by hand on `/solutions/plo`.
+- **If the `[turns]` line keeps ending "stopped by the 600s budget"** on the default flop, the uploads are slower than assumed: raise `HT_TURN_PREPUBLISH_SECONDS`, or `HT_TURN_PREPUBLISH_READERS` (each reader uploads its own street), or turn the ranges off.
+- **A drain does not wait for it.** `update.ps1`'s drain ends the run at the next street; the turns not up are read when dealt.
+
+A street that is still read on request (every river, and a turn past the budget) is served by a pool of `HT_NODEREQ_WORKERS` threads, off a queue that is asked every `HT_NODEREQ_POLL_SECS` when it is empty. `HT_NODEREQ_WORKERS=1` with `HT_NODEREQ_POLL_SECS=1` is the request thread exactly as it was before 2026-12-26. Each request's log line now says what it uploaded and how long the read took:
+
+```
+[plo] <job> flop X-X, turn card 2s, turn X-X, river card 7d, river (first to act): 10 decision(s) as 11 blob(s), <bytes> bytes, in <total>s (read <read>s, layout 2)
+```
+
+The difference between the two times is the upload. The one street timed so far, on the code from before this (2026-12-26, nine decisions, ten blobs), was 2.5 s on that line: 1.0 s of read and 1.5 s of upload, its ranges going up eight at a time. They go up together now, which should make it about a second.
+
+A three-way flop's line reads `published 600 of 1519 turn street(s) as 600 blob(s), ... ; 919 left to be read when dealt`: its budget of streets is the turns behind its twelve most played flop lines.
+
 An engine update changes solve results in the last decimals.
 The worker records the engine build beside every board, so the first river request on a board solved by an older build re-solves it and republishes its flop and turns together, and a board never mixes two builds.
 
@@ -224,6 +252,12 @@ The worker records the engine build beside every board, so the first river reque
 | `HT_PLO_MEMORY_LIMIT_GB` | auto | The refusal threshold for a PLO tree, in place of `HT_MEMORY_LIMIT_GB`. A full-range turn is estimated at 77 GB on twenty threads and 123 GB on forty (the estimate grows with the thread count; the measured peak at twenty was 27 GB). Unset, it is three quarters of the machine's RAM divided by `HT_SOLVE_SLOTS`, never below `HT_MEMORY_LIMIT_GB` |
 | `HT_PLO_RANGE_DECISIONS` | 60 | Decisions of a solved PLO tree published with the acting seat's whole range (`range.json.gz`, about 0.6 MB for a full range), which `/solutions/plo`'s typed hand search runs over: the ones nearest the root, and never a river of a tree that starts on the turn. `0` publishes none, and the page then searches by the listed hand types only |
 | `HT_SPOT_WORKERS` | 8 | `engine spot` processes run at once while a solved PLO tree is read back for publishing. Eight read the default turn's 1,590 decisions in about two minutes. Also the threads one `engine spot --street` process answers a street's documents on |
+| `HT_TURN_PREPUBLISH_STREETS` | 600 | The most TURN streets (a flop line and a card each) a flop solve publishes by itself once it is Done, the ones behind its most played flop lines first ("A flop's turns, and a street that is asked for" above). The page's default heads-up PLO flop has 441, a default three-way flop of either game 1,519. `0` publishes none: every turn is then read when its card is dealt, as before |
+| `HT_TURN_PREPUBLISH_SECONDS` | 600 | The most seconds spent on them, after Done, during which the job's solve slot takes no other job. A ceiling: the run ends as soon as its streets are up. `0` publishes none |
+| `HT_TURN_PREPUBLISH_RANGES` | 1 | Whether a Pot-Limit Omaha turn published that way carries the whole ranges a turn read on request does, which `/solutions/plo`'s typed hand search and column sort run over. On, the default flop's 441 turns are 3,675 blobs and 1.6 GB; `0`, 441 blobs and 0.1 GB, and such a turn answers a typed search with "only the hand types in the list can be searched here". A hold'em turn's ranges are its strategy and are always published |
+| `HT_TURN_PREPUBLISH_READERS` | auto | Turn streets read at once while they are published. Unset or `0`, one to every five threads of the slot: four on a slot of twenty, which is where more stopped paying on this box |
+| `HT_NODEREQ_POLL_SECS` | 0.25 | How long the request thread sleeps after finding its queue empty. A Storage Queue has no long poll, so this is how long a request for a street can sit before the worker sees it (half of it on average), and one receive call for each interval the queue is empty. It was a fixed second until 2026-12-26 |
+| `HT_NODEREQ_WORKERS` | 4 | Requests served at once. One thread took them one at a time until 2026-12-26, so a street waited behind whatever was being read. Two requests for one heads-up hold'em board still take turns |
 | `HT_CAPABILITIES_REPORT_SECS` | 60 | How often the worker re-sends what it can solve to the API. Also its liveness signal for `/solver`, so keep it well under the API's 300 s staleness window. The answer to each report is where the worker learns which storage layout the API takes for a documents solve ("How a documents solve is laid out in storage" above), so it is also how soon a change there is followed |
 | `HT_UPLOAD_WORKERS` | 8 | Uploads at once while a solve is published. An upload is a few round trips whatever its size, so the time follows the number of blobs: a document each in layout 1 (6,752 for an exact turn, 273 s at eight), a street each in layout 2 |
 | `HT_SOLVE_TIMEOUT_SECS` | 1800 | Ceiling on one solve. A solve that has not reached the accuracy target by then is still published, marked: its manifest carries `engine.converged: false` and the accuracy it reached, and the viewer shows "Stopped early" with that number on the board. Only a solve that never measured its accuracy at all fails the job |

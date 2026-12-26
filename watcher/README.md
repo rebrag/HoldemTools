@@ -206,7 +206,8 @@ A PLO **flop** is solved on the sampled core (`PLO_FLOP_SAMPLED`: the pinned her
 The deals are `HT_PLO_FLOP_DEALS_PER_CELL` (40) for each storage cell the engine's dry run reports (`plo_spots.cells_in_dry_run`, `Settings.plo_flop_deals_for`), never fewer than `HT_PLO_FLOP_MIN_DEALS` and never more than `HT_PLO_FLOP_DEALS`: the config is composed at the cap and rewritten once the dry run has said how large the tree is, and an engine that prints no cell count is solved to the cap.
 The solve also keeps row EVs (`row_ev` in `PLO_FLOP_SAMPLED`), which is what `engine spot` prints as a flop's EVs; they cost 8% of the deal rate.
 Only the flop is published with the job - its decisions (`_root`, `_flop/{flop line}`), then the artifact itself at `plosolutions/{job_id}/artifact.hta`, then `solve.json` - and the artifact is also kept in the local store.
-Every later street is published when somebody first deals its card: the API puts `{"kind": "plo", "job_id", "flop_actions", "turn_card", "turn_actions", "river_card"}` on the same node-request queue, and this worker reads that one street (`plo_spots.walk_street`, from the street's first decision, not past the next deal), uploads its documents under `_flop/{flop line}/{turn card}/...` and last of all `block.json` beside the street's first decision, `{"decisions": [...]}` or, for a request it cannot answer, `{"error": "..."}`.
+Its most played turns follow as soon as the job is Done ("A flop's turns are published when it is solved" below).
+Every other street is published when somebody first deals its card: the API puts `{"kind": "plo", "job_id", "flop_actions", "turn_card", "turn_actions", "river_card"}` on the same node-request queue, and this worker reads that one street (`plo_spots.walk_street`, from the street's first decision, not past the next deal), uploads its documents under `_flop/{flop line}/{turn card}/...` and last of all `block.json` beside the street's first decision, `{"decisions": [...]}` or, for a request it cannot answer, `{"error": "..."}`.
 A street already up is not read again; a worker without the artifact fetches the one beside the documents rather than solving again; a storage failure leaves the message to be delivered again.
 In layout 2 the street is its one file, `streets/_flop/{flop line}/{turn card}.zip` (a river: `.../{turn card}/_turn/{turn line}/{river card}.zip`), and it is up when that file is: no `block.json` is written for it.
 A request that cannot be answered still gets `{"error": "..."}` in a `block.json` where the street's first decision would be, which is the one thing a street a file writes there.
@@ -217,7 +218,63 @@ A street is read in ONE engine process where the engine can (`engine spot --stre
 An engine from before the flag rejects it as a usage error (exit 2), is not asked again, and the street is read a tree level at a time through `--batch`, which is how every street was read before: a process, and an opening of the artifact, for each slice of each level.
 The flop's own decisions are read the same way when the job is solved.
 Measured on kept artifacts, the read alone (2026-12-25, `engine/docs/plo-plan.md`, "Reading a street in one process"): a Pot-Limit Omaha street of ten decisions in 0.67 s where the walk took 6.0 s, a three-way hold'em street of 33 in 0.41 s where it took 11.8 s. Not deployed when this was written, and the queue, the upload and the page's poll are not in those figures.
-`tests/fixtures/plo_flop_published.json` pins the layout (a small real flop with one turn and one river asked for off the queue; `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_flop.py -k publishes_a_flop` writes it).
+`tests/fixtures/plo_flop_published.json` pins the layout (a small real flop with one turn and one river below it; `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_flop.py -k publishes_a_flop` writes it). In the street-file layout the fixture's turn is put up by the worker itself, the way the next paragraphs describe (`tests/published.py`, `publish_ahead`), and its river is asked for off the queue; in `layout1/` both are asked for. The same holds for the two multiway fixtures below.
+
+**A flop's turns are published when it is solved** (2026-12-26; in the code, not deployed).
+Every flop on this path - a heads-up PLO flop, and a flop of three or more players in either game - used to publish its flop and wait: each turn was read the first time somebody dealt its card.
+Now, once the job is Done, the worker publishes turn streets itself (`Worker._prepublish_turns`), each one exactly as a street asked for on the queue is published: the same read, the same street file, a Pot-Limit Omaha street's whole ranges up before it.
+
+- **Which turns, in what order.** A turn street is one flop line that ends the flop without ending the hand, and one card. `plo_spots.turn_streets` lists them from the flop's own documents, the lines by how often the solve plays them - the product of the frequencies along the line, read from each decision's top-hands document (`overall_frequency`), or for hold'em added up from its whole range - and a line's cards in the deck's order. So what a budget leaves on demand is the turns behind the lines the solve seldom takes.
+- **How many there are** (counted on real solves of the pages' default trees; the count is the tree's, whatever the solve):
+
+  | Default flop | Flop lines that deal a turn | Turn streets | Their decisions |
+  |---|---|---|---|
+  | Heads-up PLO (`solver-plo-flop-upload.json`) | 9 | 441 | 3,234 (4 to 10 a street) |
+  | Three-way hold'em (`solver-multiway-upload.json`) | 31 | 1,519 | 14,553 (3 to 33) |
+  | Three-way PLO (`solver-plo-multiway-upload.json`) | 31 | 1,519 | 3 to 12 a street |
+
+  A turn after a fold is heads-up, which is why a three-way flop's streets are not all the same length.
+- **Two budgets**, either of which ends the run: `HT_TURN_PREPUBLISH_STREETS` (600) and `HT_TURN_PREPUBLISH_SECONDS` (600). The first is every turn of the default heads-up PLO flop and, of a three-way flop, the turns behind its twelve most played lines - 95% to 97% of the times a turn is reached, by the short solves these were counted on. The second is a ceiling on how long the slot is held, not the cost. Either at 0 publishes no turn: the job then uploads exactly what it always did, byte for byte.
+- **After Done, in the job's slot.** The flop, the artifact and `solve.json` go up and the job is reported Done as before, so its owner opens the flop at once and the solve time the API measures (claim to Done) does not grow. The turns follow before the slot claims another job, so the next solve never shares its cores with the readers, which are pinned to the slot's (`HT_SLOT_AFFINITY`). `HT_TURN_PREPUBLISH_READERS` streets are read at once; unset, one to every five threads of the slot.
+- **Requests are served meanwhile**, on their own threads, and never wait behind the run. A street is published under its own lock (`Worker._street_locks`), taken by a request and by the run alike: a street asked for while it is being read here waits for that one street and finds it up; one asked for first is skipped here. Either way it is uploaded once. The worker remembers the streets it put up, so neither looks one up in storage a second time.
+- **Nothing here fails a job or refuses a street.** A street the engine cannot read is skipped and left to be asked for (only a request writes a street's `{"error"}`); three in a row, a failed upload, a drain, or an artifact that is not held end the run, and whatever is not up stays on demand.
+- **Whole ranges** follow `HT_TURN_PREPUBLISH_RANGES` (on): a PLO turn published ahead has the whole ranges a requested one has (`HT_PLO_RANGE_DECISIONS`), so the page's typed search and column sort work on it. Off, such a turn answers a search with `range_unpublished`, and nothing publishes its ranges later. A hold'em turn's ranges are its strategy and are always in its file.
+- **Only in layout 2.** A solve published a document a blob publishes no turn ahead: a street there is dozens of uploads.
+- **The report says so**: `pipeline.solve.turns_at_solve = {max_streets, max_seconds, whole_ranges}` (zeros when a budget is zero), which the API passes to the pages as `solve.turnsAtSolve` while it tells workers to write street files.
+- **The log** has one line a job: `[turns] {job}: published 441 of 441 turn street(s) as 3675 blob(s), ... bytes, in 241.4s (4 reader(s), whole ranges on); every turn is up`, or what stopped it and how many are left to be read when dealt.
+
+Measured through this code with the in-memory store (2026-12-26; `Worker.process_job` with the solve replaced by a copy of a real artifact, the default settings, four readers pinned to one socket as the live worker's slot is). The artifacts are short real solves of the three default uploads (60, 60 and 40 million deals): the streets a tree has, and how big they are, do not depend on how long it was solved.
+
+| Default flop | Turns published | Time after Done | Blobs | Bytes |
+|---|---|---|---|---|
+| Heads-up PLO, whole ranges on (the default) | 441 of 441 | 232 s (241 s*) | 3,675 (441 street files, 3,234 whole ranges) | 1,611 MB (102 MB of street files, 1,509 MB of ranges) |
+| Heads-up PLO, `HT_TURN_PREPUBLISH_RANGES=0` | 441 of 441 | 135 s* | 441 | 102 MB |
+| Three-way hold'em | 600 of 1,519 | 101 s* | 600 | 41.6 MB |
+| Three-way hold'em, no street budget | 1,519 of 1,519 | 210 to 215 s | 1,519 | 65.1 MB |
+| Three-way PLO, whole ranges on | 600 of 1,519 | 161 s* | 4,027 (600 street files, 3,427 whole ranges) | 705 MB (95 MB of street files, 610 MB of ranges) |
+| Three-way PLO, `HT_TURN_PREPUBLISH_RANGES=0` | 600 of 1,519 | 125 s* | 600 | 95.2 MB |
+
+\* Taken while the live worker was solving a real job on the same twenty cores (the monorepo `CLAUDE.md`, "A flop's turns are published when it is solved", says what that cost the job). The one run made both ways was 232 s on the quiet machine and 241 s beside that solve, so the starred times are a little high, not low.
+
+- For scale, the flop each job publishes at Done is 12 blobs and 7.6 MB (heads-up PLO: one street file and ten whole ranges) and 2 blobs and 0.27 MB (three-way hold'em).
+- **What the job becomes**: Done is where it was (23.5 minutes for the default heads-up PLO flop, 47 for a three-way hold'em one; the figures of 2026-12-07 and 2026-12-10), and the slot is then held about four minutes more for the first and under two for the second.
+- **Readers**: all 441 PLO turns with ranges took 232 s with four readers and 212 s with six on a quiet slot of twenty threads, and 354 s* with two. More than four buys little, which is where the default comes from.
+- **Where a street's time goes on the worker**, read alone as a request reads it (medians of five): a full-range PLO turn of ten decisions is 2.1 s (the engine 1.8 to 2.2 s for 90 MB of JSON, of which the ten whole ranges are most; gzip beside it) and its river 1.8 s; a three-way hold'em street of 33 decisions is 0.5 s; a three-way PLO street of twelve 1.2 to 1.5 s. Packing a street is 2 to 4 ms.
+  The gzip used to be done one decision after another on the one-process path and cost 1.2 to 1.4 s of a PLO street, more than half of what the engine took; `plo_spots.walk_street` now does a decision a thread, the same bytes.
+- **The first real upload figures** are the live worker's, from the afternoon these were measured (2026-12-26; the code as deployed then, none of this section). A heads-up PLO flop's twelve blobs - a street file and eleven whole ranges - went up in about 1.5 s and its 0.39 GB artifact in 9.9 s. One turn was then dealt: nine decisions, ten blobs, and 3.1 s from the message being received to the street being up, of which 0.6 s was the three round trips before the read, 1.0 s the read and 1.5 s the upload (read off the log's timestamps). So a round trip to storage is about 0.2 s from this box and an upload about 0.5 s whatever its size, and a street's ranges went up eight at a time (`HT_UPLOAD_WORKERS`): eight, the rest, then the file.
+- **A street's ranges go up together** now (`Worker._street_uploads`: as many uploads at once as the street has decisions, up to 32), which is two waits where it was three. Not measured.
+- **Not measured: any upload of this code's.** Nothing here reaches storage. At half a second an upload, two waits a PLO street and one a hold'em street, the default PLO flop's 441 turns on four readers should add about two minutes to their four, and a three-way hold'em flop's 600 a little over one; that is arithmetic, not a measurement, and it is why the seconds budget is ten minutes and not five. The first flop published this way prints the real figure in its `[turns]` line.
+- **Named follow-up, not built**: a PLO street's whole ranges as ONE second file. The default flop's turns would be 882 uploads where they are 3,675, for the same bytes, and a street read on request 2 uploads where it is 9 to 13. It is a change to the layout the API reads, which this step was not to make.
+
+**A street that is still read on request** - every river, and a turn past the budget - waits on five things, and each got shorter here (the read and the upload for Pot-Limit Omaha only):
+
+1. *The queue.* A Storage Queue has no long poll: the request thread asks, and sleeps when the queue is empty. That sleep was a fixed second, so a message sat half a second on average and a second at worst; it is `HT_NODEREQ_POLL_SECS` (0.25) now.
+2. *Whatever was being served.* One thread took requests one at a time; a street waited behind another solve's street, or behind a hold'em board waiting for a solve slot to be re-solved in. `node_request_loop` now hands each message to a pool of `HT_NODEREQ_WORKERS` (4), and receives one only when a server is free to take it, so none sits here hidden from the queue. Two requests for one heads-up hold'em board still take turns (`_request_locks`), as they did.
+3. *The read*, above: 0.5 s for a three-way hold'em street, 1.2 to 2.1 s for a PLO one with its whole ranges. Before it the worker checks the street's marker and its file: two round trips of about 0.2 s (`solve.json` was a third, and is remembered after a solve's first street).
+4. *The upload*: one blob for a hold'em street, and for a PLO street its whole ranges and then its file - two waits of about half a second now that the ranges go up together, three before.
+5. *The page's next ask.* The API named two seconds; it names half a second for the first four seconds a street has been asked for, a second until fifteen, then two (`PloStreetRequests.RetrySchedule`), and the page follows what it is told.
+
+Expected for a river on request, as arithmetic from those parts and **not measured end to end**: 0.13 s of queue on average, 0.4 s of checks, 0.5 s of read, one upload at 0.5 s and 0.25 s of the page's wait on average - about 1.8 s for a three-way hold'em river; and with a read of 1.8 s and two waits of uploads, about 3.6 s for a full-range PLO river of ten decisions. The same sums with the old second of sleep, a third round trip, the gzip in a row, a third wait and the two-second ask are about 3.1 s and 6.3 s. The API's own part (it looks for the street, checks the line and sends the message) is in neither sum.
 
 A hold'em flop of **three or more seats** (`is_multiway`) takes that path too, and never the bundle path: a schema-4 bundle is keyed OOP / IP and has nowhere to put a third seat.
 Two seats are untouched by it.
@@ -235,13 +292,13 @@ The seat ceiling is `HT_PLO_MAX_SEATS` (`PIPELINE_LIMITS.per_game.plo.players`; 
 Measured through this code on the server (2026-12-10, twenty threads, one socket): the hand recorder's default three-way PLO tree is 1,237,185 decisions and 74.6 million cells, ran its 746 million deals in 1,347 s, used 2.42 GB at the peak against an estimate of 2.42 GB, wrote a 1.07 GB artifact, read the flop's 33 decisions in 16.3 s and each later street in 8.0 to 9.7 s, and took 24.5 minutes as a job.
 `tests/fixtures/plo_mw_flop_published.json` pins the layout (a small real three-way PLO flop with one turn and one river asked for off the queue; `HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_multiway.py` writes it), and `tests/test_plo_multiway.py` also runs the real engine's `dry-run` over the tree the hand recorder uploads (`frontend/e2e/fixtures/handhistory-plo-multiway-upload.json`).
 
-Rivers are on demand, from a Storage Queue of their own (`HT_NODEREQ_QUEUE_NAME`), on a thread separate from the solve slots.
+Rivers are on demand, from a Storage Queue of their own (`HT_NODEREQ_QUEUE_NAME`), on threads separate from the solve slots: one receives, and a pool of `HT_NODEREQ_WORKERS` (4) serves, so a request does not wait behind another board's. An empty queue is asked again after `HT_NODEREQ_POLL_SECS` (0.25 s). Two requests for one board still take turns, so neither can start a second re-solve of it.
 A held artifact is dumped for the one street.
 An evicted one is flagged `resolving`, re-solved from `solve.json` pinned to the iterations the original solve ran, in a solve slot so two solves never share one, and then extracted.
 If the engine build changed since the board was published, its flop and turns are republished and every earlier river entry is dropped, so a board never mixes two engines' output.
 The Pio watcher, for its part, ignores node requests for any board whose manifest names another solver, and in blob mode skips gametrees routed elsewhere.
 
-`HT_DRAIN_FILE` drains the worker for a restart: while the file exists nothing new is claimed or received, in-flight work finishes, and the process logs `drained` and exits 0.
+`HT_DRAIN_FILE` drains the worker for a restart: while the file exists nothing new is claimed or received, in-flight work finishes, and the process logs `drained` and exits 0. A flop's turns being published ahead stop at the next street; the ones not up are read when they are dealt.
 Every setting is documented in `.env.example`.
 Run it with `python ht_solve_watcher.py`.
 

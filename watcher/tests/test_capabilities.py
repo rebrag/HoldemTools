@@ -149,6 +149,10 @@ def test_the_report_carries_the_engine_document_verbatim_beside_the_limits(tmp_p
         assert report["pipeline"][key] == value
     assert report["pipeline"]["solve"] == {
         "target_exploitable_pct": 0.3, "timeout_secs": 900.0, "slots": 1,
+        # What of a flop published as documents is up when it is solved,
+        # beyond the flop (tests/test_turn_prepublish.py).
+        "turns_at_solve": {"max_streets": settings.turn_prepublish_streets,
+                           "max_seconds": settings.turn_prepublish_seconds, "whole_ranges": True},
         "per_game": {"nlhe": {"per_street": {"turn": {"target_exploitable_pct": 0.05},
                                              "river": {"target_exploitable_pct": 0.02}},
                               "multiway": {"min_seats": 3, "target_exploitable_pct": None,

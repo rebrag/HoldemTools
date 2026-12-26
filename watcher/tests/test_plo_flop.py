@@ -731,11 +731,17 @@ REAL_RIVER = Spot(flop="X-X", turn_card="2s", turn="X-X", card="7d")
 @pytest.mark.parametrize("layout", published.LAYOUTS)
 def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_them(tmp_path, layout):
     """The flop path with engine.exe behind it: a sampled solve, its flop
-    published, then a turn and a river asked for off the queue, in each
-    layout. Writes the fixtures under UPDATE_FIXTURES=1."""
+    published, then a turn and a river below it, in each layout. Writes the
+    fixtures under UPDATE_FIXTURES=1.
+
+    In the older layout both streets are asked for off the queue. In the
+    street-file layout the river is, and the TURN is put up by the worker
+    itself, the way a flop's turns go up once it is solved
+    (published.publish_ahead): the two fixtures are held to each other, so a
+    turn published ahead is the turn a request reads."""
     exe = os.environ["HT_ENGINE_EXE"]
-    queue = FakeQueue([
-        _message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card),
+    ahead = layout == plo_spots.LAYOUT_STREETS
+    queue = FakeQueue(([] if ahead else [_message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card)]) + [
         _message(flop_actions=REAL_RIVER.flop, turn_card=REAL_RIVER.turn_card,
                  turn_actions=REAL_RIVER.turn, river_card=REAL_RIVER.card),
     ])
@@ -744,11 +750,16 @@ def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_the
     # The river and turn fixtures hold real ones; the fakes above hold a
     # flop's to the same walk.
     worker, fs = _worker(tmp_path, engine=EngineCli(exe), queue=queue, threads=4,
-                         plo_flop_deals=2_000_000, plo_flop_max_seconds=600, plo_range_decisions=0)
+                         plo_flop_deals=2_000_000, plo_flop_max_seconds=600, plo_range_decisions=0,
+                         turn_prepublish_streets=0)
     published.api_reads(worker, layout)
     worker.process_job(_job(fs, tree=REAL_TREE))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
-    assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
+    if ahead:
+        published.publish_ahead(worker, JOB_ID, REAL_TREE, REAL_TURN)
+    while worker.drain_node_requests_once():
+        pass
+    assert len(queue.deleted) == (1 if ahead else 2)
     for start in (REAL_TURN, REAL_RIVER):
         if layout == plo_spots.LAYOUT:
             assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), start
@@ -796,7 +807,7 @@ def test_a_real_engines_street_publishes_the_bytes_its_walk_does(tmp_path, layou
         ])
         worker, fs = _worker(tmp_path / ("street" if street else "walk"), engine=engine, queue=queue,
                              threads=4, plo_flop_deals=2_000_000, plo_flop_max_seconds=600,
-                             plo_range_decisions=3)
+                             plo_range_decisions=3, turn_prepublish_streets=0)
         published.api_reads(worker, layout)
         worker.process_job(_job(fs, tree=REAL_TREE))
         assert worker.api.statuses()[-1] == "Done", worker.api.reports[-1]

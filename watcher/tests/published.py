@@ -37,6 +37,32 @@ def api_reads(worker: Any, layout: int) -> None:
     assert worker.publish_layout() == layout
 
 
+def publish_ahead(worker: Any, job_id: str, tree: Dict[str, Any], start: Any) -> None:
+    """Have a worker put ONE turn street of a flop it has solved up the way a
+    flop's turns go up once its job is Done (Worker._prepublish_turns),
+    without anybody asking for it. The fixtures' street-file layout holds its
+    turn published this way and the older layout holds the same turn read
+    off the queue, so the test that holds the two fixtures to each other
+    (test_street_files.py) is also what says a turn published ahead is the
+    turn a request reads; tests/test_turn_prepublish.py holds the run a job
+    makes by itself, its order and its budgets."""
+    from ht_solve_watcher import TurnPlan
+
+    own_board = plo_spots.board_cards(tree["board"])
+    # A budget of this one street, whatever the job itself was run with (the
+    # fixtures' jobs publish none ahead, so that the fixture holds one turn
+    # and not all of them).
+    budget = worker.settings.turn_prepublish_streets
+    worker.settings.turn_prepublish_streets = 1
+    try:
+        done = worker._prepublish_turns(TurnPlan(
+            job_id=job_id, game=tree.get("game") or plo_spots.NLHE, board="".join(own_board),
+            own_board=own_board, streets=[start]))
+    finally:
+        worker.settings.turn_prepublish_streets = budget
+    assert done["published"] == 1 and done["stopped"] is None, done
+
+
 def snapshot(fs: Any, keep: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """Everything a worker published under plosolutions/ but its artifact, as
     a fixture holds it."""
