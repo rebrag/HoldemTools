@@ -266,6 +266,8 @@ Measured through this code with the in-memory store (2026-12-26; `Worker.process
 - **Not measured: any upload of this code's.** Nothing here reaches storage. At half a second an upload, two waits a PLO street and one a hold'em street, the default PLO flop's 441 turns on four readers should add about two minutes to their four, and a three-way hold'em flop's 600 a little over one; that is arithmetic, not a measurement, and it is why the seconds budget is ten minutes and not five. The first flop published this way prints the real figure in its `[turns]` line.
 - **Named follow-up, not built**: a PLO street's whole ranges as ONE second file. The default flop's turns would be 882 uploads where they are 3,675, for the same bytes, and a street read on request 2 uploads where it is 9 to 13. It is a change to the layout the API reads, which this step was not to make.
 
+`tests/test_turn_prepublish.py` holds all of it on the fakes - the order, both budgets, a budget of nothing, the older layout, a street asked for while it is being published ahead, what ends a run, the pool - and with `HT_ENGINE_EXE` publishes a small real flop of each of the three kinds and holds each turn published ahead to the same turn read off the queue, byte for byte.
+
 **A street that is still read on request** - every river, and a turn past the budget - waits on five things, and each got shorter here (the read and the upload for Pot-Limit Omaha only):
 
 1. *The queue.* A Storage Queue has no long poll: the request thread asks, and sleeps when the queue is empty. That sleep was a fixed second, so a message sat half a second on average and a second at worst; it is `HT_NODEREQ_POLL_SECS` (0.25) now.
