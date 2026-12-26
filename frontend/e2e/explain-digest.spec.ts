@@ -5,10 +5,22 @@ import pinned from "./fixtures/explain-digests.json" with { type: "json" };
 import flopFixture from "./fixtures/postflop.json" with { type: "json" };
 import turnFixture from "./fixtures/postflop-turn-root.json" with { type: "json" };
 import riverFixture from "./fixtures/postflop-river-root.json" with { type: "json" };
-import { buildComboDetail, comboKey, handClassOf } from "../src/lib/solver/comboDetail";
+import { computeActionAggregates } from "../src/lib/solver/aggregates";
+import {
+  buildActionCombos,
+  buildComboDetail,
+  comboKey,
+  handClassOf,
+} from "../src/lib/solver/comboDetail";
 import { buildNodeStats } from "../src/lib/solver/nodeStats";
-import { betPotPct, formatPioAction, toSuffix } from "../src/lib/solver/postflopNode";
+import {
+  betPotPct,
+  docToJsonData,
+  formatPioAction,
+  toSuffix,
+} from "../src/lib/solver/postflopNode";
 import type { PioSolutionDoc } from "../src/lib/solver/postflopClient";
+import { combineDataByHand } from "../src/lib/solver/utils";
 
 /**
  * "Ask about this solution", phase 0 (docs/ai-explanations-plan.md): the API
@@ -26,13 +38,16 @@ import type { PioSolutionDoc } from "../src/lib/solver/postflopClient";
  *
  *   - an action is named as the page names it, character for character
  *     (formatPioAction), and sized as the page sizes it (betPotPct);
- *   - a share of the range, a hand class's play and a combo's own row are the
- *     numbers the page's decoder gives (buildComboDetail), weighted by reach;
+ *   - a share of the range is the number the action summary prints, to the
+ *     digit (computeActionAggregates over buildActionCombos);
+ *   - a hand class's play and a combo's own row are the numbers the page's
+ *     decoder gives (buildComboDetail), weighted by reach;
  *   - both ranges' combos, equity and EV are the page's (buildNodeStats), in
  *     the unit the page settles on;
- *   - and the seat panel as it is DRAWN shows those numbers.
+ *   - and the seat panel and the action summary as they are DRAWN show those
+ *     numbers.
  *
- * One thing on the page does not agree today, and the last test says which.
+ * The summary did not, until this spec was written: see the last test.
  */
 
 type Bundle = { hand_order: string[]; nodes: Record<string, PioSolutionDoc> };
@@ -122,15 +137,31 @@ test.describe("the digest is the page's own reading of the bundle", () => {
         })
       );
 
-      /* ---- shares of the range, from the page's per-combo rows ---- */
+      /* ---- shares of the range: what the action summary prints ---- */
       const detail = buildComboDetail(doc, bundle.hand_order, labels)!;
       const rows = [...detail.byCombo.values()];
-      const total = rows.reduce((sum, r) => sum + r.weight, 0);
+      // The plate the page draws for this seat, and the summary's own sums.
+      const plate = docToJsonData(doc, combos.actor, actor, 0, eff, manifest.chip_scale);
+      const summary = computeActionAggregates(
+        combineDataByHand(plate),
+        1,
+        "bb",
+        buildActionCombos(detail)
+      );
+      expect(summary.map((a) => a.action).sort()).toEqual([...labels].sort());
       labels.forEach((label, a) => {
-        const weight = rows.reduce((sum, r) => sum + r.weight * r.actions[label].freq, 0);
-        printed(actions[a][3], (weight / total) * 100, `${label} share of the range`);
-        printed(actions[a][4], weight, `${label} combos`);
+        const panel = summary.find((s) => s.action === label)!;
+        // The panel reads pctOfNode.toFixed(1): the digest's cell is that string.
+        expect(actions[a][3], `${label} share of the range`).toBe(panel.pctOfNode.toFixed(1));
+        printed(actions[a][4], panel.combos, `${label} combos`);
       });
+      expect(summary.reduce((sum, a) => sum + a.pctOfNode, 0)).toBeCloseTo(100, 9);
+      // Without the per-combo totals the cells are class averages, and adding
+      // those up is not the range: it is what the panel showed before.
+      const byClassCount = computeActionAggregates(combineDataByHand(plate));
+      expect(byClassCount.reduce((sum, a) => sum + a.combos, 0)).toBeGreaterThan(
+        summary.reduce((sum, a) => sum + a.combos, 0) + 1
+      );
 
       /* ---- both ranges, and the unit of an EV ---- */
       const stats = buildNodeStats(doc, manifest.seats, manifest.pot_chips, manifest.chip_scale)!;
@@ -199,12 +230,9 @@ test.describe("the digest is the page's own reading of the bundle", () => {
 /* ------------------------------------------------------------------ */
 
 test.describe("the page as it is drawn", () => {
-  /* The study layout (the seat panel and the action summary beside the
-     matrix) is the desktop single-range view. */
-  test.skip(({ isMobile }) => !!isMobile, "study layout is desktop-only");
-
   const { stacks, board, index, manifest, flopBundle } = flopFixture;
-  const digest = pinned.digests.find((d) => d.fixture === "postflop.json" && d.nodeId === "r:0:c")!;
+  const digestOf = (nodeId: string) =>
+    pinned.digests.find((d) => d.fixture === "postflop.json" && d.nodeId === nodeId)!;
   let api: ApiStub;
 
   test.beforeEach(async ({ page }) => {
@@ -232,9 +260,11 @@ test.describe("the page as it is drawn", () => {
     await expect(page.locator('button[title^="Click to see reactions to Bet"]')).toBeVisible();
   }
 
-  test("the seat panel shows the digest's combos, equity and EV", async ({ page }) => {
+  test("the seat panel shows the digest's combos, equity and EV", async ({ page, isMobile }) => {
+    /* The seat panel beside the matrix is the desktop study layout's. */
+    test.skip(!!isMobile, "study layout is desktop-only");
     await openDecision(page);
-    const ranges = table(digest.text, "# both ranges here").slice(1);
+    const ranges = table(digestOf("r:0:c").text, "# both ranges here").slice(1);
 
     for (const [i, role] of (["oop", "ip"] as const).entries()) {
       const cells = Object.fromEntries(
@@ -251,35 +281,44 @@ test.describe("the page as it is drawn", () => {
     }
   });
 
-  /* KNOWN DISAGREEMENT, found while this phase was built (2026-12-26).
+  /* The action summary's panels are shares of the RANGE.
    *
-   * On a postflop decision the action summary gives every hand class its full
-   * count of combos (6, 4 or 12) whatever the seat still holds of it: the
-   * class averages of root_169 times combosForHand (computeActionAggregates
-   * over docToJsonData). So its shares are not shares of the range. Here it
-   * reads Bet 57.1% of 430.0 combos where the range is 352.7 combos and bets
-   * 57.6% of them - which is also PioSOLVER's own frequency for the bet
-   * (global_freq of r:0:c:b138, 0.5763). One decision later it reads Raise
-   * 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7, and on
-   * the river fixture Fold 35.1 where the solve is 48.5. The seat panel beside
-   * it already shows the range's real combo count, and the matrix cells are
-   * already scaled by reach (buildClassReach); the summary was left behind.
+   * They were not, on a postflop decision, until this spec was written
+   * (2026-12-26). A postflop plate's cells are the 169 class averages, and the
+   * summary added them up giving every class its full count of combos (6, 4
+   * or 12) whatever the seat still held of it. Here it read Bet 57.1% of 430.0
+   * combos where the range is 352.7 combos and bets 57.6% of them - which is
+   * also PioSOLVER's own frequency for the bet (global_freq of r:0:c:b138,
+   * 0.5763). One decision later it read Raise 25.1 / Call 32.1 / Fold 42.8
+   * where the solve is 22.4 / 28.9 / 48.7. The seat panel beside it already
+   * showed the range's real combo count and the matrix's cell heights were
+   * already scaled by reach; the summary had been left behind.
    *
-   * It is a fixme and not a fix because it changes numbers every user sees
-   * on every postflop board, which is not this phase's to do ("nothing a user
-   * sees"). The digest is on the solve's numbers either way. Before any
-   * explanation is shown beside this panel the two have to agree: weight the
-   * summary by reach, then drop the fixme. */
-  test.fixme("the action summary shows the digest's shares of the range", async ({ page }) => {
+   * It now takes its totals from the per-combo data (buildActionCombos), the
+   * same sums the digest makes, so an explanation that quotes a share quotes
+   * the number on the panel. Both layouts draw the same component. */
+  test("the action summary shows the digest's shares of the range", async ({ page }) => {
     await openDecision(page);
-    const actions = table(digest.text, "# actions of BB").slice(1);
 
-    for (const [label, , , share, combos] of actions) {
-      const panel = page.locator(`button[title="Click to see reactions to ${label}"]`);
-      // "57.6%" over "203.09 combos".
-      const shown = (await panel.innerText()).replace(/\s+/g, " ");
-      expect(shown, `${label}: the panel reads "${shown}"`).toContain(`${share}%`);
-      printed(combos, Number(/([\d.]+) combos/.exec(shown)?.[1]), `${label} combos`);
-    }
+    /** Every panel of the summary reads the digest's row for its action. */
+    const summaryIs = async (nodeId: string, actor: string) => {
+      const actions = table(digestOf(nodeId).text, `# actions of ${actor}`).slice(1);
+      expect(actions.length).toBeGreaterThan(1);
+      for (const [label, , , share, combos] of actions) {
+        const panel = page.locator(`button[title="Click to see reactions to ${label}"]`);
+        // "57.6%" over "203.09 combos"; "57.6%" beside "203.1c" on a phone.
+        await expect(panel).toContainText(`${share}%`);
+        const shown = (await panel.innerText()).replace(/\s+/g, " ").trim();
+        expect(shown, `${label}: the panel reads "${shown}"`).toMatch(/[\d.]+ ?(combos|c)$/);
+        printed(combos, Number(/([\d.]+) ?(?:combos|c)$/.exec(shown)![1]), `${label} combos`);
+      }
+    };
+
+    await summaryIs("r:0:c", "BB");
+
+    // One decision on: the small blind facing the bet, four actions.
+    await page.locator('button[title^="Click to see reactions to Bet"]').click();
+    await expect(page.locator('button[title="Click to see reactions to Fold"]')).toBeVisible();
+    await summaryIs("r:0:c:b138", "SB");
   });
 });

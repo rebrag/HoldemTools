@@ -512,7 +512,7 @@ Each ships by itself and leaves the site as it was for everybody the switch does
 The hold'em hand types with their vectors, the digest for a library node, its pinned fixtures, the spec that holds the page to it, and `GET api/explain/digest` for admins.
 No key, no cost, nothing a user sees.
 Done when: the digest of the three hold'em fixture nodes is pinned, and the page's action frequencies match it in the spec.
-Built 2026-12-26, with one part of that sentence not met: see "Phase 0, as built".
+Built 2026-12-26. The page's action summary did not match and was fixed the same day: see "Phase 0, as built".
 
 **Phase 1: one-node questions on `/solutions/nlh`.**
 The endpoint, the limits and their table, the switch, the panel in the study view on desktop and phone, the suggested questions, the check set and its first run.
@@ -599,12 +599,14 @@ What exists, all of it in the API and its tests, none of it calling a model:
 **What the spec found.**
 The page's decoders agree with the digest on everything they were compared on: the labels and sizes of actions, the share of the range each action takes, every hand class, every combo of the selected class, both ranges' combos, equity and EV, and the unit of an EV.
 The seat panel as drawn shows the digest's numbers.
-**The action summary as drawn does not.**
-On a postflop decision it gives every hand class its full count of combos (6, 4 or 12) whatever the seat still holds of it, so its percentages are not shares of the range.
-On the flop fixture it reads Bet 57.1% where the range bets 57.6% of its combos, which is also PioSOLVER's own frequency for that bet; one decision later Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7; and on the river fixture Fold 35.1 where the solve is 48.5.
+**The action summary as drawn did not.**
+On a postflop decision it gave every hand class its full count of combos (6, 4 or 12) whatever the seat still held of it, so its percentages were not shares of the range.
+On the flop fixture it read Bet 57.1% where the range bets 57.6% of its combos, which is also PioSOLVER's own frequency for that bet; one decision later Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7; and on the river fixture Fold 35.1 where the solve is 48.5.
 All measured.
-The page was left as it is, because phase 0 changes nothing a user sees, and the spec carries the comparison as a `test.fixme` that says why.
-It has to be fixed before phase 1: an answer that says "raises 22%" beside a panel that says 25.1% is the failure section 5 exists to prevent.
+Phase 0 was first committed with the page left alone and the comparison as a known failure in the spec, since the phase was to change nothing a user sees.
+The owner then asked for the fix, and it is in the same branch: the summary takes its totals from the per-combo data, the same sums the digest makes, and the spec holds the panel to the digest's shares to the digit, on both layouts.
+An answer that said "raises 22%" beside a panel that said 25.1% was the failure section 5 exists to prevent.
+It is the one thing in phase 0 that a user sees: the percentages and combo counts on the action summary of every postflop board with per-combo data change to the range's own.
 
 **Where the build departs from sections 2 and 3.**
 
@@ -626,7 +628,7 @@ Hands that mix a call and a fold there show a call EV 0.40 above the fold's on a
 On the turn fixture, solved to 0.04% of the pot, hands that mix two actions differ by 0.001 big blinds on average.
 So the gap moves with the solve's accuracy, as rule 3 assumed. Measured, not proven: one rough board and one accurate one.
 
-Not done in phase 0: the endpoint read against real storage (it is tested with a store in memory), a review of the hand-type rules by a player, and the fix to the action summary.
+Not done in phase 0: the endpoint read against real storage (it is tested with a store in memory), and a review of the hand-type rules by a player.
 
 ## The numbers this rests on
 
@@ -668,5 +670,5 @@ Not done in phase 0: the endpoint read against real storage (it is tested with a
 - **The `stripeRole` claim was not tried**, and whether existing subscribers would get it without a new event is unknown.
 - **The phone layout is a description, not a mock.**
 - **The existing bundle and manifest routes' access check** (signed in, nothing more) was read, not tested, and is outside this plan. It is worth its own look.
-- **No viewer code was changed.** Where the panel goes comes from reading the components, not from trying it. Phase 0 ran the viewer in its specs and found its action summary is not weighted by reach ("Phase 0, as built").
+- **Where the panel goes comes from reading the components, not from trying it.** The only viewer code changed is the action summary's totals, which phase 0 found were not weighted by reach and fixed ("Phase 0, as built").
 - **Nothing here was reviewed with the owner**: the caps, the model, the voice and what is stored are all still open.

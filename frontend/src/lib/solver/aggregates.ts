@@ -132,7 +132,17 @@ export const buildSegmentSlots = (
 export const computeActionAggregates = (
   data: HandCellData[],
   sizeRef = 1,
-  sizeUnit: BetUnit = "bb"
+  sizeUnit: BetUnit = "bb",
+  /**
+   * The weighted combos that take each action, by label, when the caller has
+   * them from per-combo data (comboDetail's buildActionCombos). They replace
+   * the sum over hand classes below, which is right only when a cell's
+   * weights already carry the range's reach - true of a preflop sim's cells,
+   * and of a summary grid scaled for it (lib/spots/holdemGrid.ts), but not of
+   * a postflop plate, whose cells are class averages that sum to 1 whatever
+   * the seat holds of the class.
+   */
+  actionCombos?: ReadonlyMap<string, number> | null
 ): ActionAggregate[] => {
   /* Keep zero-weight actions: they are still navigable branches (clicking a
    * 0.0% panel shows reactions to that action, matching ColorKey). */
@@ -143,6 +153,13 @@ export const computeActionAggregates = (
       if (action === "Position") continue;
       totals.set(action, (totals.get(action) ?? 0) + (weight || 0) * handCombos);
     }
+  }
+  /* The cells still say which actions there are; the totals are the range's.
+   * Only when the two name the same actions, though: for a frame after a walk
+   * to another decision the plate can still be the last one's, and its own
+   * sum is then a better stand-in than zeros under the wrong labels. */
+  if (actionCombos && totals.size > 0 && [...totals.keys()].every((a) => actionCombos.has(a))) {
+    for (const action of totals.keys()) totals.set(action, actionCombos.get(action)!);
   }
   const ordered = orderActionKeys([...totals.keys()]);
   const palette = buildActionPalette(ordered, sizeRef, sizeUnit);

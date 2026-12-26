@@ -45,6 +45,10 @@ export interface SolverRangeBaseProps {
   /** Plate file -> per-hand-class reach 0..1 at the displayed node. Absent
    *  preflop and on pre-schema-4 solves, where cells render full height. */
   reachByFile?: Record<string, Map<string, number> | null>;
+  /** Plate file -> action label -> weighted combos of that plate's range
+   *  taking the action, for the action summary. Absent preflop and on
+   *  pre-schema-4 solves, where the summary adds its cells up itself. */
+  actionCombosByFile?: Record<string, Map<string, number> | null>;
   onActionClick: (action: string, file: string) => void;
 }
 

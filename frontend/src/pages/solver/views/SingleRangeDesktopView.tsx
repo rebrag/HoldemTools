@@ -26,6 +26,7 @@ const SingleRangeDesktopView = ({
   displayMode,
   onDisplayModeChange,
   reachByFile,
+  actionCombosByFile,
   onActionClick,
   windowWidth,
   windowHeight,
@@ -83,6 +84,7 @@ const SingleRangeDesktopView = ({
           displayMode={displayMode}
           onDisplayModeChange={onDisplayModeChange}
           reachByHand={activeFile ? reachByFile?.[activeFile] ?? null : null}
+          actionCombos={activeFile ? actionCombosByFile?.[activeFile] ?? null : null}
           onActionClick={onActionClick}
           baseW={studyW}
           viewH={vh}

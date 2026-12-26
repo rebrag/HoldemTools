@@ -28,6 +28,11 @@ interface ActionSummaryProps {
   /** Display label of the action actually taken in the hand behind this
    *  solve, when known - its panel gets a PLAYED badge. */
   playedAction?: string | null;
+  /** Weighted combos taking each action, by label, where the range has
+   *  per-combo data (a postflop decision). Without it the totals are summed
+   *  from `data`, whose weights must then carry the range's reach themselves;
+   *  see computeActionAggregates. */
+  actionCombos?: ReadonlyMap<string, number> | null;
 }
 
 const shadeColor = (hex: string, percent: number) => {
@@ -51,6 +56,7 @@ const ActionSummary: React.FC<ActionSummaryProps> = ({
   compact,
   vertical,
   playedAction,
+  actionCombos,
 }) => {
   const panelMinH = compact ? PANEL_MIN_H_COMPACT : PANEL_MIN_H;
   /* Vertical panels split the parent's height instead of carrying a floor. */
@@ -60,8 +66,8 @@ const ActionSummary: React.FC<ActionSummaryProps> = ({
     : "flex gap-1 w-full";
   const panelSizing = vertical ? "min-h-0 flex-1" : "flex-1 min-w-0";
   const aggregates = useMemo(
-    () => computeActionAggregates(data, sizeRef, sizeUnit),
-    [data, sizeRef, sizeUnit]
+    () => computeActionAggregates(data, sizeRef, sizeUnit, actionCombos),
+    [data, sizeRef, sizeUnit, actionCombos]
   );
 
   /* Distribution bar: normalize the per-action shares so the slots sum to 100

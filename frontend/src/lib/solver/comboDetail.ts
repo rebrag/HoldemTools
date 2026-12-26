@@ -138,6 +138,36 @@ export function buildComboDetail(
     : null;
 }
 
+/**
+ * How many combos of a range take each action, by display label: the sum over
+ * the combos the seat holds of reach weight times frequency. These are the
+ * range-wide totals the action summary shows.
+ *
+ * It has to come from here and not from the 169 class averages. A class
+ * average says how the seat plays the combos of a class it HOLDS; counting
+ * every class at its full 6, 4 or 12 combos gives a class the seat barely
+ * holds, or does not hold at all, the weight of one it holds whole. That is
+ * what the summary did on a postflop decision until 2026-12-26: on one
+ * fixture decision it read Raise 25.1 / Call 32.1 / Fold 42.8 where the range
+ * raises 22.4, calls 28.9 and folds 48.7.
+ *
+ * The API's digest of a decision (backend/Services/Explain/HoldemDigest.cs)
+ * sums the same bundle the same way, and e2e/explain-digest.spec.ts holds the
+ * two to the same printed numbers. Null when there is no per-combo block.
+ */
+export function buildActionCombos(
+  detail: ComboDetail | null | undefined
+): Map<string, number> | null {
+  if (!detail) return null;
+  const totals = new Map<string, number>(detail.actions.map((a) => [a, 0]));
+  for (const row of detail.byCombo.values()) {
+    for (const action of detail.actions) {
+      totals.set(action, totals.get(action)! + row.weight * (row.actions[action]?.freq ?? 0));
+    }
+  }
+  return totals;
+}
+
 /** Hand class ("AKs" / "T9o" / "77") for two card codes, either order. */
 export const handClassOf = (a: string, b: string): string => {
   const [hi, lo] =

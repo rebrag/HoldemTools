@@ -644,7 +644,7 @@ So every total a question could need is computed in the API, from the published 
 
 Things that must stay true:
 
-- **The numbers are the solve's.** A share of the range is weighted by the bundle's reach weights. On the PioSOLVER fixture that is the solver's own frequency (57.6% against `global_freq` 0.5763).
+- **The numbers are the solve's.** A share of the range is weighted by the bundle's reach weights: an action's combos are reach times frequency summed over the seat's hands, and its share is that over all the actions' combos, so the shares add up to 100. On the PioSOLVER fixture that is the solver's own frequency (57.6% against `global_freq` 0.5763).
 - **Nothing personal is in a digest.** Seats are positions. A recorded hand's manifest carries names and hole cards (`seat_meta`); the builder never reads that key, the node name, the gametree path or a label, and a seat name that is not a position is not printed.
 - **The solve's labels travel with it**, as the page states them: "Stopped early" with both figures only for `converged: false` with a measurement, no accuracy at all for a board that states none (every PioSOLVER board), and "not chips" for a board whose EVs are tournament equity, told apart by the test `nodeStats.ts` uses.
 - **The bytes are deterministic** for a node: no clock, no dictionary order, invariant formatting. The selected hand's block is returned apart from the node's text, so the text is the same whoever asks.
@@ -656,17 +656,19 @@ A node with no per-hand block (a board from before schema 4, or a decision its s
 
 The contract is pinned the way the others are.
 `frontend/e2e/fixtures/explain-digests.json` is the digest of five decisions of the boards the viewer's own specs are driven by (`postflop.json`, `postflop-turn-root.json`, `postflop-river-root.json`), written by `backend/Tests/ExplainDigestTests.cs` (`UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`).
-`frontend/e2e/explain-digest.spec.ts` holds the page's own decoding of those bundles to it: the labels and sizes (`formatPioAction`, `betPotPct`), the shares, the class table and each selected combo (`buildComboDetail`), both ranges and the EV unit (`buildNodeStats`), the matrix's class averages, and the seat panel as it is drawn.
+`frontend/e2e/explain-digest.spec.ts` holds the page's own decoding of those bundles to it: the labels and sizes (`formatPioAction`, `betPotPct`), the shares as the action summary prints them, to the digit (`computeActionAggregates` over `buildActionCombos`), the class table and each selected combo (`buildComboDetail`), both ranges and the EV unit (`buildNodeStats`), the matrix's class averages, and the seat panel and the action summary as they are drawn, on both layouts.
 
-**One thing on the page does not agree, and it is the page that is off.**
-On a postflop decision the action summary (`ActionSummary`, `computeActionAggregates`) gives every hand class its full count of combos whatever the seat still holds of it, so its percentages are not shares of the range: on the fixture it reads Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7, and on the river fixture Fold 35.1 where the solve is 48.5.
-The seat panel beside it and the matrix's cell heights are already weighted by reach.
-It was found by this phase and left alone, because it changes numbers on every postflop board; the spec carries it as a `test.fixme` that says so.
-It has to be fixed before an explanation is shown beside that panel.
+**The action summary on `/solutions/nlh` was wrong on a postflop decision until this phase found it, and is a share of the range since 2026-12-26.**
+A postflop plate's cells are the 169 class averages (`docToJsonData`), and the summary added them up giving every hand class its full count of combos (6, 4 or 12) whatever the seat still held of it.
+On the fixture it read Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7, and on the river fixture Fold 35.1 where the solve is 48.5; the seat panel beside it and the matrix's cell heights were already weighted by reach.
+It now takes its totals from the per-combo block: `buildActionCombos` (`frontend/src/lib/solver/comboDetail.ts`) sums reach times frequency over the seat's combos, `usePostflopSession` computes it for each plate, and `ActionSummary` takes it as `actionCombos` (`actionCombosByFile` through the views, beside `reachByFile`).
+**Never add class averages up into a range-wide number.** A cell's weights can be summed over classes only when they already carry the range's reach: a preflop sim's do, and so does a summary grid scaled for it (`lib/spots/holdemGrid.ts`, which is how `/solutions/multiway` was already right); a postflop plate's do not.
+A board from before schema 4 has no per-combo block, and its summary is still the old sum, since there is nothing better to make it from.
 
 Measured (2026-12-26, the API's own code): 7,812 bytes for the widest fixture node (789 combos, 122 classes, four actions) and 466 more for a selected class; 5,233, 3,520, 3,334 and 2,863 bytes for the other four.
 
 Not done: every later phase (the endpoint that asks a model, limits, the panel, the turns question, Omaha and three players), a cap on a digest's size, a cache, and the endpoint against real storage (it is tested with a fake store; `BlobLibraryBoardStore` has never read a blob).
+`/compare` still adds class averages up in its action summary (`SolverCompare.tsx` passes its grid and no totals; `buildActionCombos(solverView.comboDetail)` is what it would pass), and so does its legacy rollup view (`pages/multiwayPostflop/MultiwayResultView.tsx`), whose payload has no per-combo data to do better from. Both are development tools and were left as they were: no spec draws either one, so a change there could not be checked.
 
 ## Commands
 

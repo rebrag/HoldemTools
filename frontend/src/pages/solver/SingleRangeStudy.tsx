@@ -49,6 +49,9 @@ interface SingleRangeStudyProps {
   onDisplayModeChange?: (mode: MatrixDisplayMode) => void;
   /** Hand class -> reach 0..1 for the displayed range; null preflop. */
   reachByHand?: Map<string, number> | null;
+  /** Action label -> weighted combos of the displayed range taking it, for
+   *  the action summary; null preflop. */
+  actionCombos?: Map<string, number> | null;
   onActionClick: (action: string, file: string) => void;
 
   /** Real per-combo mixes for the displayed range, when available. */
@@ -123,6 +126,7 @@ const SingleRangeStudy: React.FC<SingleRangeStudyProps> = ({
   displayMode,
   onDisplayModeChange,
   reachByHand,
+  actionCombos,
   onActionClick,
   comboDetail,
   nodeStats,
@@ -219,6 +223,7 @@ const SingleRangeStudy: React.FC<SingleRangeStudyProps> = ({
       loading={!activeDataLoaded}
       onActionClick={(action) => activeFile && onActionClick(action, activeFile)}
       playedAction={playedAction}
+      actionCombos={actionCombos}
     />
   );
 

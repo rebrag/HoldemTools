@@ -126,7 +126,7 @@ namespace PokerRangeAPI2.Services.Explain
             sb.Append("in every table: combos are weighted by how much of each hand the seat holds here, ");
             sb.Append($"and a row under {MinRowCombos.ToString(CultureInfo.InvariantCulture)} of a combo is left out.\n");
             WriteRanges(sb, ctx, node);
-            var actions = WriteActions(sb, ctx, pios, labels, actorRows, total);
+            var actions = WriteActions(sb, ctx, pios, labels, actorRows);
             WriteReplies(sb, ctx, bundle, node, pios, labels);
 
             var actor = ctx.Seat(ctx.ActorIsOop);
@@ -447,18 +447,36 @@ namespace PokerRangeAPI2.Services.Explain
             }
         }
 
+        /// <summary>
+        /// The combos of a range that take each action: reach times frequency,
+        /// summed over its hands. An action's share is its combos over all the
+        /// actions' combos, so the shares add up to 100 as the page's do
+        /// (frontend/src/lib/solver/aggregates.ts): a bundle's frequencies are
+        /// thousandths, and a hand's need not sum to exactly one.
+        /// </summary>
+        private static (double[] Combos, double All) ActionCombos(List<Row> rows, int actions)
+        {
+            var combos = new double[actions];
+            for (var a = 0; a < actions; a++)
+            {
+                var index = a;
+                combos[a] = rows.Sum(r => r.Weight * r.Freq[index]);
+            }
+            return (combos, combos.Sum());
+        }
+
         private static List<DigestAction> WriteActions(
-            StringBuilder sb, Context ctx, string[] pios, string[] labels, List<Row> rows, double total)
+            StringBuilder sb, Context ctx, string[] pios, string[] labels, List<Row> rows)
         {
             var actions = new List<DigestAction>();
+            var (taking, all) = ActionCombos(rows, pios.Length);
             sb.Append($"# actions of {ctx.Seat(ctx.ActorIsOop)} (a size is a share of the pot; a raise's is what it adds over the pot after calling)\n");
             sb.Append("action|amount|size % of pot|% of range|combos\n");
             var prior = PostflopNodePath.PriorStreetCommit(ctx.NodeId);
             for (var a = 0; a < pios.Length; a++)
             {
-                var index = a;
-                var combos = rows.Sum(r => r.Weight * r.Freq[index]);
-                var share = total > 0 ? combos / total : 0;
+                var combos = taking[a];
+                var share = all > 0 ? combos / all : 0;
                 var bet = pios[a].Length > 1 && pios[a][0] == 'b' && int.TryParse(pios[a].AsSpan(1), out var chips)
                     ? ctx.Money(chips - prior) : "-";
                 var pct = PostflopNodePath.BetPotPct(pios[a], ctx.NodeId, ctx.PotChips, ctx.EffectiveStackChips);
@@ -487,10 +505,10 @@ namespace PokerRangeAPI2.Services.Explain
                 {
                     var childCtx = new Context(ctx.Manifest, child, childId, ctx.RootBoard, ctx.Board);
                     if (!TryDecode(bundle, child, childCtx, out var rows, out _, out var childPios)) continue;
-                    var total = rows.Sum(r => r.Weight);
+                    var (taking, all) = ActionCombos(rows, childPios.Length);
                     var parts = childPios.Select((p, i) =>
                         $"{PostflopNodePath.Label(p, childId, ctx.EffectiveStackChips, ctx.ChipScale)} " +
-                        $"{Pct0(rows.Sum(r => r.Weight * r.Freq[i]) / total)}%");
+                        $"{Pct0(all > 0 ? taking[i] / all : 0)}%");
                     lines.Add($"after {labels[a]}: {childCtx.Seat(childCtx.ActorIsOop)} {string.Join(", ", parts)}");
                 }
                 else if (meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty(suffix, out var info) &&
