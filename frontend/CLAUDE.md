@@ -46,6 +46,14 @@ When 5173 is busy (another session), use the `frontend-alt-port` launch config (
   cards: `cardsOutAt` / `streetDealtAt` in `src/lib/solver/postflopNode.ts` count from the
   manifest's board, and `PostflopLine` takes the root's label and cards
   (`e2e/later-street-boards.spec.ts`; the monorepo `CLAUDE.md`, "A hold'em turn or river").
+  **A range-wide number on a postflop decision comes from the per-combo block, never from the
+  matrix's cells.** A postflop plate's cells are the 169 class averages, each summing to 1
+  whatever the seat holds of the class, so adding them up counts a hand the range barely holds
+  as a whole one. The action summary takes its totals as `actionCombos`
+  (`buildActionCombos` in `src/lib/solver/comboDetail.ts`, per plate from `usePostflopSession`,
+  through the views as `actionCombosByFile` beside `reachByFile`); the cells still say which
+  actions there are. Preflop cells carry the range's reach themselves and are summed as they
+  are. `e2e/explain-digest.spec.ts` holds the panel to the API's digest of the same decision.
 - `src/pages/treeSolver/` is **Solver** (`/solver`): the tree builder that queues a solve.
   Its game and player controls are rendered from `GET /api/solver/capabilities`
   (`src/lib/solver/capabilities.ts`), never from a list in the frontend - see the monorepo

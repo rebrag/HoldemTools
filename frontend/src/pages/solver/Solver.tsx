@@ -1623,6 +1623,25 @@ const Solver = ({ user }: SolverProps) => {
     [pf.view]
   );
 
+  /* The same keying for the action summary's totals: how many combos of each
+   * plate's range take each action. A postflop plate's cells are class
+   * averages, which cannot be added up into a share of the range, so the
+   * totals come from the per-combo data instead. Undefined outside a postflop
+   * session, where the cells carry the range's reach themselves. */
+  const actionCombosByFile = useMemo<
+    Record<string, Map<string, number> | null> | undefined
+  >(
+    () =>
+      pf.view
+        ? {
+            [`${pf.view.actorSeat}_postflop.json`]: pf.view.actorActionCombos,
+            [`${pf.view.opponentSeat}_postflop.json`]:
+              pf.view.opponentActionCombos,
+          }
+        : undefined,
+    [pf.view]
+  );
+
   /* Clicking a seat on the single-range view's table navigates the preflop
    * tree exactly the way the Line strip's seat cards do: seats still to act
    * are folded/checked/called up to, seats that already acted are rewound to.
@@ -1881,6 +1900,7 @@ const Solver = ({ user }: SolverProps) => {
                 displayMode={matrixDisplayMode}
                 onDisplayModeChange={setMatrixDisplayMode}
                 reachByFile={reachByFile}
+                actionCombosByFile={actionCombosByFile}
                 onActionClick={handleActionClick}
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
@@ -1915,6 +1935,7 @@ const Solver = ({ user }: SolverProps) => {
                 displayMode={matrixDisplayMode}
                 onDisplayModeChange={setMatrixDisplayMode}
                 reachByFile={reachByFile}
+                actionCombosByFile={actionCombosByFile}
                 onActionClick={handleActionClick}
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
@@ -1946,6 +1967,7 @@ const Solver = ({ user }: SolverProps) => {
                 randomFillEnabled={randomFillEnabled}
                 heightMode={matrixHeightMode}
                 reachByFile={reachByFile}
+                actionCombosByFile={actionCombosByFile}
                 onActionClick={handleActionClick}
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
@@ -1967,6 +1989,7 @@ const Solver = ({ user }: SolverProps) => {
                 randomFillEnabled={randomFillEnabled}
                 heightMode={matrixHeightMode}
                 reachByFile={reachByFile}
+                actionCombosByFile={actionCombosByFile}
                 onActionClick={handleActionClick}
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}

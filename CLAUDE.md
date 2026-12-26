@@ -627,6 +627,49 @@ Neither has a NavBar slot; both are URL-only.
 Out of scope, recorded so it is not built speculatively: GPU code, hand abstraction/bucketing, TMECor (coordination without card visibility), any cloud SDK inside the engine.
 QRE, multiway solving, and collusion modes are scheduled follow-ups whose config schema already exists - see `engine/CLAUDE.md`.
 
+## Ask about this solution: the digest (phase 0)
+
+`docs/ai-explanations-plan.md` plans a feature in which a user types a question on a Solutions page and a model explains the solve.
+Phase 0 of it is built (2026-12-26) and is the only phase that is: **the digest, and nothing that calls a model**.
+There is no key, no cost and nothing a user sees.
+
+**The rule the feature rests on: a model is handed the conclusions of arithmetic, never the operands.**
+So every total a question could need is computed in the API, from the published solve, and written as text.
+`backend/Services/Explain/` is that code:
+
+- `HoldemDigest.cs` builds the digest of one decision of a heads-up hold'em library board from its manifest and the street bundle that holds the node: the spot (board, seats, the line in words, pot and stacks, the solver and its accuracy label, the EV unit), both ranges, each action's share of the range, the other seat's reply, the range by made hand, by draw, by equity band, by card held and by hand class, the other range by made hand, and, when a hand is named, its class combo by combo.
+- `HoldemHandTypes.cs` names what two hole cards are on a board (top pair, a set, a flush draw). The engine has these for Omaha only, and a library board has no engine behind it, so hold'em's are worked out in the API by the engine's rule: a hand is named by what it adds to the board. **`backend/Tests/Fixtures/explain/holdem-hand-types.json` is the specification**, a case a rule; change a rule there first. Not reviewed by a player.
+- `PostflopNodePath.cs` is a port of `frontend/src/lib/solver/postflopNode.ts`: what a node id says, and the page's own label for an action, character for character (`Bet 1.4bb`, `Raise to 4.1bb`, `ALLIN`), with its size as a percent of the pot. It rounds as JavaScript's `toFixed` does, exact ties included.
+- `LibraryBoards.cs` is the store (`ILibraryBoardStore`, the blobs `FilesController` serves) and `ExplainDigests`, which checks the address and who may see the board.
+
+Things that must stay true:
+
+- **The numbers are the solve's.** A share of the range is weighted by the bundle's reach weights: an action's combos are reach times frequency summed over the seat's hands, and its share is that over all the actions' combos, so the shares add up to 100. On the PioSOLVER fixture that is the solver's own frequency (57.6% against `global_freq` 0.5763).
+- **Nothing personal is in a digest.** Seats are positions. A recorded hand's manifest carries names and hole cards (`seat_meta`); the builder never reads that key, the node name, the gametree path or a label, and a seat name that is not a position is not printed.
+- **The solve's labels travel with it**, as the page states them: "Stopped early" with both figures only for `converged: false` with a measurement, no accuracy at all for a board that states none (every PioSOLVER board), and "not chips" for a board whose EVs are tournament equity, told apart by the test `nodeStats.ts` uses.
+- **The bytes are deterministic** for a node: no clock, no dictionary order, invariant formatting. The selected hand's block is returned apart from the node's text, so the text is the same whoever asks.
+- **A board is the caller's to read or it is "not found".** `FilesController`'s board routes check only that the caller is signed in. This does not inherit that: `PostflopLibraryOverlay.PrivateOwnerAsync` is the listing's own rule for one board, and another user's private board is a 404, for an admin too, with no blob read.
+
+`GET api/explain/digest?stacks=&nodeName=&board=&nodeId=&hand=` (`ExplainController`) is for admins (a 403 otherwise) and is how the numbers are looked at beside the page.
+An address is checked before anything is read, since it becomes a blob path.
+A node with no per-hand block (a board from before schema 4, or a decision its seat never reaches) gets the 169 class averages alone, and the digest's first lines say what is missing.
+
+The contract is pinned the way the others are.
+`frontend/e2e/fixtures/explain-digests.json` is the digest of five decisions of the boards the viewer's own specs are driven by (`postflop.json`, `postflop-turn-root.json`, `postflop-river-root.json`), written by `backend/Tests/ExplainDigestTests.cs` (`UPDATE_FIXTURES=1 dotnet test backend/HoldemToolsAPI.sln`).
+`frontend/e2e/explain-digest.spec.ts` holds the page's own decoding of those bundles to it: the labels and sizes (`formatPioAction`, `betPotPct`), the shares as the action summary prints them, to the digit (`computeActionAggregates` over `buildActionCombos`), the class table and each selected combo (`buildComboDetail`), both ranges and the EV unit (`buildNodeStats`), the matrix's class averages, and the seat panel and the action summary as they are drawn, on both layouts.
+
+**The action summary on `/solutions/nlh` was wrong on a postflop decision until this phase found it, and is a share of the range since 2026-12-26.**
+A postflop plate's cells are the 169 class averages (`docToJsonData`), and the summary added them up giving every hand class its full count of combos (6, 4 or 12) whatever the seat still held of it.
+On the fixture it read Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7, and on the river fixture Fold 35.1 where the solve is 48.5; the seat panel beside it and the matrix's cell heights were already weighted by reach.
+It now takes its totals from the per-combo block: `buildActionCombos` (`frontend/src/lib/solver/comboDetail.ts`) sums reach times frequency over the seat's combos, `usePostflopSession` computes it for each plate, and `ActionSummary` takes it as `actionCombos` (`actionCombosByFile` through the views, beside `reachByFile`).
+**Never add class averages up into a range-wide number.** A cell's weights can be summed over classes only when they already carry the range's reach: a preflop sim's do, and so does a summary grid scaled for it (`lib/spots/holdemGrid.ts`, which is how `/solutions/multiway` was already right); a postflop plate's do not.
+A board from before schema 4 has no per-combo block, and its summary is still the old sum, since there is nothing better to make it from.
+
+Measured (2026-12-26, the API's own code): 7,812 bytes for the widest fixture node (789 combos, 122 classes, four actions) and 466 more for a selected class; 5,233, 3,520, 3,334 and 2,863 bytes for the other four.
+
+Not done: every later phase (the endpoint that asks a model, limits, the panel, the turns question, Omaha and three players), a cap on a digest's size, a cache, and the endpoint against real storage (it is tested with a fake store; `BlobLibraryBoardStore` has never read a blob).
+`/compare` still adds class averages up in its action summary (`SolverCompare.tsx` passes its grid and no totals; `buildActionCombos(solverView.comboDetail)` is what it would pass), and so does its legacy rollup view (`pages/multiwayPostflop/MultiwayResultView.tsx`), whose payload has no per-combo data to do better from. Both are development tools and were left as they were: no spec draws either one, so a change there could not be checked.
+
 ## Commands
 
 - Frontend: `cd frontend && npm run dev` (dev) | `npm run build` (build/type-check)

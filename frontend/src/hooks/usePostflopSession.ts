@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { PioSolutionDoc } from "@/lib/solver/postflopClient";
 import {
+  buildActionCombos,
   buildClassReach,
   buildComboDetail,
   type ComboDetail,
@@ -19,6 +20,7 @@ import {
 import {
   boardToCards,
   displayActionMap,
+  formatPioAction,
   cardsOutAt,
   dealtCards,
   streetDealtAt,
@@ -148,6 +150,11 @@ export type PostflopView = {
   /** Hand class -> reach 0..1 for each plate's seat; null pre-schema-4. */
   actorClassReach: Map<string, number> | null;
   opponentClassReach: Map<string, number> | null;
+  /** Action label -> weighted combos of the plate's range that take it, for
+   *  the action summary; null pre-schema-4. The opponent's are read at the
+   *  decision their plate shows, where they are the one acting. */
+  actorActionCombos: Map<string, number> | null;
+  opponentActionCombos: Map<string, number> | null;
   /** Range-wide EV / equity / combo count per seat; null pre-schema-4. */
   nodeStats: NodeStats | null;
   loading: boolean;
@@ -643,6 +650,30 @@ export function usePostflopSession() {
       }
     }
 
+    const actorCombos = buildComboDetail(
+      currentDoc,
+      handOrderRef.current[currentSuffix],
+      actionMap.map((a) => a.display)
+    );
+    /* The opponent's plate shows a decision of THEIRS (the walk above), so its
+       document's per-combo block is theirs too. Labelled as docToJsonData
+       labels that plate, since the action summary matches the two by label. */
+    const plateDoc = opponentDoc;
+    const opponentCombos = buildComboDetail(
+      plateDoc,
+      opponentSuffix ? handOrderRef.current[opponentSuffix] : null,
+      plateDoc?.combos
+        ? plateDoc.combos.actions.map((pio) =>
+            formatPioAction(
+              pio,
+              plateDoc.node_id ?? "r:0",
+              core.manifest.effective_stack_chips,
+              core.manifest.chip_scale
+            )
+          )
+        : undefined
+    );
+
     return {
       stacks: core.stacks,
       nodeName: core.nodeName,
@@ -674,11 +705,9 @@ export function usePostflopSession() {
       opponentDoc,
       preflopCommitChips: pfCommit,
       actions: actionMap,
-      actorCombos: buildComboDetail(
-        currentDoc,
-        handOrderRef.current[currentSuffix],
-        actionMap.map((a) => a.display)
-      ),
+      actorCombos,
+      actorActionCombos: buildActionCombos(actorCombos),
+      opponentActionCombos: buildActionCombos(opponentCombos),
       actorClassReach: buildClassReach(
         currentDoc,
         handOrderRef.current[currentSuffix],

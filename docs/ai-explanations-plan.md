@@ -1,7 +1,8 @@
 # Ask about this solution (plan)
 
 A plan, written 2026-12-26.
-Nothing in it is built: no product code, no model call, nothing deployed.
+Phase 0 (the digest, with no model behind it) was built the same day and is described under "Phase 0, as built".
+Nothing else is built: no model has been called and nothing is deployed.
 It rests on a reading of the three viewers, of what a schema-4 bundle and an `engine spot` document hold, and of the API's auth and limits; on a throwaway prototype of the digest run over fixtures in this repository; and on the Claude platform documentation as it read that day.
 Every number says whether it was measured or is an estimate, and the last section lists what was not done.
 
@@ -511,6 +512,7 @@ Each ships by itself and leaves the site as it was for everybody the switch does
 The hold'em hand types with their vectors, the digest for a library node, its pinned fixtures, the spec that holds the page to it, and `GET api/explain/digest` for admins.
 No key, no cost, nothing a user sees.
 Done when: the digest of the three hold'em fixture nodes is pinned, and the page's action frequencies match it in the spec.
+Built 2026-12-26. The page's action summary did not match and was fixed the same day: see "Phase 0, as built".
 
 **Phase 1: one-node questions on `/solutions/nlh`.**
 The endpoint, the limits and their table, the switch, the panel in the study view on desktop and phone, the suggested questions, the check set and its first run.
@@ -584,6 +586,50 @@ Each needs a decision first (section 9), and neither is designed here beyond wha
 - **A second provider.**
 - **Replaying a conversation turn by turn.** Section 3 says why.
 
+## Phase 0, as built (2026-12-26)
+
+What exists, all of it in the API and its tests, none of it calling a model:
+
+- `backend/Services/Explain/HoldemHandTypes.cs`, and its specification `backend/Tests/Fixtures/explain/holdem-hand-types.json`: 51 cases, at least one a rule.
+- `backend/Services/Explain/HoldemDigest.cs`, the digest of section 2 for a library node, and `PostflopNodePath.cs`, a port of the page's reading of a node id.
+- `GET api/explain/digest` for admins, with the ownership check of section 3.
+- `frontend/e2e/fixtures/explain-digests.json`, the digest of five decisions (the three this plan names, a river after a deal, and a river facing a bet), written by `backend/Tests/ExplainDigestTests.cs`.
+- `frontend/e2e/explain-digest.spec.ts`, which holds the page's own decoding of the same bundles to that file.
+
+**What the spec found.**
+The page's decoders agree with the digest on everything they were compared on: the labels and sizes of actions, the share of the range each action takes, every hand class, every combo of the selected class, both ranges' combos, equity and EV, and the unit of an EV.
+The seat panel as drawn shows the digest's numbers.
+**The action summary as drawn did not.**
+On a postflop decision it gave every hand class its full count of combos (6, 4 or 12) whatever the seat still held of it, so its percentages were not shares of the range.
+On the flop fixture it read Bet 57.1% where the range bets 57.6% of its combos, which is also PioSOLVER's own frequency for that bet; one decision later Raise 25.1 / Call 32.1 / Fold 42.8 where the solve is 22.4 / 28.9 / 48.7; and on the river fixture Fold 35.1 where the solve is 48.5.
+All measured.
+Phase 0 was first committed with the page left alone and the comparison as a known failure in the spec, since the phase was to change nothing a user sees.
+The owner then asked for the fix, and it is in the same branch: the summary takes its totals from the per-combo data, the same sums the digest makes, and the spec holds the panel to the digest's shares to the digit, on both layouts.
+An answer that said "raises 22%" beside a panel that said 25.1% was the failure section 5 exists to prevent.
+It is the one thing in phase 0 that a user sees: the percentages and combo counts on the action summary of every postflop board with per-combo data change to the range's own.
+
+**Where the build departs from sections 2 and 3.**
+
+- **Actions are named as the page names them**, character for character (`Bet 1.4bb`, `Raise to 4.1bb`, `ALLIN`), not as the prototype did (`Raise 4.11`). The exact amount and the size as a percent of the pot have columns of their own. Reason: an answer has to name an action as the page does.
+- **Sixteen made-hand types, not fifteen.** "Board plays" was added for a river hand whose best five cards are the board's own, and "king high" is not a type. A flush, a straight or a full house counts only when the hand makes the five cards better than the board's.
+- **The selected hand's rows are returned apart from the node's text**, which is what section 3's prompt layout needs: the node's text is the same bytes whoever asks.
+- **Numbers are rounded as the page rounds them** (JavaScript's `toFixed`, exact ties included), so a figure in a digest is the figure on the screen wherever the two show the same thing.
+- **A non-admin gets a 403** from the digest endpoint, and a board that is another user's is a 404 for an admin too.
+- **Not built:** the 24 KB cap of section 4 (the largest digest of a full range is estimated at 9 to 10 KB, so nothing reaches it), and any cache.
+
+**Sizes, measured on the API's own code.**
+The wide flop node is 7,812 bytes, and 466 more with a selected class (the prototype's were 7,281 and 425: the page's labels and the size columns are the difference).
+The narrower flop node is 5,233, the turn root 3,520, the river after a deal 3,334, the river facing a bet 2,863.
+The cost estimates of section 4 were worked from 7,706 bytes and are not reworked here: the difference is 7%, inside the band the token estimate already carries.
+
+**The mixed hand whose two actions have different EVs** (section 5, rule 3) has a likely cause.
+The flop fixture is a rough solve: its manifest's own summary says 0.213 exploitable against EVs that sum to 3.92, about 5% of the pot.
+Hands that mix a call and a fold there show a call EV 0.40 above the fold's on average (15 hands, 0.34 to 0.47).
+On the turn fixture, solved to 0.04% of the pot, hands that mix two actions differ by 0.001 big blinds on average.
+So the gap moves with the solve's accuracy, as rule 3 assumed. Measured, not proven: one rough board and one accurate one.
+
+Not done in phase 0: the endpoint read against real storage (it is tested with a store in memory), and a review of the hand-type rules by a player.
+
 ## The numbers this rests on
 
 | Fact | Value | Standing |
@@ -613,9 +659,9 @@ Each needs a decision first (section 9), and neither is designed here beyond wha
 - **No model was called.** Not one answer exists. Whether any of the three models explains a range well from this digest is unknown, and so is which one is enough.
 - **Tokens were not counted**, so every cost is an estimate from bytes. Counting is free and is the first thing to do with a key.
 - **The rules text is not written**, and its length is a guess.
-- **The digest exists only as a throwaway Python prototype.** Its hand-type rules were not reviewed by a poker player and have no tests; the list of types in section 2 is a proposal.
+- **The hand-type rules were not reviewed by a poker player.** Since phase 0 they have a file of cases and tests, but the cases are this plan's author's.
 - **The turns digest was never built**: its rows were measured on two rivers and multiplied. Reading 49 bundles in the API was not timed, and whether the first decision of a street is the first node in its bundle (which decides how much has to be parsed) was not checked.
-- **The flop fixture's per-action EVs were not explained.** A hand there mixes a fold worth 0.00 with a call worth 0.38. The rules treat such a gap as noise; what causes it on a board whose EVs are not chips is not known, and it should be before an answer quotes a per-action EV on such a board.
+- **The flop fixture's per-action EVs are explained only in part.** A hand there mixes a fold worth 0.00 with a call worth 0.38. "Phase 0, as built" measures that the fixture is a rough solve and that the gap is a thousandth of a big blind on an accurate one; it was not shown that nothing else is at work on a board whose EVs are not chips.
 - **No fixture holds a full 169-class range, a flop with all its turns, or a full-range Omaha report**, so the largest real digests are larger than the largest measured ones.
 - **Streaming through Azure App Service was not tried**: buffering, the idle timeout, and whether response compression leaves an event stream alone.
 - **Time to the first word of an answer is unknown.** Thinking is hidden by default on the current models, so there is a pause, and its length was not measured.
@@ -624,5 +670,5 @@ Each needs a decision first (section 9), and neither is designed here beyond wha
 - **The `stripeRole` claim was not tried**, and whether existing subscribers would get it without a new event is unknown.
 - **The phone layout is a description, not a mock.**
 - **The existing bundle and manifest routes' access check** (signed in, nothing more) was read, not tested, and is outside this plan. It is worth its own look.
-- **No viewer code was run or changed.** Where the panel goes comes from reading the components, not from trying it.
+- **Where the panel goes comes from reading the components, not from trying it.** The only viewer code changed is the action summary's totals, which phase 0 found were not weighted by reach and fixed ("Phase 0, as built").
 - **Nothing here was reviewed with the owner**: the caps, the model, the voice and what is stored are all still open.

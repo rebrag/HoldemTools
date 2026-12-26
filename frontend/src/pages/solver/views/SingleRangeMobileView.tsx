@@ -81,6 +81,7 @@ const SingleRangeMobileView = ({
   displayMode,
   onDisplayModeChange,
   reachByFile,
+  actionCombosByFile,
   onActionClick,
   windowWidth,
   windowHeight,
@@ -377,6 +378,7 @@ const SingleRangeMobileView = ({
             <ActionSummary
               sizeRef={sizeRef}
               data={activeGrid}
+              actionCombos={activeFile ? actionCombosByFile?.[activeFile] ?? null : null}
               loading={!activeData}
               compact
               vertical

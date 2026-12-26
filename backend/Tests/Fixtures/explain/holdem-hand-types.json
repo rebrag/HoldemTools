@@ -1,0 +1,77 @@
+{
+  "about": "What two hole cards are on a hold'em board: the specification of backend/Services/Explain/HoldemHandTypes.cs, a case a rule. A hand is named by what it adds to the board. A hold'em category in the engine would be held to this file. Not reviewed by a player.",
+  "made": [
+    "straight_flush", "quads", "full_house", "flush", "straight", "set", "trips", "two_pair",
+    "over_pair", "top_pair", "second_pair", "low_pair", "under_pair", "ace_high", "no_pair", "board_plays"
+  ],
+  "draw": [
+    "combo_draw", "flush_draw", "open_ended_straight_draw", "gutshot_straight_draw", "backdoor_flush_draw", "no_draw"
+  ],
+  "cases": [
+    { "hole": "9h8h", "board": "7h6h5h", "made": "straight_flush", "draw": "no_draw", "rule": "five in a row of one suit" },
+
+    { "hole": "7s7h", "board": "7d7cKs", "made": "quads", "draw": "no_draw", "rule": "a pocket pair and the board's pair of the same rank" },
+    { "hole": "7sAh", "board": "7h7d7cKs", "made": "quads", "draw": "no_draw", "rule": "one card to three of a rank on the board" },
+    { "hole": "AsQh", "board": "7s7h7d7cKd", "made": "ace_high", "draw": "no_draw", "rule": "a kicker to the board's four of a kind is not quads" },
+
+    { "hole": "QsQh", "board": "Qd7s7h", "made": "full_house", "draw": "no_draw", "rule": "a set on a paired board" },
+    { "hole": "Ks7s", "board": "KhKd7c", "made": "full_house", "draw": "no_draw", "rule": "trips and a pair, a card of the hand in each" },
+    { "hole": "2s2h", "board": "7s7h7dKc", "made": "full_house", "draw": "no_draw", "rule": "a pocket pair under three of a kind on the board" },
+
+    { "hole": "AhTh", "board": "Kh7h2h", "made": "flush", "draw": "no_draw", "rule": "two cards of the suit" },
+    { "hole": "AhKd", "board": "Qh7h2h5h", "made": "flush", "draw": "no_draw", "rule": "one card of the suit to four on the board" },
+    { "hole": "AhKd", "board": "Qh9h7h5h2h", "made": "flush", "draw": "no_draw", "rule": "a card that beats the board's own flush" },
+    { "hole": "AsKd", "board": "Qh9h7h5h2h", "made": "board_plays", "draw": "no_draw", "rule": "the board's flush with nothing of the hand in it" },
+
+    { "hole": "9s8d", "board": "7h6c5s", "made": "straight", "draw": "no_draw", "rule": "two cards to three on the board" },
+    { "hole": "Ts2d", "board": "9s8d7h6c5s", "made": "straight", "draw": "no_draw", "rule": "a straight higher than the board's own" },
+    { "hole": "AsAh", "board": "9s8d7h6c5s", "made": "board_plays", "draw": "no_draw", "rule": "the board's straight: a pocket pair does not play" },
+    { "hole": "9h8h", "board": "7h6h5s", "made": "straight", "draw": "no_draw", "rule": "a made straight is given no draw, though it holds four hearts" },
+
+    { "hole": "7s7h", "board": "Kd7c2s", "made": "set", "draw": "no_draw", "rule": "a pocket pair and one of the rank on the board" },
+    { "hole": "As7h", "board": "Kd7c7s", "made": "trips", "draw": "no_draw", "rule": "one card to a pair on the board" },
+    { "hole": "AsKh", "board": "7d7c7s", "made": "ace_high", "draw": "no_draw", "rule": "three of a kind the board holds by itself is nobody's" },
+
+    { "hole": "Ks7h", "board": "Kd7c2s", "made": "two_pair", "draw": "no_draw", "rule": "both cards pair the board" },
+
+    { "hole": "AsAh", "board": "Kd7c2s", "made": "over_pair", "draw": "no_draw", "rule": "a pocket pair above the board" },
+    { "hole": "KsKh", "board": "Qd7c7s", "made": "over_pair", "draw": "no_draw", "rule": "the board's pair is nobody's: kings on Q-7-7 are an overpair, not two pair" },
+    { "hole": "9s9h", "board": "Kd7c2s", "made": "under_pair", "draw": "no_draw", "rule": "a pocket pair below the board's top card" },
+    { "hole": "3s3h", "board": "Kd7c5s", "made": "under_pair", "draw": "no_draw", "rule": "a pocket pair below the whole board" },
+
+    { "hole": "AhKd", "board": "Ks7d2c", "made": "top_pair", "draw": "no_draw", "rule": "a pair with the board's highest card" },
+    { "hole": "AsQh", "board": "Qd7c7s", "made": "top_pair", "draw": "no_draw", "rule": "top pair on a paired board, not two pair" },
+    { "hole": "As7h", "board": "Kd7c2s", "made": "second_pair", "draw": "no_draw", "rule": "a pair with the board's second rank" },
+    { "hole": "As7h", "board": "KdKc7s", "made": "second_pair", "draw": "no_draw", "rule": "ranks are counted once: the seven is second on K-K-7" },
+    { "hole": "As2h", "board": "Kd7c2s", "made": "low_pair", "draw": "no_draw", "rule": "a pair with the third rank" },
+    { "hole": "As2h", "board": "Kd9c7s2d", "made": "low_pair", "draw": "no_draw", "rule": "or any lower one" },
+    { "hole": "As2h", "board": "KdKc7s7h2d", "made": "low_pair", "draw": "no_draw", "rule": "a counterfeited pair keeps its name: the type says what the hand holds" },
+
+    { "hole": "AsQh", "board": "Kd7c2s", "made": "ace_high", "draw": "no_draw", "rule": "no pair, an ace" },
+    { "hole": "QsJh", "board": "Kd7c2s", "made": "no_pair", "draw": "no_draw", "rule": "no pair, no ace" },
+    { "hole": "KsQh", "board": "Jd7c2s", "made": "no_pair", "draw": "no_draw", "rule": "king high is no pair, and three to a straight is no draw" },
+    { "hole": "QsJh", "board": "7d7c2s", "made": "no_pair", "draw": "no_draw", "rule": "pairing nothing on a paired board" },
+    { "hole": "2s2h", "board": "KdKc7s7h7d", "made": "board_plays", "draw": "no_draw", "rule": "the board's full house: a pocket pair under it does not play" },
+
+    { "hole": "AhTh", "board": "Kh7h2s", "made": "ace_high", "draw": "flush_draw", "rule": "four of a suit, two in the hand" },
+    { "hole": "AhKd", "board": "Qh7h2h5s", "made": "ace_high", "draw": "flush_draw", "rule": "four of a suit, one in the hand" },
+    { "hole": "AsKd", "board": "Qh7h2h5h", "made": "ace_high", "draw": "no_draw", "rule": "four of a suit on the board and none in the hand is no draw" },
+    { "hole": "AhKh", "board": "Kd7h2h", "made": "top_pair", "draw": "flush_draw", "rule": "the made hand and the draw are named separately" },
+
+    { "hole": "9s8d", "board": "7h6c2s", "made": "no_pair", "draw": "open_ended_straight_draw", "rule": "four in a row: two ranks complete it" },
+    { "hole": "9s2d", "board": "8h7c6s", "made": "no_pair", "draw": "open_ended_straight_draw", "rule": "one card of the hand is enough" },
+    { "hole": "9s8d", "board": "Jh7c5s", "made": "no_pair", "draw": "open_ended_straight_draw", "rule": "a double gutshot is two ranks too" },
+    { "hole": "9s8d", "board": "6h5c2s", "made": "no_pair", "draw": "gutshot_straight_draw", "rule": "one rank completes it" },
+    { "hole": "As2d", "board": "5h3cKs", "made": "ace_high", "draw": "gutshot_straight_draw", "rule": "the wheel counts" },
+    { "hole": "AsKd", "board": "9h8c7s6d", "made": "ace_high", "draw": "no_draw", "rule": "a straight the board would make by itself is not the hand's draw" },
+    { "hole": "Jd2c", "board": "9h8c7s6d", "made": "no_pair", "draw": "gutshot_straight_draw", "rule": "unless the hand makes it a higher one" },
+
+    { "hole": "9h8h", "board": "7h6h2s", "made": "no_pair", "draw": "combo_draw", "rule": "a flush draw and a straight draw together" },
+
+    { "hole": "Ac2c", "board": "QsKh3c", "made": "ace_high", "draw": "backdoor_flush_draw", "rule": "three of a suit on the flop, at least one in the hand" },
+    { "hole": "Ad2d", "board": "QsKh3c", "made": "ace_high", "draw": "no_draw", "rule": "two of a suit is nothing" },
+    { "hole": "Ac2c", "board": "QsKh3c7d", "made": "ace_high", "draw": "no_draw", "rule": "a backdoor draw is the flop's alone" },
+
+    { "hole": "AhTh", "board": "Kh7h2s5c9d", "made": "ace_high", "draw": "no_draw", "rule": "nothing is a draw on the river" }
+  ]
+}
