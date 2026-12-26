@@ -1,6 +1,7 @@
 // Services/PloSolveStore.cs
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -168,6 +169,33 @@ namespace PokerRangeAPI2.Services
     /// asks the worker for it on the htsolver queue (<see cref="PloStreet"/>)
     /// and answers 202 until it is there.
     ///
+    /// That is LAYOUT 1: a blob a document. Since 2026-12-26 a worker that
+    /// has been told this API reads them publishes LAYOUT 2, a blob a STREET
+    /// (an exact turn was 6,752 uploads; it is 145):
+    ///
+    ///   plosolutions/{job id}/streets/{street}.zip
+    ///
+    /// `{street}` is what the keys of the street's decisions begin with -
+    /// `_root` for the street the solve starts on, `_turn/{turn line}/{card}`
+    /// for a turn solve's river, `_flop/{flop line}/{card}` for a flop
+    /// solve's turn and `_flop/{flop line}/{card}/_turn/{turn line}/{card}`
+    /// for its river (<see cref="StreetOf"/>) - and each document of each
+    /// decision is a member, `{line on that street}/{document}.json.gz`,
+    /// stored and not deflated: the gzipped document layout 1 uploads, byte
+    /// for byte, so a member is handed on exactly as a blob is. A Pot-Limit
+    /// Omaha whole range stays the blob it was (megabytes, and most readers
+    /// never ask); a hold'em range is the strategy document and is a member.
+    ///
+    /// A street a file needs no block.json: it is up when its file is. One
+    /// the worker could not publish is still answered with `{error}` in a
+    /// block.json where the street's first decision would be, which is read
+    /// only when the street's file is not there.
+    ///
+    /// Which layout a solve is in is its solve.json's `layout`
+    /// (<see cref="PloSolveLibrary.LayoutAsync"/>), and a solve stays in the
+    /// one it was published in. A solve in layout 1 is read exactly as it was
+    /// before there were two.
+    ///
     /// The path is built from the JOB'S ID, which the caller has just been
     /// shown to own, from lines that have passed the same pattern a local read
     /// holds them to and from a card that has been parsed as one; nothing a
@@ -189,6 +217,32 @@ namespace PokerRangeAPI2.Services
         public const string BlockMarker = "block.json";
         public const double WeightFrom = 0.01;
         public static readonly int[] HandLimits = { 200, 1000 };
+
+        /// <summary>The layouts a solve is published in, as its solve.json
+        /// names them: a blob a document, and a blob a street.</summary>
+        public const int Layout = 1;
+        public const int LayoutStreets = 2;
+        public const string StreetsDir = "streets";
+        public const string RangeDocument = "range";
+
+        /// <summary>
+        /// Solve:Spots:StreetFiles, on unless set to false. It decides what a
+        /// WORKER is told (<see cref="WrittenLayouts"/>), never what is read:
+        /// with it off this API still serves every solve already published
+        /// as street files, and new solves go back to a blob a document.
+        /// </summary>
+        public const string StreetFilesKey = "Solve:Spots:StreetFiles";
+
+        /// <summary>
+        /// The layouts a worker may publish a new solve in, which is this
+        /// API's answer to a worker's capabilities report. A worker writes a
+        /// street a file only once it has been told so here; one that hears
+        /// nothing (an API from before street files) keeps layout 1.
+        /// </summary>
+        public static int[] WrittenLayouts(IConfiguration config) =>
+            bool.TryParse(config[StreetFilesKey], out var on) && !on
+                ? new[] { Layout }
+                : new[] { Layout, LayoutStreets };
 
         public static string SolveJsonPath(Guid jobId) => $"{Prefix}/{jobId:D}/solve.json";
 
@@ -336,13 +390,56 @@ namespace PokerRangeAPI2.Services
             }
         }
 
-        /// <summary>The marker of a street published on demand.</summary>
+        /// <summary>The marker of a street published on demand: in layout 1
+        /// what says the street is up, and in either layout where the worker
+        /// says why it could not publish one.</summary>
         public static string BlockPath(Guid jobId, PloStreet street) =>
             $"{Prefix}/{jobId:D}/spots/{street.Start}/{BlockMarker}";
 
-        /// <summary>The next-actions document of a decision, by key.</summary>
-        public static string NextActionsPath(Guid jobId, string key) =>
-            $"{Prefix}/{jobId:D}/spots/{key}/next-actions.json.gz";
+        /// <summary>The blob one document of a decision is in layout 1 (and
+        /// a Pot-Limit Omaha whole range in either), by the decision's key.</summary>
+        public static string BlobPath(Guid jobId, string key, string document) =>
+            $"{Prefix}/{jobId:D}/spots/{key}/{document}.json.gz";
+
+        /// <summary>
+        /// The street a decision is on and its line on that street, from the
+        /// decision's key: where layout 2 keeps it. A street is the stretch
+        /// of betting between two deals, so it is named by everything up to
+        /// its last deal - `_root` when there has been none - and the line is
+        /// what is left (`_root` for the street's first decision). This is
+        /// watcher/plo_spots.py `street_key` and `street_line`, read off the
+        /// key instead of the Spot.
+        /// </summary>
+        public static (string Street, string Line) StreetOf(string key)
+        {
+            var parts = key.Split('/');
+            if (parts[0] == FlopDir && parts.Length >= 4)
+            {
+                // _flop/{flop line}/{turn card}/... : past a flop solve's first deal.
+                var turn = $"{FlopDir}/{parts[1]}/{parts[2]}";
+                if (parts.Length >= 7)   // .../_turn/{turn line}/{river card}/{river line}
+                    return ($"{turn}/{TurnDir}/{parts[4]}/{parts[5]}", parts[6]);
+                return (turn, parts.Length == 5 ? parts[4] : parts[3]);
+            }
+            if (parts[0] == TurnDir && parts.Length >= 4)   // _turn/{turn line}/{card}/{river line}
+                return ($"{TurnDir}/{parts[1]}/{parts[2]}", parts[3]);
+            // The street the solve starts on: `_root`, a river solve's line,
+            // or a turn or flop solve's line under its directory.
+            if (parts[0] is FlopDir or TurnDir && parts.Length == 2) return (RootLine, parts[1]);
+            return (RootLine, key);
+        }
+
+        /// <summary>The blob a street is in layout 2.</summary>
+        public static string StreetPath(Guid jobId, string street) =>
+            $"{Prefix}/{jobId:D}/{StreetsDir}/{street}.zip";
+
+        /// <summary>One document of one decision inside its street's file.</summary>
+        public static string MemberName(string line, string document) => $"{line}/{document}.json.gz";
+
+        /// <summary>Whether a document is a member of its street's file in
+        /// layout 2. Everything is but a Pot-Limit Omaha whole range.</summary>
+        public static bool InStreetFile(string document, string game) =>
+            document != RangeDocument || game == SolveJobGame.Nlhe;
 
         /// <summary>
         /// Whether the action <paramref name="code"/> ends the street at the
@@ -374,19 +471,20 @@ namespace PokerRangeAPI2.Services
             return $"the {street} line does not end the {street}: deal no card until it does";
         }
 
-        /// <summary>The blob holding one document of the decision
-        /// <see cref="DecisionKey"/> named.</summary>
-        public static string DocumentPath(Guid jobId, string key, EngineSpotQuery q)
+        /// <summary>The name of the document a query asks for, as the
+        /// worker publishes it.</summary>
+        public static string DocumentName(EngineSpotQuery q) => q.Response switch
         {
-            var document = q.Response switch
-            {
-                "plo" => "solutions-" + (q.Limit ?? EngineSpotLibrary.DefaultLimit).ToString(CultureInfo.InvariantCulture),
-                "players" => "players",
-                "range" => "range",
-                _ => "next-actions",
-            };
-            return $"{Prefix}/{jobId:D}/spots/{key}/{document}.json.gz";
-        }
+            "plo" => "solutions-" + (q.Limit ?? EngineSpotLibrary.DefaultLimit).ToString(CultureInfo.InvariantCulture),
+            "players" => "players",
+            "range" => RangeDocument,
+            _ => "next-actions",
+        };
+
+        /// <summary>The blob holding one document of the decision
+        /// <see cref="DecisionKey"/> named, in layout 1.</summary>
+        public static string DocumentPath(Guid jobId, string key, EngineSpotQuery q) =>
+            BlobPath(jobId, key, DocumentName(q));
 
         /// <summary>Said, with a 404, of a decision that has no whole-range
         /// document: the worker writes one where it is affordable (not for a
@@ -481,6 +579,154 @@ namespace PokerRangeAPI2.Services
     }
 
     /// <summary>
+    /// One street file, read: every member's bytes by its name. A member is
+    /// a gzipped document, stored in the archive as it is, and these are the
+    /// bytes that are served.
+    /// </summary>
+    public sealed class PloStreetFile
+    {
+        public IReadOnlyDictionary<string, byte[]> Members { get; }
+
+        /// <summary>What the file costs to keep: its members and their names.</summary>
+        public long Bytes { get; }
+
+        private PloStreetFile(Dictionary<string, byte[]> members)
+        {
+            Members = members;
+            Bytes = members.Sum(m => (long)m.Value.Length + 2 * m.Key.Length + 64);
+        }
+
+        /// <summary>
+        /// The street in a blob's bytes, or null when they are not a whole
+        /// street file. An upload shows as an empty blob for a moment before
+        /// its bytes are committed (and for good when it failed halfway), so
+        /// bytes that do not read are a street that is not up yet, never an
+        /// error to pass on.
+        /// </summary>
+        public static PloStreetFile? Read(byte[]? blob)
+        {
+            if (blob == null || blob.Length == 0) return null;
+            try
+            {
+                using var archive = new ZipArchive(new MemoryStream(blob, writable: false), ZipArchiveMode.Read);
+                var members = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                foreach (var entry in archive.Entries)
+                {
+                    using var from = entry.Open();
+                    using var to = new MemoryStream(checked((int)entry.Length));
+                    from.CopyTo(to);
+                    members[entry.FullName] = to.ToArray();
+                }
+                return members.Count == 0 ? null : new PloStreetFile(members);
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException or OverflowException or NotSupportedException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The street files this instance has read lately, kept in memory up to
+    /// a number of bytes (Solve:Spots:StreetCacheBytes, 64 MB unless set).
+    ///
+    /// A decision is three or four requests and a street is a dozen
+    /// decisions, all out of one blob, so the blob is fetched once and its
+    /// members handed out from here. A published street never changes, so
+    /// nothing is ever stale; the least recently read streets are dropped
+    /// when the budget is full. A street that is NOT there is never
+    /// remembered - it may be up a second later - and neither is one larger
+    /// than the whole budget, which is read again each time.
+    /// </summary>
+    public sealed class PloStreetFiles
+    {
+        public const string CacheBytesKey = "Solve:Spots:StreetCacheBytes";
+        public const long DefaultCacheBytes = 64L * 1024 * 1024;
+
+        private readonly IPloSolveStore _store;
+        private readonly long _maxBytes;
+        private readonly object _gate = new();
+        private readonly Dictionary<string, LinkedListNode<(string Path, PloStreetFile File)>> _held =
+            new(StringComparer.Ordinal);
+        private readonly LinkedList<(string Path, PloStreetFile File)> _recent = new();
+        private readonly ConcurrentDictionary<string, Lazy<Task<PloStreetFile?>>> _reading =
+            new(StringComparer.Ordinal);
+        private long _bytes;
+
+        public PloStreetFiles(IPloSolveStore store, long maxBytes = DefaultCacheBytes)
+        {
+            _store = store;
+            _maxBytes = Math.Max(0, maxBytes);
+        }
+
+        public static long CacheBytes(IConfiguration? config) =>
+            long.TryParse(config?[CacheBytesKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n >= 0
+                ? n
+                : DefaultCacheBytes;
+
+        /// <summary>What is held now, for the tests of the budget.</summary>
+        public (int Streets, long Bytes) Held
+        {
+            get { lock (_gate) return (_held.Count, _bytes); }
+        }
+
+        /// <summary>The street file at a path, or null when it is not up.</summary>
+        public async Task<PloStreetFile?> GetAsync(string path, CancellationToken ct)
+        {
+            lock (_gate)
+            {
+                if (_held.TryGetValue(path, out var node))
+                {
+                    _recent.Remove(node);
+                    _recent.AddFirst(node);
+                    return node.Value.File;
+                }
+            }
+            // The requests of one decision arrive together: one read for all
+            // of them. It is not tied to any one caller's request, so a
+            // caller that goes away does not take the read from the others.
+            var reading = _reading.GetOrAdd(path, p => new Lazy<Task<PloStreetFile?>>(() => ReadAsync(p)));
+            return await reading.Value.WaitAsync(ct);
+        }
+
+        private async Task<PloStreetFile?> ReadAsync(string path)
+        {
+            try
+            {
+                var file = PloStreetFile.Read(await _store.ReadAsync(path, CancellationToken.None));
+                if (file != null) Keep(path, file);
+                return file;
+            }
+            finally
+            {
+                _reading.TryRemove(path, out _);
+            }
+        }
+
+        private void Keep(string path, PloStreetFile file)
+        {
+            if (file.Bytes > _maxBytes) return;
+            lock (_gate)
+            {
+                if (_held.ContainsKey(path)) return;
+                _held[path] = _recent.AddFirst((path, file));
+                _bytes += file.Bytes;
+                while (_bytes > _maxBytes && _recent.Last is { } oldest)
+                {
+                    _recent.RemoveLast();
+                    _held.Remove(oldest.Value.Path);
+                    _bytes -= oldest.Value.File.Bytes;
+                }
+            }
+        }
+    }
+
+    /// <summary>What a read of one document found: its bytes, or none; and
+    /// whether the street it is on is published as a file, in which case a
+    /// document that is not in it is not a decision of that street.</summary>
+    public readonly record struct PloDocumentRead(byte[]? Bytes, bool StreetIsUp);
+
+    /// <summary>
     /// Asks the htsolver worker to publish a street of a flop solve, on the
     /// queue its hold'em river requests travel (`kind: "plo"` tells them
     /// apart). A page waiting on a street asks again every couple of seconds,
@@ -545,10 +791,78 @@ namespace PokerRangeAPI2.Services
 
         private readonly IPloSolveStore _store;
         private readonly ConcurrentDictionary<Guid, JsonObject> _summaries = new();
+        private readonly ConcurrentDictionary<Guid, int> _layouts = new();
 
-        public PloSolveLibrary(IPloSolveStore store) { _store = store; }
+        public PloSolveLibrary(IPloSolveStore store, IConfiguration? configuration = null)
+        {
+            _store = store;
+            Streets = new PloStreetFiles(store, PloStreetFiles.CacheBytes(configuration));
+        }
 
         public IPloSolveStore Store => _store;
+
+        /// <summary>The street files read lately (layout 2).</summary>
+        public PloStreetFiles Streets { get; }
+
+        /// <summary>
+        /// The layout a job's solve was published in: its solve.json's
+        /// `layout`, remembered, since a published solve never changes it.
+        /// A solve.json that names none, or one that cannot be read, is
+        /// layout 1 - every solve from before there were two.
+        /// </summary>
+        public async Task<int> LayoutAsync(Guid jobId, CancellationToken ct)
+        {
+            if (_layouts.TryGetValue(jobId, out var known)) return known;
+            var bytes = await _store.ReadAsync(PloPublished.SolveJsonPath(jobId), ct);
+            if (bytes == null) return PloPublished.Layout;
+            try
+            {
+                using var doc = JsonDocument.Parse(bytes);
+                return Remember(jobId, doc.RootElement);
+            }
+            catch (JsonException)
+            {
+                return PloPublished.Layout;
+            }
+        }
+
+        private int Remember(Guid jobId, JsonElement solveJson)
+        {
+            var layout = solveJson.ValueKind == JsonValueKind.Object &&
+                         solveJson.TryGetProperty("layout", out var l) && l.ValueKind == JsonValueKind.Number &&
+                         l.TryGetInt32(out var n)
+                ? n
+                : PloPublished.Layout;
+            if (_layouts.Count >= MaxRemembered) _layouts.Clear();
+            _layouts[jobId] = layout;
+            return layout;
+        }
+
+        /// <summary>
+        /// One document of one decision of a job's published solve, by the
+        /// decision's key (<see cref="PloPublished.Decision"/>) and the
+        /// document's name: the bytes the worker stored, from wherever the
+        /// solve's layout keeps them.
+        ///
+        /// In layout 2 that is a member of the decision's street file, when
+        /// the file is there. When it is not - a street nobody has dealt yet,
+        /// or one a worker published a document a blob - and for every solve
+        /// in layout 1, it is the blob at the document's own path, exactly as
+        /// it was read before street files.
+        /// </summary>
+        public async Task<PloDocumentRead> ReadAsync(SolveJob job, string key, string document, CancellationToken ct)
+        {
+            if (PloPublished.InStreetFile(document, job.Game) &&
+                await LayoutAsync(job.Id, ct) == PloPublished.LayoutStreets)
+            {
+                var (street, line) = PloPublished.StreetOf(key);
+                if (await Streets.GetAsync(PloPublished.StreetPath(job.Id, street), ct) is { } file)
+                    return new PloDocumentRead(
+                        file.Members.TryGetValue(PloPublished.MemberName(line, document), out var member) ? member : null,
+                        StreetIsUp: true);
+            }
+            return new PloDocumentRead(await _store.ReadAsync(PloPublished.BlobPath(job.Id, key, document), ct), false);
+        }
 
         /// <summary>
         /// One finished job's row, in the shape a local artifact's has
@@ -607,6 +921,9 @@ namespace PokerRangeAPI2.Services
                         job.Id.ToString("D"), meta, handCounts: null,
                         solvedAt: job.CompletedAtUtc?.UtcDateTime ?? job.CreatedAtUtc.UtcDateTime, sizeBytes: null);
                     NamePresets(summary, doc.RootElement);
+                    // The same file says how the solve is laid out; the page
+                    // lists its solves before it opens one.
+                    Remember(job.Id, doc.RootElement);
                 }
                 catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
                 {

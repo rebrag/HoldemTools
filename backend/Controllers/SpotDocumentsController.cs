@@ -47,6 +47,10 @@ namespace PokerRangeAPI2.Controllers
     //                         turn or a river that has not been dealt before
     //                         is asked of the worker here and answered 202
     //                         until it is up (PloPublished, "on demand").
+    //                         A document is a blob of its own or a member of
+    //                         its street's file, as the solve was published
+    //                         (PloSolveLibrary.ReadAsync); what is served is
+    //                         the same bytes either way.
     //   a local artifact      `solve` is a file stem under
     //                         Engine:LocalArtifactsDir and the engine is run
     //                         here (EngineSpotLibrary). A development path; the
@@ -239,13 +243,15 @@ namespace PokerRangeAPI2.Controllers
             var decision = PloPublished.Decision(query, job.Board);
             if (decision.Key == null) return Error(StatusCodes.Status400BadRequest, decision.Error);
 
-            var bytes = await _published.Store.ReadAsync(PloPublished.DocumentPath(job.Id, decision.Key, query), ct);
+            var read = await _published.ReadAsync(job, decision.Key, PloPublished.DocumentName(query), ct);
+            var bytes = read.Bytes;
             if (bytes == null)
             {
                 // A whole range is an extra: its absence asks for nothing.
                 if (query.Response == "range") return NoRange();
-                // A street of a flop solve may simply not be up yet.
-                if (decision.OnDemand is { } street) return await OnDemand(job.Id, job.Game, street, query, ct);
+                // A street of a flop solve may simply not be up yet. One
+                // whose file is up is whole: what is not in it is no decision.
+                if (!read.StreetIsUp && decision.OnDemand is { } street) return await OnDemand(job, street, query, ct);
                 // Every other decision of the tree was published, so a line
                 // with no document is a line that is not a decision: it names
                 // no action there, or the hand is already over.
@@ -261,16 +267,19 @@ namespace PokerRangeAPI2.Controllers
 
         /// <summary>
         /// A decision on a street of a flop solve whose document is not
-        /// there. If the street is up (its block.json is), the line is not one
-        /// of its decisions, or the worker said why the street cannot be. If
-        /// not, the street is asked for - once the line before it is shown to
-        /// end a street, so a made-up line never becomes work - and the answer
-        /// is 202 until it is up. A river whose turn is not up yet (a link
-        /// straight to it) asks for the turn first.
+        /// there, and whose street is not up as a file. If the street's
+        /// block.json is there, either the street is up a document a blob and
+        /// the line is not one of its decisions, or the worker said why the
+        /// street cannot be published (which is all a block.json says of a
+        /// street a file). If not, the street is asked for - once the line
+        /// before it is shown to end a street, so a made-up line never
+        /// becomes work - and the answer is 202 until it is up. A river whose
+        /// turn is not up yet (a link straight to it) asks for the turn first.
         /// </summary>
         private async Task<IActionResult> OnDemand(
-            Guid jobId, string game, PloStreet street, EngineSpotQuery query, CancellationToken ct)
+            SolveJob job, PloStreet street, EngineSpotQuery query, CancellationToken ct)
         {
+            var (jobId, game) = (job.Id, job.Game);
             var marker = await _published.Store.ReadAsync(PloPublished.BlockPath(jobId, street), ct);
             if (marker != null)
             {
@@ -288,10 +297,16 @@ namespace PokerRangeAPI2.Controllers
                 return Error(StatusCodes.Status400BadRequest, refused ?? PloPublished.NotADecision(query));
             }
 
-            var previous = await _published.Store.ReadAsync(PloPublished.NextActionsPath(jobId, street.Previous), ct);
+            // The decision the street's last action was taken at, read from
+            // wherever this solve keeps it (a street before this one).
+            var before = await _published.ReadAsync(job, street.Previous, "next-actions", ct);
+            var previous = before.Bytes;
             if (previous == null)
             {
-                if (street.Before is { } turn) return await OnDemand(jobId, game, turn, query, ct);
+                // It may be on a turn nobody has dealt yet, which is then
+                // what to ask for. A turn whose file IS up and does not hold
+                // it is a turn that has no such line: nothing to ask for.
+                if (!before.StreetIsUp && street.Before is { } turn) return await OnDemand(job, turn, query, ct);
                 return Error(StatusCodes.Status400BadRequest, PloPublished.NotADecision(query));
             }
             var name = street.Before == null ? "flop" : "turn";

@@ -6,7 +6,9 @@ or, when it does not hold it, the copy uploaded beside the documents.
 The layout is plo_spots.py's (a flop tree's turn is a turn tree's keys under
 `_flop/{flop line}/{turn card}/`), and the API reads it (backend/Services/
 PloSolveStore.cs); tests/fixtures/plo_flop_published.json pins the two to real
-engine output. Regenerate it with an engine build:
+engine output, once in each layout a worker writes (tests/published.py: a
+street a file, and under fixtures/layout1/ a document a blob with a block.json
+a street). Regenerate both with an engine build:
 
     HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_flop.py
 """
@@ -17,6 +19,7 @@ import os
 import pytest
 
 import plo_spots
+import published
 from artifact_registry import ArtifactRegistry
 from ht_fakes import (
     PLO_FLOP_BLOB_PATH, PLO_FLOP_BOARD, PLO_FLOP_DEALS, PLO_FLOP_LINES, PLO_FLOP_TREE, PLO_LINES,
@@ -32,7 +35,7 @@ from test_plo_job import _scrub
 
 JOB_ID = "5b0c2e1a-7d3f-4a9b-8c6e-0f1d2a3b4c5d"
 _HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURE = os.path.join(_HERE, "fixtures", "plo_flop_published.json")
+FIXTURE = "plo_flop_published.json"
 # The upload /solver emits for its default PLO flop (a frontend spec holds it
 # to the page's builder; the backend suite posts it).
 PAGE_FLOP_UPLOAD = os.path.join(_HERE, "..", "..", "frontend", "e2e", "fixtures", "solver-plo-flop-upload.json")
@@ -595,27 +598,45 @@ def test_a_street_too_long_for_one_process_is_answered_with_the_reason(tmp_path)
 
 # ------------------------------------------------- the published contract
 
-def _fixture():
-    with open(FIXTURE, "r", encoding="utf-8") as f:
-        return json.load(f)
+def _fixture(layout):
+    return published.load(FIXTURE, layout)
 
 
-@pytest.mark.skipif(not os.path.exists(FIXTURE), reason="no fixture yet")
-def test_the_fixture_is_laid_out_as_this_module_lays_a_flop_out():
-    fixture = _fixture()
-    base = plo_spots.solve_base(fixture["job_id"])
-    record = fixture["files"][f"{base}/solve.json"]
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_the_fixture_is_laid_out_as_this_module_lays_a_flop_out(layout):
+    fixture = _fixture(layout)
+    job_id, files = fixture["job_id"], fixture["files"]
+    base = plo_spots.solve_base(job_id)
+    record = files[f"{base}/solve.json"]
+    assert record["layout"] == layout
     assert record["street"] == "flop" and record["documents"]["on_demand"] is True
     for line in record["documents"]["lines"]:
         for name in DOCUMENTS:
-            assert plo_spots.spot_path(fixture["job_id"], "" if line == "_root" else line, name) in fixture["files"]
-    blocks = [p for p in fixture["files"] if p.endswith("/block.json")]
-    # A turn and a river, each with its marker listing its documents' keys.
-    assert len(blocks) == 2
-    for block in blocks:
-        for key in fixture["files"][block]["decisions"]:
-            for name in DOCUMENTS:
-                assert plo_spots.spot_path(fixture["job_id"], key, name) in fixture["files"], key
+            assert published.has_document(files, job_id, "" if line == "_root" else line, name,
+                                          layout=layout, game="plo"), (line, name)
+    blocks = [p for p in files if p.endswith("/block.json")]
+    if layout == plo_spots.LAYOUT:
+        # A turn and a river, each with its marker listing its documents' keys.
+        assert len(blocks) == 2
+        for block in blocks:
+            for key in files[block]["decisions"]:
+                for name in DOCUMENTS:
+                    assert plo_spots.spot_path(job_id, key, name) in files, key
+        return
+    # The flop, a turn and a river: a file each and nothing else but
+    # solve.json. No marker, since a street is up when its file is.
+    assert blocks == []
+    turn, river = "_flop/X-X/2s", "_flop/X-X/2s/_turn/X-X/7d"
+    assert set(files) == {f"{base}/solve.json"} | {f"{base}/streets/{s}.zip" for s in ("_root", turn, river)}
+    assert turn == plo_spots.street_key(REAL_TURN) and river == plo_spots.street_key(REAL_RIVER)
+    # A member is a decision's line on its own street and a document's name.
+    flop = files[f"{base}/streets/_root.zip"]
+    assert set(flop) == {f"{line.removeprefix('_flop/')}/{name}.json.gz"
+                         for line in record["documents"]["lines"] for name in DOCUMENTS}
+    for street in (turn, river):
+        members = files[f"{base}/streets/{street}.zip"]
+        lines = {member.split("/")[0] for member in members}
+        assert "_root" in lines and set(members) == {f"{line}/{name}.json.gz" for line in lines for name in DOCUMENTS}
 
 
 def _page_flop_tree():
@@ -707,10 +728,11 @@ REAL_RIVER = Spot(flop="X-X", turn_card="2s", turn="X-X", card="7d")
 
 
 @pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
-def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_them(tmp_path):
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_them(tmp_path, layout):
     """The flop path with engine.exe behind it: a sampled solve, its flop
-    published, then a turn and a river asked for off the queue. Writes the
-    fixture under UPDATE_FIXTURES=1."""
+    published, then a turn and a river asked for off the queue, in each
+    layout. Writes the fixtures under UPDATE_FIXTURES=1."""
     exe = os.environ["HT_ENGINE_EXE"]
     queue = FakeQueue([
         _message(flop_actions=REAL_TURN.flop, turn_card=REAL_TURN.turn_card),
@@ -723,42 +745,47 @@ def test_a_real_engine_publishes_a_flop_and_its_streets_as_the_fixture_holds_the
     # flop's to the same walk.
     worker, fs = _worker(tmp_path, engine=EngineCli(exe), queue=queue, threads=4,
                          plo_flop_deals=2_000_000, plo_flop_max_seconds=600, plo_range_decisions=0)
+    published.api_reads(worker, layout)
     worker.process_job(_job(fs, tree=REAL_TREE))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
     assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
     for start in (REAL_TURN, REAL_RIVER):
-        assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), start
+        if layout == plo_spots.LAYOUT:
+            assert "decisions" in fs.json(plo_spots.block_path(JOB_ID, start)), start
+        else:
+            assert plo_spots.is_street_file(fs.files[plo_spots.street_path(JOB_ID, start)]), start
+            assert plo_spots.block_path(JOB_ID, start) not in fs.files, start
 
-    files = {path: fs.json(path) for path in sorted(fs.files)
-             if path.startswith("plosolutions/") and not path.endswith(".hta")}
+    files = published.snapshot(fs)
     record = files[f"{_base()}/solve.json"]
     _scrub(record)
     for key in ("solved_utc", "watcher_id", "engine_build"):
         record[key] = "fixture"
     record["metadata"]["engine_build"] = "fixture"
-    for block in (p for p in files if p.endswith("/block.json")):
+    blocks = [p for p in files if p.endswith("/block.json")]
+    for block in blocks:
         files[block]["published_utc"] = "fixture"
         files[block]["engine_build"] = "fixture"
     if os.environ.get("UPDATE_FIXTURES"):
-        with open(FIXTURE, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"job_id": JOB_ID, "files": files}, f, indent=1, sort_keys=True)
-            f.write("\n")
-    fixture = _fixture()
+        published.write(FIXTURE, layout, JOB_ID, files)
+    fixture = _fixture(layout)
     assert set(files) == set(fixture["files"])
-    for path, doc in files.items():
-        if path.endswith("/next-actions.json.gz") or path.endswith("/block.json"):
-            assert doc == fixture["files"][path], path
+    assert published.trees(files) == published.trees(fixture["files"])
+    for block in blocks:
+        assert files[block] == fixture["files"][block], block
 
 
 @pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
-def test_a_real_engines_street_publishes_the_bytes_its_walk_does(tmp_path):
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_a_real_engines_street_publishes_the_bytes_its_walk_does(tmp_path, layout):
     """A real flop and two streets of it off the queue, read through `engine
     spot --street` and again a tree level at a time through `--batch`: every
-    document byte for byte the same, whole ranges included, and the same
-    block.json. The solve is deterministic at a fixed number of deals, so the
+    blob byte for byte the same - each document and the same block.json a
+    street in layout 1, each street's file in layout 2, whole ranges included
+    in both. The solve is deterministic at a fixed number of deals, so the
     two jobs solve one tree."""
     exe = os.environ["HT_ENGINE_EXE"]
-    published = []
+    both = []
     for street in (True, False):
         engine = EngineCli(exe)
         engine._no_spot_street = not street
@@ -770,15 +797,20 @@ def test_a_real_engines_street_publishes_the_bytes_its_walk_does(tmp_path):
         worker, fs = _worker(tmp_path / ("street" if street else "walk"), engine=engine, queue=queue,
                              threads=4, plo_flop_deals=2_000_000, plo_flop_max_seconds=600,
                              plo_range_decisions=3)
+        published.api_reads(worker, layout)
         worker.process_job(_job(fs, tree=REAL_TREE))
         assert worker.api.statuses()[-1] == "Done", worker.api.reports[-1]
         assert worker.drain_node_requests_once() and worker.drain_node_requests_once()
         if street and engine._no_spot_street:
             pytest.skip("this engine build has no `spot --street`")
-        files = {p: fs.files[p] for p in fs.files if p.startswith(_base() + "/spots/")}
+        files = {p: fs.files[p] for p in fs.files
+                 if p.startswith((_base() + "/spots/", _base() + "/streets/"))}
         blocks = {p: {k: v for k, v in fs.json(p).items() if k != "published_utc"}
                   for p in files if p.endswith("/block.json")}
-        assert len(blocks) == 2 and all("decisions" in b for b in blocks.values()), blocks
-        published.append(({p: d for p, d in files.items() if not p.endswith("/block.json")}, blocks))
-    assert any(p.endswith("/range.json.gz") for p in published[0][0])
-    assert published[0] == published[1]
+        if layout == plo_spots.LAYOUT:
+            assert len(blocks) == 2 and all("decisions" in b for b in blocks.values()), blocks
+        else:
+            assert not blocks and len([p for p in files if p.endswith(".zip")]) == 3, sorted(files)
+        both.append(({p: d for p, d in files.items() if not p.endswith("/block.json")}, blocks))
+    assert any(p.endswith("/range.json.gz") for p in both[0][0])
+    assert both[0] == both[1]

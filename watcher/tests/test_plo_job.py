@@ -9,7 +9,9 @@ The layout those documents are published in is a contract with the API
 (backend/Services/PloSolveStore.cs), pinned by tests/fixtures/plo_published.json
 (a river) and plo_turn_published.json (a turn, with the rivers of two cards):
 real engine output through the real worker code, which the backend suite
-serves from. Regenerate both with an engine build:
+serves from. Each is kept twice, a street a file and (under fixtures/layout1/)
+a document a blob (tests/published.py). Regenerate all four with an engine
+build:
 
     HT_ENGINE_EXE=<engine.exe> UPDATE_FIXTURES=1 python -m pytest tests/test_plo_job.py
 """
@@ -22,6 +24,7 @@ import re
 import pytest
 
 import plo_spots
+import published
 from artifact_registry import ArtifactRegistry
 from ht_fakes import (
     PLO_BLOB_PATH, PLO_BOARD_KEY, PLO_FLOP_TREE, PLO_LINES, PLO_TREE, PLO_TURN_BOARD, PLO_TURN_DEALS, PLO_TURN_LINES,
@@ -36,8 +39,8 @@ from plo_spots import Spot
 JOB_ID = "3f2c1d7e-8a4b-4c6d-9e0f-1a2b3c4d5e6f"
 TURN_JOB_ID = "7a1e5c90-2b3d-4f6a-8c7e-9d0b1a2c3e4f"
 _HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURE = os.path.join(_HERE, "fixtures", "plo_published.json")
-TURN_FIXTURE = os.path.join(_HERE, "fixtures", "plo_turn_published.json")
+FIXTURE = "plo_published.json"
+TURN_FIXTURE = "plo_turn_published.json"
 # The river cards whose documents the turn fixture keeps: one that touches
 # nobody's hand and one that takes a hand out of each range.
 TURN_FIXTURE_CARDS = ("2h", "Ad")
@@ -765,38 +768,75 @@ def test_the_report_says_what_a_turn_is_solved_to(tmp_path):
 
 # ------------------------------------------------- the published contract
 
-def _fixture():
-    with open(FIXTURE, "r", encoding="utf-8") as f:
-        return json.load(f)
+def _fixture(layout):
+    return published.load(FIXTURE, layout)
 
 
-def test_the_fixture_is_laid_out_as_this_module_lays_a_solve_out():
-    """Runs everywhere, engine or not: the committed real output sits at the
-    paths `spot_path` builds, one of each document for every line its own
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_the_fixture_is_laid_out_as_this_module_lays_a_solve_out(layout):
+    """Runs everywhere, engine or not: the committed real output sits where
+    this module puts it, one of each document for every line its own
     solve.json lists, so a change to the layout has to regenerate the fixture
-    - and with it the file the backend serves from in its tests."""
-    fixture = _fixture()
+    - and with it the file the backend serves from in its tests. In layout 1
+    that is a blob a document; in layout 2 a river, which is one street, is
+    one file with a member a document."""
+    fixture = _fixture(layout)
     job_id = fixture["job_id"]
-    record = fixture["files"][f"{plo_spots.solve_base(job_id)}/solve.json"]
-    assert record["layout"] == plo_spots.LAYOUT and record["game"] == "plo"
+    files = fixture["files"]
+    base = plo_spots.solve_base(job_id)
+    record = files[f"{base}/solve.json"]
+    assert record["layout"] == layout and record["game"] == "plo"
     assert record["documents"]["hand_limits"] == list(plo_spots.HAND_LIMITS)
     assert record["documents"]["weight_from"] == plo_spots.WEIGHT_FROM
     lines = ["" if line == plo_spots.ROOT_LINE else line for line in record["documents"]["lines"]]
     assert len(lines) == record["metadata"]["decision_node_count"]
-    expected = {f"{plo_spots.solve_base(job_id)}/solve.json"} | {
-        plo_spots.spot_path(job_id, line, name) for line in lines for name, *_ in plo_spots.REQUESTS}
-    # Every decision of a river also has its whole range (the tree is small).
+    if layout == plo_spots.LAYOUT:
+        expected = {plo_spots.spot_path(job_id, line, name) for line in lines for name, *_ in plo_spots.REQUESTS}
+    else:
+        expected = {f"{base}/streets/_root.zip"}
+        assert set(files[f"{base}/streets/_root.zip"]) == {
+            f"{line or '_root'}/{name}.json.gz" for line in lines for name, *_ in plo_spots.REQUESTS}
+    # Every decision of a river also has its whole range (the tree is small),
+    # which is a blob of its own in either layout.
     assert record["documents"]["ranges"] == record["documents"]["lines"]
     expected |= {plo_spots.spot_path(job_id, line, plo_spots.RANGE_DOCUMENT) for line in lines}
-    assert set(fixture["files"]) == expected
+    assert set(files) == expected | {f"{base}/solve.json"}
     for line in lines:
-        whole = fixture["files"][plo_spots.spot_path(job_id, line, plo_spots.RANGE_DOCUMENT)]["range"]
+        whole = files[plo_spots.spot_path(job_id, line, plo_spots.RANGE_DOCUMENT)]["range"]
         assert whole["num_hands"] == len(whole["weight"]) == len(whole["classes"]["values"])
         assert len(whole["hands"]) == whole["num_hands"] * whole["hand_chars"]
     # The tree document of every line names the lines after it.
     for line in lines:
-        doc = fixture["files"][plo_spots.spot_path(job_id, line, "next-actions")]
+        doc = published.document(files, job_id, line, "next-actions", layout=layout, game="plo")
         assert set(plo_spots.child_lines(line, doc)) <= set(lines)
+
+
+def test_the_fixture_holds_its_street_file_as_the_worker_uploaded_it():
+    """The river fixture keeps its one street file twice: parsed, a member a
+    document, and as the bytes that went up (`archives`). The bytes are what
+    the backend's reader is held to. Each member is a gzipped document, and
+    it is STORED: its bytes are in the file as they are, which is what lets
+    the API hand a member on as it hands a blob on."""
+    import base64
+    fixture = _fixture(plo_spots.LAYOUT_STREETS)
+    path = f"{plo_spots.solve_base(fixture['job_id'])}/streets/_root.zip"
+    assert set(fixture["archives"]) == {path}
+    data = base64.b64decode(fixture["archives"][path])
+    members = plo_spots.unpack_street(data)
+    assert list(members)[:2] == ["_root/next-actions.json.gz", "_root/solutions-200.json.gz"]
+    assert {name: json.loads(gzip.decompress(member)) for name, member in members.items()} == fixture["files"][path]
+    for name, member in members.items():
+        assert member[:2] == b"\x1f\x8b" and member in data, name
+    # Packing the members again gives the same members back, in the same
+    # order, and the same file each time: there is nothing in it but them.
+    lines = {}
+    for name, member in members.items():
+        line, _, document = name.partition("/")
+        lines.setdefault(line, {})[document[:-len(".json.gz")]] = member
+    again = plo_spots.pack_street(("" if line == "_root" else line, docs) for line, docs in lines.items())
+    assert list(plo_spots.unpack_street(again).items()) == list(members.items())
+    assert len(again) == len(data)
+    assert again == plo_spots.pack_street(("" if line == "_root" else line, docs) for line, docs in lines.items())
 
 
 def _scrub(record):
@@ -810,61 +850,85 @@ def _scrub(record):
     (record["metadata"].get("config") or {}).get("budget", {}).pop("stop_file", None)
 
 
-def _turn_fixture():
-    with open(TURN_FIXTURE, "r", encoding="utf-8") as f:
-        return json.load(f)
+def _turn_fixture(layout):
+    return published.load(TURN_FIXTURE, layout)
 
 
-_RIVER_OF_A_TURN = re.compile(r"/spots/_turn/[^/]+/([2-9TJQKA][shdc])/")
+# A river of a turn tree, by its card: a blob under the river's keys, or the
+# river's own street file.
+_RIVER_OF_A_TURN = re.compile(r"/(?:spots/_turn/[^/]+/([2-9TJQKA][shdc])/|streets/_turn/[^/]+/([2-9TJQKA][shdc])\.zip$)")
 
 
 def _in_turn_fixture(path):
     """The turn fixture keeps the solve record, every turn decision and the
     rivers of TURN_FIXTURE_CARDS: all 48 would be megabytes of the same shapes."""
     m = _RIVER_OF_A_TURN.search(path)
-    return m is None or m.group(1) in TURN_FIXTURE_CARDS
+    return m is None or (m.group(1) or m.group(2)) in TURN_FIXTURE_CARDS
 
 
-def test_the_turn_fixture_is_laid_out_as_this_module_lays_a_solve_out():
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_the_turn_fixture_is_laid_out_as_this_module_lays_a_solve_out(layout):
     """As the river fixture's test above, for a tree that starts on the turn:
     solve.json lists every decision, the keys it lists cover the artifact's
     node count with all 48 cards behind each river node, and each kept tree
-    document leads only to decisions the record lists."""
-    fixture = _turn_fixture()
+    document leads only to decisions the record lists. In layout 2 the turn
+    is one file and each river after a line and a card another."""
+    fixture = _turn_fixture(layout)
     job_id = fixture["job_id"]
-    record = fixture["files"][f"{plo_spots.solve_base(job_id)}/solve.json"]
-    assert record["layout"] == plo_spots.LAYOUT and record["game"] == "plo"
+    files = fixture["files"]
+    base = plo_spots.solve_base(job_id)
+    record = files[f"{base}/solve.json"]
+    assert record["layout"] == layout and record["game"] == "plo"
     board = plo_spots.board_cards(record["metadata"]["board"])
     assert len(board) == 4
     rivers = [card for card in plo_spots.DECK if card not in board]
     keys = ["" if key == plo_spots.ROOT_LINE else key for key in record["documents"]["lines"]]
     assert len(keys) == record["metadata"]["decision_node_count"]
-    paths = {plo_spots.spot_path(job_id, key, name): key for key in keys for name, *_ in plo_spots.REQUESTS}
-    # The turn's own decisions have their whole range; no river does.
+    # Where each document of each decision is: a blob, or a member of a file.
+    places = {plo_spots.locate(job_id, key, name, layout=layout, game="plo"): key
+              for key in keys for name, *_ in plo_spots.REQUESTS}
+    # The turn's own decisions have their whole range; no river does. A
+    # whole range is a blob of its own in either layout.
     ranged = ["" if key == plo_spots.ROOT_LINE else key for key in record["documents"]["ranges"]]
     assert ranged == [key for key in keys if not plo_spots.spot_of(key).card]
-    paths.update({plo_spots.spot_path(job_id, key, plo_spots.RANGE_DOCUMENT): key for key in ranged})
-    kept = {path for path in paths if _in_turn_fixture(path)}
-    assert set(fixture["files"]) == kept | {f"{plo_spots.solve_base(job_id)}/solve.json"}
+    places.update({(plo_spots.spot_path(job_id, key, plo_spots.RANGE_DOCUMENT), None): key for key in ranged})
+    kept = {place for place in places if _in_turn_fixture(place[0])}
+    assert set(files) == {path for path, _ in kept} | {f"{base}/solve.json"}
+    held = {(path, member) for path, content in files.items() if path.endswith(".zip") for member in content}
+    assert held == {place for place in kept if place[1] is not None}
+    if layout == plo_spots.LAYOUT_STREETS:
+        # One file for the turn, and one for the river after each line that
+        # deals a card and each card the fixture keeps.
+        streets = sorted(path[len(base) + 1:] for path in published.street_files(files))
+        assert streets[0] == "streets/_root.zip"
+        assert len(streets) == 1 + len({plo_spots.spot_of(key).turn for key in keys
+                                        if plo_spots.spot_of(key).card}) * len(TURN_FIXTURE_CARDS)
+        assert all(path.startswith("streets/_turn/") and path[-6:-4] in TURN_FIXTURE_CARDS for path in streets[1:])
+        assert f"{base}/streets/_turn/X-X/2h.zip" in files
+        assert "_root/players.json.gz" in files[f"{base}/streets/_turn/X-X/2h.zip"]
+        assert "X-X/next-actions.json.gz" not in files[f"{base}/streets/_root.zip"]
     seen_cards = set()
-    for path in kept:
-        if not path.endswith("/next-actions.json.gz"):
+    for (path, member) in kept:
+        if not (member or path).endswith("/next-actions.json.gz"):
             continue
-        where = plo_spots.spot_of(paths[path])
+        where = plo_spots.spot_of(places[(path, member)])
         seen_cards.add(where.card)
-        after = plo_spots.children(where, fixture["files"][path], rivers)
+        doc = files[path] if member is None else files[path][member]
+        after = plo_spots.children(where, doc, rivers)
         assert {plo_spots.key_of(child) for child in after} <= set(keys), path
-        street = fixture["files"][path]["next_actions"]["game"]["current_street"]["type"]
+        street = doc["next_actions"]["game"]["current_street"]["type"]
         assert street == ("RIVER" if where.card else "TURN"), path
     assert seen_cards == {""} | set(TURN_FIXTURE_CARDS)
 
 
 @pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
-def test_a_real_engine_publishes_a_turn_as_the_fixture_holds_it(tmp_path):
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_a_real_engine_publishes_a_turn_as_the_fixture_holds_it(tmp_path, layout):
     """The turn path with engine.exe behind it: a tree that starts on a
     four-card board, solved, and `engine spot` asked for every turn decision
-    and for every river decision after each of the 48 cards. Writes the
-    fixture (the rivers of two cards) under UPDATE_FIXTURES=1."""
+    and for every river decision after each of the 48 cards. Published in
+    each layout, as the API it reports to reads. Writes the fixtures (the
+    rivers of two cards) under UPDATE_FIXTURES=1."""
     exe = os.environ["HT_ENGINE_EXE"]
     settings = _settings(tmp_path, threads=2, max_iterations=400)
     settings.engine_exe = exe
@@ -872,36 +936,42 @@ def test_a_real_engine_publishes_a_turn_as_the_fixture_holds_it(tmp_path):
     worker = Worker(fs=fs, api=FakeApi(), engine=EngineCli(exe),
                     registry=ArtifactRegistry(settings.artifact_dir, max_gb=1, ext=".hta"),
                     settings=settings)
+    published.api_reads(worker, layout)
     worker.process_job(_turn_job(fs))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
 
-    published = _published(fs)
+    uploaded = _published(fs)
     record = fs.json(f"plosolutions/{TURN_JOB_ID}/solve.json")
-    # Every decision went up: four documents for each key the record lists,
-    # and the whole range of each turn decision.
-    assert len(published) == 1 + 4 * len(record["documents"]["lines"]) + len(record["documents"]["ranges"])
-    assert len(record["documents"]["lines"]) == record["metadata"]["decision_node_count"]
-    files = {path: fs.json(path) for path in published if _in_turn_fixture(path)}
+    keys = ["" if key == "_root" else key for key in record["documents"]["lines"]]
+    assert len(keys) == record["metadata"]["decision_node_count"]
+    if layout == plo_spots.LAYOUT:
+        # Every decision went up: four documents for each key the record
+        # lists, and the whole range of each turn decision.
+        assert len(uploaded) == 1 + 4 * len(keys) + len(record["documents"]["ranges"])
+    else:
+        # ... as a file for the turn and one for each river, the ranges apart.
+        streets = {plo_spots.street_key(plo_spots.street_start(plo_spots.spot_of(key))) for key in keys}
+        assert len(uploaded) == 1 + len(streets) + len(record["documents"]["ranges"])
+        assert sum(len(fs.json(path)) for path in uploaded if path.endswith(".zip")) == 4 * len(keys)
+    files = published.snapshot(fs, _in_turn_fixture)
     _scrub(files[f"plosolutions/{TURN_JOB_ID}/solve.json"])
 
     if os.environ.get("UPDATE_FIXTURES"):
-        with open(TURN_FIXTURE, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"job_id": TURN_JOB_ID, "files": files}, f, indent=1, sort_keys=True)
-            f.write("\n")
-    fixture = _turn_fixture()
+        published.write(TURN_FIXTURE, layout, TURN_JOB_ID, files)
+    fixture = _turn_fixture(layout)
     assert fixture["job_id"] == TURN_JOB_ID
     assert set(files) == set(fixture["files"])
-    for path, doc in files.items():
-        if path.endswith("/next-actions.json.gz"):
-            assert doc == fixture["files"][path], path
+    assert published.trees(files) == published.trees(fixture["files"])
 
 
 @pytest.mark.skipif(not os.environ.get("HT_ENGINE_EXE"), reason="needs an engine build (HT_ENGINE_EXE)")
-def test_a_real_engine_publishes_what_the_fixture_holds(tmp_path):
+@pytest.mark.parametrize("layout", published.LAYOUTS)
+def test_a_real_engine_publishes_what_the_fixture_holds(tmp_path, layout):
     """The whole PLO path with engine.exe behind it: dry-run, solve, the
-    artifact's metadata and `engine spot` for every decision. Writes the
-    fixture under UPDATE_FIXTURES=1; otherwise holds a fresh solve to its
-    layout and its tree (the strategies themselves are the engine's to pin)."""
+    artifact's metadata and `engine spot` for every decision, published in
+    each layout. Writes the fixtures under UPDATE_FIXTURES=1; otherwise
+    holds a fresh solve to its layout and its tree (the strategies
+    themselves are the engine's to pin)."""
     exe = os.environ["HT_ENGINE_EXE"]
     settings = _settings(tmp_path, threads=2, max_iterations=400)
     settings.engine_exe = exe
@@ -909,19 +979,18 @@ def test_a_real_engine_publishes_what_the_fixture_holds(tmp_path):
     worker = Worker(fs=fs, api=FakeApi(), engine=EngineCli(exe),
                     registry=ArtifactRegistry(settings.artifact_dir, max_gb=1, ext=".hta"),
                     settings=settings)
+    published.api_reads(worker, layout)
     worker.process_job(_job(fs))
     assert worker.api.statuses() == ["Solving", "Extracting", "Uploading", "Done"], worker.api.reports[-1]
 
-    files = {path: fs.json(path) for path in _published(fs)}
+    files = published.snapshot(fs)
     _scrub(files[f"plosolutions/{JOB_ID}/solve.json"])
 
     if os.environ.get("UPDATE_FIXTURES"):
-        with open(FIXTURE, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"job_id": JOB_ID, "files": files}, f, indent=1, sort_keys=True)
-            f.write("\n")
-    fixture = _fixture()
+        # The street file as it went up, too: what the API's reader is held to.
+        published.write(FIXTURE, layout, JOB_ID, files,
+                        archives={path: fs.files[path] for path in published.street_files(files)})
+    fixture = _fixture(layout)
     assert fixture["job_id"] == JOB_ID
     assert set(files) == set(fixture["files"])
-    for path, doc in files.items():
-        if path.endswith("/next-actions.json.gz"):
-            assert doc == fixture["files"][path], path
+    assert published.trees(files) == published.trees(fixture["files"])

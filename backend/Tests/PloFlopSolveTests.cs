@@ -22,26 +22,16 @@ namespace HoldemToolsAPI.Tests
     /// dealt (PloPublished, "on demand"). The fixture is
     /// watcher/tests/fixtures/plo_flop_published.json: the worker's own
     /// upload of a real sampled solve, its flop and ONE turn (after X-X, 2s)
-    /// and ONE river below it (after X-X, 7d), each with the block.json the
-    /// worker writes when a street is up.
+    /// and ONE river below it (after X-X, 7d) - each street one file, or in
+    /// the layout-1 run a blob a document with the block.json the worker
+    /// writes there when a street is up.
     /// </summary>
     public partial class PloSolveTests
     {
-        private const string FlopPublishedPath = "Fixtures/watcher/plo_flop_published.json";
+        private const string FlopPublishedName = "plo_flop_published.json";
         private const string FlopBoard = "Kh9h4c";
 
-        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) PublishedFlop()
-        {
-            var fixture = (JsonObject)JsonNode.Parse(File.ReadAllText(FlopPublishedPath))!;
-            var store = new FakePloSolveStore();
-            var files = fixture["files"]!.AsObject();
-            foreach (var (path, document) in files)
-            {
-                var json = document!.ToJsonString();
-                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
-            }
-            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
-        }
+        private PublishedFixture PublishedFlop() => PublishedFixture.Load(FlopPublishedName, Layout);
 
         private static SolveJob FlopJob(Guid id)
         {
@@ -78,14 +68,22 @@ namespace HoldemToolsAPI.Tests
         private async Task<(Guid JobId, FakePloSolveStore Store, JsonObject Files, PloController Controller, Streets Streets)>
             FlopController()
         {
-            var (jobId, store, files) = PublishedFlop();
-            var db = NewDb();
-            db.SolveJobs.Add(FlopJob(jobId));
-            await db.SaveChangesAsync();
-            var streets = new Streets();
-            return (jobId, store, files, Controller(db, store, streets: streets.Requests), streets);
+            var (fixture, controller, streets) = await FlopFixtureController();
+            return (fixture.JobId, fixture.Store, fixture.Files, controller, streets);
         }
 
+        private async Task<(PublishedFixture Fixture, PloController Controller, Streets Streets)> FlopFixtureController()
+        {
+            var fixture = PublishedFlop();
+            var db = NewDb();
+            db.SolveJobs.Add(FlopJob(fixture.JobId));
+            await db.SaveChangesAsync();
+            var streets = new Streets();
+            return (fixture, Controller(db, fixture.Store, streets: streets.Requests), streets);
+        }
+
+        /// <summary>A document's address: the path layout 1 gives it, which
+        /// is how a test names one in either layout (PublishedFixture).</summary>
         private static string FlopBlob(Guid jobId, string key, string document) =>
             $"plosolutions/{jobId}/spots/{key}/{document}.json.gz";
 
@@ -178,7 +176,7 @@ namespace HoldemToolsAPI.Tests
                 {
                     var path = FlopBlob(jobId, stored, document);
                     var file = Assert.IsType<FileContentResult>(await ask());
-                    Assert.Same(store.Blobs[path], file.FileContents);
+                    store.AssertServed(path, file.FileContents);
                     Assert.Equal("gzip", controller.Response.Headers.ContentEncoding.ToString());
                     Assert.True(JsonNode.DeepEquals(files[path], Gunzip(file.FileContents)));
                 }
@@ -238,16 +236,16 @@ namespace HoldemToolsAPI.Tests
 
             // The turn after it on 2s, its first decision and one below it.
             var turnRoot = await Tree("X-X", "2s");
-            Assert.Equal(FlopBlob(jobId, "_flop/X-X/2s/_root", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(FlopBlob(jobId, "_flop/X-X/2s/_root", "next-actions"));
             Assert.Equal("TURN", turnRoot["game"]!["current_street"]!["type"]!.GetValue<string>());
             Assert.Equal(FlopBoard + "2s", turnRoot["game"]!["board"]!.GetValue<string>());
             await Tree("X-X", "2s", "X-R5.63");
             Assert.Equal(FlopBoard.Length, 6);
-            Assert.Equal(FlopBlob(jobId, "_flop/X-X/2s/_turn/X-R5.63", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(FlopBlob(jobId, "_flop/X-X/2s/_turn/X-R5.63", "next-actions"));
 
             // The river after the turn's check-check on 7d.
             var river = await Tree("X-X", "2s", "X-X", "7d");
-            Assert.Equal(FlopBlob(jobId, "_flop/X-X/2s/_turn/X-X/7d/_root", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(FlopBlob(jobId, "_flop/X-X/2s/_turn/X-X/7d/_root", "next-actions"));
             Assert.Equal("RIVER", river["game"]!["current_street"]!["type"]!.GetValue<string>());
             Assert.Equal(FlopBoard + "2s7d", river["game"]!["board"]!.GetValue<string>());
 
@@ -260,7 +258,7 @@ namespace HoldemToolsAPI.Tests
             {
                 var path = FlopBlob(jobId, "_flop/X-X/2s/_turn/X-X/7d/X", document);
                 var file = Assert.IsType<FileContentResult>(await ask());
-                Assert.Same(store.Blobs[path], file.FileContents);
+                store.AssertServed(path, file.FileContents);
                 Assert.True(JsonNode.DeepEquals(files[path], Gunzip(file.FileContents)));
             }
             Assert.Empty(streets.Queue.Messages);
@@ -297,7 +295,8 @@ namespace HoldemToolsAPI.Tests
         [Fact]
         public async Task AStreetNobodyHasDealt_IsAskedOfTheWorker_Once_AndIs202UntilItIsUp()
         {
-            var (jobId, store, _, controller, streets) = await FlopController();
+            var (fixture, controller, streets) = await FlopFixtureController();
+            var jobId = fixture.JobId;
 
             // The flop checked through and 3c, which nobody has dealt.
             Pending(await controller.NextActions(jobId.ToString(), "X-X", "", "", FlopBoard + "3c", CancellationToken.None), "turn");
@@ -329,11 +328,17 @@ namespace HoldemToolsAPI.Tests
                 {"kind":"plo","job_id":"{{jobId:D}}","flop_actions":"X-X","turn_card":"2s","turn_actions":"X-X","river_card":"8d"}
                 """), streets.Sent.Last()));
 
-            // Once the worker has put the street up, it is served.
-            store.Blobs[FlopBlob(jobId, "_flop/X-X/3c/_root", "solutions-200")] = Gzip("""{"x":1}""");
-            store.Blobs[$"plosolutions/{jobId}/spots/_flop/X-X/3c/_root/block.json"] =
-                Encoding.UTF8.GetBytes("""{"decisions":["_flop/X-X/3c/_root"]}""");
-            Assert.IsType<FileContentResult>(await controller.Solutions(FlopRequest(jobId, "X-X", "3c"), CancellationToken.None));
+            // Once the worker has put the street up, it is served: its
+            // file in one layout, its documents and their marker in the other.
+            fixture.PutStreet("_flop/X-X/3c", ("_root", "solutions-200", """{"x":1}"""));
+            var served = Assert.IsType<FileContentResult>(
+                await controller.Solutions(FlopRequest(jobId, "X-X", "3c"), CancellationToken.None));
+            Assert.Equal(1, Gunzip(served.FileContents)["x"]!.GetValue<int>());
+            // ... and a line of it that is not one of its decisions is a 400,
+            // not another wait.
+            var (status, error) = Error(await controller.Solutions(FlopRequest(jobId, "X-X", "3c", "X"), CancellationToken.None));
+            Assert.Equal((400, true), (status, error.Contains("turn \"X\" is not a decision")));
+            Assert.Equal(3, streets.Queue.Messages.Count);
         }
 
         [Fact]
@@ -371,6 +376,11 @@ namespace HoldemToolsAPI.Tests
             await Refuses(FlopRequest(jobId, "R5.63-X-X", "3c"), "is not a decision");
             // And on the turn that is up: a check does not end it.
             await Refuses(FlopRequest(jobId, "X-X", "2s", "X", "8d"), "does not end the turn");
+            // Nor is there a river behind a turn line the turn does not
+            // have: the turn is up, so that line is simply no decision, and
+            // the turn is not asked for a second time.
+            await Refuses(FlopRequest(jobId, "X-X", "2s", "R99-C", "8d"), "is not a decision");
+            await Refuses(FlopRequest(jobId, "X-X", "2s", "X-R5.63-R99-C", "8d"), "is not a decision");
             Assert.Empty(streets.Queue.Messages);
         }
 
@@ -465,13 +475,23 @@ namespace HoldemToolsAPI.Tests
         [Fact]
         public void TheFlopLayout_IsTheWorkers()
         {
-            var (jobId, _, files) = PublishedFlop();
+            var fixture = PublishedFlop();
+            var (jobId, _, files) = fixture;
             var keys = files[PloPublished.SolveJsonPath(jobId)]!["documents"]!["lines"]!.AsArray()
                 .Select(l => l!.GetValue<string>())
-                .Concat(files.Where(f => f.Key.EndsWith("/" + PloPublished.BlockMarker, StringComparison.Ordinal))
-                    .SelectMany(f => f.Value!["decisions"]!.AsArray().Select(d => d!.GetValue<string>())))
+                .Concat(fixture.OnDemandKeys())
                 .ToArray();
             Assert.Equal(12, keys.Length);
+            // Spelled out once: a turn and a river read off the queue are a
+            // file each in one layout, and a marker each in the other.
+            var streetsUp = Layout == PloPublished.LayoutStreets
+                ? new[] { "streets/_flop/X-X/2s.zip", "streets/_flop/X-X/2s/_turn/X-X/7d.zip" }
+                : new[] { "spots/_flop/X-X/2s/_root/block.json", "spots/_flop/X-X/2s/_turn/X-X/7d/_root/block.json" };
+            Assert.All(streetsUp, s => Assert.True(fixture.Raw.ContainsKey($"plosolutions/{jobId}/{s}"), s));
+            Assert.Equal(Layout == PloPublished.LayoutStreets,
+                fixture.Raw.ContainsKey($"plosolutions/{jobId}/streets/_root.zip"));
+            Assert.Equal(Layout == PloPublished.LayoutStreets ? 0 : 2,
+                fixture.Raw.Count(f => f.Key.EndsWith("/" + PloPublished.BlockMarker, StringComparison.Ordinal)));
 
             // Every key the worker wrote is one a request can name, and names
             // back: the reader builds the worker's own paths.
@@ -496,11 +516,27 @@ namespace HoldemToolsAPI.Tests
                 var decision = PloPublished.Decision(query, FlopBoard);
                 Assert.Equal(stored, decision.Key);
                 // The flop's own decisions were published when it was solved;
-                // every other one is on a street with a marker.
+                // every other one is on a street that says it is up: with a
+                // marker beside its first decision, or by its file being there.
                 Assert.Equal(parts[0] == PloPublished.FlopDir && parts.Length > 2, decision.OnDemand != null);
+                var (file, line) = PloPublished.StreetOf(stored);
                 if (decision.OnDemand is { } street)
-                    Assert.Contains($"plosolutions/{jobId}/spots/{street.Start}/{PloPublished.BlockMarker}",
-                        files.Select(f => f.Key));
+                {
+                    Assert.Equal((file + "/", PloPublished.RootLine), (street.Base, PloPublished.StreetOf(street.Start).Line));
+                    Assert.Contains(
+                        Layout == PloPublished.LayoutStreets
+                            ? PloPublished.StreetPath(jobId, file)
+                            : $"plosolutions/{jobId}/spots/{street.Start}/{PloPublished.BlockMarker}",
+                        fixture.Raw.Select(f => f.Key));
+                }
+                else
+                {
+                    Assert.Equal(PloPublished.RootLine, file);
+                }
+                // In a street file the decision is a member under its own line.
+                if (Layout == PloPublished.LayoutStreets)
+                    Assert.True(fixture.Raw[PloPublished.StreetPath(jobId, file)]!.AsObject()
+                        .ContainsKey(PloPublished.MemberName(line, "next-actions")), stored);
             }
             var readable = keys.SelectMany(k => new[] { "next-actions", "solutions-200", "solutions-1000", "players" }
                 .Select(d => FlopBlob(jobId, k, d))).ToHashSet();
@@ -561,7 +597,7 @@ namespace HoldemToolsAPI.Tests
             var text = fixture.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
             if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
             {
-                File.WriteAllText(path, text.Replace("\r\n", "\n"));
+                if (WritesFixtures) File.WriteAllText(path, text.Replace("\r\n", "\n"));
             }
             else
             {

@@ -39,7 +39,16 @@ namespace HoldemToolsAPI.Tests
     {
         private const string AdminEmail = "admin@example.com";
         private const string Owner = "user-1";
-        private const string PublishedPath = "Fixtures/watcher/plo_published.json";
+        private const string PublishedName = "plo_published.json";
+
+        /// <summary>
+        /// The layout the worker's fixtures are read in (watcher/plo_spots.py):
+        /// a street a file here, and a document a blob in
+        /// <see cref="PloSolveTestsLayout1"/>, which runs every test of this
+        /// class again. A solve published before street files has to be
+        /// served exactly as it was, and this is what holds it.
+        /// </summary>
+        protected virtual int Layout => PloPublished.LayoutStreets;
 
         private static AppDbContext NewDb() =>
             new(new DbContextOptionsBuilder<AppDbContext>()
@@ -474,8 +483,6 @@ namespace HoldemToolsAPI.Tests
         // Reading a published solve
         // ================================================================
 
-        private static JsonObject Fixture() => (JsonObject)JsonNode.Parse(File.ReadAllText(PublishedPath))!;
-
         private static byte[] Gzip(string text)
         {
             using var buffer = new MemoryStream();
@@ -494,19 +501,10 @@ namespace HoldemToolsAPI.Tests
         }
 
         /// <summary>The fixture's files as blobs, stored the way the worker
-        /// stores them: solve.json plain, every spot document gzipped.</summary>
-        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) Published()
-        {
-            var fixture = Fixture();
-            var store = new FakePloSolveStore();
-            var files = fixture["files"]!.AsObject();
-            foreach (var (path, document) in files)
-            {
-                var json = document!.ToJsonString();
-                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
-            }
-            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
-        }
+        /// stores them in this class's layout (<see cref="PublishedFixture"/>).
+        /// It deconstructs to the job's id, the store and every document by
+        /// the path layout 1 gives it.</summary>
+        private PublishedFixture Published() => PublishedFixture.Load(PublishedName, Layout);
 
         private static readonly DateTimeOffset SolvedAt = new(2026, 12, 4, 9, 30, 0, TimeSpan.Zero);
 
@@ -576,11 +574,11 @@ namespace HoldemToolsAPI.Tests
                     Assert.Equal("application/json", file.ContentType);
                     // The very bytes the worker uploaded: nothing re-shapes a
                     // response between the engine and the browser.
-                    Assert.Same(store.Blobs[path], file.FileContents);
+                    store.AssertServed(path, file.FileContents);
                     Assert.Equal("gzip", controller.Response.Headers.ContentEncoding.ToString());
                     Assert.Contains("private", controller.Response.Headers.CacheControl.ToString());
                     Assert.True(JsonNode.DeepEquals(files[path], Gunzip(file.FileContents)));
-                    Assert.Equal(path, store.Reads.Last());
+                    store.AssertReadFor(path);
                 }
             }
 
@@ -799,13 +797,27 @@ namespace HoldemToolsAPI.Tests
         public void TheLayout_IsTheWorkers()
         {
             // watcher/plo_spots.py states these; the fixture is its output.
-            var fixture = Fixture();
-            var jobId = Guid.Parse(fixture["job_id"]!.GetValue<string>());
-            var files = fixture["files"]!.AsObject();
+            var fixture = Published();
+            var (jobId, _, files) = fixture;
 
             // Spelled out once, so the constants cannot both drift together.
-            Assert.True(files.ContainsKey($"plosolutions/{jobId}/solve.json"));
-            Assert.True(files.ContainsKey($"plosolutions/{jobId}/spots/_root/solutions-200.json.gz"));
+            Assert.True(fixture.Raw.ContainsKey($"plosolutions/{jobId}/solve.json"));
+            Assert.Equal(Layout, fixture.Raw[$"plosolutions/{jobId}/solve.json"]!["layout"]!.GetValue<int>());
+            if (Layout == PloPublished.Layout)
+            {
+                Assert.True(fixture.Raw.ContainsKey($"plosolutions/{jobId}/spots/_root/solutions-200.json.gz"));
+                Assert.True(fixture.Raw.ContainsKey($"plosolutions/{jobId}/spots/X-R10/players.json.gz"));
+            }
+            else
+            {
+                // A river is one street, so one file; a member is a line and a document.
+                var street = fixture.Raw[$"plosolutions/{jobId}/streets/_root.zip"]!.AsObject();
+                Assert.True(street.ContainsKey("_root/solutions-200.json.gz"));
+                Assert.True(street.ContainsKey("X-R10/players.json.gz"));
+                // Its whole ranges are the blobs they always were.
+                Assert.True(fixture.Raw.ContainsKey($"plosolutions/{jobId}/spots/X-R10/range.json.gz"));
+                Assert.Equal(2 + street.Count / 4, fixture.Raw.Count);
+            }
             var documents = files[PloPublished.SolveJsonPath(jobId)]!["documents"]!;
             Assert.Equal(PloPublished.HandLimits, documents["hand_limits"]!.AsArray().Select(n => n!.GetValue<int>()));
             Assert.Equal(PloPublished.WeightFrom, documents["weight_from"]!.GetValue<double>());
@@ -830,6 +842,19 @@ namespace HoldemToolsAPI.Tests
                     Assert.Null(error);
                     Assert.Equal(stored, key);
                     Assert.True(files.ContainsKey(PloPublished.DocumentPath(jobId, key!, query)));
+                    // ... and it is where this layout's reader looks for it.
+                    var document = PloPublished.DocumentName(query);
+                    if (Layout == PloPublished.LayoutStreets && PloPublished.InStreetFile(document, SolveJobGame.Plo))
+                    {
+                        var (street, on) = PloPublished.StreetOf(key!);
+                        Assert.Equal(PloPublished.RootLine, street);
+                        Assert.True(fixture.Raw[PloPublished.StreetPath(jobId, street)]!.AsObject()
+                            .ContainsKey(PloPublished.MemberName(on, document)));
+                    }
+                    else
+                    {
+                        Assert.True(fixture.Raw.ContainsKey(PloPublished.BlobPath(jobId, key!, document)));
+                    }
                 }
             }
             // And the worker published nothing the reader has no path for.
@@ -843,23 +868,12 @@ namespace HoldemToolsAPI.Tests
         // A solve that starts on the turn
         // ================================================================
 
-        private const string TurnPublishedPath = "Fixtures/watcher/plo_turn_published.json";
+        private const string TurnPublishedName = "plo_turn_published.json";
         private const string TurnBoard = "AhKd7c4s";
 
         /// <summary>The turn fixture as blobs: the worker's own upload of a
         /// real turn solve, with the rivers of two of its 48 cards.</summary>
-        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) PublishedTurn()
-        {
-            var fixture = (JsonObject)JsonNode.Parse(File.ReadAllText(TurnPublishedPath))!;
-            var store = new FakePloSolveStore();
-            var files = fixture["files"]!.AsObject();
-            foreach (var (path, document) in files)
-            {
-                var json = document!.ToJsonString();
-                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
-            }
-            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
-        }
+        private PublishedFixture PublishedTurn() => PublishedFixture.Load(TurnPublishedName, Layout);
 
         private static SolveJob TurnJob(Guid id)
         {
@@ -896,14 +910,14 @@ namespace HoldemToolsAPI.Tests
 
             // The root is on the turn, on the solve's own four cards.
             var root = await Tree("");
-            Assert.Equal(Blob("_root", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(Blob("_root", "next-actions"));
             Assert.Equal("TURN", root["game"]!["current_street"]!["type"]!.GetValue<string>());
             Assert.Equal(TurnBoard, root["game"]!["board"]!.GetValue<string>());
 
             // Check, and the seat behind may close the street: that action
             // says a card comes next, and nothing is asked until one is named.
             var afterCheck = await Tree("X");
-            Assert.Equal(Blob("_turn/X", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(Blob("_turn/X", "next-actions"));
             var closes = afterCheck["available_actions"]!.AsArray()
                 .Select(a => a!["action"]!).Single(a => a["code"]!.GetValue<string>() == "X");
             Assert.True(closes["next_street"]!.GetValue<bool>());
@@ -912,13 +926,13 @@ namespace HoldemToolsAPI.Tests
             // The card is appended to the board, as their client does it, and
             // the river is there for it: first to act, then down its own line.
             var river = await Tree("X-X", "2h");
-            Assert.Equal(Blob("_turn/X-X/2h/_root", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(Blob("_turn/X-X/2h/_root", "next-actions"));
             Assert.Equal("RIVER", river["game"]!["current_street"]!["type"]!.GetValue<string>());
             Assert.Equal(TurnBoard + "2h", river["game"]!["board"]!.GetValue<string>());
             var bet = river["available_actions"]!.AsArray()
                 .Select(a => a!["action"]!["code"]!.GetValue<string>()).First(c => c.StartsWith('R'));
             var facing = await Tree("X-X", "2h", bet);
-            Assert.Equal(Blob($"_turn/X-X/2h/{bet}", "next-actions"), store.Reads.Last());
+            store.AssertReadFor(Blob($"_turn/X-X/2h/{bet}", "next-actions"));
             Assert.Contains("F", facing["available_actions"]!.AsArray().Select(a => a!["action"]!["code"]!.GetValue<string>()));
 
             // The strategy and the range report of a river decision, as stored.
@@ -931,13 +945,23 @@ namespace HoldemToolsAPI.Tests
             {
                 var path = Blob($"_turn/X-X/Ad/{bet}", document);
                 var file = Assert.IsType<FileContentResult>(await ask());
-                Assert.Same(store.Blobs[path], file.FileContents);
+                store.AssertServed(path, file.FileContents);
                 Assert.True(JsonNode.DeepEquals(files[path], Gunzip(file.FileContents)));
             }
             // And of a turn decision.
             var turnStrategy = Assert.IsType<FileContentResult>(
                 await controller.Solutions(TurnRequest(jobId, "X"), CancellationToken.None));
-            Assert.Same(store.Blobs[Blob("_turn/X", "solutions-200")], turnStrategy.FileContents);
+            store.AssertServed(Blob("_turn/X", "solutions-200"), turnStrategy.FileContents);
+            if (Layout == PloPublished.LayoutStreets)
+            {
+                // A street is one blob, read once however many of its
+                // documents were asked for: the turn, and the river after
+                // check-check on each of the two cards.
+                Assert.Equal(
+                    new[] { "_root", "_turn/X-X/2h", "_turn/X-X/Ad" }.Select(s => PloPublished.StreetPath(jobId, s)),
+                    store.Reads.Where(r => r.EndsWith(".zip", StringComparison.Ordinal)));
+                Assert.DoesNotContain(store.Reads, r => r.Contains("/spots/"));
+            }
         }
 
         [Fact]
@@ -1103,7 +1127,7 @@ namespace HoldemToolsAPI.Tests
             var text = fixture.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
             if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
             {
-                File.WriteAllText(path, text.Replace("\r\n", "\n"));
+                if (WritesFixtures) File.WriteAllText(path, text.Replace("\r\n", "\n"));
             }
             else
             {
@@ -1114,6 +1138,15 @@ namespace HoldemToolsAPI.Tests
                     "If the worker's turn fixture changed on purpose, regenerate it: UPDATE_FIXTURES=1 dotnet test");
             }
         }
+
+        /// <summary>
+        /// One run of this class writes fixtures under UPDATE_FIXTURES=1, the
+        /// one that reads the worker's street files (two runs writing one
+        /// file would collide). Without the variable the layout-1 run of the
+        /// same tests holds what a document a blob serves to the same
+        /// committed files, which is the proof that the wire did not move.
+        /// </summary>
+        protected bool WritesFixtures => Layout == PloPublished.LayoutStreets;
 
         private static string SourcePath(
             string a, string b, string c, string d,
@@ -1156,5 +1189,17 @@ namespace HoldemToolsAPI.Tests
             Assert.All(files.Select(f => f.Key).Where(p => p.EndsWith(".gz", StringComparison.Ordinal)),
                 path => Assert.Contains(path, readable));
         }
+    }
+
+    /// <summary>
+    /// Every test of <see cref="PloSolveTests"/> again, with the worker's
+    /// fixtures read a document a blob (watcher/tests/fixtures/layout1/): the
+    /// same five solves as a worker published them before street files, and
+    /// as one still publishes them for an API that has not said it reads
+    /// those. Nothing about how such a solve is served may change.
+    /// </summary>
+    public class PloSolveTestsLayout1 : PloSolveTests
+    {
+        protected override int Layout => PloPublished.Layout;
     }
 }

@@ -34,7 +34,7 @@ namespace HoldemToolsAPI.Tests
     /// </summary>
     public partial class PloSolveTests
     {
-        private const string MultiwayPublishedPath = "Fixtures/watcher/mw_flop_published.json";
+        private const string MultiwayPublishedName = "mw_flop_published.json";
         private const string MultiwayBoard = "Ks7d2c";
 
         private static readonly (string, string) MultiwayOn = (MultiwaySolves.EnabledKey, "true");
@@ -424,18 +424,7 @@ namespace HoldemToolsAPI.Tests
         // Reading what the worker published
         // ================================================================
 
-        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) PublishedMultiway()
-        {
-            var fixture = (JsonObject)JsonNode.Parse(File.ReadAllText(MultiwayPublishedPath))!;
-            var store = new FakePloSolveStore();
-            var files = fixture["files"]!.AsObject();
-            foreach (var (path, document) in files)
-            {
-                var json = document!.ToJsonString();
-                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
-            }
-            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
-        }
+        private PublishedFixture PublishedMultiway() => PublishedFixture.Load(MultiwayPublishedName, Layout);
 
         private static SolveJob MultiwayJob(Guid id)
         {
@@ -523,11 +512,16 @@ namespace HoldemToolsAPI.Tests
                 {
                     var path = FlopBlob(jobId, stored, document);
                     var file = Assert.IsType<FileContentResult>(await ask());
-                    Assert.Same(store.Blobs[path], file.FileContents);
+                    store.AssertServed(path, file.FileContents);
                     Assert.Equal("gzip", controller.Response.Headers.ContentEncoding.ToString());
                 }
             }
             Assert.Empty(streets.Queue.Messages);
+            // A hold'em range is the strategy document: in a street file it
+            // is a member like the other two, so the whole flop was one read.
+            if (Layout == PloPublished.LayoutStreets)
+                Assert.Equal(new[] { PloPublished.StreetPath(jobId, PloPublished.RootLine) },
+                    store.Reads.Where(r => !r.EndsWith("/solve.json", StringComparison.Ordinal)));
 
             // Three players at the table, and the first to act is the big blind.
             var root = Gunzip(Assert.IsType<FileContentResult>(await controller.NextActions(
@@ -711,7 +705,7 @@ namespace HoldemToolsAPI.Tests
             var text = fixture.ToJsonString() + "\n";
             if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
             {
-                File.WriteAllText(path, text);
+                if (WritesFixtures) File.WriteAllText(path, text);
             }
             else
             {

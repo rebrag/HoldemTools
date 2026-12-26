@@ -58,6 +58,43 @@ one deal, walked by `walk_street` and closed by a `block.json` beside the
 street's first decision, written after its documents. A street with its
 block.json up is whole; one without it is not published yet.
 
+That is LAYOUT 1, a document a blob, and it costs an upload a document: an
+exact turn is 6,752 of them. LAYOUT 2 (2026-12-26) makes the street the unit
+of storage too. Every decision is on exactly one street - the stretch of
+betting between two deals - and a street is one blob:
+
+  plosolutions/{job_id}/streets/{street}.zip
+
+`{street}` is what the keys of the street's decisions begin with:
+
+  _root                                        the street the tree starts on
+  _turn/{turn line}/{card}                     a turn tree's river
+  _flop/{flop line}/{turn card}                a flop tree's turn
+  _flop/{flop line}/{turn card}/_turn/{turn line}/{river card}    and its river
+
+and inside it each document of each decision is a member,
+`{line}/{document}.json.gz`, where `{line}` is the decision's line ON THAT
+STREET (`_root` for its first decision). A member is the gzipped document
+layout 1 would have uploaded as a blob, byte for byte, and it is STORED, not
+deflated again: the API hands a member's bytes on exactly as it hands a blob
+on. The archive carries no timestamp, so the same street is the same blob.
+
+Two things stay outside a street file. A Pot-Limit Omaha decision's whole
+range is megabytes where the rest of the street is kilobytes, and most
+readers never ask for it, so it stays the blob it was
+(`spots/{key}/range.json.gz`); a hold'em range is the strategy document and
+goes in the file. And there is no block.json: a street is up when its file
+is. A street the worker could NOT publish is still answered the way it was,
+with `{error}` in a block.json where the street's first decision would be,
+which the API reads only when the street's file is not there.
+
+Which layout a solve is in is its solve.json's `layout`, and a solve stays in
+the one it was published in: a street read on request days later is written
+the way the flop was. A new solve is published as street files only once the
+API has said it reads them (the worker asks in its capabilities report); an
+API from before them says nothing and gets layout 1, which this module still
+writes.
+
 A street is read in ONE engine process where the engine can (`engine spot
 --street`, 2026-12-25): the engine walks the street's decisions itself, in the
 order `walk_street` would, and writes the documents `engine spot --batch`
@@ -89,15 +126,23 @@ Pure apart from the `spot` callable it is handed: no Azure, no subprocess.
 from __future__ import annotations
 
 import gzip
+import io
 import json
 import re
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 PREFIX = "plosolutions"
-#: Version of the layout above; written into solve.json.
+#: The layouts above, as solve.json names them: a document a blob, and a
+#: street a file.
 LAYOUT = 1
+LAYOUT_STREETS = 2
+LAYOUTS: Tuple[int, ...] = (LAYOUT, LAYOUT_STREETS)
+#: Where a solve's street files are kept, and what one is.
+STREETS_DIR = "streets"
+STREET_EXT = ".zip"
 ROOT_LINE = "_root"
 #: The directory a turn tree's decisions past its root are kept under.
 TURN_DIR = "_turn"
@@ -342,6 +387,138 @@ def block_path(job_id: str, start: Spot) -> str:
 def artifact_path(job_id: str) -> str:
     """Where a flop solve's artifact is kept beside its documents."""
     return f"{solve_base(job_id)}/artifact.hta"
+
+
+# --------------------------------------------------------------- street files
+
+def street_start(where: Spot) -> Spot:
+    """The first decision of the street `where` is on, in a tree of any
+    kind: the root until a card has been dealt, then the decision that card
+    is followed by."""
+    if where.card:
+        return replace(where, river="")
+    if where.turn_card:
+        return replace(where, turn="")
+    return Spot()
+
+
+def street_line(where: Spot) -> str:
+    """The decision's line on its own street ("" for the street's first):
+    what a street file's members are named by."""
+    if where.card:
+        return where.river
+    if where.turn_card:
+        return where.turn
+    # The street a tree starts on: whichever line that tree has.
+    return where.flop or where.turn or where.river
+
+
+def street_key(start: Spot) -> str:
+    """The street's name in the layout, from its first decision: what the
+    keys of its decisions begin with, `_root` for the street the tree starts
+    on."""
+    key = key_of(start)
+    if not key:
+        return ROOT_LINE
+    return key[:-len(ROOT_LINE) - 1] if key.endswith("/" + ROOT_LINE) else key
+
+
+def street_path(job_id: str, start: Spot) -> str:
+    """The blob one street is published as (layout 2)."""
+    return f"{solve_base(job_id)}/{STREETS_DIR}/{street_key(start)}{STREET_EXT}"
+
+
+def member_name(line: str, document: str) -> str:
+    """One document of one decision inside its street's file."""
+    return f"{line or ROOT_LINE}/{document}.json.gz"
+
+
+def in_street_file(document: str, game: Optional[str]) -> bool:
+    """Whether a document goes inside its street's file. Everything does but
+    a Pot-Limit Omaha whole range, which stays a blob of its own."""
+    return document != RANGE_DOCUMENT or game == NLHE
+
+
+#: The one moment every member of every street file is stamped with: a zip
+#: holds a time for each member, and the same street has to be the same blob.
+_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+
+
+def pack_street(decisions: Iterable[Tuple[str, Dict[str, bytes]]]) -> bytes:
+    """A street file: every (line on the street, {document name: gzipped
+    document}) as members, in the order given. STORED, since a member is
+    gzipped already and has to come out as it went in; no timestamps and no
+    host marks, so the bytes depend on the documents alone."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+        for line, docs in decisions:
+            for name, document in docs.items():
+                info = zipfile.ZipInfo(member_name(line, name), date_time=_ZIP_EPOCH)
+                info.compress_type = zipfile.ZIP_STORED
+                info.create_system = 0
+                info.external_attr = 0
+                archive.writestr(info, document)
+    return buffer.getvalue()
+
+
+def unpack_street(data: bytes) -> Dict[str, bytes]:
+    """A street file's members, {member name: bytes}, in the order they were
+    packed. Raises zipfile.BadZipFile for bytes that are not one."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()}
+
+
+def is_street_file(data: Optional[bytes]) -> bool:
+    """Whether these bytes are a whole street file. An upload shows as an
+    empty blob for a moment before its bytes are committed, and one that
+    failed halfway stays that way: neither is a street that is up."""
+    if not data:
+        return False
+    try:
+        return bool(unpack_street(data))
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return False
+
+
+def locate(job_id: str, key: str, document: str, *, layout: int = LAYOUT,
+           game: Optional[str] = None) -> Tuple[str, Optional[str]]:
+    """Where one document of one decision is kept: (blob path, member name),
+    the member None when the blob is the document itself. The reader's half
+    of `uploads_for`, and what the API does with a request (backend
+    PloPublished.StreetOf)."""
+    if layout == LAYOUT_STREETS and in_street_file(document, game):
+        where = spot_of(key)
+        return street_path(job_id, street_start(where)), member_name(street_line(where), document)
+    return spot_path(job_id, key, document), None
+
+
+def uploads_for(job_id: str, spots: Dict[str, Dict[str, bytes]], *, layout: int = LAYOUT,
+                game: Optional[str] = None) -> Tuple[List[Tuple[str, bytes]], List[Tuple[str, bytes]]]:
+    """What a walk's documents go up as, in two groups of (path, bytes): the
+    blobs to upload FIRST, and the ones that say a street is up, to upload
+    once those are. `spots` is a walk's result with its documents gzipped
+    (`packed=True`), in the walk's order.
+
+    Layout 1 is a blob a document, all in the first group (its streets are
+    closed by a block.json, or by solve.json). Layout 2 is a file a street in
+    the second group, and in the first the documents kept out of the files
+    (`in_street_file`), so that a street nobody could see a moment ago is
+    never up before its ranges are."""
+    if layout == LAYOUT:
+        return [(spot_path(job_id, key, name), document)
+                for key, docs in spots.items() for name, document in docs.items()], []
+    if layout != LAYOUT_STREETS:
+        raise ValueError(f"layout {layout!r} is not one this worker writes")
+    apart: List[Tuple[str, bytes]] = []
+    streets: Dict[Spot, List[Tuple[str, Dict[str, bytes]]]] = {}
+    for key, docs in spots.items():
+        where = spot_of(key)
+        inside = {name: document for name, document in docs.items() if in_street_file(name, game)}
+        apart.extend((spot_path(job_id, key, name), document)
+                     for name, document in docs.items() if name not in inside)
+        streets.setdefault(street_start(where), []).append((street_line(where), inside))
+    return apart, [(street_path(job_id, start), pack_street(decisions))
+                   for start, decisions in streets.items()]
 
 
 def max_decisions_for(street: Optional[str]) -> int:
@@ -665,7 +842,8 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
                  watcher_id: str, solved_utc: str, street: Optional[str] = None,
                  artifact: Optional[str] = None,
                  ranges: Optional[List[str]] = None,
-                 presets: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                 presets: Optional[List[Dict[str, Any]]] = None,
+                 layout: int = LAYOUT) -> Dict[str, Any]:
     """solve.json: what the API lists the solve from (the artifact's own
     metadata, which is all that is left of the artifact once the documents are
     up) and what the documents beside it were asked with. `lines` are the
@@ -679,14 +857,16 @@ def solve_record(*, metadata: Dict[str, Any], lines: List[str], config: Dict[str
     seat's range only as a file (`@file:ranges/{sha}.txt`), so this is what
     says which range it was, and the API names it on the solve's list row.
     A hold'em solve has no top-hands documents, so its `hand_limits` is empty
-    and it has no `weight_from`."""
+    and it has no `weight_from`. `layout` is how the documents were uploaded
+    (module docstring): it is what tells the API where to read a decision,
+    and a worker how to write a street of this solve that is asked for later."""
     strategies = any(name.startswith("solutions-") for name in documents_of(metadata.get("game")))
     documents: Dict[str, Any] = {"hand_limits": list(HAND_LIMITS) if strategies else []}
     if strategies:
         documents["weight_from"] = WEIGHT_FROM
     documents["lines"] = [line or ROOT_LINE for line in lines]
     record: Dict[str, Any] = {
-        "layout": LAYOUT,
+        "layout": layout,
         "game": metadata.get("game"),
         "metadata": metadata,
         "config": config,

@@ -35,7 +35,7 @@ namespace HoldemToolsAPI.Tests
     /// </summary>
     public partial class PloSolveTests
     {
-        private const string PloMultiwayPublishedPath = "Fixtures/watcher/plo_mw_flop_published.json";
+        private const string PloMultiwayPublishedName = "plo_mw_flop_published.json";
 
         /// <summary>Three seats in acting order with three different stacks:
         /// 20bb, 25bb and 30bb behind a 6.5bb pot.</summary>
@@ -355,18 +355,7 @@ namespace HoldemToolsAPI.Tests
         // Reading what the worker published
         // ================================================================
 
-        private static (Guid JobId, FakePloSolveStore Store, JsonObject Files) PublishedPloMultiway()
-        {
-            var fixture = (JsonObject)JsonNode.Parse(File.ReadAllText(PloMultiwayPublishedPath))!;
-            var store = new FakePloSolveStore();
-            var files = fixture["files"]!.AsObject();
-            foreach (var (path, document) in files)
-            {
-                var json = document!.ToJsonString();
-                store.Blobs[path] = path.EndsWith(".gz", StringComparison.Ordinal) ? Gzip(json) : Encoding.UTF8.GetBytes(json);
-            }
-            return (Guid.Parse(fixture["job_id"]!.GetValue<string>()), store, files);
-        }
+        private PublishedFixture PublishedPloMultiway() => PublishedFixture.Load(PloMultiwayPublishedName, Layout);
 
         private static SolveJob PloMultiwayJob(Guid id)
         {
@@ -416,7 +405,7 @@ namespace HoldemToolsAPI.Tests
                 foreach (var (document, ask) in asked)
                 {
                     var file = Assert.IsType<FileContentResult>(await ask());
-                    Assert.Same(store.Blobs[FlopBlob(jobId, stored, document)], file.FileContents);
+                    store.AssertServed(FlopBlob(jobId, stored, document), file.FileContents);
                 }
             }
             Assert.Empty(streets.Queue.Messages);
@@ -541,7 +530,7 @@ namespace HoldemToolsAPI.Tests
             var text = fixture.ToJsonString() + "\n";
             if (Environment.GetEnvironmentVariable("UPDATE_FIXTURES") == "1")
             {
-                File.WriteAllText(path, text);
+                if (WritesFixtures) File.WriteAllText(path, text);
             }
             else
             {

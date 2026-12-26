@@ -891,6 +891,32 @@ namespace HoldemToolsAPI.Tests
         private static async Task<SolverCapabilities.Response> Get(SolverController c) =>
             Assert.IsType<SolverCapabilities.Response>(Assert.IsType<OkObjectResult>(await c.Get()).Value);
 
+        /// <summary>
+        /// The report's answer is where the API says something about itself:
+        /// the layouts a documents solve may be published in. A worker
+        /// publishes a street as one file only once it has read 2 there
+        /// (watcher/ht_solve_watcher.py api_spot_layouts), so an API from
+        /// before street files, which answers without the key, is sent a
+        /// blob a document as it always was. Solve:Spots:StreetFiles = false
+        /// is the way back with no deploy.
+        /// </summary>
+        [Theory]
+        [InlineData(null, new[] { 1, 2 })]
+        [InlineData("true", new[] { 1, 2 })]
+        [InlineData("false", new[] { 1 })]
+        public async Task TheAnswerToAReport_SaysWhichLayoutsAWorkerMayPublishIn(string? streetFiles, int[] layouts)
+        {
+            using var db = NewDb();
+            var c = Controller(db, new Dictionary<string, string?> { [PloPublished.StreetFilesKey] = streetFiles });
+
+            var answer = JsonSerializer.SerializeToNode(
+                Assert.IsType<OkObjectResult>(await c.Report(Body(Report()))).Value)!.AsObject();
+            // The names the worker reads, and the two it always had.
+            Assert.Equal(new[] { "ok", "staleAfterSeconds", "spotLayouts" }, answer.Select(kv => kv.Key));
+            Assert.True(answer["ok"]!.GetValue<bool>());
+            Assert.Equal(layouts, answer["spotLayouts"]!.AsArray().Select(n => n!.GetValue<int>()));
+        }
+
         [Fact]
         public async Task AWorkersReport_MakesTheSolverAvailable_AndIsKeptOncePerWorker()
         {

@@ -36,7 +36,13 @@ class FakeFs:
 
     # conveniences for assertions
     def json(self, path: str) -> Any:
+        """The blob, parsed. A street file (plo_spots.py, layout 2) reads as
+        {member name: parsed document}, in the order it was packed."""
         data = self.files[path]
+        if path.endswith(".zip"):
+            import plo_spots
+            return {name: json.loads(gzip.decompress(member))
+                    for name, member in plo_spots.unpack_street(data).items()}
         if path.endswith(".gz"):
             data = gzip.decompress(data)
         return json.loads(data)
@@ -92,6 +98,10 @@ class FakeApi:
         self.capability_reports: List[Dict[str, Any]] = []
         # False plays an API from before the capabilities route (a 404).
         self.capabilities_route = True
+        # What the API answers a report with (backend SolverController). The
+        # layouts are the ones it reads; None plays an API from before street
+        # files, whose answer does not name any.
+        self.spot_layouts: Optional[List[int]] = [1, 2]
         self._lock = threading.Lock()
 
     def claim_next(self, solver: str = "pio") -> Optional[Dict[str, Any]]:
@@ -110,10 +120,15 @@ class FakeApi:
                                  "progress": copy.deepcopy(progress)})
         return True
 
-    def report_capabilities(self, report: Dict[str, Any]) -> bool:
+    def report_capabilities(self, report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         with self._lock:
             self.capability_reports.append(copy.deepcopy(report))
-        return self.capabilities_route
+        if not self.capabilities_route:
+            return None
+        answer: Dict[str, Any] = {"ok": True, "staleAfterSeconds": 300}
+        if self.spot_layouts is not None:
+            answer["spotLayouts"] = list(self.spot_layouts)
+        return answer
 
     @contextlib.contextmanager
     def Heartbeat(self, job_id: str):  # noqa: N802 - mirrors api_client.Heartbeat
